@@ -290,6 +290,12 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
   `v1.5.0` no arranca sobre la base migrada (registro de tipos en v2/v2/v3: `finding_received`,
   `detection_for_review_received` y `catalog_version_published`): volver atrás exige restaurar la
   copia de la base **además** de la imagen.
+- **Vuelta atrás (TASK-629):** desde gob_0052, `fleet.fleet_alarm` puede tener alarmas
+  `signal_stuck` y `signal_unhealthy`. Una imagen anterior a TASK-629 no conoce esas clases y
+  falla al leerlas (`evaluate_fleet_alarms`, `detect_mute_nodes`, las métricas de alarmas
+  abiertas y `GET /fleet/alarms`): volver atrás exige restaurar la copia de la base **además** de
+  la imagen. Desde TASK-629 las lecturas filtran por las clases que la imagen conoce, así que las
+  imágenes posteriores sí toleran clases nuevas.
 - **Rechazos esperables:** `zone_gate_not_approved` si la compuerta **de uso** no estaba aprobada en
   `node_time.started_at` (la de montaje no cuenta); `schema_invalid` en `photo_index` si el nodo
   repite un índice del tramo con otro `photo_id` (error del nodo, permanente). Los dos dejan

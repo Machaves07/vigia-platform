@@ -31,6 +31,11 @@ sentencias por lote, nunca una por nodo.
 - ``expiring_certificates``: los nodos vigentes cuya credencial vence en 15 días o menos sin
   ``certificate_expiring`` abierta;
 - ``alarm_page``: una página de ``GET /fleet/alarms`` con el alcance del contexto.
+
+**Lectura tolerante** (revisión de #368, B1): toda lectura filtra en SQL por ``KNOWN_KINDS`` (las
+clases que la imagen conoce; ``open_alarms`` por las de nodo y ``open_signal_alarms`` por las de
+señal). Una fila de una clase que añada una imagen posterior se ignora en vez de romper el ciclo
+de la tarea o la consola.
 """
 
 from __future__ import annotations
@@ -51,7 +56,12 @@ from vigia_platform.fleet.domain.communication_state import (
     MUTE_FACTOR,
 )
 from vigia_platform.fleet.domain.enums import FleetAlarmKind
-from vigia_platform.fleet.domain.fleet_alarm import AlarmStatus, FleetAlarm, is_retired
+from vigia_platform.fleet.domain.fleet_alarm import (
+    SIGNAL_KINDS,
+    AlarmStatus,
+    FleetAlarm,
+    is_retired,
+)
 from vigia_platform.fleet.domain.fleet_thresholds import FleetThresholds
 from vigia_platform.fleet.domain.fleet_warnings import (
     CameraReading,
@@ -64,6 +74,8 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.outbox.registries import DiscardedCycle
 
 __all__ = [
+    "KNOWN_KINDS",
+    "NODE_KINDS",
     "AlarmAlreadyOpen",
     "AlarmCursor",
     "AlarmFilters",
@@ -72,6 +84,13 @@ __all__ = [
     "PostgresFleetAlarmStore",
 ]
 
+KNOWN_KINDS: Final = tuple(kind.value for kind in FleetAlarmKind)
+"""Las clases que esta imagen conoce. **Toda lectura de ``fleet_alarm`` u ``open_fleet_alarm``
+filtra por ellas** (revisión de #368, B1): una base migrada por una imagen posterior puede tener
+filas de una clase nueva, y la imagen anterior las ignora en vez de fallar al mapearlas."""
+NODE_KINDS: Final = tuple(kind.value for kind in FleetAlarmKind if kind not in SIGNAL_KINDS)
+"""Las de nodo: ``evaluate_fleet_alarms`` y ``detect_mute_nodes`` solo leen estas."""
+SIGNAL_KIND_VALUES: Final = tuple(sorted(kind.value for kind in SIGNAL_KINDS))
 UNIQUE_VIOLATION: Final = "23505"
 SLOT_CONSTRAINT: Final = "open_fleet_alarm_pkey"
 
@@ -164,8 +183,9 @@ _OPEN_ALARMS: Final = text(
     " AND a.raised_at = s.raised_at"
     " WHERE s.organization_id = :organization_id AND s.alarm_id IS NOT NULL"
     " AND s.node_id = ANY(CAST(:node_ids AS uuid[]))"
-    # Las de una señal (TASK-629) son de evaluate_signal_alarms: aquí solo las de nodo.
-    " AND s.alarm_kind NOT IN ('signal_stuck', 'signal_unhealthy')"
+    # Solo las clases de nodo que esta imagen conoce (NODE_KINDS): las de señal (TASK-629) son de
+    # evaluate_signal_alarms y una clase desconocida se ignora (revisión de #368, B1).
+    " AND s.alarm_kind = ANY(CAST(:kinds AS text[]))"
     " ORDER BY a.node_id, a.alarm_kind"
 )
 _LOCK_OPEN: Final = text(
@@ -175,6 +195,7 @@ _LOCK_OPEN: Final = text(
     " JOIN unnest(CAST(:alarm_ids AS uuid[]), CAST(:raised_ats AS timestamptz[]))"
     " AS t(alarm_id, raised_at) ON a.alarm_id = t.alarm_id AND a.raised_at = t.raised_at"
     " WHERE a.organization_id = :organization_id AND a.cleared_at IS NULL"
+    " AND a.alarm_kind = ANY(CAST(:kinds AS text[]))"
     " ORDER BY a.alarm_id FOR UPDATE OF a"
 )
 _CLEAR: Final = text(
@@ -202,7 +223,7 @@ _OPEN_SIGNAL_ALARMS: Final = text(
     " ON a.organization_id = s.organization_id AND a.alarm_id = s.alarm_id"
     " AND a.raised_at = s.raised_at"
     " WHERE s.organization_id = :organization_id AND s.alarm_id IS NOT NULL"
-    " AND s.alarm_kind IN ('signal_stuck', 'signal_unhealthy')"
+    " AND s.alarm_kind = ANY(CAST(:kinds AS text[]))"
     " ORDER BY a.zone_id, a.signal_code, a.alarm_kind"
 )
 """Las alarmas de señal abiertas de la organización (TASK-629), por la ranura."""
@@ -259,6 +280,7 @@ _EXPIRING: Final = text(
 _OPEN_ALARM_COUNTS: Final = text(
     "SELECT alarm_kind, count(*) AS open FROM fleet.open_fleet_alarm"
     " WHERE organization_id = :organization_id AND alarm_id IS NOT NULL"
+    " AND alarm_kind = ANY(CAST(:kinds AS text[]))"
     " GROUP BY alarm_kind ORDER BY alarm_kind"
 )
 """Alarmas abiertas de la organización por clase (VIG-187, NFR-GOB-58): una sola sentencia
@@ -269,6 +291,7 @@ _ALARM_PAGE: Final = text(
     " a.cleared_at, a.raised_event_id, a.cleared_event_id, a.signal_code"
     " FROM fleet.fleet_alarm AS a"
     " WHERE a.organization_id = :organization_id"
+    " AND a.alarm_kind = ANY(CAST(:kinds AS text[]))"
     " AND (CAST(:whole_organization AS boolean)"
     " OR a.plant_id = ANY(CAST(:scope_plants AS uuid[]))"
     " OR EXISTS (SELECT 1 FROM identity.zone_node_assignment AS sa"
@@ -533,7 +556,11 @@ class PostgresFleetAlarmStore:
         organization_id = transaction.context.organization_id
         result = await transaction.execute(
             _OPEN_ALARMS,
-            {"organization_id": organization_id, "node_ids": [str(node) for node in node_ids]},
+            {
+                "organization_id": organization_id,
+                "node_ids": [str(node) for node in node_ids],
+                "kinds": list(NODE_KINDS),
+            },
         )
         alarms = (_alarm(organization_id, row) for row in result)
         return {(alarm.node_id, alarm.alarm_kind): alarm for alarm in alarms}
@@ -542,14 +569,19 @@ class PostgresFleetAlarmStore:
         """Las alarmas de señal abiertas de la organización (TASK-629): una sentencia."""
         organization_id = transaction.context.organization_id
         result = await transaction.execute(
-            _OPEN_SIGNAL_ALARMS, {"organization_id": organization_id}
+            _OPEN_SIGNAL_ALARMS,
+            {"organization_id": organization_id, "kinds": list(SIGNAL_KIND_VALUES)},
         )
         return tuple(_alarm(organization_id, row) for row in result)
 
     async def open_alarm_counts(self, transaction: Transaction) -> dict[FleetAlarmKind, int]:
         """Las alarmas abiertas de la organización por clase (una sentencia, VIG-187)."""
         result = await transaction.execute(
-            _OPEN_ALARM_COUNTS, {"organization_id": transaction.context.organization_id}
+            _OPEN_ALARM_COUNTS,
+            {
+                "organization_id": transaction.context.organization_id,
+                "kinds": list(KNOWN_KINDS),
+            },
         )
         return {FleetAlarmKind(row.alarm_kind): int(row.open) for row in result}
 
@@ -564,6 +596,7 @@ class PostgresFleetAlarmStore:
             _LOCK_OPEN,
             {
                 "organization_id": organization_id,
+                "kinds": list(KNOWN_KINDS),
                 "alarm_ids": [str(alarm.alarm_id) for alarm in alarms],
                 "raised_ats": [alarm.raised_at for alarm in alarms],
             },
@@ -706,6 +739,7 @@ class PostgresFleetAlarmStore:
             _ALARM_PAGE,
             {
                 "organization_id": organization_id,
+                "kinds": list(KNOWN_KINDS),
                 **scope_parameters(context),
                 "plant_id": filters.plant_id,
                 "node_id": filters.node_id,

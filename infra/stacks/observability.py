@@ -217,9 +217,9 @@ FLEET_PERIODIC_TASKS: Final = (
     "summarize_zone_shifts",
     "evaluate_signal_alarms",
 )
-"""Las diez tareas de U-03 (LC-GOB-18, TASK-573, TASK-618 y TASK-629, ``U03_TASKS`` del worker), estén o no
-pendientes: el panel de duración, resultado y edad del último éxito las recorre todas (nota de
-VIG-155)."""
+"""Las diez tareas de U-03 (LC-GOB-18, TASK-573, TASK-618 y TASK-629, ``U03_TASKS`` del
+worker), estén o no pendientes: el panel de duración, resultado y edad del último éxito las
+recorre todas (nota de VIG-155)."""
 
 FLEET_PER_NODE_METRICS: Final = (
     "fleet_heartbeats_total",
@@ -247,8 +247,8 @@ FLEET_ALARM_KINDS: Final = (
     "signal_unhealthy",
 )
 """Las diez clases de alarma de flota (``FleetAlarmKind``; TASK-629 suma las dos de señal). El
-panel «Alarmas abiertas por clase» dibuja una serie por clase (VIG-187, NFR-GOB-58) y «Certificados por vencer» la de
-``certificate_expiring``."""
+panel «Alarmas abiertas por clase» dibuja una serie por clase (VIG-187, NFR-GOB-58) y
+«Certificados por vencer» la de ``certificate_expiring``."""
 
 FLEET_PANELS: Final = (
     "Inventario por estado de comunicacion",

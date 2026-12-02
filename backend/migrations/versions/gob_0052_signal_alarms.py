@@ -162,6 +162,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Solo hacia adelante (NFR-NUC-14). Redesplegar la imagen anterior **no basta**: una imagen
+    previa a TASK-629 no conoce ``signal_stuck`` ni ``signal_unhealthy`` y falla al leer una fila
+    de esas clases. Volver atrás exige restaurar la copia de la base además de la imagen (runbook
+    ``u06-alta-nodo-integracion.md``, «Vuelta atrás»). Desde esta revisión las lecturas de
+    alarmas filtran por las clases que la imagen conoce, así que las imágenes siguientes sí
+    toleran clases nuevas."""
     raise NotImplementedError(
-        "Solo hacia adelante (NFR-NUC-14): se revierte redesplegando la imagen anterior."
+        "Solo hacia adelante (NFR-NUC-14): volver a una imagen anterior a TASK-629 exige"
+        " restaurar la copia de la base además de la imagen."
     )
