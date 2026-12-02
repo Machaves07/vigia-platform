@@ -257,6 +257,12 @@ def test_shift_instances_refuses_overlapping_or_repeated_shifts() -> None:
     overlapping = _version(2, TWELVE, _local(16, 15))
     with pytest.raises(ShiftsOverlap):
         shift_instances((first, overlapping), BOGOTA, *window)
+    # Solape sin repetir clave: T4/T5 desde las 15:00; el T5 de las 18:00 pisa el T2 (14-22).
+    disjoint_codes = _version(
+        2, (("T4", "06:00", "18:00"), ("T5", "18:00", "06:00")), _local(16, 15)
+    )
+    with pytest.raises(ShiftsOverlap):
+        shift_instances((first, disjoint_codes), BOGOTA, *window)
     # Mismo código: un T1 08:00-16:00 desde las 07:00 repetiría (16-12, T1).
     repeated = _version(
         2,

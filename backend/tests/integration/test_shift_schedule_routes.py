@@ -17,7 +17,8 @@ Criterios de TASK-618:
   Mutación ``m_sin_permiso``: la detectan ``test_the_routes_declare_their_keys`` y la prueba de
   aislamiento por ruta;
 - dos cambios a la vez dejan las versiones 1 y 2 (candado de la planta): dos transacciones
-  del servicio que, sin el candado, leerían las versiones a la vez (una barrera en la lectura).
+  del servicio que, sin el candado, leerían las versiones a la vez (la primera se detiene
+  tras leer hasta que lee la otra).
   Mutación ``m_sin_candado`` (quitar ``lock_plant``): la detecta
   ``test_two_simultaneous_changes_leave_versions_one_and_two``.
 
@@ -44,6 +45,7 @@ from tests.examples.test_admin_routes import (
 from tests.factories import make_context
 from tests.hierarchy_support import NoStorage
 from tests.integration.test_areas import Client, records
+from tests.outbox_support import app_database
 from tests.writer_support import save_record_types
 from vigia_platform.fleet.adapters.http.shift_schedule import SHIFT_SCHEDULE_STATE_KEY
 from vigia_platform.fleet.adapters.postgres.zone_shift_store import PostgresZoneShiftStore
@@ -57,7 +59,7 @@ from vigia_platform.ledger.record_types.u02 import U02_RECORD_TYPES
 from vigia_platform.ledger.registry import RecordTypeRegistry
 from vigia_platform.shared.api.declarations import iter_declared_routes
 from vigia_platform.shared.context import ActorKind, Role, ScopeLevel
-from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.db import Database, Transaction
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
@@ -96,18 +98,21 @@ def shifts(api: Api) -> Iterator[Api]:
 
     env.run(synchronize())
     registry.seal()
-    writer = EscritorExpediente(
-        database=sessions.database,
-        registry=registry,
-        free_text=env.deps.free_text,
-        evidence=EvidenceVerifier(NoStorage(), sessions.clock),
-        outbox=sessions.outbox,
-        clock=sessions.clock,
-    )
 
-    def service(store: PostgresZoneShiftStore | None = None) -> ShiftScheduleService:
+    def service(
+        store: PostgresZoneShiftStore | None = None, database: Database | None = None
+    ) -> ShiftScheduleService:
+        database = database or sessions.database
+        writer = EscritorExpediente(
+            database=database,
+            registry=registry,
+            free_text=env.deps.free_text,
+            evidence=EvidenceVerifier(NoStorage(), sessions.clock),
+            outbox=sessions.outbox,
+            clock=sessions.clock,
+        )
         return ShiftScheduleService(
-            database=sessions.database,
+            database=database,
             writer=writer,
             authorizer=env.authz.authorizer,
             free_text=env.deps.free_text,
@@ -212,12 +217,24 @@ def test_a_schedule_is_set_with_its_record_and_read_back(shifts: Api) -> None:
                 {"code": "T2", "start_local": "23:00", "end_local": "06:00"},
             ]
         },
-        {"effective_from": "2020-01-01T00:00:00Z"},
+        # Un límite (las 06:00 de Bogotá), pero pasado: lo rechaza la guarda, no el límite.
+        {"effective_from": "2020-01-01T11:00:00Z"},
         {"signal_stuck_hours": 0},
         {"signal_invalid_percent": 101},
         {"reason_es": "corto"},
+        # Pasa el esquema (10 a 500) pero no la política del texto libre (marcado).
+        {"reason_es": "Turnos <b>acordados</b> con producción"},
     ],
-    ids=["hueco", "solape", "mas-de-16-h", "pasado", "horas-0", "porcentaje-101", "motivo-corto"],
+    ids=[
+        "hueco",
+        "solape",
+        "mas-de-16-h",
+        "pasado",
+        "horas-0",
+        "porcentaje-101",
+        "motivo-corto",
+        "motivo-con-marcado",
+    ],
 )
 def test_an_invalid_schedule_is_rejected_without_a_new_version(
     shifts: Api, changes: dict[str, Any]
@@ -305,53 +322,76 @@ def test_by_default_the_change_starts_at_the_next_boundary(shifts: Api) -> None:
     assert second.json()["pending"]["effective_from"] == format_timestamp(expected)
 
 
-class _BarrierStore(PostgresZoneShiftStore):
-    """Las dos transacciones esperan a la otra después de leer las versiones: sin
-    ``lock_plant`` las dos leen la misma lista y escriben la misma versión; con él, la segunda
-    no llega a leer hasta que la primera confirma (la espera acaba por tiempo)."""
+FIRST_READ_PAUSE: Final = 1.0
+"""Lo que la primera transacción espera, después de leer las versiones, a que la segunda lea."""
+CONCURRENT_LOCK_TIMEOUT_MS: Final = 60_000
+"""El ``lock_timeout`` de la base propia de la prueba: la segunda espera en ``lock_plant`` sin
+cortarse mientras la primera hace su pausa, escribe y confirma."""
+
+
+class _PausedStore(PostgresZoneShiftStore):
+    """La primera lectura de las versiones se detiene (hasta ``FIRST_READ_PAUSE``) hasta que la
+    segunda transacción lee también. Sin ``lock_plant`` la segunda lee enseguida la misma lista
+    vacía y las dos escriben la versión 1; con él, la segunda no llega a leer hasta que la
+    primera confirma, así que la pausa acaba por tiempo y la segunda ve la versión 1."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.barrier = asyncio.Barrier(2)
-        self.reads = 0
+        self.seen: list[int] = []
+        self._second_read = asyncio.Event()
 
     async def versions(
         self, transaction: Transaction, plant_id: uuid.UUID
     ) -> tuple[ShiftScheduleVersion, ...]:
         found = await super().versions(transaction, plant_id)
-        self.reads += 1
-        with contextlib.suppress(TimeoutError, asyncio.BrokenBarrierError):
-            await asyncio.wait_for(self.barrier.wait(), timeout=2)
+        self.seen.append(len(found))
+        if len(self.seen) == 1:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._second_read.wait(), timeout=FIRST_READ_PAUSE)
+        else:
+            self._second_read.set()
         return found
 
 
 def test_two_simultaneous_changes_leave_versions_one_and_two(shifts: Api) -> None:
     client = Client(shifts)
     plant_id = client.plant()
-    store = _BarrierStore()
-    factory: Callable[[PostgresZoneShiftStore], ShiftScheduleService] = getattr(
+    store = _PausedStore()
+    factory: Callable[[PostgresZoneShiftStore, Database], ShiftScheduleService] = getattr(
         shifts.app.state, SERVICE_FACTORY
     )
-    service = factory(store)
+    # Base propia con pool holgado: el escritor lee fuera de la transacción mientras la otra
+    # ocupa su conexión esperando el candado.
+    database = app_database(
+        shifts.env.authz.sessions.migrated,
+        worker_pool_size=8,
+        lock_timeout_ms=CONCURRENT_LOCK_TIMEOUT_MS,
+    )
+    service = factory(store, database)
     request = ScheduleRequest(
         shifts=tuple((s["code"], s["start_local"], s["end_local"]) for s in GACHANCIPA),
         reason_es=REASON,
     )
+    contexts = [client.context() for _ in range(2)]
 
     async def both() -> list[object]:
         return list(
             await asyncio.gather(
                 *(
-                    service.set_schedule(client.context(), uuid.UUID(plant_id), request)
-                    for _ in range(2)
+                    service.set_schedule(context, uuid.UUID(plant_id), request)
+                    for context in contexts
                 ),
                 return_exceptions=True,
             )
         )
 
-    results = shifts.env.run(both())
+    try:
+        results = shifts.env.run(both())
+    finally:
+        shifts.env.run(database.dispose())
     assert not [r for r in results if isinstance(r, BaseException)], results
-    assert store.reads == 2
+    # La segunda leyó después de que la primera confirmara: vio la versión 1.
+    assert store.seen == [0, 1]
     assert _versions(shifts, plant_id) == [1, 2]
     kinds = [kind for kind, _ in records(shifts, client.organization_id, plant_id)]
     assert kinds.count("plant_shift_schedule_set") == 2
