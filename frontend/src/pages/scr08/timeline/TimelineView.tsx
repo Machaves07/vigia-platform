@@ -384,6 +384,7 @@ function Milestone({
         {WITH_PHOTO.has(milestone.kind) && (
           <FindingPhoto
             findingStateId={photo.findingStateId}
+            recordId={milestone.record_id}
             photos={milestone.photos}
             segment={null}
             canView={photo.canView}

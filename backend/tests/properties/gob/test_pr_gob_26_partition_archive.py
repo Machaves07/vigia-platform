@@ -46,7 +46,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tests.fleet_db import FleetScope, enrollment_attempt, exact, fleet_alarm, heartbeat
+from tests.fleet_db import (
+    MINUTE_BUILDERS,
+    FleetScope,
+    enrollment_attempt,
+    exact,
+    fleet_alarm,
+    heartbeat,
+)
 from tests.fleet_db import json_order as _order
 from tests.identity_db import set_scope
 from tests.integration.conftest import PostgresEndpoint
@@ -405,7 +412,7 @@ def _fill(world: World, partition: TablePartition, rows: list[GeneratedRow]) -> 
     async def insert() -> None:
         connection = await world.env.migrated.connect("vigia_app")
         try:
-            for row in rows:
+            for index, row in enumerate(rows):
                 place = world.places[row.place]
                 at = start + row.offset
                 async with connection.transaction():
@@ -414,6 +421,11 @@ def _fill(world: World, partition: TablePartition, rows: list[GeneratedRow]) -> 
                         sql, args = heartbeat(place, at, summary=row.summary)
                     elif partition.table.name == "fleet.enrollment_attempt":
                         sql, args = enrollment_attempt(place, at, known_node=row.known_node)
+                    elif partition.table.name in MINUTE_BUILDERS:
+                        # TASK-617: las tres del minuto (13 meses en línea). La clave es
+                        # (zona, nodo, minuto): un minuto distinto por fila generada, en el mes.
+                        minute = start + timedelta(minutes=index)
+                        sql, args = MINUTE_BUILDERS[partition.table.name](place, minute)
                     else:
                         sql, args = fleet_alarm(place, at, kind=row.kind)
                     await connection.execute(sql, *args)

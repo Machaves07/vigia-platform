@@ -839,8 +839,8 @@ def test_the_migration_creates_the_index_on_every_partition_and_only_goes_forwar
     migration = _load_migration()
     assert migration.revision == "laz_0044" and migration.down_revision == "gob_0043"
     assert CLOSED[:2] == migration.CLOSED_STATES
-    # laz_0048 (TASK-619) rehace el índice con ``controlled_risk``: es el que queda en la base.
-    widened = _load_migration("laz_0048_standard_treatment.py")
+    # laz_0050 (TASK-619) rehace el índice con ``controlled_risk``: es el que queda en la base.
+    widened = _load_migration("laz_0050_standard_treatment.py")
     assert tuple(state.value for state in CLOSED_STATES) == widened.CLOSED_STATES == CLOSED
     (parent,) = stack.inbox.fetch(
         "SELECT indexdef, obj_description('loop.finding_state_closed'::regclass, 'pg_class')"

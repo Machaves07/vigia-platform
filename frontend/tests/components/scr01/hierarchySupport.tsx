@@ -44,6 +44,7 @@ export function hierarchy(): Hierarchy {
         data_region: 'co',
         timezone: 'America/Bogota',
         status: 'active',
+        areas: [],
         zones: [
           { zone_id: ZONE, plant_id: PLANT, code: 'Z-SINT', name: 'Zona sintética', node_id: NODE },
         ],

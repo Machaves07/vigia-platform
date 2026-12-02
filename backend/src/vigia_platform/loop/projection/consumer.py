@@ -42,6 +42,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Final, Protocol
 
+from sqlalchemy import text
 from vigia_contracts.models.enumerations import AcceptanceStatus, GateStatus
 
 from vigia_platform.catalog.domain.enums import GateKind
@@ -49,6 +50,7 @@ from vigia_platform.ledger.application.reader import LedgerRecordView
 from vigia_platform.ledger.application.writer import (
     EscritorExpediente,
     LedgerRejection,
+    LedgerRejectionCode,
     Receipt,
     RecordScope,
 )
@@ -116,6 +118,12 @@ LOOP_PROJECTION_EVENTS: Final = (
 """Los eventos de U-03 de §8.4 que cambian la proyección y ``user_deactivated`` de U-02."""
 LATE_SEGMENT_ATTACHED: Final = "late_segment_attached"
 CONTROLLED_RISK_CLASSIFICATION: Final = "controlled_risk_classification"
+_CONTROLLED_RISK_RECORD: Final = text(
+    "SELECT record_id, received_at FROM ledger.record_source_key"
+    " WHERE organization_id = :organization_id"
+    " AND record_type = 'controlled_risk_classification' AND source_key = :source_key"
+)
+"""El registro «Riesgo controlado» que ya tiene el sujeto (su clave de idempotencia)."""
 
 
 class RecordReader(Protocol):
@@ -262,11 +270,16 @@ class LoopProjectionConsumer:
 
     async def _controlled_risk(
         self, transaction: Transaction, item: ProjectionInput, created: FindingStateRow
-    ) -> Receipt | None:
+    ) -> Receipt | ProjectionInput | None:
         """«Riesgo controlado» (TASK-619): si el tratamiento del estándar del hallazgo nuevo
         **vigente en su** ``received_at`` es ``controlled_risk``, escribe el registro
         ``controlled_risk_classification`` del sistema (con la versión aplicada) antes de
         proyectar, como el tramo tardío; si no, ``None`` y el hallazgo sigue el lazo.
+
+        La clave de idempotencia del registro es el sujeto: si ya existe (el sujeto falta en la
+        proyección, p. ej. al reproyectar), el escritor responde ``accepted_duplicate`` y se
+        **reutiliza** ese registro (se aplica tal como está), nunca uno nuevo ni un reintento sin
+        fin.
 
         Toma antes el candado **compartido** del tratamiento: un cambio simultáneo
         (``PUT``, exclusivo) se ordena con esta llegada y nunca deja una mezcla."""
@@ -277,6 +290,19 @@ class LoopProjectionConsumer:
         version = treatment_at((entry.current for entry in stored), item.received_at)
         if version is None or not applies_controlled_risk(version):
             return None
+        existing = (
+            await transaction.execute(
+                _CONTROLLED_RISK_RECORD,
+                {
+                    "organization_id": transaction.context.organization_id,
+                    "source_key": str(created.subject_id),
+                },
+            )
+        ).first()
+        if existing is not None:
+            return await self._store.record_input(
+                transaction, uuid.UUID(str(existing.record_id)), received_at=existing.received_at
+            )
         document = item.document
         classified_at = to_millisecond(self._clock.now())
         record_id = uuid7(self._clock)
@@ -312,9 +338,16 @@ class LoopProjectionConsumer:
             record_id=record_id,
         )
         if isinstance(written, LedgerRejection):
+            if written.code is LedgerRejectionCode.IDEMPOTENCY_CONFLICT:
+                # Otra entrega escribió el del sujeto entre la búsqueda y la escritura: se
+                # revierte y el reintento lo encuentra (``by_source``) y lo reutiliza.
+                raise LateSegmentRace(str(item.record_id))
             raise RuntimeError(f"controlled_risk_classification rechazado: {written.code.value}")
         if written.status is not AcceptanceStatus.ACCEPTED:
-            raise LateSegmentRace(str(item.record_id))
+            # El registro del sujeto ya existe: se aplica el existente (``record_input``).
+            return await self._store.record_input(
+                transaction, written.record_id, received_at=written.received_at
+            )
         return written
 
     async def _late_record(

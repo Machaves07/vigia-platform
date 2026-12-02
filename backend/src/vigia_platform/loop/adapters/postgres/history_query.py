@@ -58,7 +58,7 @@ CLOSED_STATES: Final = (
     FindingLifecycleState.CONTROLLED_RISK,
 )
 """Los estados del histórico y del índice parcial ``finding_state_closed`` (laz_0044; desde
-laz_0048 también ``controlled_risk``, TASK-619: un hallazgo de riesgo controlado se ve en la lista
+laz_0050 también ``controlled_risk``, TASK-619: un hallazgo de riesgo controlado se ve en la lista
 con su estado, nunca como pendiente)."""
 
 _STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in CLOSED_STATES)

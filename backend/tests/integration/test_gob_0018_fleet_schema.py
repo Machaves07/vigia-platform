@@ -50,6 +50,8 @@ from tests.fleet_db import (
     PARTITIONED_TABLES,
     REVOCATION_STATE_COLUMNS,
     REVOCATION_STATE_TABLE,
+    ZONE_MINUTE_TABLES,
+    ZONE_SHIFT_TABLES,
     FleetScope,
     FleetSeed,
     clip_upload_grant,
@@ -107,6 +109,21 @@ def _load_migration() -> Any:
 
 
 MIGRATION = _load_migration()
+
+
+def _load_zone_minute_migration() -> Any:
+    """``gob_0049`` (TASK-617): el minuto y el turno, con RLS como el resto. Por nombre: la torre
+    puede renumerar la migración al fusionar."""
+    (path,) = (BACKEND / "migrations" / "versions").glob("*_zone_minute.py")
+    spec = importlib.util.spec_from_file_location("zone_minute_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ZONE_MINUTE_MIGRATION = _load_zone_minute_migration()
+MINUTE_AND_SHIFT_TABLES = (*ZONE_MINUTE_TABLES, *ZONE_SHIFT_TABLES)
 
 
 def _load_reissue_migration() -> Any:
@@ -301,6 +318,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        *MINUTE_AND_SHIFT_TABLES,
     }
     # Excepción documentada (gob_0021, TASK-218): la marca global de la lista, sin datos de cliente.
     secured = [row for row in rows if row["relname"] != REVOCATION_STATE_TABLE]
@@ -308,7 +326,10 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
     (state,) = [row for row in rows if row["relname"] == REVOCATION_STATE_TABLE]
     assert not state["relrowsecurity"]
     assert {row["owner"] for row in rows} == {"vigia_migrate"}
-    assert {row["relname"] for row in rows if row["kind"] == "p"} == set(PARTITIONED_TABLES)
+    assert {row["relname"] for row in rows if row["kind"] == "p"} == {
+        *PARTITIONED_TABLES,
+        *MINUTE_AND_SHIFT_TABLES,
+    }
 
     policies = await superuser.fetch(
         "SELECT tablename, policyname, permissive, cmd, qual, with_check FROM pg_policies"
@@ -323,8 +344,15 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         GLOBAL_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        *MINUTE_AND_SHIFT_TABLES,
     }
-    for table in (*FLEET_TABLES, ORPHAN_CLOSE_TABLE, ALARM_EVALUATION_TABLE, EPISODE_PHOTO_TABLE):
+    for table in (
+        *FLEET_TABLES,
+        ORPHAN_CLOSE_TABLE,
+        ALARM_EVALUATION_TABLE,
+        EPISODE_PHOTO_TABLE,
+        *MINUTE_AND_SHIFT_TABLES,
+    ):
         named = by_table[table]
         assert set(named) == {"organization_isolation", "provider_concession_scope"}, table
         isolation, provider = named["organization_isolation"], named["provider_concession_scope"]
@@ -344,6 +372,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         REVOCATION_STATE_TABLE,
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
+        *MINUTE_AND_SHIFT_TABLES,
     ):
         privileges = {
             privilege: await superuser.fetchval(
@@ -423,6 +452,9 @@ async def test_app_update_privileges_are_exactly_the_whitelist(superuser: Any) -
     expected[GLOBAL_TABLE] = {"crl_number", "published_at", "crl_sha256"}
     expected[REVOCATION_STATE_TABLE] = set(REVOCATION_STATE_COLUMNS)
     expected[ALARM_EVALUATION_TABLE] = set(ALARM_EVALUATION_MIGRATION.APP_UPDATABLE_COLUMNS)
+    # TASK-617: el recálculo del turno actualiza sus totales; el minuto (⛓), nada.
+    for table, columns in ZONE_MINUTE_MIGRATION.SHIFT_UPDATABLE_COLUMNS.items():
+        expected[table] = set(columns)
     assert granted == expected
     # Tablas ⛓ sin cierre y la ranura de la alarma: ningún UPDATE.
     for table in (
@@ -431,6 +463,7 @@ async def test_app_update_privileges_are_exactly_the_whitelist(superuser: Any) -
         "target_version_publication",
         "update_result",
         "open_fleet_alarm",
+        *ZONE_MINUTE_TABLES,
     ):
         assert table not in granted
 
@@ -443,7 +476,9 @@ def test_append_only_registry_lists_every_append_only_table() -> None:
     registry = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(registry)
     listed = {name for name in registry.APPEND_ONLY_TABLES if name.startswith("fleet.")}
-    assert listed == {f"fleet.{table}" for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE)}
+    assert listed == {
+        f"fleet.{table}" for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE, *ZONE_MINUTE_TABLES)
+    }
     assert set(MIGRATION.APPEND_ONLY_TABLES) == set(APPEND_ONLY_TABLES)
     assert set(MIGRATION.TABLES) == set(FLEET_TABLES)
 
@@ -458,7 +493,7 @@ async def test_triggers_are_always_enabled(superuser: Any) -> None:
     triggers: dict[str, dict[str, str]] = {}
     for row in rows:
         triggers.setdefault(row["relname"], {})[row["tgname"]] = row["tgenabled"]
-    for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE):
+    for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE, *ZONE_MINUTE_TABLES):
         expected = {
             "append_only_update": "A",
             "append_only_delete": "A",
@@ -475,6 +510,7 @@ async def test_triggers_are_always_enabled(superuser: Any) -> None:
     assert set(triggers) == {
         *APPEND_ONLY_TABLES,
         ORPHAN_CLOSE_TABLE,
+        *ZONE_MINUTE_TABLES,
         "enrollment_code",
         "node_credential",
         "clip_upload_grant",
@@ -535,6 +571,9 @@ async def test_every_index_starts_with_the_scope_or_is_a_key(superuser: Any) -> 
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        # TASK-617: los índices de lectura por planta y periodo.
+        "zone_minute",
+        "zone_shift_summary",
     } - {"revocation_list_dirty"}
     loose = [
         row["index_name"]

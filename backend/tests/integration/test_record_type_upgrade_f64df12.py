@@ -39,8 +39,8 @@ from tests.integration.test_roles import run_alembic
 from tests.ledger_database import DatabaseLoop
 from tests.outbox_support import app_database, probe_catalog
 from tests.record_type_upgrade_support import (
+    LATER_UPGRADED_TYPES,
     NEW_TYPES,
-    TASK_619_UPGRADED,
     UPGRADED_TYPES,
     f64df12_document,
     f64df12_rows,
@@ -186,7 +186,7 @@ async def _schema_version(migrated: MigratedDatabase, record_id: uuid.UUID) -> i
 def f64df12_registry() -> RecordTypeRegistry:
     """El registro de ``f64df12`` desde el código actual: cada tipo hasta la versión de la tabla
     (la 1 de los dos tipos cambiados, la congelada). Los tipos que ``f64df12`` no tenía
-    (``NEW_TYPES``, TASK-619) no están en su registro."""
+    (``NEW_TYPES``, TASK-619 y TASK-620) no están en su registro."""
     persisted = f64df12_rows()
     registry = RecordTypeRegistry()
     for compiled in record_type_registry(registered_units()).all_versions():
@@ -314,16 +314,15 @@ def test_the_current_code_starts_on_it_and_only_raises_the_changed_types(
         for name, row in after.items()
         if name in before and row.schema_version != before[name].schema_version
     }
-    # TASK-619: ``late_segment_attached`` sube a la 2 (``controlled_risk`` a la llegada).
-    assert raised == UPGRADED_TYPES | TASK_619_UPGRADED
-    # Los tipos nuevos (TASK-619) nacen en su versión 1: no son subidas de versión.
+    assert raised == UPGRADED_TYPES | LATER_UPGRADED_TYPES
+    # Los tipos nuevos (TASK-619 y TASK-620) nacen en su versión 1: no son subidas de versión.
     added = {name: row.schema_version for name, row in after.items() if name not in before}
     assert added == NEW_TYPES
     for name, row in after.items():
         current = upgraded.registry.get(name).to_persisted()
         assert row.schema_version == current.schema_version, name
         assert normalized_schema(row.content_schema) == normalized_schema(current.content_schema)
-        if name in before and name not in UPGRADED_TYPES | TASK_619_UPGRADED:
+        if name in before and name not in UPGRADED_TYPES | LATER_UPGRADED_TYPES:
             assert row == before[name], name
 
 

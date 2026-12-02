@@ -152,7 +152,7 @@ def test_u02_record_types_come_from_the_registry() -> None:
     names = {compiled.record_type for compiled in latest}
     assert {"key_rotated", "key_set_published"} <= names
     u02 = {c.record_type for c in latest if c.definition.writer_unit is ActorUnit.U02}
-    assert len(u02) == 14
+    assert len(u02) == 20  # 14 del registro inicial y 6 del nivel área (TASK-620)
     # U-03: sus 26 tipos, también los que todavía no escribe ninguna ruta (VIG-163, TASK-227);
     # U-04: sus 17 (VIG-201, TASK-302), closure_attachment_unrecoverable (VIG-274) y los dos del
     # tratamiento por estándar (TASK-619).

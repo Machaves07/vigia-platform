@@ -209,7 +209,7 @@ def test_every_u04_table_declares_exactly_one_category(database: MigratedDatabas
         "loop.episode_rebuild_shadow",
         "loop.finding_state_rebuild_shadow",
         "loop.loop_projection_sample_run",
-        # laz_0048 (TASK-619): una fila por versión del tratamiento, sin caducidad.
+        # laz_0050 (TASK-619): una fila por versión del tratamiento, sin caducidad.
         "loop.standard_treatment",
     }
     assert {name for name in comments if name.startswith("notifications.")} == {

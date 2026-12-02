@@ -84,7 +84,7 @@ def test_n14_the_organization_name_goes_through_the_free_text_policy(
 @pytest.mark.parametrize("text", list(IDENTIFYING.values()), ids=list(IDENTIFYING))
 def test_n14_names_and_reasons_elsewhere_refuse_contact_data(platform: Platform, text: str) -> None:
     site = platform.site()
-    ((plant_id, _),) = site.zones()
+    ((plant_id, zone_id),) = site.zones()
     _, admin = platform.person(site.organization_id, Role.ADMINISTRATOR)
     target, _ = platform.person(site.organization_id, Role.COPASST)
     attempts: list[tuple[str, str, dict[str, Any]]] = [
@@ -101,6 +101,10 @@ def test_n14_names_and_reasons_elsewhere_refuse_contact_data(platform: Platform,
         ),
         ("POST", f"/plants/{plant_id}/zones", {"code": new_code("ZN"), "name": text}),
         ("PATCH", f"/users/{target}", {"display_name": text}),
+        # TASK-620: el área y los cambios de nombre pasan la misma política.
+        ("POST", f"/plants/{plant_id}/areas", {"code": new_code("AR"), "name": text}),
+        ("PATCH", f"/plants/{plant_id}", {"name": text}),
+        ("PATCH", f"/zones/{zone_id}", {"name": text}),
     ]
     for method, path, body in attempts:
         response = platform.call(method, path, cookie=admin, json_body=body)
@@ -122,7 +126,7 @@ def test_n14_names_and_reasons_elsewhere_refuse_contact_data(platform: Platform,
     )
     assert reason.status_code == 400 and code_of(reason) == "invalid_request", reason.text
     # Nada de eso llegó a la base ni al expediente.
-    for table in ("identity.plant", "identity.zone", "identity.user_account"):
+    for table in ("identity.plant", "identity.zone", "identity.area", "identity.user_account"):
         dump = platform.fetch(
             f"SELECT to_jsonb(t)::text AS row FROM {table} AS t"  # noqa: S608 - nombre fijo
             " WHERE organization_id = $1",

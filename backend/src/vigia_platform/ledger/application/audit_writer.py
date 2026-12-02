@@ -93,6 +93,16 @@ class AuditOperation(enum.StrEnum):
     ORGANIZATION_SETTINGS_CHANGED = "organization_settings_changed"
     PLANT_CREATED = "plant_created"
     ZONE_CREATED = "zone_created"
+    AREA_CREATED = "area_created"
+    """TASK-620 (V3.10): las seis operaciones del nivel área y del cambio de nombre, cada una en
+    la transacción de su registro del mismo nombre, con la planta, la zona si la hay y el recurso
+    (``area``, ``plant`` o ``zone``). Sin ``filters``: los nombres son texto libre y solo van al
+    expediente. Sin migración (A-88): la columna solo exige ``snake_case``."""
+    AREA_RENAMED = "area_renamed"
+    AREA_RETIRED = "area_retired"
+    ZONE_AREA_ASSIGNED = "zone_area_assigned"
+    PLANT_RENAMED = "plant_renamed"
+    ZONE_RENAMED = "zone_renamed"
     NODE_ZONE_ASSIGNED = "node_zone_assigned"
     NODE_ZONE_UNASSIGNED = "node_zone_unassigned"
     HIERARCHY_READ = "hierarchy_read"
@@ -219,7 +229,14 @@ class AuditOperation(enum.StrEnum):
     ``denied`` (sin ``findings.read`` o ``evidence.read`` en la zona, hallazgo invisible, foto que
     no es de uno de sus registros, ``commissioning``, vencida o sin imagen: ``not_found``) o
     ``error`` (la ``sha256`` o el tamaño no coinciden con los bytes: no se sirve; o la compuerta
-    del instante no se pudo leer). Nunca bytes, suma ni tamaño. Sin migración (A-88)."""
+    del instante no se pudo leer). Nunca bytes, suma ni tamaño. Sin migración (A-88).
+
+    También **cada** petición de ``GET /loop/findings/{finding_state_id}/photos/sequence``
+    (TASK-621): **una** entrada por petición con ``resource`` ``finding_photo_sequence`` (el
+    ``platform_record_id`` del registro), ``filters`` ``{photo_ids, integrity_failed}`` (los
+    servidos y los retenidos por integridad) y ``result_count`` = servidos; ``error`` si alguna
+    no coincide con su suma (las demás sí se sirven), ``denied`` si el registro no es del
+    hallazgo o no tiene fotos."""
 
 
 class AuditOutcome(enum.StrEnum):

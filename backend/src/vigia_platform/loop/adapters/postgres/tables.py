@@ -644,5 +644,5 @@ STANDARD_TREATMENT: Final = Table(
     _text("reason_es"),
     _uuid("record_id"),
 )
-"""Una fila por versión del tratamiento de un estándar de una zona (TASK-619, ``laz_0048``), de
+"""Una fila por versión del tratamiento de un estándar de una zona (TASK-619, ``laz_0050``), de
 solo anexar. ``PostgresStandardTreatmentRepository`` la lee y la escribe."""

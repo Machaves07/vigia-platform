@@ -4,8 +4,9 @@
   ``alembic upgrade head`` aplicado como proceso aparte (igual que ``make migrate``), con
   contraseñas de rol generadas; se borra al salir.
 - ``seed_identity``: la organización proveedora y dos clientes, A y B, con al menos una fila en
-  cada una de las 18 tablas (dos plantas por cliente, cada una con zona, nodo, asignación y
-  emisión de token), escritas como superusuario en una transacción.
+  cada una de las 19 tablas (dos plantas por cliente, cada una con área, zona del área, nodo,
+  asignación y emisión de token), escritas como superusuario en una transacción. El área es de
+  TASK-620 (``nuc_0048``).
 
 Solo datos generados (NFR-CTR-43): nombres, correos y claves sintéticos.
 """
@@ -51,8 +52,10 @@ TENANT_TABLES = (
     "key_set_publication",
     "live_view_token_issuance",
     "privacy_notice_acceptance",
+    "area",
 )
-"""Las 18 tablas de ``identity`` con datos de cliente (domain-entities §2 y §6)."""
+"""Las 19 tablas de ``identity`` con datos de cliente (domain-entities §2 y §6; ``area`` es de
+TASK-620)."""
 
 PRIMARY_KEYS = {
     "organization": "organization_id",
@@ -73,6 +76,7 @@ PRIMARY_KEYS = {
     "key_set_publication": "publication_id",
     "live_view_token_issuance": "jti",
     "privacy_notice_acceptance": "acceptance_id",
+    "area": "area_id",
 }
 """Columna que identifica la fila (en ``auth_throttle``, la parte que es única en las pruebas)."""
 
@@ -82,6 +86,7 @@ PROVIDER_SCOPED_TABLES = (
     "node_identity",
     "zone_node_assignment",
     "live_view_token_issuance",
+    "area",
 )
 """Tablas con ``plant_id`` o ``zone_id``: llevan la política de proveedor (PR-NUC-52)."""
 
@@ -202,13 +207,15 @@ def _hash() -> str:
 
 @dataclass(frozen=True)
 class PlantRows:
-    """Una planta con su zona, su nodo, la asignación vigente y una emisión de token."""
+    """Una planta con su área, su zona (del área), su nodo, la asignación vigente y una emisión
+    de token."""
 
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     node_id: uuid.UUID
     assignment_id: uuid.UUID
     jti: uuid.UUID
+    area_id: uuid.UUID = field(default_factory=uuid.uuid4)
 
     def scoped_ids(self) -> dict[str, set[uuid.UUID]]:
         return {
@@ -217,6 +224,7 @@ class PlantRows:
             "node_identity": {self.node_id},
             "zone_node_assignment": {self.assignment_id},
             "live_view_token_issuance": {self.jti},
+            "area": {self.area_id},
         }
 
 
@@ -342,7 +350,8 @@ async def _insert_privacy_notice(
 async def insert_plant(
     connection: Any, organization_id: uuid.UUID, user_id: uuid.UUID, created_by: uuid.UUID
 ) -> PlantRows:
-    """Planta con zona, nodo, asignación vigente y una emisión de token de vista en vivo."""
+    """Planta con área, zona del área, nodo, asignación vigente y una emisión de token de vista
+    en vivo."""
     rows = PlantRows(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
     await connection.execute(
         "INSERT INTO identity.plant (plant_id, organization_id, code, name, country,"
@@ -354,17 +363,45 @@ async def insert_plant(
         BASE_TIME,
         created_by,
     )
-    await connection.execute(
-        "INSERT INTO identity.zone"
-        " (zone_id, organization_id, plant_id, code, name, created_at, created_by)"
-        " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6)",
-        rows.zone_id,
-        organization_id,
-        rows.plant_id,
-        _code("ZN"),
-        BASE_TIME,
-        created_by,
-    )
+    # El área es de nuc_0048 (TASK-620): una base migrada hasta una revisión anterior (p. ej.
+    # gob_0046 en test_catalog_process_context) siembra la planta y la zona como antes.
+    with_area = bool(await connection.fetchval("SELECT to_regclass('identity.area') IS NOT NULL"))
+    if with_area:
+        await connection.execute(
+            "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name,"
+            " created_at, created_by, updated_at, updated_by)"
+            " VALUES ($1, $2, $3, $4, 'Área sintética', $5, $6, $5, $6)",
+            rows.area_id,
+            organization_id,
+            rows.plant_id,
+            _code("AR"),
+            BASE_TIME,
+            created_by,
+        )
+        await connection.execute(
+            "INSERT INTO identity.zone"
+            " (zone_id, organization_id, plant_id, code, name, area_id, created_at, created_by)"
+            " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6, $7)",
+            rows.zone_id,
+            organization_id,
+            rows.plant_id,
+            _code("ZN"),
+            rows.area_id,
+            BASE_TIME,
+            created_by,
+        )
+    else:
+        await connection.execute(
+            "INSERT INTO identity.zone"
+            " (zone_id, organization_id, plant_id, code, name, created_at, created_by)"
+            " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6)",
+            rows.zone_id,
+            organization_id,
+            rows.plant_id,
+            _code("ZN"),
+            BASE_TIME,
+            created_by,
+        )
     await connection.execute(
         "INSERT INTO identity.node_identity"
         " (node_id, organization_id, plant_id, code, status, created_at)"

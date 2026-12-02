@@ -22,6 +22,7 @@ Solo datos sintéticos.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import uuid
 from collections.abc import Iterator
@@ -165,6 +166,39 @@ def test_a_new_finding_of_a_controlled_risk_standard_is_classified_by_the_system
     assert row["last_record_id"] == classification["record_id"]
     # Ningún evento del lazo: no hay aviso que dar.
     assert world.stack.events("controlled_risk_classification", organization.organization_id) == []
+
+
+def test_reprojecting_a_missing_subject_reuses_its_controlled_risk_record(
+    world: LoopWorld,
+) -> None:
+    """La clave de idempotencia es el sujeto: si la proyección perdió el sujeto (se reproyecta
+    desde el expediente), la llegada siguiente **reutiliza** el registro
+    ``controlled_risk_classification`` que ya existe, nunca escribe otro ni reintenta sin fin."""
+    organization = world.organization()
+    _set_treatment(
+        world,
+        organization,
+        _standard_of(world, organization),
+        version=1,
+        treatment="controlled_risk",
+        effective_from=world.stack.now() - timedelta(minutes=1),
+    )
+    subject = world.ingest_finding(organization)
+    assert _project(world, subject)["lifecycle_state"] == "controlled_risk"
+    (record,) = _classifications(world, organization)
+    for table in ("finding_state", "episode", "loop_projection_checkpoint"):
+        world.stack.execute(
+            f"DELETE FROM loop.{table} WHERE organization_id = $1",  # noqa: S608
+            organization.organization_id,
+        )
+    assert world.finding_state(subject) is None
+    consumer, _ = world.projection_consumer()
+    event = dataclasses.replace(world.outbox_event(subject), event_id=uuid.uuid4())
+    assert world.deliver(consumer, event) == 1
+    again = world.finding_state(subject)
+    assert again is not None and again["lifecycle_state"] == "controlled_risk"
+    assert again["last_record_id"] == record["record_id"]
+    assert [r["record_id"] for r in _classifications(world, organization)] == [record["record_id"]]
 
 
 def test_without_treatment_or_with_action_plan_the_finding_stays_received(

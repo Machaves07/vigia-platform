@@ -427,6 +427,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/plants/{plant_id}/areas': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Crear un área de la planta */
+    post: operations['create_area_plants__plant_id__areas_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/areas/{area_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Cambiar el nombre de un área o retirarla */
+    patch: operations['update_area_areas__area_id__patch'];
+    trace?: never;
+  };
+  '/zones/{zone_id}/area': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Asignar la zona a un área de su planta */
+    put: operations['assign_zone_area_zones__zone_id__area_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/plants/{plant_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Cambiar el nombre de una planta */
+    patch: operations['rename_plant_plants__plant_id__patch'];
+    trace?: never;
+  };
+  '/zones/{zone_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Cambiar el nombre de una zona */
+    patch: operations['rename_zone_zones__zone_id__patch'];
+    trace?: never;
+  };
   '/organization/settings': {
     parameters: {
       query?: never;
@@ -2254,6 +2339,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/loop/findings/{finding_state_id}/photos/sequence': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Secuencia de fotos de un registro del hallazgo (una petición, una auditoría) */
+    get: operations['finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/loop/zones/{zone_id}/standards/{standard_id}/treatment': {
     parameters: {
       query?: never;
@@ -2961,6 +3063,46 @@ export interface components {
     ApprovalOut: {
       agreement: components['schemas']['AgreementOut'];
       gates: components['schemas']['GateStateOut'];
+    };
+    /** AreaBody */
+    AreaBody: {
+      /** Code */
+      code: string;
+      /** Name */
+      name: string;
+    };
+    /**
+     * AreaPatch
+     * @description Al menos uno de los dos (si no, ``invalid_request``).
+     */
+    AreaPatch: {
+      /** Name */
+      name?: string | null;
+      status?: components['schemas']['AreaStatus'] | null;
+    };
+    /**
+     * AreaStatus
+     * @description Estado de un área (``identity.area.status``).
+     * @enum {string}
+     */
+    AreaStatus: 'active' | 'retired';
+    /** AreaView */
+    AreaView: {
+      /**
+       * Area Id
+       * Format: uuid
+       */
+      area_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Code */
+      code: string;
+      /** Name */
+      name: string;
+      status: components['schemas']['AreaStatus'];
     };
     /** AssignedView */
     AssignedView: {
@@ -5555,6 +5697,18 @@ export interface components {
       /** Height */
       height: number | null;
     };
+    /** FindingPhotoSequenceOut */
+    FindingPhotoSequenceOut: {
+      /**
+       * Record Id
+       * Format: uuid
+       */
+      record_id: string;
+      /** Time Aggregated */
+      time_aggregated: boolean;
+      /** Photos */
+      photos: components['schemas']['SequencePhotoOut'][];
+    };
     /** FindingPhotoStandardOut */
     FindingPhotoStandardOut: {
       /**
@@ -6590,6 +6744,11 @@ export interface components {
       /** Decided By */
       decided_by: string | null;
     };
+    /** NameBody */
+    NameBody: {
+      /** Name */
+      name: string;
+    };
     /** NodeAssignmentView */
     NodeAssignmentView: {
       /**
@@ -7267,6 +7426,30 @@ export interface components {
       /** Criteria Summary Es */
       criteria_summary_es?: string | null;
     };
+    /**
+     * PlantSummaryView
+     * @description La planta sin sus listas (respuesta de ``PATCH /plants/{plant_id}``): las zonas y las
+     *     áreas al alcance de la sesión están en ``GET /hierarchy``.
+     */
+    PlantSummaryView: {
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Code */
+      code: string;
+      /** Name */
+      name: string;
+      /** Country */
+      country: string;
+      /** Data Region */
+      data_region: string;
+      /** Timezone */
+      timezone: string;
+      /** Status */
+      status: string;
+    };
     /** PlantView */
     PlantView: {
       /**
@@ -7288,6 +7471,11 @@ export interface components {
       status: string;
       /** Zones */
       zones: components['schemas']['ZoneView'][];
+      /**
+       * Areas
+       * @default []
+       */
+      areas: components['schemas']['AreaView'][];
     };
     /**
      * Posture
@@ -8233,6 +8421,37 @@ export interface components {
     };
     /** SemVer */
     SemVer: string;
+    /**
+     * SequencePhotoOut
+     * @description Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``).
+     */
+    SequencePhotoOut: {
+      /**
+       * Photo Id
+       * Format: uuid
+       */
+      photo_id: string;
+      /** Photo Index */
+      photo_index: number;
+      /** Photo Role */
+      photo_role: string;
+      /** Camera Id */
+      camera_id: string | null;
+      /** Frame At */
+      frame_at: string | null;
+      /** Width */
+      width: number | null;
+      /** Height */
+      height: number | null;
+      /** Sha256 */
+      sha256: string | null;
+      /** Image Base64 */
+      image_base64: string | null;
+      /** Image Absent Reason */
+      image_absent_reason: string | null;
+      /** Integrity Failed */
+      integrity_failed: boolean;
+    };
     /**
      * SessionView
      * @description Una sesión activa de la persona (sin identificador ni hash).
@@ -9384,12 +9603,22 @@ export interface components {
       /** Reason Es */
       reason_es: string;
     };
+    /** ZoneAreaBody */
+    ZoneAreaBody: {
+      /**
+       * Area Id
+       * Format: uuid
+       */
+      area_id: string;
+    };
     /** ZoneBody */
     ZoneBody: {
       /** Code */
       code: string;
       /** Name */
       name: string;
+      /** Area Id */
+      area_id?: string | null;
     };
     /**
      * ZoneContextOut
@@ -9532,6 +9761,8 @@ export interface components {
       name: string;
       /** Node Id */
       node_id: string | null;
+      /** Area Id */
+      area_id?: string | null;
     };
     /**
      * GateState
@@ -10532,6 +10763,181 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ZoneView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  create_area_plants__plant_id__areas_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AreaBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AreaView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  update_area_areas__area_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        area_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AreaPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AreaView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  assign_zone_area_zones__zone_id__area_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ZoneAreaBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ZoneView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  rename_plant_plants__plant_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NameBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlantSummaryView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  rename_zone_zones__zone_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NameBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
         headers: {
           [name: string]: unknown;
         };
@@ -15085,6 +15491,39 @@ export interface operations {
         };
         content: {
           'image/jpeg': string;
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get: {
+    parameters: {
+      query: {
+        record_id: string;
+      };
+      header?: never;
+      path: {
+        finding_state_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingPhotoSequenceOut'];
         };
       };
       /** @description Error genérico (ApiError) */

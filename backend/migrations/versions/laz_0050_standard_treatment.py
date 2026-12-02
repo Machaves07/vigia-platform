@@ -1,8 +1,8 @@
 """Tratamiento por estándar y «Riesgo controlado» (TASK-619; V3.1 y V3.2; BR-LAZ-13 a 17).
 
-Revisión laz_0048: una tabla nueva y la ampliación de tres listas cerradas. La cadena numera las
-tres unidades a la vez: es la siguiente libre sobre ``gob_0047``. Si otra tarea de M14 (TASK-620)
-toma el mismo número antes, se renumera a la siguiente libre, como en ``laz_0044``.
+Revisión laz_0050: una tabla nueva y la ampliación de tres listas cerradas. La cadena numera las
+tres unidades a la vez: es la siguiente libre sobre ``gob_0049`` (orden de la torre para M14:
+``nuc_0048`` de TASK-620, ``gob_0049`` de TASK-617, esta y ``gob_0051`` de TASK-618).
 
 - ``loop.standard_treatment`` (**solo anexar**): una fila por **versión** del tratamiento de un
   estándar de una zona (``action_plan_required`` o ``controlled_risk``), con ``effective_from``
@@ -23,7 +23,7 @@ toma el mismo número antes, se renumera a la siguiente libre, como en ``laz_004
   aceptado por lo mismo que en ``laz_0044`` (sin base en producción con datos).
 
 Sobre una base existente, la imagen anterior arranca igual (NFR-NUC-14): nada que ella escribe
-deja de cumplir las restricciones ampliadas. ``MINIMUM_SCHEMA_VERSION`` sube a 48: el consumidor
+deja de cumplir las restricciones ampliadas. ``MINIMUM_SCHEMA_VERSION`` sube a 50: el consumidor
 de la proyección lee ``loop.standard_treatment``.
 """
 
@@ -35,8 +35,8 @@ from alembic import op
 
 from migrations.laz_policies import retention_tag, row_security
 
-revision: str = "laz_0048"
-down_revision: str | None = "gob_0047"
+revision: str = "laz_0050"
+down_revision: str | None = "gob_0049"
 branch_labels: None = None
 depends_on: None = None
 

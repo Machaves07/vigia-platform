@@ -66,6 +66,11 @@ REVOCATION_STATE_COLUMNS = frozenset(
     }
 )
 
+ZONE_MINUTE_TABLES = ("zone_minute", "zone_minute_signal", "zone_minute_condition")
+"""``gob_0049`` (TASK-617): el minuto ⛓, particionado por ``minute``; 13 meses en línea."""
+ZONE_SHIFT_TABLES = ("zone_shift_summary", "zone_shift_signal", "zone_shift_condition")
+"""``gob_0049`` (TASK-617): el turno, particionado por ``shift_date``; lo recalcula TASK-618."""
+
 ORPHAN_CLOSE_TABLE = "observability_orphan_close"
 """``gob_0024`` (TASK-221): marca ⛓ del cierre huérfano de un evento de observabilidad, con RLS y
 las dos políticas de las tablas de ``fleet``, ``SELECT`` e ``INSERT`` para ``vigia_app``."""
@@ -553,3 +558,98 @@ async def seed_fleet(connection: Any, seed: IdentitySeed) -> FleetSeed:
             for scope in scopes[tenant.organization_id]:
                 await seed_plant(connection, scope)
     return FleetSeed(seed, scopes)
+
+
+# --- Minuto (gob_0049, TASK-617) ---------------------------------------------------------------
+
+
+def _minute_of(at: dt.datetime) -> dt.datetime:
+    return at.replace(second=0, microsecond=0)
+
+
+def zone_minute(
+    scope: FleetScope,
+    at: dt.datetime = BASE_TIME,
+    *,
+    area_id: uuid.UUID | None = None,
+    presence_ms: int = 30_000,
+    running_ms: int = 45_000,
+    presence_running_ms: int = 20_000,
+) -> tuple[str, list[Any]]:
+    """El minuto de ``at`` (truncado) de la zona y el nodo de ``scope``; repetido, no hace nada."""
+    return (
+        "INSERT INTO fleet.zone_minute (organization_id, plant_id, area_id, zone_id, node_id,"
+        " minute, row_id, received_at, catalog_version, running_ms, presence_ms,"
+        ' presence_running_ms, entries, "values", heartbeat_id)'
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10, $11, 2,"
+        " '{\"TEMP-1\": 61.5}'::jsonb, $12)"
+        " ON CONFLICT (zone_id, node_id, minute) DO NOTHING",
+        [
+            scope.organization_id,
+            scope.plant_id,
+            area_id,
+            scope.zone_id,
+            scope.node_id,
+            _minute_of(at),
+            uuid.uuid4(),
+            at,
+            running_ms,
+            presence_ms,
+            presence_running_ms,
+            uuid.uuid4(),
+        ],
+    )
+
+
+def zone_minute_signal(
+    scope: FleetScope, at: dt.datetime = BASE_TIME, *, signal_id: uuid.UUID | None = None
+) -> tuple[str, list[Any]]:
+    """Una señal del minuto de ``at``; repetida, no hace nada."""
+    return (
+        "INSERT INTO fleet.zone_minute_signal (organization_id, plant_id, area_id, zone_id,"
+        " node_id, minute, row_id, received_at, signal_id, signal_code, value_at_close,"
+        " asserted_ms, invalid_ms, changes, asserted_running_ms, deasserts_while_running)"
+        " VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, 'ENERGIA', 'asserted', 40000, 0, 2,"
+        " 30000, 1)"
+        " ON CONFLICT (zone_id, node_id, minute, signal_id) DO NOTHING",
+        [
+            scope.organization_id,
+            scope.plant_id,
+            scope.zone_id,
+            scope.node_id,
+            _minute_of(at),
+            uuid.uuid4(),
+            at,
+            signal_id or uuid.UUID(int=1),
+        ],
+    )
+
+
+def zone_minute_condition(
+    scope: FleetScope, at: dt.datetime = BASE_TIME, *, standard_id: uuid.UUID | None = None
+) -> tuple[str, list[Any]]:
+    """Una condición del minuto de ``at``; repetida, no hace nada."""
+    return (
+        "INSERT INTO fleet.zone_minute_condition (organization_id, plant_id, area_id, zone_id,"
+        " node_id, minute, row_id, received_at, standard_id, standard_version, true_ms, entries)"
+        " VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, 1, 12000, 1)"
+        " ON CONFLICT (zone_id, node_id, minute, standard_id, standard_version) DO NOTHING",
+        [
+            scope.organization_id,
+            scope.plant_id,
+            scope.zone_id,
+            scope.node_id,
+            _minute_of(at),
+            uuid.uuid4(),
+            at,
+            standard_id or uuid.UUID(int=2),
+        ],
+    )
+
+
+MINUTE_BUILDERS: dict[str, Callable[[FleetScope, dt.datetime], tuple[str, list[Any]]]] = {
+    "fleet.zone_minute": zone_minute,
+    "fleet.zone_minute_signal": zone_minute_signal,
+    "fleet.zone_minute_condition": zone_minute_condition,
+}
+"""Constructor de una fila de cada tabla archivable del minuto (``ARCHIVED_TABLES``)."""

@@ -1,4 +1,4 @@
-"""``loop.standard_treatment`` sobre PostgreSQL (TASK-619; tabla de ``laz_0048``).
+"""``loop.standard_treatment`` sobre PostgreSQL (TASK-619; tabla de ``laz_0050``).
 
 Una fila por **versión** del tratamiento de un estándar de una zona, solo anexar (``vigia_app``:
 ``SELECT`` e ``INSERT``). Toda sentencia va en una ``Transaction`` abierta con un ``ScopeContext``:
@@ -53,10 +53,16 @@ _SELECT: Final = text(
     " AND standard_id = :standard_id ORDER BY version"
 )
 _SERVER_INSTANT: Final = text(
-    "SELECT date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond'"
+    "SELECT greatest(date_trunc('milliseconds', clock_timestamp()),"
+    " coalesce((SELECT h.updated_at FROM ledger.chain_head AS h"
+    " WHERE h.organization_id = :organization_id AND h.kind = 'ledger'"
+    " AND h.plant_id = :plant_id), '-infinity'::timestamptz))"
+    " + interval '1 millisecond'"
 )
-"""El reloj de la base al ejecutar la sentencia (no el del inicio de la transacción, que es
-anterior a la espera del candado), al milisegundo, más uno (``next_effective_from``)."""
+"""La marca que tendría ahora un registro de la cadena de la planta (el reloj de la base al
+ejecutar la sentencia, no el del inicio de la transacción, y nunca antes de la cabeza de la
+cadena, como hace el disparador del expediente), al milisegundo, más uno
+(``next_effective_from``)."""
 _INSERT: Final = text(
     "INSERT INTO loop.standard_treatment (organization_id, plant_id, zone_id, standard_id,"
     " version, treatment, effective_from, set_by, reason_es, record_id)"
@@ -134,16 +140,22 @@ class PostgresStandardTreatmentRepository:
         await transaction.execute(statement, _key(transaction, zone_id, standard_id))
 
     async def next_effective_from(
-        self, transaction: Transaction, previous: datetime | None
+        self, transaction: Transaction, plant_id: uuid.UUID, previous: datetime | None
     ) -> datetime:
-        """El ``effective_from`` de una versión nueva, **con el candado exclusivo tomado**: el
-        reloj de la base (el mismo que fija ``received_at`` en el expediente) más un milisegundo,
-        y nunca antes de un milisegundo después de la versión anterior (``previous``).
+        """El ``effective_from`` de una versión nueva, **con el candado exclusivo tomado**: la
+        marca que la base daría ahora a un registro de la cadena de ``plant_id`` (el reloj de la
+        base, nunca antes de la cabeza de la cadena: la misma regla que fija ``received_at``) más
+        un milisegundo, y nunca antes de un milisegundo después de la versión anterior
+        (``previous``).
 
-        El milisegundo de más deja la versión estrictamente después de todo ``received_at`` que
-        la base ya asignó: un hallazgo recibido en el mismo milisegundo pudo proyectarse con la
-        versión anterior mientras el cambio esperaba el candado."""
-        now: datetime = (await transaction.execute(_SERVER_INSTANT, {})).scalar_one()
+        Así la versión queda estrictamente después de todo ``received_at`` que la cadena ya
+        asignó: un hallazgo recibido antes de tomar el candado pudo proyectarse con la versión
+        anterior mientras el cambio esperaba."""
+        parameters = {
+            "organization_id": transaction.context.organization_id,
+            "plant_id": plant_id,
+        }
+        now: datetime = (await transaction.execute(_SERVER_INSTANT, parameters)).scalar_one()
         if previous is not None:
             now = max(now, previous + timedelta(milliseconds=1))
         return now

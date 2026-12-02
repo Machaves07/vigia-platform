@@ -226,6 +226,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/loop/closed-findings"),
                 # TASK-589: la imagen de la foto del hallazgo (otra lectura de SUP-U05-02).
                 ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"),
+                # TASK-621: la secuencia de fotos de un registro (otra lectura de SUP-U05-02).
+                ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
                 # TASK-619: el tratamiento por estándar de la zona.
                 ("GET", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
                 ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),

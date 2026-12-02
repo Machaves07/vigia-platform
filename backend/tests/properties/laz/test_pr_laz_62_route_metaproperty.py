@@ -5,11 +5,12 @@ preferencias, ``SUP-U05-16`` lee además el análisis en curso para retomarlo (V
 ``SUP-U05-07`` lista los responsables posibles de la acción (TASK-583), ``SUP-U05-02`` lee
 también la ficha de vida del mismo hallazgo (TASK-585) y ``SUP-U05-01`` también el histórico de
 lo cerrado (TASK-586) y ``SUP-U05-02`` también la imagen de la foto del hallazgo
-(TASK-589). Por ello hay 47 rutas y 47 casos de aislamiento de las 41 operaciones; el plan de
-salida a productivo añade el tratamiento por estándar (``LAZ_PLAN_OPERATION_CASES``, TASK-619:
-GET y PUT con ``catalog.manage``), así que son 49 rutas y 49 casos. Esta metapropiedad
-mantiene ambas fronteras sincronizadas: una ruta nueva, una operación sin caso, una ruta pública
-o una clave de instalador del proveedor rompe la prueba antes de llegar a producción.
+(TASK-589) y su secuencia (TASK-621). Por ello hay 48 rutas y 48 casos de aislamiento de las
+41 operaciones; el plan de salida a productivo añade el tratamiento por estándar
+(``LAZ_PLAN_OPERATION_CASES``, TASK-619: GET y PUT con ``catalog.manage``), así que son 50
+rutas y 50 casos. Esta metapropiedad mantiene ambas fronteras sincronizadas: una ruta nueva,
+una operación sin caso, una ruta pública o una clave de instalador del proveedor rompe la
+prueba antes de llegar a producción.
 """
 
 from __future__ import annotations
@@ -117,9 +118,9 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
     # SUP-U05-35 tiene GET y PUT; SUP-U05-16, POST y la lectura del análisis en curso (VIG-363);
     # SUP-U05-07, POST y la lista de responsables posibles (TASK-583).
     # SUP-U05-02, el detalle y la ficha de vida del hallazgo (TASK-585); SUP-U05-01, la bandeja y
-    # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589).
-    # Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619).
-    assert len(case_by_key) == 49
+    # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589) y su
+    # secuencia (TASK-621). Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619).
+    assert len(case_by_key) == 50
     assert uncovered_operation_cases(routes) == []
     # La barrera CSRF por cada ruta (incluidos cuerpos y verbos) se ejecuta en PR-NUC-53:
     # tests/properties/test_csrf_barrier.py, no mediante pertenencia a una constante global.

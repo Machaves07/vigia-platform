@@ -59,6 +59,7 @@ class UnfilteredPort:
         "node_identity": text("SELECT node_id FROM identity.node_identity"),
         "zone_node_assignment": text("SELECT assignment_id FROM identity.zone_node_assignment"),
         "live_view_token_issuance": text("SELECT jti FROM identity.live_view_token_issuance"),
+        "area": text("SELECT area_id FROM identity.area"),
     }
 
     def __init__(self, database: Database) -> None:

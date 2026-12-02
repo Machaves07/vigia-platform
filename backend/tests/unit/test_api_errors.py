@@ -502,6 +502,7 @@ def test_a_failing_route_rolls_back_and_releases_its_connection(error: BaseExcep
 DESIGN_ENUMERATIONS = {
     "role",
     "scope_level",
+    "area_status",  # TASK-620: el estado del área (identity)
     "organization_kind",
     "organization_status",
     "account_status",

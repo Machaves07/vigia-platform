@@ -14,8 +14,9 @@ de la zona):
    ``loop_configuration_change_reason_required``, el mismo código de la configuración del lazo).
 2. **En una sola transacción** (``change``): el candado **exclusivo** del tratamiento
    (``PostgresStandardTreatmentRepository.lock``); la versión vigente; ``effective_from`` = el
-   reloj **de la base** **después** del candado, un milisegundo por delante y nunca antes de la
-   versión anterior (``next_effective_from``); **exactamente un** ``standard_treatment_set`` con
+   reloj **de la base** **después** del candado (nunca antes de la cabeza de la cadena de la
+   planta), un milisegundo por delante y nunca antes de la versión anterior
+   (``next_effective_from``); **exactamente un** ``standard_treatment_set`` con
    usuario, motivo, versión anterior y nueva; la fila nueva. Si algo falla, no queda ni registro ni
    fila. Cada ``PUT`` deja su registro, también si repite el tratamiento vigente (es una decisión
    auditada con su motivo).
@@ -267,7 +268,7 @@ class StandardTreatmentService:
             # El reloj de la base **después** del candado y sin retroceder (TASK-619, B5): el
             # mismo reloj que fija el ``received_at`` de los hallazgos con los que se compara.
             effective_from = await self._repository.next_effective_from(
-                transaction, None if last is None else last.current.effective_from
+                transaction, plant_id, None if last is None else last.current.effective_from
             )
             record_id = uuid7(self._clock, self._random_bytes)
             set_by = _snapshot(writer_context)

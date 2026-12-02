@@ -3,7 +3,7 @@
 ``ROW_BUILDERS`` da, por tabla, la sentencia y los parámetros de una fila nueva y válida de una
 planta (``LoopScope``): ``seed_loop`` siembra con ellos al menos una fila de cada una de las 23
 tablas (las 19 de ``laz_0029``, TASK-301, las 3 de ``laz_0037``, TASK-306, y
-``standard_treatment`` de ``laz_0048``, TASK-619) en cada planta de
+``standard_treatment`` de ``laz_0050``, TASK-619) en cada planta de
 los dos clientes de ``tests/identity_db.py`` (el par de organizaciones de U-02), y las pruebas de
 aislamiento los reutilizan para intentar escribir desde un contexto de
 proveedor. Las filas que dependen de otra (evidencia y cierre → acción; revisión → declaración;
@@ -55,7 +55,7 @@ LOOP_TABLES: Final = (
 )
 """Las 19 tablas de ``loop`` de ``laz_0029`` (TASK-301) más las tres de ``laz_0037`` (TASK-306):
 la sombra de la reconstrucción y la semilla de la muestra diaria; y el tratamiento por estándar
-de ``laz_0048`` (TASK-619). ``tests/integration/test_laz_loop_schema.py`` sigue comprobando solo
+de ``laz_0050`` (TASK-619). ``tests/integration/test_laz_loop_schema.py`` sigue comprobando solo
 las 19 originales contra ``MIGRATION.TABLES``."""
 
 ORGANIZATION_ONLY_TABLES: Final = (
@@ -661,7 +661,7 @@ def loop_projection_sample_run(scope: LoopScope, at: dt.datetime = BASE_TIME) ->
 
 
 def standard_treatment(scope: LoopScope, at: dt.datetime = BASE_TIME) -> Statement:
-    """Una versión del tratamiento de un estándar sintético de la zona (TASK-619, ``laz_0048``):
+    """Una versión del tratamiento de un estándar sintético de la zona (TASK-619, ``laz_0050``):
     cada fila nueva es de otro estándar, así que nunca choca por clave."""
     return insert(
         "standard_treatment",

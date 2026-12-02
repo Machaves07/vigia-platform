@@ -32,6 +32,7 @@ export function plant(zones: Zone[] = [zone()]): Plant {
     country: 'CO',
     status: 'active',
     data_region: 'co',
+    areas: [],
     zones,
   };
 }

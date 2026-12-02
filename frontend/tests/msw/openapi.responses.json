@@ -432,6 +432,91 @@
       }
     },
     {
+      "operationId": "create_area_plants__plant_id__areas_post",
+      "method": "post",
+      "path": "/plants/{plant_id}/areas",
+      "responses": {
+        "201": {
+          "application/json": {
+            "$ref": "#/components/schemas/AreaView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "update_area_areas__area_id__patch",
+      "method": "patch",
+      "path": "/areas/{area_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/AreaView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "assign_zone_area_zones__zone_id__area_put",
+      "method": "put",
+      "path": "/zones/{zone_id}/area",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZoneView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "rename_plant_plants__plant_id__patch",
+      "method": "patch",
+      "path": "/plants/{plant_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/PlantSummaryView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "rename_zone_zones__zone_id__patch",
+      "method": "patch",
+      "path": "/zones/{zone_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZoneView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "read_settings_organization_settings_get",
       "method": "get",
       "path": "/organization/settings",
@@ -2780,6 +2865,23 @@
       }
     },
     {
+      "operationId": "finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get",
+      "method": "get",
+      "path": "/loop/findings/{finding_state_id}/photos/sequence",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/FindingPhotoSequenceOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get",
       "method": "get",
       "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
@@ -4002,6 +4104,91 @@
       "required": [
         "agreement",
         "gates"
+      ]
+    },
+    "AreaBody": {
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 32,
+          "minLength": 2
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "name"
+      ]
+    },
+    "AreaPatch": {
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AreaStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AreaStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "retired"
+      ]
+    },
+    "AreaView": {
+      "properties": {
+        "area_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/components/schemas/AreaStatus"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "area_id",
+        "plant_id",
+        "code",
+        "name",
+        "status"
       ]
     },
     "AssignedView": {
@@ -9621,6 +9808,30 @@
         "height"
       ]
     },
+    "FindingPhotoSequenceOut": {
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "time_aggregated": {
+          "type": "boolean"
+        },
+        "photos": {
+          "items": {
+            "$ref": "#/components/schemas/SequencePhotoOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "time_aggregated",
+        "photos"
+      ]
+    },
     "FindingPhotoStandardOut": {
       "properties": {
         "standard_id": {
@@ -11919,6 +12130,20 @@
         "decided_by"
       ]
     },
+    "NameBody": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
     "NodeAssignmentView": {
       "properties": {
         "assignment_id": {
@@ -13576,6 +13801,43 @@
         "loaded"
       ]
     },
+    "PlantSummaryView": {
+      "properties": {
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        },
+        "data_region": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "plant_id",
+        "code",
+        "name",
+        "country",
+        "data_region",
+        "timezone",
+        "status"
+      ]
+    },
     "PlantView": {
       "properties": {
         "plant_id": {
@@ -13605,6 +13867,13 @@
             "$ref": "#/components/schemas/ZoneView"
           },
           "type": "array"
+        },
+        "areas": {
+          "items": {
+            "$ref": "#/components/schemas/AreaView"
+          },
+          "type": "array",
+          "default": []
         }
       },
       "additionalProperties": false,
@@ -15875,6 +16144,109 @@
       "maxLength": 64,
       "minLength": 5,
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "SequencePhotoOut": {
+      "properties": {
+        "photo_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "photo_index": {
+          "type": "integer"
+        },
+        "photo_role": {
+          "type": "string"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_base64": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_absent_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "integrity_failed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "photo_id",
+        "photo_index",
+        "photo_role",
+        "camera_id",
+        "frame_at",
+        "width",
+        "height",
+        "sha256",
+        "image_base64",
+        "image_absent_reason",
+        "integrity_failed"
+      ]
     },
     "SessionView": {
       "properties": {
@@ -18813,6 +19185,19 @@
         "reason_es"
       ]
     },
+    "ZoneAreaBody": {
+      "properties": {
+        "area_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "area_id"
+      ]
+    },
     "ZoneBody": {
       "properties": {
         "code": {
@@ -18824,6 +19209,17 @@
           "type": "string",
           "maxLength": 120,
           "minLength": 1
+        },
+        "area_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -19108,6 +19504,17 @@
           "type": "string"
         },
         "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "area_id": {
           "anyOf": [
             {
               "type": "string",

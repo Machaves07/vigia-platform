@@ -38,6 +38,7 @@ function plant(timeZone: string, zones: readonly string[], code = 'P-SINT'): Pla
     data_region: 'co',
     timezone: timeZone,
     status: 'active',
+    areas: [],
     zones: zones.map((zone, index) => ({
       zone_id: zone,
       plant_id: `plant-${code}`,
