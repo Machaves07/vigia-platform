@@ -470,6 +470,31 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/loop/findings/{finding_state_id}/photos/sequence"): (
+        "SUP-U05-02",
+        Difference(
+            design="SUP-U05-02 solo con GET /loop/findings/{finding_state_id}",
+            code=(
+                "GET …/photos/sequence?record_id=…, las fotos de un registro con su imagen en "
+                "base64 en una petición, misma clave y alcance (zona del hallazgo) y además "
+                "evidence.read en esa zona"
+            ),
+            reason=(
+                "TASK-621 (A-128 §5 y §6): el reproductor de TASK-624 necesita la secuencia entera "
+                "(hasta 21 fotos por registro); 21 lecturas sueltas dejarían 21 entradas por "
+                "apertura. PR-LAZ-62 la cuenta como otra lectura de SUP-U05-02 (41 operaciones, 48 "
+                "rutas)"
+            ),
+            note=(
+                "**Secuencia de fotos del hallazgo** (SCR-08 y SCR-09): U-04 sirve además "
+                "`GET /loop/findings/{finding_state_id}/photos/sequence?record_id=…` "
+                "(`findings.read` y `evidence.read` en la zona del hallazgo): las fotos del "
+                "registro por `photo_index` con la imagen en base64 y la `sha256` recalculada, "
+                "`frame_at` agregada en zona unipersonal, `Cache-Control: private, no-store` y una "
+                "sola entrada `finding_photo_read` con los `photo_id` servidos."
+            ),
+        ),
+    ),
 }
 
 SCOPES: Final = frozenset({"zona", "planta", "organización", "propias", "zona o planta"})

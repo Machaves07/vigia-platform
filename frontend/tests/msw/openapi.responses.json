@@ -2899,6 +2899,23 @@
       }
     },
     {
+      "operationId": "finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get",
+      "method": "get",
+      "path": "/loop/findings/{finding_state_id}/photos/sequence",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/FindingPhotoSequenceOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "request_export_accreditation_exports_post",
       "method": "post",
       "path": "/accreditation/exports",
@@ -9755,6 +9772,30 @@
         "height"
       ]
     },
+    "FindingPhotoSequenceOut": {
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "time_aggregated": {
+          "type": "boolean"
+        },
+        "photos": {
+          "items": {
+            "$ref": "#/components/schemas/SequencePhotoOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "time_aggregated",
+        "photos"
+      ]
+    },
     "FindingPhotoStandardOut": {
       "properties": {
         "standard_id": {
@@ -16110,6 +16151,109 @@
       "maxLength": 64,
       "minLength": 5,
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "SequencePhotoOut": {
+      "properties": {
+        "photo_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "photo_index": {
+          "type": "integer"
+        },
+        "photo_role": {
+          "type": "string"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_base64": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_absent_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "integrity_failed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "photo_id",
+        "photo_index",
+        "photo_role",
+        "camera_id",
+        "frame_at",
+        "width",
+        "height",
+        "sha256",
+        "image_base64",
+        "image_absent_reason",
+        "integrity_failed"
+      ]
     },
     "SessionView": {
       "properties": {
