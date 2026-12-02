@@ -317,6 +317,7 @@
     "fleet_version_outside_contract_window": "La versión no está en la ventana de compatibilidad.",
     "fleet_free_text_rejected": "El texto no cumple la política de texto libre: revísalo e inténtalo de nuevo.",
     "fleet_threshold_invalid": "Cada umbral del panel es un número entero mayor o igual que 1.",
+    "fleet_shift_schedule_boundary": "El horario nuevo debe empezar al terminar un turno del horario vigente.",
     "fleet_assignment_range_too_long": "El periodo pedido supera los 366 días: pídalo por tramos."
   },
   "heartbeat_notice": {

@@ -60,6 +60,8 @@ const POLICY_KINDS = {
   'GET /plants/{plant_id}/policy': 'reference',
   'GET /plants/{plant_id}/signatory-policy': 'reference',
   'GET /loop/plants/{plant_id}/configuration': 'reference',
+  // El horario de turnos de la planta (TASK-618): configuración que cambia rara vez.
+  'GET /plants/{plant_id}/shift-schedule': 'reference',
   // El tratamiento por estándar (TASK-619): un parámetro de la zona, como el catálogo.
   'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment': 'reference',
   'GET /loop/findings/{finding_state_id}/assignees': 'reference',

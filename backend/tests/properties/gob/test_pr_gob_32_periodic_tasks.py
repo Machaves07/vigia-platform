@@ -427,6 +427,36 @@ def _seed(stack: FleetStack, now: datetime) -> Organization:
         hashlib.sha256(photo_id.bytes).hexdigest(),
         uuid.uuid4(),
     )
+    # TASK-618: un horario de turnos vigente desde ayer y un minuto de hace 5 min sin resumir.
+    stack.execute(
+        "INSERT INTO fleet.plant_shift_schedule (organization_id, plant_id, version, shifts,"
+        " effective_from, set_by, reason_es, created_at)"
+        " VALUES ($1, $2, 1, $3::jsonb, $4, $5, 'Horario sintético de la planta', $4)",
+        organization,
+        plant,
+        json.dumps(
+            [
+                {"code": "T1", "start_local": "06:00", "end_local": "18:00"},
+                {"code": "T2", "start_local": "18:00", "end_local": "06:00"},
+            ]
+        ),
+        now - timedelta(days=1),
+        operator,
+    )
+    minute = (now - timedelta(minutes=5)).replace(second=0, microsecond=0)
+    stack.execute(
+        "INSERT INTO fleet.zone_minute (organization_id, plant_id, area_id, zone_id, node_id,"
+        " minute, row_id, received_at, catalog_version, running_ms, presence_ms,"
+        ' presence_running_ms, entries, "values", heartbeat_id)'
+        " VALUES ($1, $2, NULL, $3, $4, $5, $6, $5, 1, 60000, 1000, 1000, 1, '{}'::jsonb, $7)",
+        organization,
+        plant,
+        zones[0],
+        node,
+        minute,
+        uuid.uuid4(),
+        uuid.uuid4(),
+    )
     return Organization(organization, node, code_id, clip_id, session_id, photo_id)
 
 

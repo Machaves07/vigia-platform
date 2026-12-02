@@ -133,6 +133,8 @@ PERIODIC_TASK_MAX_AGE_SECONDS: Final = {
     "alert_expiring_certificates": 259_200,
     # TASK-573 (A-112): la purga diaria de la foto del episodio de la sombra.
     "purge_episode_photos": 259_200,
+    # TASK-618 (M14): el resumen por zona y turno, cada 15 min (tres cadencias).
+    "summarize_zone_shifts": 2_700,  # 45 min
 }
 """``periodic_task_last_success_age_seconds`` por tarea: una alarma ``periodic-task-stale-*``."""
 
@@ -211,9 +213,10 @@ FLEET_PERIODIC_TASKS: Final = (
     "expire_walk_test_sessions",
     "alert_expiring_certificates",
     "purge_episode_photos",
+    "summarize_zone_shifts",
 )
-"""Las ocho tareas de U-03 (LC-GOB-18 y TASK-573, ``U03_TASKS`` del worker), estén o no
-pendientes: el panel de duración, resultado y edad del último éxito las recorre todas (nota de
+"""Las nueve tareas de U-03 (LC-GOB-18, TASK-573 y TASK-618, ``U03_TASKS`` del worker), estén o
+no pendientes: el panel de duración, resultado y edad del último éxito las recorre todas (nota de
 VIG-155)."""
 
 FLEET_PER_NODE_METRICS: Final = (
@@ -396,6 +399,9 @@ APPLICATION_ALARM_METRICS: Final = {
         ("periodic_task_last_success_age_seconds", ("task",)),
     ),
     "periodic-task-stale-purge-episode-photos": (
+        ("periodic_task_last_success_age_seconds", ("task",)),
+    ),
+    "periodic-task-stale-summarize-zone-shifts": (
         ("periodic_task_last_success_age_seconds", ("task",)),
     ),
     "latency-node-findings": (("http_server_duration_ms", ("route",)),),

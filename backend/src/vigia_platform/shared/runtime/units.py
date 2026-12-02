@@ -116,6 +116,7 @@ from vigia_platform.catalog.events import register_catalog_event_types
 from vigia_platform.catalog.record_types import register_catalog_record_types
 from vigia_platform.fleet.adapters.ca.certificate_profiles import NodeCaIssuer
 from vigia_platform.fleet.adapters.http import FLEET_STATE_KEY, FleetHttp, fleet_routers
+from vigia_platform.fleet.adapters.http.shift_schedule import SHIFT_SCHEDULE_STATE_KEY
 from vigia_platform.fleet.adapters.postgres.commissioning_queries import (
     PostgresCommissioningQueries,
 )
@@ -149,6 +150,7 @@ from vigia_platform.fleet.application.ingest import IngestDependencies, IngestSe
 from vigia_platform.fleet.application.inventory_read import FleetInventory
 from vigia_platform.fleet.application.node_declaration import NodeDeclarationService
 from vigia_platform.fleet.application.node_revocation import NodeRevocationService
+from vigia_platform.fleet.application.shift_summary import ShiftScheduleService
 from vigia_platform.fleet.application.target_versions import TargetVersionService
 from vigia_platform.fleet.application.update_results import UpdateResultService
 from vigia_platform.fleet.application.zone_catalog_for_node import ZoneCatalogForNode
@@ -889,7 +891,15 @@ def _fleet_state(services: UnitServices) -> Mapping[str, object]:
                 audit=services.audit,
                 clock=services.clock,
             ),
-        )
+        ),
+        # TASK-618: el horario de turnos de la planta, con su propia clave.
+        SHIFT_SCHEDULE_STATE_KEY: ShiftScheduleService(
+            database=services.database,
+            writer=services.writer,
+            authorizer=services.authorizer,
+            free_text=services.free_text,
+            clock=services.clock,
+        ),
     }
 
 

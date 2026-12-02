@@ -48,6 +48,7 @@ __all__ = [
     "OBSERVABILITY_ORPHAN_CLOSE",
     "OPEN_FLEET_ALARM",
     "PLANT_FLEET_THRESHOLDS",
+    "PLANT_SHIFT_SCHEDULE",
     "REVOCATION_LIST_DIRTY",
     "REVOCATION_LIST_PUBLICATION",
     "REVOCATION_LIST_STATE",
@@ -570,3 +571,20 @@ ZONE_SHIFT_CONDITION: Final = Table(
     _instant("computed_at"),
 )
 """Totales de una condición en el turno."""
+
+
+PLANT_SHIFT_SCHEDULE: Final = Table(
+    "plant_shift_schedule",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("plant_id", primary_key=True),
+    Column("version", Integer, primary_key=True, nullable=False),
+    _jsonb("shifts"),
+    _integer("signal_stuck_hours"),
+    _integer("signal_invalid_percent"),
+    _instant("effective_from"),
+    _uuid("set_by"),
+    _text("reason_es"),
+    _instant("created_at"),
+)
+"""Versiones del horario de turnos de la planta ⛓ (``gob_0051``, TASK-618)."""
