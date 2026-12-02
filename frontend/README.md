@@ -93,7 +93,7 @@ la construcción estática actualizada al cambiar el contrato. Las dependencias 
 | `npm run size`           | Presupuesto de tamaño de `dist/` por porción (NFR-APP-01), tras `npm run build`       |
 | `npm run audit:check`    | `npm audit`: alta o crítica bloquea, salvo la excepción de `@lhci/cli` (A-71)         |
 | `npm run lighthouse`     | Lighthouse CI sobre la construcción servida por el mundo (`lighthouserc.json`)        |
-| `npm run sbom`           | Inventario CycloneDX 1.6 de npm sin desarrollo, por la salida estándar (release)      |
+| `npm run sbom`           | Inventario CycloneDX 1.7 de npm sin desarrollo, por la salida estándar (release)      |
 
 `npm test -- <ruta>` limita vitest a unos archivos o carpetas, por ejemplo
 `npm test -- tests/unit/docs`. Desde la raíz, `make frontend-test`, `make frontend-check` y
