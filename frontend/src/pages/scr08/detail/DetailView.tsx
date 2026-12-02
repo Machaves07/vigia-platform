@@ -623,6 +623,7 @@ function Records({
               {clock !== null && (
                 <FindingPhoto
                   findingStateId={detail.finding_state_id}
+                  recordId={record.record_id}
                   photos={record.photos}
                   segment={record.segment_index === null ? null : record.segment_index + 1}
                   canView={canViewClips}

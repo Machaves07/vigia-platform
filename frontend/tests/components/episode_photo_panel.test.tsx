@@ -9,8 +9,13 @@
  * montaje de `StrictMode` no repite ninguna. Las aserciones van por `data-part`, `data-text-key` y
  * textos exactos del catálogo; nunca por subcadena.
  *
+ * Con más de una foto, el reproductor de TASK-624 pide la secuencia del tramo en **una** lectura
+ * (`photo_sequence_player.test.tsx` prueba sus controles); aquí se comprueba que ninguna imagen se
+ * pide aparte. Las pruebas que navegan empiezan en pausa (`prefers-reduced-motion`): la
+ * clasificación usa el reloj del sistema y la reproducción no debe correr durante la prueba.
+ *
  * Mutaciones con nombre que estas pruebas detectan (ver el PR): `m_aviso_de_puesta_en_marcha_en_hallazgo`,
- * `m_pide_al_montar_en_la_ficha`, `m_pide_toda_la_rafaga`, `m_img_src`, `m_sin_permiso_pide`,
+ * `m_pide_al_montar_en_la_ficha`, `m_una_peticion_por_foto`, `m_img_src`, `m_sin_permiso_pide`,
  * `m_not_found_saca_de_la_pantalla`.
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -49,6 +54,9 @@ const CAMERA = '0190a1b2-0000-7000-8000-000000000590';
 const NOW = Date.parse('2026-11-23T15:00:00.000Z');
 const START = Date.parse('2026-11-23T13:40:00.000Z');
 const IMAGE_PATH = '/loop/findings/{finding_state_id}/photos/{photo_id}/image';
+const SEQUENCE_PATH = '/loop/findings/{finding_state_id}/photos/sequence';
+/** JPEG sintético mínimo (SOI + EOI) en base64: nunca una foto real (P3). */
+const JPEG_BASE64 = '/9j/2Q==';
 
 function photoId(index: number): string {
   return `0190a1b2-5900-7000-8000-${String(index).padStart(12, '0')}`;
@@ -179,11 +187,48 @@ function syntheticJpeg(): Uint8Array<ArrayBuffer> {
 
 interface Traffic {
   readonly image: { finding: string; photo: string }[];
+  readonly sequence: { finding: string; record: string }[];
 }
 
-function serve(image?: () => Response): Traffic {
-  const traffic: Traffic = { image: [] };
+/** El registro sintético del tramo `segment` (0, 1…) de `findingDetail`. */
+function recordOf(segment: number): string {
+  return `0190a1b2-4444-7000-8000-${String(segment + 1).padStart(12, '0')}`;
+}
+
+/**
+ * La plataforma simulada: la imagen de cada foto y, con `sequences`, la secuencia de cada registro
+ * (TASK-621), con las horas agregadas si `aggregated`.
+ */
+function serve(
+  image?: () => Response,
+  sequences: Readonly<Record<string, readonly FindingPhoto[]>> = {},
+  aggregated = false,
+): Traffic {
+  const traffic: Traffic = { image: [], sequence: [] };
   server.use(
+    http.get(mswPath(SEQUENCE_PATH), ({ params, request }) => {
+      const record = new URL(request.url).searchParams.get('record_id') ?? '';
+      traffic.sequence.push({ finding: String(params.finding_state_id), record });
+      const photos = sequences[record];
+      if (photos === undefined) return apiError('not_found', 404);
+      return HttpResponse.json({
+        record_id: record,
+        time_aggregated: aggregated,
+        photos: photos.map((item) => ({
+          photo_id: item.photo_id,
+          photo_index: item.photo_index,
+          photo_role: item.photo_role,
+          camera_id: item.camera_id,
+          frame_at: item.frame_at,
+          width: item.width,
+          height: item.height,
+          sha256: null,
+          image_base64: item.has_image ? JPEG_BASE64 : null,
+          image_absent_reason: item.image_absent_reason,
+          integrity_failed: false,
+        })),
+      });
+    }),
     http.get(mswPath(IMAGE_PATH), ({ params }) => {
       traffic.image.push({
         finding: String(params.finding_state_id),
@@ -226,6 +271,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** `prefers-reduced-motion`: el reproductor empieza en pausa (la prueba navega a mano). */
+function reducedMotion(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' })),
+  );
+}
 
 function mount(element: ReactElement) {
   return render(
@@ -434,7 +487,8 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
 describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
   it('el panel arriba con la foto 0 del ancla: una petición al montar y ninguna más', async () => {
     const traffic = serve();
-    const view = classify(findingDetail([[photo(0)], [photo(7)]]));
+    // Un solo tramo con una sola foto: la imagen sola, como en TASK-590 (más fotos: el reproductor).
+    const view = classify(findingDetail([[photo(0)]]));
     const canvas = await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     expect(canvas.tagName).toBe('CANVAS');
     await settle();
@@ -459,14 +513,15 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     expect(traffic.image).toHaveLength(1);
   });
 
-  it('con ráfaga, solo la foto 0 al montar; las demás con el gesto (m_pide_toda_la_rafaga)', async () => {
-    const traffic = serve();
+  it('con ráfaga, una lectura de la secuencia al montar y ninguna imagen aparte (m_una_peticion_por_foto)', async () => {
+    reducedMotion();
+    const traffic = serve(undefined, { [recordOf(0)]: burst(3) });
     const view = classify(findingDetail([burst(3)]));
     await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     await settle();
-    expect(traffic.image.map((entry) => entry.photo)).toEqual([photoId(0)]);
+    expect(traffic.sequence).toEqual([{ finding: FINDING, record: recordOf(0) }]);
     const block = first(view.container);
-    const navigation = within(block).getByRole('group', {
+    const navigation = within(block).getByRole('toolbar', {
       name: text('episode_photo_panel.finding.navigation'),
     });
     expect(navigation.querySelector('[data-part="photo_count"]')?.textContent).toBe(
@@ -477,7 +532,8 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     );
     await screen.findByRole('img', { name: text('episode_photo_panel.finding.alt_burst') }, WAIT);
     await settle();
-    expect(traffic.image.map((entry) => entry.photo)).toEqual([photoId(0), photoId(1)]);
+    expect(traffic.image).toEqual([]);
+    expect(traffic.sequence).toHaveLength(1);
   });
 
   it('sin evidence.read: el aviso del rol y ninguna petición (m_sin_permiso_pide)', async () => {
@@ -578,12 +634,13 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     expect(traffic.image).toHaveLength(2);
   });
 
-  it('fase 2: 21 fotos (0 peak y 20 burst cada 3 s), una petición por foto vista', async () => {
-    const traffic = serve();
+  it('fase 2: 21 fotos (0 peak y 20 burst cada 3 s) en una sola lectura de la secuencia', async () => {
+    reducedMotion();
+    const traffic = serve(undefined, { [recordOf(0)]: burst(21) });
     const view = classify(findingDetail([burst(21)]));
     await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     const block = first(view.container);
-    const navigation = within(block).getByRole('group', {
+    const navigation = within(block).getByRole('toolbar', {
       name: text('episode_photo_panel.finding.navigation'),
     });
     const count = () => navigation.querySelector('[data-part="photo_count"]')?.textContent;
@@ -607,7 +664,8 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     expect(time()).toBe('08:40:05');
     expect(role()).toBe('episode_photo_panel.finding.role_burst');
     await settle();
-    expect(traffic.image.map((entry) => entry.photo)).toEqual([photoId(0), photoId(1)]);
+    expect(traffic.image).toEqual([]);
+    expect(traffic.sequence).toHaveLength(1);
   });
 
   it('con una sola foto no hay navegación', async () => {
@@ -617,12 +675,17 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     expect(view.container.querySelector('[data-part="photo_navigation"]')).toBeNull();
   });
 
-  it('zona unipersonal: las horas con la marca de agregada y la navegación sin hora', async () => {
-    serve();
+  it('zona unipersonal: las horas con la marca de agregada, también la de cada foto', async () => {
+    reducedMotion();
+    serve(undefined, { [recordOf(0)]: burst(2) }, true);
     const view = classify(findingDetail([burst(2)], { time_aggregated: true }));
     await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     const block = first(view.container);
-    expect(block.querySelector('[data-part="photo_time"]')).toBeNull();
+    // La hora de la foto se muestra como la entrega el servidor, marcada como agregada (BR-LAZ-06).
+    expect(block.querySelector('[data-part="photo_time"]')?.textContent).toBe('08:40:02');
+    expect(
+      block.querySelector('[data-part="photo_time_aggregated"]')?.getAttribute('data-text-key'),
+    ).toBe('episode_photo_panel.aggregated');
     const marked = block.querySelectorAll(
       '[data-part="fact_received_at"] [data-text-key="episode_photo_panel.aggregated"]',
     );
@@ -630,7 +693,8 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
   });
 
   it('axe sin violaciones', async () => {
-    serve();
+    reducedMotion();
+    serve(undefined, { [recordOf(0)]: burst(2) });
     const view = classify(findingDetail([burst(2)]));
     await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     expect(await axe(view.container)).toHaveNoViolations();
