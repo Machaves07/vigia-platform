@@ -42,7 +42,6 @@ ventana sale de la plataforma.
 
 from __future__ import annotations
 
-import enum
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
@@ -51,6 +50,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
+from vigia_platform.fleet.domain.enums import GroupBy, IndicatorLevel
 from vigia_platform.loop.domain.time_aggregation import bucket_start
 
 __all__ = [
@@ -85,23 +85,6 @@ __all__ = [
 MINUTE: Final = timedelta(minutes=1)
 _TICK: Final = timedelta(microseconds=1)
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
-
-
-class IndicatorLevel(enum.StrEnum):
-    """Nivel de la agregación (V3.10)."""
-
-    ORGANIZATION = "organization"
-    PLANT = "plant"
-    AREA = "area"
-    ZONE = "zone"
-
-
-class GroupBy(enum.StrEnum):
-    """Agrupación en el tiempo: turno (franja horaria), día (``shift_date``) o mes."""
-
-    SHIFT = "shift"
-    DAY = "day"
-    MONTH = "month"
 
 
 # --- Indicadores por periodo -------------------------------------------------------------------

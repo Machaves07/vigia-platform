@@ -1,10 +1,10 @@
-"""Los 26 tipos de U-03 contra ``ledger.record_type`` en PostgreSQL 16 (BR-NUC-44, 52; LC-NUC-08).
+"""Los 27 tipos de U-03 contra ``ledger.record_type`` en PostgreSQL 16 (BR-NUC-44, 52; LC-NUC-08).
 
 ``RecordTypeRegistry.synchronize`` contrasta lo registrado con la tabla global y guarda lo nuevo.
 Aquí corre sobre una base migrada con ``alembic upgrade head`` y como **``vigia_app``** (el rol de
 la aplicación, sin superusuario):
 
-- registrar los 26 tipos de U-03 y sincronizar deja exactamente esos 26 nombres con
+- registrar los 27 tipos de U-03 y sincronizar deja exactamente esos 27 nombres con
   ``writer_unit = U-03``, cadena de planta y versión 1, con su esquema y sus rutas; junto a los de
   U-02, cada unidad conserva los suyos;
 - volver a sincronizar desde otro proceso es idempotente: ninguna fila cambia (ni su ``xmin``);
@@ -162,7 +162,7 @@ def test_synchronizing_the_26_types_persists_exactly_them(empty: MigratedDatabas
     assert registry.sealed
     persisted = _as_app(empty, lambda c: PostgresRecordTypeStore(c).load())
     assert set(persisted) == set(registry.record_types())
-    assert len(persisted) == 26
+    assert len(persisted) == 27  # TASK-618: plant_shift_schedule_set
     for compiled in registry.latest():
         row = persisted[compiled.record_type]
         assert row.writer_unit == "U-03"

@@ -3503,6 +3503,65 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/plants/{plant_id}/shift-schedule":
+    "get":
+      "tags":
+        - "flota"
+      "summary": "Horario de turnos de la planta (franjas horarias)"
+      "operationId": "shift_schedule_plants__plant_id__shift_schedule_get"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ShiftScheduleView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+    "put":
+      "tags":
+        - "flota"
+      "summary": "Fija una versión nueva del horario de turnos de la planta, con motivo"
+      "operationId": "set_shift_schedule_plants__plant_id__shift_schedule_put"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ShiftScheduleBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ShiftScheduleView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/zones/{zone_id}/minutes":
     "get":
       "tags":
@@ -11989,7 +12048,7 @@
         - "day"
         - "month"
       "title": "GroupBy"
-      "description": "Agrupación en el tiempo: turno (franja horaria), día (``shift_date``) o mes."
+      "description": "Agrupación de los indicadores en el tiempo (TASK-630): turno (como franja horaria,\nnunca como grupo, BR-LAZ-122), día (``shift_date``) o mes."
     "GuardAsserted":
       "properties":
         "signal_role":
@@ -12393,7 +12452,7 @@
         - "area"
         - "zone"
       "title": "IndicatorLevel"
-      "description": "Nivel de la agregación (V3.10)."
+      "description": "Nivel de la agregación de los indicadores (TASK-630, V3.10)."
     "IndicatorsOut":
       "properties":
         "level":
@@ -16687,6 +16746,47 @@
         - "reviewed_at"
         - "review_completed"
       "title": "SampleResultOut"
+    "ScheduleVersionOut":
+      "properties":
+        "version":
+          "type": "integer"
+          "title": "Version"
+        "shifts":
+          "items":
+            "$ref": "#/components/schemas/ShiftOut"
+          "type": "array"
+          "title": "Shifts"
+        "signal_stuck_hours":
+          "type": "integer"
+          "title": "Signal Stuck Hours"
+        "signal_invalid_percent":
+          "type": "integer"
+          "title": "Signal Invalid Percent"
+        "effective_from":
+          "type": "string"
+          "title": "Effective From"
+        "set_by":
+          "type": "string"
+          "format": "uuid"
+          "title": "Set By"
+        "reason_es":
+          "type": "string"
+          "title": "Reason Es"
+        "created_at":
+          "type": "string"
+          "title": "Created At"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "version"
+        - "shifts"
+        - "signal_stuck_hours"
+        - "signal_invalid_percent"
+        - "effective_from"
+        - "set_by"
+        - "reason_es"
+        - "created_at"
+      "title": "ScheduleVersionOut"
     "ScopeLevel":
       "type": "string"
       "enum":
@@ -17002,6 +17102,119 @@
       "minLength": 64
       "pattern": "^[0-9a-f]{64}$"
       "title": "Sha256Hex"
+    "ShiftBody":
+      "properties":
+        "code":
+          "type": "string"
+          "maxLength": 16
+          "minLength": 1
+          "title": "Code"
+        "start_local":
+          "type": "string"
+          "maxLength": 5
+          "minLength": 5
+          "title": "Start Local"
+        "end_local":
+          "type": "string"
+          "maxLength": 5
+          "minLength": 5
+          "title": "End Local"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "code"
+        - "start_local"
+        - "end_local"
+      "title": "ShiftBody"
+    "ShiftOut":
+      "properties":
+        "code":
+          "type": "string"
+          "title": "Code"
+        "start_local":
+          "type": "string"
+          "title": "Start Local"
+        "end_local":
+          "type": "string"
+          "title": "End Local"
+        "label":
+          "type": "string"
+          "title": "Label"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "code"
+        - "start_local"
+        - "end_local"
+        - "label"
+      "title": "ShiftOut"
+    "ShiftScheduleBody":
+      "properties":
+        "shifts":
+          "items":
+            "$ref": "#/components/schemas/ShiftBody"
+          "type": "array"
+          "maxItems": 6
+          "minItems": 1
+          "title": "Shifts"
+        "signal_stuck_hours":
+          "type": "integer"
+          "maximum": 168.0
+          "minimum": 1.0
+          "title": "Signal Stuck Hours"
+          "default": 24
+        "signal_invalid_percent":
+          "type": "integer"
+          "maximum": 100.0
+          "minimum": 1.0
+          "title": "Signal Invalid Percent"
+          "default": 5
+        "effective_from":
+          "anyOf":
+            - "type": "string"
+              "format": "date-time"
+            - "type": "null"
+          "title": "Effective From"
+        "reason_es":
+          "type": "string"
+          "maxLength": 500
+          "minLength": 10
+          "title": "Reason Es"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "shifts"
+        - "reason_es"
+      "title": "ShiftScheduleBody"
+    "ShiftScheduleView":
+      "properties":
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "timezone":
+          "type": "string"
+          "title": "Timezone"
+        "configured":
+          "type": "boolean"
+          "title": "Configured"
+        "current":
+          "anyOf":
+            - "$ref": "#/components/schemas/ScheduleVersionOut"
+            - "type": "null"
+        "pending":
+          "anyOf":
+            - "$ref": "#/components/schemas/ScheduleVersionOut"
+            - "type": "null"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "plant_id"
+        - "timezone"
+        - "configured"
+        - "current"
+        - "pending"
+      "title": "ShiftScheduleView"
     "SignalDeclaration":
       "properties":
         "signal_id":

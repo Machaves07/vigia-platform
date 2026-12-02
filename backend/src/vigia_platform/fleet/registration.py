@@ -2,11 +2,11 @@
 
 ``shared.runtime.units`` declara las unidades ``catalog`` y ``fleet`` con lo que aquí se compone:
 
-- **tipos y eventos**: los 26 tipos de registro (``register_catalog_record_types`` y
+- **tipos y eventos**: los 27 tipos de registro (``register_catalog_record_types`` y
   ``register_fleet_record_types``, trece y trece) y los 15 eventos (``register_catalog_event_types``
   y ``register_fleet_event_types``, cinco y diez) de VIG-139, todos, también los que todavía no
   escribe ninguna ruta;
-- **las ocho tareas periódicas** de U-03 con sus nombres y cadencias definitivos (nota de
+- **las nueve tareas periódicas** de U-03 con sus nombres y cadencias definitivos (nota de
   cadencias de BL §2.6, NFR-GOB-12 y la nota de U-03 en ``domain-entities.md`` §4.3 de U-02; desde
   TASK-573, ``purge_episode_photos``, diaria, A-112), con las funciones ``register_*`` de cada
   módulo: ``catalog_tasks`` (``expire_walk_test_sessions``) y ``fleet_tasks`` (las otras siete).
@@ -19,7 +19,7 @@
   tarea cambió de cadencia, unidad o iteración, ``vigia-api``, ``vigia-worker`` y ``vigia-admin``
   no arrancan y la salida nombra lo que falta (``RegistrationIncomplete``).
 
-Los tres procesos registran las ocho tareas (``OutboxCatalog.synchronize`` no arranca si la base
+Los tres procesos registran las nueve tareas (``OutboxCatalog.synchronize`` no arranca si la base
 tiene una tarea que el proceso no registra), pero solo el worker las ejecuta: lo que necesita un
 depósito o una variable que el proceso no tiene (``vigia-evidence`` para ``mark_orphan_clips``;
 ``VIGIA_NODE_CA_KEY_ARN``, ``VIGIA_EDGE_BUCKET`` y ``VIGIA_NODE_TRUST_STORE_ARN`` para la lista de
@@ -73,6 +73,10 @@ from vigia_platform.fleet.application.orphan_clips import (
 from vigia_platform.fleet.application.revocation_list_task import (
     RevocationListService,
     register_regenerate_revocation_list,
+)
+from vigia_platform.fleet.application.shift_summary import (
+    ShiftSummarizer,
+    register_summarize_zone_shifts,
 )
 from vigia_platform.fleet.domain.revocation_list import (
     PublishedRevocationList,
@@ -138,9 +142,11 @@ U03_RECORD_TYPES: Final = frozenset(
         "enrollment_code_issued",
         "enrollment_attempt_rejected",
         "ingest_rejected",
+        # TASK-618: el horario de turnos de la planta.
+        "plant_shift_schedule_set",
     }
 )
-"""Los 26 tipos de registro de U-03 (domain-entities §5; VIG-139)."""
+"""Los 27 tipos de registro de U-03 (domain-entities §5; VIG-139; TASK-618)."""
 
 U03_EVENT_TYPES: Final = frozenset(
     {
@@ -178,9 +184,11 @@ U03_TASKS: Final[Mapping[str, tuple[Schedule, TaskIteration]]] = {
     "regenerate_revocation_list": (Schedule.every(60), TaskIteration.GLOBAL),
     # TASK-573 (A-112): la foto del episodio vencida o de una zona que pasó a productive.
     "purge_episode_photos": (Schedule.daily(hour=4), _EACH_ORGANIZATION),
+    # TASK-618 (V3.9): el resumen por zona y turno desde los minutos.
+    "summarize_zone_shifts": (Schedule.every(900), _EACH_ORGANIZATION),
 }
-"""Las ocho tareas de U-03 (las siete de TASK-227 y la purga de la foto del episodio de TASK-573):
-nombre → (cadencia, iteración); todas con ``unit = U-03``."""
+"""Las nueve tareas de U-03 (las siete de TASK-227 y la purga de la foto del episodio de TASK-573,
+y el resumen por turno de TASK-618): nombre → (cadencia, iteración); todas con ``unit = U-03``."""
 
 
 def missing_u03_registrations(
@@ -246,6 +254,7 @@ def fleet_tasks(registry: PeriodicTaskRegistry, services: UnitServices) -> None:
             database=services.database, clock=services.clock, metrics=services.metrics
         ),
     )
+    register_summarize_zone_shifts(registry, ShiftSummarizer(clock=services.clock))
     edge = _EdgeOnFirstUse(services)
     register_regenerate_revocation_list(
         registry,

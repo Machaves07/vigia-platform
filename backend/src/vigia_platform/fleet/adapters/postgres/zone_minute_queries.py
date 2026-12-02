@@ -5,11 +5,11 @@ Solo ``SELECT``, dentro de la transacción ``READ ONLY`` del llamador (``Databas
 la seguridad a nivel de fila forzada por organización y concesión: una fila de otra organización
 no se ve nunca. No escribe en el expediente ni en la auditoría (datos de máquina agregados, como
 las métricas). No edita ``zone_minute_store.py`` (TASK-617) ni depende del código del resumen
-(TASK-618): lee las tablas tal como las define gob_0049.
+(TASK-618): lee las tablas tal como las definen gob_0049 y gob_0051.
 
 - ``zone``, ``area``, ``plants`` y ``zones``: el lugar y la hora de cada planta.
-- ``shift_plants``: las plantas con turnos configurados, que son las que tienen resumen por turno
-  (el trabajador de TASK-618 solo lo escribe con un horario vigente).
+- ``shift_plants``: las plantas con turnos configurados: alguna versión de su horario
+  (``fleet.plant_shift_schedule``, TASK-618) rige antes del fin del último día pedido.
 - ``shift_rows``: una fila por turno de ``fleet.zone_shift_summary`` con sus señales y condiciones
   sumadas por código y por estándar; el área es la **guardada** en el resumen.
 - ``calendar_rows``: sin turnos, una fila por zona y **día natural** en la hora de la planta,
@@ -65,11 +65,14 @@ _ZONES: Final = text(
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
     " AND (CAST(:zone_id AS uuid) IS NULL OR zone_id = CAST(:zone_id AS uuid))"
 )
+# Turnos configurados: alguna versión del horario de la planta (gob_0051, TASK-618) rige antes
+# del fin del último día pedido (``until``, en la hora de cada planta).
 _SHIFT_PLANTS: Final = text(
-    "SELECT q.plant_id FROM unnest(CAST(:plant_ids AS uuid[])) AS q(plant_id)"
-    " WHERE EXISTS (SELECT 1 FROM fleet.zone_shift_summary AS s"
+    "SELECT q.plant_id FROM unnest(CAST(:plant_ids AS uuid[]), CAST(:untils AS timestamptz[]))"
+    " AS q(plant_id, until)"
+    " WHERE EXISTS (SELECT 1 FROM fleet.plant_shift_schedule AS s"
     " WHERE s.organization_id = :organization_id AND s.plant_id = q.plant_id"
-    " AND s.shift_date >= :first_day AND s.shift_date <= :last_day)"
+    " AND s.effective_from < q.until)"
 )
 _SHIFT_SUMMARY: Final = text(
     "SELECT plant_id, area_id, zone_id, shift_date, shift_code, shift_start, shift_end,"
@@ -231,13 +234,13 @@ class ZoneMinuteQueries:
         )
 
     async def shift_plants(
-        self, rows: ReadRows, plant_ids: Iterable[uuid.UUID], first_day: date, last_day: date
+        self, rows: ReadRows, plants: Mapping[uuid.UUID, str], last_day: date
     ) -> frozenset[uuid.UUID]:
-        """Las plantas con resumen por turno (turnos configurados) entre los dos días."""
-        found = await rows(
-            _SHIFT_PLANTS,
-            self._scope(plant_ids=_ids(plant_ids), first_day=first_day, last_day=last_day),
-        )
+        """Las plantas de ``plants`` (``{plant_id: huso}``) con un horario de turnos que rige
+        antes de terminar ``last_day`` en su hora (``fleet.plant_shift_schedule``)."""
+        ordered = _ids(plants)
+        untils = [calendar_day_bounds(last_day, plants[plant])[1] for plant in ordered]
+        found = await rows(_SHIFT_PLANTS, self._scope(plant_ids=ordered, untils=untils))
         return frozenset(_uuid(row.plant_id) for row in found)
 
     async def shift_rows(

@@ -547,6 +547,16 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "A-112 (TASK-573, QF10): imagen difuminada del episodio, del mismo origen y auditada en "
         "cada petición; la interfaz no la lista",
     ),
+    ("GET", "/plants/{plant_id}/shift-schedule"): (
+        "hierarchy.read",
+        "TASK-618 (M14, V3.3): horario de turnos de la planta, versión vigente y siguiente; "
+        "posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("PUT", "/plants/{plant_id}/shift-schedule"): (
+        "organization.settings",
+        "TASK-618 (M14, V3.3): versión nueva del horario, solo en un límite entre turnos; "
+        "posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
     ("GET", "/zones/{zone_id}/minutes"): (
         "metrics.read",
         "V3.3 y V3.10 (TASK-630, M14): minuto a minuto de la zona para la consola, posterior a "
@@ -764,6 +774,8 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "fleet_threshold_invalid": "umbral del panel fuera de 1 a 2 147 483 647 (BR-GOB-79; TASK-224)",
     "fleet_assignment_range_too_long": "assignment_history con más de 366 días (PAT-GOB-REN-04; "
     "TASK-224), para cuando U-04 lo traslade a una respuesta",
+    "fleet_shift_schedule_boundary": "el horario nuevo no rige desde un límite del vigente "
+    "(TASK-618)",
     "fleet_indicators_shifts_not_configured": "indicadores por turno en una planta sin turnos "
     "configurados (TASK-630)",
     "fleet_indicators_single_occupancy_shift": "indicadores por turno de una zona unipersonal: "

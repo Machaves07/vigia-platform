@@ -25,6 +25,7 @@ import {
 } from '@/ports/scr13Process';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
+import { label } from '@/texts/labels';
 import { fill, minutes, number, percent } from './format';
 import type { ScopeProps } from './MinuteView';
 import { ProblemOr } from './Problem';
@@ -413,7 +414,7 @@ export function IndicatorsView(props: IndicatorsProps) {
           >
             {LEVELS.map((entry) => (
               <option key={entry} value={entry}>
-                {text(`labels.indicator_level.${entry}`)}
+                {label('indicator_level', entry)}
               </option>
             ))}
           </select>
@@ -503,7 +504,7 @@ export function IndicatorsView(props: IndicatorsProps) {
           >
             {GROUPS.filter((entry) => shiftOffered || entry !== 'shift').map((entry) => (
               <option key={entry} value={entry}>
-                {text(`labels.group_by.${entry}`)}
+                {label('group_by', entry)}
               </option>
             ))}
           </select>

@@ -36,13 +36,13 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
    día y mes (Q3 del dueño, 02-12; BR-LAZ-122). Si entre las zonas pedidas hay una unipersonal,
    tampoco sale ningún día ni mes que no terminara al menos ``CLOSED_GRACE`` antes de ahora
    (``indicators.closed_rows``, BR-LAZ-06); las demás zonas no cambian;
-3. con turnos configurados en la planta (hay resumen por turno en los días pedidos), las filas de
-   ``fleet.zone_shift_summary`` por ``shift_date``; sin turnos, el **día natural** en la hora de
-   la planta desde los minutos, con una fila por zona legible y día aunque no llegara ningún
-   minuto (``minutes_received = 0``), ``group_by = day`` de 31 días como mucho
+3. con turnos configurados en la planta (un horario que rige antes del fin del periodo), las
+   filas de ``fleet.zone_shift_summary`` por ``shift_date``; sin turnos, el **día natural** en
+   la hora de la planta desde los minutos, con una fila por zona legible y día aunque no llegara
+   ningún minuto (``minutes_received = 0``), ``group_by = day`` de 31 días como mucho
    (``CalendarDaysTooLong``) y ``group_by = shift`` es ``ShiftsNotConfigured`` (400 con
    ``fleet_indicators_shifts_not_configured``). En el camino de turnos, un turno sin minutos
-   no tiene fila (el resumen de TASK-618 no la escribe): queda para #367;
+   no tiene fila (el resumen de TASK-618 no la escribe);
 4. la agregación y los cocientes, en ``fleet.application.indicators``.
 """
 
@@ -339,7 +339,7 @@ class ZoneIndicators:
         now = self._clock.now()
 
         async def read(rows: ReadRows) -> tuple[frozenset[uuid.UUID], tuple[PeriodRow, ...]]:
-            with_shifts = await queries.shift_plants(rows, timezones, first_day, last_day)
+            with_shifts = await queries.shift_plants(rows, timezones, last_day)
             if group_by is GroupBy.SHIFT and with_shifts != frozenset(timezones):
                 raise ShiftsNotConfigured()
             calendar = {plant: tz for plant, tz in timezones.items() if plant not in with_shifts}

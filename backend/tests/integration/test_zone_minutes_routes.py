@@ -284,10 +284,33 @@ def _gachancipa_shifts(day: dt.date) -> list[tuple[str, dt.datetime]]:
     return [("T1", start), ("T2", start + SHIFT), ("T3", start + 2 * SHIFT)]
 
 
+def _schedule(stack: FleetStack, place: Place, effective_from: dt.datetime) -> None:
+    """La versión 1 del horario de Gachancipá de la planta (gob_0051, TASK-618), si no la tiene."""
+    stack.execute(
+        "INSERT INTO fleet.plant_shift_schedule (organization_id, plant_id, version, shifts,"
+        " effective_from, set_by, reason_es, created_at) VALUES ($1, $2, 1, $3, $4, $5, $6, $4)"
+        " ON CONFLICT DO NOTHING",
+        place.organization,
+        place.plant,
+        json.dumps(
+            [
+                {"code": "T1", "start_local": "06:00", "end_local": "14:00"},
+                {"code": "T2", "start_local": "14:00", "end_local": "22:00"},
+                {"code": "T3", "start_local": "22:00", "end_local": "06:00"},
+            ]
+        ),
+        effective_from,
+        stack.authz.operator_id,
+        "Horario de turnos sintético de la planta",
+    )
+
+
 def _shifts(
     stack: FleetStack, place: Place, zone: uuid.UUID, *, exposure: int, true_ms: int = 0
 ) -> list[tuple[str, dt.datetime]]:
-    """Los tres turnos de Gachancipá del día de ``place`` para ``zone``, guardados en el área A."""
+    """Los tres turnos de Gachancipá del día de ``place`` para ``zone``, guardados en el área A,
+    con el horario de la planta vigente desde mucho antes."""
+    _schedule(stack, place, place.day_start() - dt.timedelta(days=400))
     shifts = _gachancipa_shifts(place.day)
     for code, start in shifts:
         _shift(
@@ -499,22 +522,11 @@ def test_without_shifts_the_day_is_the_calendar_day_of_the_plant(stack: FleetSta
         stack, place, zone, late, late + MINUTE, area=None, running_ms=0, asserted_running_ms=0
     )
     _minutes(stack, place, zone, early, early + MINUTE, area=None)
-    # Un resumen por turno fuera del intervalo pedido no hace que la planta «tenga turnos» en él
-    # (m_turnos_fuera_de_la_ventana).
-    old_day = place.day - dt.timedelta(days=45)
-    _shift(
-        stack,
-        place,
-        zone,
-        old_day,
-        "T1",
-        _gachancipa_shifts(old_day)[0][1],
-        area=None,
-        exposure=1,
-        true_ms=0,
-    )
-    who = _coordinator(stack, place)
     third_day = next_day + dt.timedelta(days=1)
+    # Un horario que empieza a regir después del intervalo pedido no hace que la planta «tenga
+    # turnos» en él (m_turnos_fuera_de_la_ventana).
+    _schedule(stack, place, place.day_start(third_day + dt.timedelta(days=2)))
+    who = _coordinator(stack, place)
 
     days = _indicators(stack, who, "plant", place.plant, place, "day", place.day, next_day)
     shifts = _indicators(stack, who, "plant", place.plant, place, "shift", place.day, next_day)
