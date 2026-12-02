@@ -160,11 +160,14 @@ class PostgresZoneMinuteStore:
                 },
             )
         ).first()
+        if inserted is None:
+            # Segunda entrega del mismo (zona, nodo, minuto): no se mezcla con la primera.
+            return False
         for signal in minute.signals:
             await transaction.execute(_INSERT_SIGNAL, self._row(place, signal))
         for condition in minute.conditions:
             await transaction.execute(_INSERT_CONDITION, self._row(place, condition))
-        return inserted is not None
+        return True
 
     def _row_id(self) -> uuid.UUID:
         return uuid7(self._clock, self._random_bytes)

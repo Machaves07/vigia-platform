@@ -172,8 +172,18 @@ async def test_the_same_minute_twice_leaves_one_row_in_each_table(
         "zone_minute_signal": 2,
         "zone_minute_condition": 1,
     }
-    # Otra entrega del mismo minuto (otro latido, otros valores): nada nuevo ni cambiado.
-    again = replace(minute, running_ms=60_000, heartbeat_id=uuid.uuid4())
+    # Otra entrega del mismo minuto (otro latido, otros valores y otras señales y condiciones):
+    # nada nuevo ni cambiado; el minuto guardado no mezcla dos entregas (revisión de #362, B1).
+    again = replace(
+        minute,
+        running_ms=60_000,
+        heartbeat_id=uuid.uuid4(),
+        signals=(
+            *minute.signals,
+            MinuteSignal(uuid.uuid4(), "GUARDA-2", "asserted", 60_000, 0, 0, 60_000, 0),
+        ),
+        conditions=(*minute.conditions, MinuteCondition(uuid.uuid4(), 1, 60_000, 1)),
+    )
     assert await _insert(app, world, again) is False
     assert await _counts(superuser, minute) == {
         "zone_minute": 1,
