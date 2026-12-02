@@ -676,6 +676,20 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             lambda i: Call("GET", f"/loop/findings/{i.finding}/photos/{i.finding_photo}/image"),
         ),
     ),
+    # TASK-621: la secuencia de fotos de un registro de un hallazgo de B responde igual que la de
+    # uno inexistente (not_found, nunca forbidden ni imágenes); su finding_photo_read denied queda
+    # en A, nunca en B. ``record_id`` es el platform_record_id del registro (el del hallazgo).
+    (
+        ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                f"/loop/findings/{i.finding}/photos/sequence",
+                params={"record_id": str(i.finding)},
+            ),
+        ),
+    ),
     # VIG-229 (TASK-313): el panel de vencidos de una planta de B responde igual que el de una
     # inexistente (not_found, nunca forbidden ni una página vacía con el umbral de B).
     (
@@ -980,6 +994,8 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
             ("GET", "/loop/findings/{finding_state_id}"),
             ("GET", "/loop/findings/{finding_state_id}/timeline"),
             ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"),
+            # TASK-621: la secuencia de fotos es otra lectura del mismo detalle.
+            ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
         }
     ),
     "SUP-U05-03": frozenset({("POST", "/loop/findings/{finding_state_id}/classifications")}),

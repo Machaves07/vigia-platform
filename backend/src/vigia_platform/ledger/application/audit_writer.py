@@ -219,7 +219,14 @@ class AuditOperation(enum.StrEnum):
     ``denied`` (sin ``findings.read`` o ``evidence.read`` en la zona, hallazgo invisible, foto que
     no es de uno de sus registros, ``commissioning``, vencida o sin imagen: ``not_found``) o
     ``error`` (la ``sha256`` o el tamaño no coinciden con los bytes: no se sirve; o la compuerta
-    del instante no se pudo leer). Nunca bytes, suma ni tamaño. Sin migración (A-88)."""
+    del instante no se pudo leer). Nunca bytes, suma ni tamaño. Sin migración (A-88).
+
+    También **cada** petición de ``GET /loop/findings/{finding_state_id}/photos/sequence``
+    (TASK-621): **una** entrada por petición con ``resource`` ``finding_photo_sequence`` (el
+    ``platform_record_id`` del registro), ``filters`` ``{photo_ids, integrity_failed}`` (los
+    servidos y los retenidos por integridad) y ``result_count`` = servidos; ``error`` si alguna
+    no coincide con su suma (las demás sí se sirven), ``denied`` si el registro no es del
+    hallazgo o no tiene fotos."""
 
 
 class AuditOutcome(enum.StrEnum):
