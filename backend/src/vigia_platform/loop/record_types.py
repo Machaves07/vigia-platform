@@ -920,10 +920,12 @@ LOOP_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         (),
     ),
     _u04("standard_treatment_set", StandardTreatmentSet, "/change_id", ()),
+    # La clave de idempotencia es el sujeto (TASK-619): un hallazgo recibe a lo sumo una
+    # clasificación del sistema; un reintento de la misma llegada es ``accepted_duplicate``.
     _u04(
         "controlled_risk_classification",
         ControlledRiskClassification,
-        "/classification_id",
+        "/subject_id",
         (),
     ),
 )

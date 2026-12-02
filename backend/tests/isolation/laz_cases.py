@@ -105,6 +105,7 @@ __all__ = [
     "LAZ_DENIED_UNDER_CONCESSION",
     "LAZ_EVENT_REGISTRARS",
     "LAZ_OPERATION_CASES",
+    "LAZ_PLAN_OPERATION_CASES",
     "LAZ_STATE",
     "LazServices",
     "laz_state",
@@ -1089,6 +1090,15 @@ mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SU
 también el histórico de lo cerrado (TASK-586); por eso las 41 operaciones ocupan 47 rutas
 declaradas y 47 casos de aislamiento.
 """
+
+LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
+    # TASK-619 (V3.2 del plan de salida a productivo): fijar el tratamiento de un estándar de la
+    # zona y leerlo, con ``catalog.manage`` (solo el administrador).
+    "V3.2-tratamiento": frozenset({("GET", _TREATMENT), ("PUT", _TREATMENT)}),
+}
+"""Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
+añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
+PR-LAZ-62 las cuenta aparte; con ellas, 49 rutas declaradas y 49 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(
     {

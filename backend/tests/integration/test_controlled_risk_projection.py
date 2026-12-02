@@ -8,7 +8,10 @@
 - **Vale para nuevos**: una versión con ``effective_from`` posterior al ``received_at`` no lo
   clasifica (``m_tratamiento_retroactivo``), aunque se proyecte después.
 - **Concurrencia**: el ``PUT`` (candado exclusivo) y la proyección (compartido) se ordenan; con el
-  candado del cambio tomado, la proyección espera y ve la versión confirmada.
+  candado del cambio tomado, la proyección espera y ve la versión confirmada. Al revés, con el
+  servicio real: un hallazgo recibido y proyectado mientras el ``PUT`` espera el candado queda
+  antes de la versión nueva (``effective_from`` del reloj de la base **después** del candado;
+  la mutación «``effective_from`` antes del candado» la deja antes del ``received_at``).
 - **Reconstrucción** (PR-LAZ-43): ``rebuild_plant`` deja el mismo estado y el mismo resumen.
 - **RLS**: como ``vigia_app``, otra organización no ve ni escribe ``loop.standard_treatment``.
 - **Solo anexar**: ``UPDATE`` y ``DELETE`` sobre ``loop.standard_treatment`` se rechazan.
@@ -23,20 +26,27 @@ import json
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, Final
 
 import pytest
 from sqlalchemy import text
+from vigia_contracts.models import api
 
 from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_loop_projection_rebuild import _rebuilder
 from tests.laz_support import IngestedSubject, LoopOrganization, LoopWorld, loop_world
 from tests.writer_support import unit_context
+from vigia_platform.fleet.domain.ingest_order import IngestKind
+from vigia_platform.identity.authz.authorize import ResourceNotFound
+from vigia_platform.ledger.free_text import FreeTextPolicyRegistry
 from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES
 from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
 )
-from vigia_platform.shared.context import ActorKind, ActorUnit
+from vigia_platform.loop.application.treatment import StandardTreatmentService
+from vigia_platform.shared.context import ActorKind, ActorUnit, Role, ScopeContext, ScopeLevel
+from vigia_platform.shared.outbox.publish import OutboxEvent
 
 pytestmark = pytest.mark.integration
 
@@ -113,6 +123,16 @@ def _classifications(world: LoopWorld, organization: LoopOrganization) -> list[d
     return world.stack.records("controlled_risk_classification", organization.organization_id)
 
 
+def _received_at(world: LoopWorld, record_id: uuid.UUID) -> datetime:
+    """El ``received_at`` del registro en el expediente (el reloj de la base, no el de la
+    aplicación): la marca con la que se elige la versión del tratamiento."""
+    (row,) = world.stack.fetch(
+        "SELECT received_at FROM ledger.ledger_record WHERE record_id = $1", record_id
+    )
+    received: datetime = row["received_at"]
+    return received
+
+
 def test_a_new_finding_of_a_controlled_risk_standard_is_classified_by_the_system(
     world: LoopWorld,
 ) -> None:
@@ -170,16 +190,13 @@ def test_a_change_after_reception_does_not_reach_the_finding(world: LoopWorld) -
     organization = world.organization()
     standard_id = _standard_of(world, organization)
     before = world.ingest_finding(organization)
-    (received,) = world.stack.fetch(
-        "SELECT received_at FROM ledger.ledger_record WHERE record_id = $1", before.record_id
-    )
     _set_treatment(
         world,
         organization,
         standard_id,
         version=1,
         treatment="controlled_risk",
-        effective_from=received["received_at"] + timedelta(milliseconds=1),
+        effective_from=_received_at(world, before.record_id) + timedelta(milliseconds=1),
     )
     assert _project(world, before)["lifecycle_state"] == "received"
     after = world.ingest_finding(organization)
@@ -198,7 +215,9 @@ def test_a_held_change_orders_the_projection_after_it(world: LoopWorld) -> None:
     context = unit_context(organization.organization_id, ActorUnit.U04, kind=ActorKind.SYSTEM)
     consumer, _ = world.projection_consumer()
     event = world.outbox_event(subject)
-    effective_from = world.stack.now() - timedelta(seconds=1)
+    # Anclada al ``received_at`` del registro (el reloj de la base), no al de la aplicación: la
+    # versión rige desde el instante mismo de la recepción.
+    effective_from = _received_at(world, subject.record_id)
 
     async def change_then_project() -> int:
         held = asyncio.Event()
@@ -242,6 +261,133 @@ def test_a_held_change_orders_the_projection_after_it(world: LoopWorld) -> None:
     assert world.stack.run(change_then_project()) == 1
     row = world.finding_state(subject)
     assert row is not None and row["lifecycle_state"] == "controlled_risk"
+
+
+class _Catalog:
+    """``CatalogQueryPort.standard_at`` del estándar de la zona de una organización."""
+
+    def __init__(self, organization: LoopOrganization, standard_id: uuid.UUID) -> None:
+        self._organization = organization
+        self._standard_id = standard_id
+
+    async def standard_at(
+        self, context: Any, zone_id: uuid.UUID, standard_id: uuid.UUID, at: datetime
+    ) -> Any:
+        organization = self._organization
+        if (
+            context.organization_id != organization.organization_id
+            or zone_id != organization.zone_id
+            or standard_id != self._standard_id
+        ):
+            raise ResourceNotFound()
+        return SimpleNamespace(
+            organization_id=organization.organization_id,
+            plant_id=organization.plant_id,
+            zone_id=zone_id,
+        )
+
+
+def _administrator(world: LoopWorld, organization: LoopOrganization) -> ScopeContext:
+    authz = world.stack.authz
+    user = authz.add_user(organization.organization_id)
+    authz.assign(organization.organization_id, user, Role.ADMINISTRATOR, ScopeLevel.ORGANIZATION)
+    cookie = authz.open_session(organization.organization_id, user)
+    context: ScopeContext = world.stack.run(authz.contexts.context_from_session(cookie)).context
+    return context
+
+
+def _service(
+    world: LoopWorld, organization: LoopOrganization, standard_id: uuid.UUID
+) -> StandardTreatmentService:
+    free_text = FreeTextPolicyRegistry()
+    free_text.seal()
+    return StandardTreatmentService(
+        repository=PostgresStandardTreatmentRepository(),
+        database=world.stack.primary.database,
+        writer=world.stack.primary.writer,
+        authorizer=world.stack.authz.authorizer,
+        catalog=_Catalog(organization, standard_id),  # type: ignore[arg-type]
+        free_text=free_text,
+        clock=world.stack.authz.sessions.clock,
+    )
+
+
+def test_a_finding_projected_while_the_put_waits_stays_before_the_new_version(
+    world: LoopWorld,
+) -> None:
+    """Concurrencia con el servicio real: la proyección tiene el candado compartido; el ``PUT``
+    espera el exclusivo; mientras espera llega un hallazgo y se proyecta con la versión de antes
+    (``received``). Al confirmar, la versión nueva rige **después** de su ``received_at``: el
+    hallazgo nunca queda en una versión que no le aplicó, ni en vivo ni al reconstruir.
+    ``effective_from`` antes del candado (o del reloj de la aplicación) lo deja antes."""
+    organization = world.organization()
+    standard_id = _standard_of(world, organization)
+    admin = _administrator(world, organization)
+    service = _service(world, organization, standard_id)
+    document = world.stack.finding(organization.site)
+    world.stack.tick()
+    consumer, ports = world.projection_consumer()
+    database = world.stack.primary.database
+    repository = PostgresStandardTreatmentRepository()
+    event_context = world.event_context(organization)
+
+    async def scenario() -> tuple[Any, uuid.UUID, int]:
+        async with database.transaction(event_context) as transaction:
+            await repository.lock(transaction, organization.zone_id, standard_id, exclusive=False)
+            changing = asyncio.create_task(
+                service.change(
+                    admin,
+                    organization.zone_id,
+                    standard_id,
+                    treatment="controlled_risk",
+                    reason=REASON,
+                )
+            )
+            await asyncio.sleep(0.5)
+            assert not changing.done()  # el PUT espera el candado exclusivo
+            response = await world.stack.send(organization.site, IngestKind.FINDING, document)
+            assert response.status_code == 200, response.text
+            record_id = uuid.UUID(api.parse_receipt(response.content).platform_record_id)
+            event = OutboxEvent(
+                event_id=uuid.uuid4(),
+                organization_id=organization.organization_id,
+                plant_id=organization.plant_id,
+                event_name="finding_received",
+                partition_key=str(organization.plant_id),
+                ledger_sequence=1,
+                payload={"platform_record_id": str(record_id)},
+                correlation_id=uuid.uuid4(),
+                created_at=world.stack.now(),
+            )
+            applied = await consumer.apply(event, transaction)
+            assert not changing.done()
+        return await changing, record_id, applied
+
+    changed, record_id, applied = world.stack.run(scenario())
+    assert applied == 1
+    received_at = _received_at(world, record_id)
+    assert changed.version == 1
+    assert changed.effective_from is not None and changed.effective_from > received_at
+    (row,) = world.stack.fetch(
+        "SELECT effective_from FROM loop.standard_treatment WHERE record_id = $1",
+        changed.record_id,
+    )
+    assert row["effective_from"] == changed.effective_from
+    subject = IngestedSubject(organization, IngestKind.FINDING, document, record_id)
+    online = world.finding_state(subject)
+    assert online is not None and online["lifecycle_state"] == "received"
+    assert _classifications(world, organization) == []
+    rebuilder = _rebuilder(world, ports)
+    world.stack.run(rebuilder.rebuild_plant(world.context(organization), organization.plant_id))
+    rebuilt = world.finding_state(subject)
+    assert rebuilt is not None
+    assert (rebuilt["lifecycle_state"], rebuilt["projection_digest"]) == (
+        "received",
+        online["projection_digest"],
+    )
+    # El siguiente hallazgo, ya con la versión confirmada, sí es «Riesgo controlado».
+    after = world.ingest_finding(organization)
+    assert _project(world, after)["lifecycle_state"] == "controlled_risk"
 
 
 def test_rebuild_gives_the_same_state_and_digest(world: LoopWorld) -> None:

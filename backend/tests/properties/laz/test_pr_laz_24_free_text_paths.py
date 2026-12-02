@@ -89,6 +89,8 @@ NAME_PATHS: Final = frozenset(
         ("review_resolution", "/resolved_by/display_name"),
         ("root_cause_analysis", "/signer/display_name"),
         ("sample_audit_result", "/reviewed_by/display_name"),
+        # TASK-619: el administrador que fijó el tratamiento del estándar.
+        ("standard_treatment_set", "/set_by/display_name"),
         ("unclosable_review", "/reviewer/display_name"),
         ("unclosable_state_declared", "/responsible_display_name"),
         ("unclosable_state_declared", "/signer/display_name"),

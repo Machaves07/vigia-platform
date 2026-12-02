@@ -6,14 +6,16 @@ de la zona):
 
 1. **Antes de la transacción**: el estándar declarado en la zona y visible para el contexto
    (``CatalogQueryPort.standard_at``; si no, ``ResourceNotFound``: un estándar de otra zona o de
-   otra organización responde ``not_found``); el permiso sobre la zona (sin él, ``403``); bajo
+   otra organización responde ``not_found``); el permiso sobre la zona (sin él, ``not_found`` con
+   ``authorization_denied`` auditado); bajo
    concesión de proveedor, denegado como la configuración del lazo (escribe en el expediente del
    cliente). En ``change``, el tratamiento (``invalid_request`` si no es uno de los dos) y el motivo
    de 10 a 500 caracteres que pasa la política de texto libre (sin motivo o corto,
    ``loop_configuration_change_reason_required``, el mismo código de la configuración del lazo).
 2. **En una sola transacción** (``change``): el candado **exclusivo** del tratamiento
    (``PostgresStandardTreatmentRepository.lock``); la versión vigente; ``effective_from`` = el
-   reloj del servidor **después** del candado; **exactamente un** ``standard_treatment_set`` con
+   reloj **de la base** **después** del candado, un milisegundo por delante y nunca antes de la
+   versión anterior (``next_effective_from``); **exactamente un** ``standard_treatment_set`` con
    usuario, motivo, versión anterior y nueva; la fila nueva. Si algo falla, no queda ni registro ni
    fila. Cada ``PUT`` deja su registro, también si repite el tratamiento vigente (es una decisión
    auditada con su motivo).
@@ -262,7 +264,11 @@ class StandardTreatmentService:
             versions = await self._repository.versions(transaction, zone_id, standard_id)
             last = versions[-1] if versions else None
             previous = DEFAULT_TREATMENT if last is None else last.current.treatment
-            effective_from = self._now()
+            # El reloj de la base **después** del candado y sin retroceder (TASK-619, B5): el
+            # mismo reloj que fija el ``received_at`` de los hallazgos con los que se compara.
+            effective_from = await self._repository.next_effective_from(
+                transaction, None if last is None else last.current.effective_from
+            )
             record_id = uuid7(self._clock, self._random_bytes)
             set_by = _snapshot(writer_context)
             stored = StoredTreatment(

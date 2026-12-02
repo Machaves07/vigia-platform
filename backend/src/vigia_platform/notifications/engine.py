@@ -23,11 +23,16 @@ la entrega se revierte y reintenta; si se confirma y después falla lo del clien
 encuentra hecha (su propia clave de idempotencia). Los avisos del proveedor no llevan planta ni zona
 (son del cliente); el enlace sí apunta al objeto del cliente, que exige sesión y alcance.
 
-**«Riesgo controlado»** (TASK-619): un ``finding_received`` cuyo estándar tiene, en el
-``received_at`` del hallazgo, el tratamiento ``controlled_risk`` no deja **ningún** aviso (ni al
-cliente ni al proveedor): es un peligro aceptado, sin acción posible. Se decide con la misma regla y
-la misma tabla que el consumidor de la proyección (``loop.domain.treatment.treatment_at`` sobre
-``loop.standard_treatment``), así que no depende de cuál de los dos consumidores llega antes.
+**«Riesgo controlado»** (TASK-619): un ``finding_received`` cuyo hallazgo queda en «Riesgo
+controlado» no deja **ningún** aviso (ni al cliente ni al proveedor): es un peligro aceptado, sin
+acción posible. Se decide **por sujeto**, como la proyección, y no depende de cuál de los dos
+consumidores llega antes:
+
+- si el sujeto (el episodio del registro) ya está en ``loop.finding_state``, manda su estado
+  (``controlled_risk`` o no): otro tramo del mismo episodio, o la propia proyección, ya decidió;
+- si no, la misma regla y la misma tabla que el consumidor de la proyección
+  (``loop.domain.treatment.treatment_at`` sobre ``loop.standard_treatment``) con el
+  ``received_at`` **del registro del expediente** (``platform_record_id``), nunca el de la carga.
 
 **Orden de candados**: solo el compartido del tratamiento (``finding_received``, antes de
 escribir nada). Las demás exclusiones son las claves ``notification_source_key``, que se reclaman
@@ -40,17 +45,21 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Final, Protocol
 
 from sqlalchemy import exc as sa_exc
+from sqlalchemy import text
 
 from vigia_platform.ledger.application.writer import violated_constraint
 from vigia_platform.ledger.free_text import FreeTextPolicyRegistry, FreeTextPreparation
 from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
 )
-from vigia_platform.loop.domain.enums import NotificationAudience, NotificationUrgency
+from vigia_platform.loop.domain.enums import (
+    FindingLifecycleState,
+    NotificationAudience,
+    NotificationUrgency,
+)
 from vigia_platform.loop.domain.treatment import applies_controlled_risk, treatment_at
 from vigia_platform.notifications.catalog import (
     CatalogEntry,
@@ -104,6 +113,12 @@ _UNIQUE_VIOLATION: Final = "23505"
 
 _FINDING_SUBJECT: Final = "finding"
 _FINDING_RECEIVED: Final = "finding_received"
+_SUBJECT_STATE: Final = text(
+    "SELECT lifecycle_state FROM loop.finding_state"
+    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
+    " AND subject_kind = 'finding' AND subject_id = :subject_id"
+)
+"""El estado del sujeto del hallazgo si la proyección ya lo creó (TASK-619)."""
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "finding_received": ("finding", "finding_id"),
     "detection_for_review_received": ("queue_item", "detection_id"),
@@ -295,19 +310,48 @@ class NotificationEngine:
         return created
 
     async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:
-        """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619)."""
-        payload = event.payload
-        zone_id = _uuid(payload.get("zone_id"))
-        standard = payload.get("standard")
-        standard_id = _uuid(standard.get("standard_id")) if isinstance(standard, Mapping) else None
-        received = payload.get("received_at")
-        if zone_id is None or standard_id is None or not isinstance(received, str):
+        """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619).
+
+        Lee el registro del evento (``platform_record_id``): su ``received_at`` es el de la
+        cadena, el mismo con el que decide la proyección. Si el sujeto ya existe manda su estado;
+        si no, el tratamiento vigente en ese ``received_at``. Sin registro legible (la ingesta
+        escribe el registro y el evento en la misma transacción, así que solo pasa con eventos
+        sintéticos), el hallazgo sigue el lazo y se avisa, como antes de TASK-619: el silencio
+        nunca es el valor por defecto."""
+        record_id = _uuid(event.payload.get("platform_record_id"))
+        view = (
+            None
+            if record_id is None
+            else await self._records.get(
+                transaction.context, record_id, record_types=(_FINDING_RECEIVED,)
+            )
+        )
+        if view is None:
             return False
-        received_at = datetime.fromisoformat(received.replace("Z", "+00:00"))
+        document = view.document()
+        zone_id = _uuid(document.get("zone_id"))
+        standard = document.get("standard")
+        standard_id = _uuid(standard.get("standard_id")) if isinstance(standard, Mapping) else None
+        episode = document.get("episode")
+        subject_id = _uuid(episode.get("episode_id")) if isinstance(episode, Mapping) else None
+        if zone_id is None or standard_id is None or subject_id is None:
+            return False
         await self._treatments.lock(transaction, zone_id, standard_id, exclusive=False)
+        subject = (
+            await transaction.execute(
+                _SUBJECT_STATE,
+                {
+                    "organization_id": event.organization_id,
+                    "plant_id": view.plant_id,
+                    "subject_id": subject_id,
+                },
+            )
+        ).first()
+        if subject is not None:
+            return str(subject.lifecycle_state) == FindingLifecycleState.CONTROLLED_RISK.value
         stored = await self._treatments.versions(transaction, zone_id, standard_id)
         return applies_controlled_risk(
-            treatment_at((entry.current for entry in stored), received_at)
+            treatment_at((entry.current for entry in stored), view.received_at)
         )
 
     async def _provider_side(

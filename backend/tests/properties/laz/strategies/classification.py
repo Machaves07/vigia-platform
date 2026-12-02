@@ -91,7 +91,8 @@ def reason_text(step: ClassifyStep) -> str | None:
 @st.composite
 def classify_steps(draw: st.DrawFn, *, valid_only: bool = False) -> ClassifyStep:
     """Una clasificación con categoría de la lista de su salida."""
-    outcome = draw(st.sampled_from(list(ClassificationOutcome)))
+    # Solo las salidas que elige una persona: «Riesgo controlado» la escribe el sistema (TASK-619).
+    outcome = draw(st.sampled_from(list(REASONS_BY_OUTCOME)))
     category = draw(st.sampled_from(sorted(REASONS_BY_OUTCOME[outcome])))
     kinds: list[ReasonKind] = ["valid"] if valid_only else ["valid", "missing", "short", "blocked"]
     reason: ReasonKind = draw(

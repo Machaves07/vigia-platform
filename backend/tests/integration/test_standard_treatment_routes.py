@@ -4,8 +4,8 @@
 
 - **Libro mayor**: cada ``PUT`` deja exactamente un ``standard_treatment_set`` con usuario,
   motivo y versión, y la fila de ``loop.standard_treatment`` con esa misma versión y el
-  ``effective_from`` del reloj del servidor; el ``GET`` la devuelve. Sin versiones, el
-  tratamiento de por defecto (``action_plan_required``, versión 0).
+  ``effective_from`` del reloj de la base después del candado; el ``GET`` la devuelve. Sin
+  versiones, el tratamiento de por defecto (``action_plan_required``, versión 0).
 - **Validación**: sin motivo o corto, ``loop_configuration_change_reason_required``; un
   tratamiento desconocido, ``invalid_request``; en los dos casos nada se escribe.
 - **Permisos**: sin ``catalog.manage`` (coordinación SST), denegado como inexistente
@@ -13,7 +13,8 @@
   estándar que no está declarado en la zona y una zona de otra organización, ``not_found``; nada
   se escribe.
   (``m_sin_permiso`` lo detectan esta prueba y la de aislamiento por ruta.)
-- **Concurrencia**: dos ``PUT`` simultáneos dan dos versiones consecutivas, nunca dos iguales.
+- **Concurrencia**: dos ``PUT`` simultáneos dan dos versiones consecutivas, nunca dos iguales, con
+  ``effective_from`` estrictamente creciente.
 
 El ``CatalogQueryPort`` es un doble: declara un solo estándar por zona sembrada (lo que el
 servicio le pide es si el estándar está en la zona y de qué planta es). Solo datos generados.
@@ -330,5 +331,6 @@ def test_simultaneous_puts_give_consecutive_versions(stack: TreatmentStack) -> N
     results = stack.run(both())
     assert sorted(r.version for r in results) == [1, 2, 3], results
     assert [row["version"] for row in stack.rows(zone)] == [1, 2, 3]
+    # Reloj de la base después del candado y sin retroceder: estrictamente creciente.
     effective = [row["effective_from"] for row in stack.rows(zone)]
-    assert effective == sorted(effective)
+    assert effective == sorted(set(effective))

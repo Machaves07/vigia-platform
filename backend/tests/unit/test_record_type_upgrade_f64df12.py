@@ -32,7 +32,7 @@ from vigia_contracts.canonical import canonicalize
 
 from tests.record_type_upgrade_support import (
     F64DF12_COMMIT,
-    TASK_619_TYPES,
+    NEW_TYPES,
     TASK_619_UPGRADED,
     UPGRADED_TYPES,
     f64df12_document,
@@ -73,8 +73,15 @@ def test_synchronizing_over_the_f64df12_table_starts_and_only_raises_the_changed
     asyncio.run(registry.synchronize(store))  # sin RegistryStartupError
     assert registry.sealed
     after = asyncio.run(store.load())
-    changed = {name: row.schema_version for name, row in after.items() if row != ROWS.get(name)}
-    assert changed == UPGRADED_TYPES | TASK_619_TYPES
+    changed = {
+        name: row.schema_version
+        for name, row in after.items()
+        if name in ROWS and row != ROWS[name]
+    }
+    assert changed == UPGRADED_TYPES | TASK_619_UPGRADED
+    # Los tipos nuevos (TASK-619) se añaden en su versión 1; no cambian ninguna fila existente.
+    added = {name: row.schema_version for name, row in after.items() if name not in ROWS}
+    assert added == NEW_TYPES
     for name in changed:
         assert after[name] == registry.get(name).to_persisted()
     # Volver a arrancar sobre la tabla ya actualizada tampoco cambia nada.

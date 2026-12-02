@@ -348,8 +348,10 @@ def test_append_only_registry_lists_every_append_only_table() -> None:
     listed = {name for name in registry.APPEND_ONLY_TABLES if name.startswith("loop.")}
     # loop_projection_sample_run (laz_0037, TASK-306) es aditiva sobre laz_0029, como
     # monthly_package_lease sobre laz_0031 (VIG-239).
+    # Y loop.standard_treatment (laz_0048, TASK-619): una fila por versión del tratamiento.
     assert listed == {f"loop.{table}" for table in MIGRATION.APPEND_ONLY_TABLES} | {
-        "loop.loop_projection_sample_run"
+        "loop.loop_projection_sample_run",
+        "loop.standard_treatment",
     }
     assert set(MIGRATION.APPEND_ONLY_TABLES) == {"closure_attachment", "assistant_request"}
 
@@ -368,8 +370,12 @@ async def test_append_only_triggers_are_always_enabled(superuser: Any) -> None:
         target = partitions if row["relispartition"] else triggers
         target.setdefault(row["relname"], {})[row["tgname"]] = row["tgenabled"]
     # loop_projection_sample_run (laz_0037, TASK-306) es aditiva: de solo anexar, con los mismos
-    # tres disparadores que las de laz_0029.
-    append_only = (*MIGRATION.APPEND_ONLY_TABLES, "loop_projection_sample_run")
+    # tres disparadores que las de laz_0029; también standard_treatment (laz_0048, TASK-619).
+    append_only = (
+        *MIGRATION.APPEND_ONLY_TABLES,
+        "loop_projection_sample_run",
+        "standard_treatment",
+    )
     assert set(triggers) == set(append_only)
     for table in append_only:
         assert triggers[table] == {

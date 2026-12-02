@@ -29,7 +29,8 @@ minutos; ``evidence_flagged``, ``assignee_inactive``, ``zone_agreement_revoked``
 hábiles de la planta) y ``age_days`` (depende de «hoy») no se derivan aquí: nulo y 0.
 
 **Tramo tardío** (BR-LAZ-15 y 155, T21): un tramo de un episodio ya visible que llega cuando el
-hallazgo ya no está ``received``, cuando el episodio ya se había cerrado o que rellena un hueco se
+hallazgo ya no está ``received`` (ni ``controlled_risk``, que el sistema decide al recibirlo,
+TASK-619), cuando el episodio ya se había cerrado o que rellena un hueco se
 adjunta al episodio (duración, clips, tier máximo, tramos faltantes) **sin crear elemento ni
 reabrir**; ``Step.late_segment`` es el contenido del registro ``late_segment_attached`` que la
 vía de eventos debe escribir (TASK-341). Aplicar luego ese registro es T21: no cambia el estado.
@@ -530,10 +531,18 @@ def _extend_episode(episode: EpisodeRow, item: ProjectionInput) -> EpisodeRow:
     )
 
 
+_ARRIVAL_STATES: Final = frozenset({S.RECEIVED, S.CONTROLLED_RISK})
+"""Estados en los que el tramo siguiente de un episodio abierto no es tardío: ``received`` y
+``controlled_risk`` (TASK-619, T22). «Riesgo controlado» lo decide el sistema **al recibir** el
+primer tramo, sin que nadie lo haya mirado: el resto del mismo episodio, en orden y con el
+episodio abierto, es la continuación de lo recibido, no un aviso de tramo tardío."""
+
+
 def _is_late(episode: EpisodeRow, finding: FindingStateRow, index: int) -> bool:
-    """Tardío: el hallazgo ya no está ``received``, el episodio ya se cerró o rellena un hueco."""
+    """Tardío: el hallazgo ya no está como al recibirlo (``received`` o ``controlled_risk``), el
+    episodio ya se cerró o rellena un hueco."""
     return (
-        finding.state is not S.RECEIVED
+        finding.state not in _ARRIVAL_STATES
         or not episode.continues_open
         or index < max(episode.present_indexes)
     )

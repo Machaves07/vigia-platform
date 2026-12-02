@@ -11,7 +11,8 @@
   desconocido o un cuerpo fuera del esquema estricto, ``invalid_request``.
 
 Un estándar que no está declarado en la zona, una zona de otra organización o fuera del alcance
-responden ``not_found``; sin ``catalog.manage``, ``authorization_denied`` (403).
+responden ``not_found``; sin ``catalog.manage``, también ``not_found`` (la regla de toda la
+plataforma: el ``Authorizer`` audita ``authorization_denied`` y responde como inexistente).
 """
 
 from __future__ import annotations

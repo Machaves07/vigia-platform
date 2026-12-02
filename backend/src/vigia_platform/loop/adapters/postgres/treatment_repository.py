@@ -7,12 +7,13 @@ organización del contexto (defensa en profundidad).
 
 **Candado del tratamiento** (``lock``): ``pg_advisory_xact_lock`` sobre ``(organización, zona,
 estándar)``, **exclusivo** para el cambio (``PUT``) y **compartido** para la clasificación del
-hallazgo nuevo (el consumidor de la proyección). El cambio toma el suyo antes de leer la versión
-vigente y de fijar ``effective_from`` (el reloj del servidor **después** del candado); el
-consumidor toma el compartido antes de leer las versiones. Así un cambio y la llegada de un
-hallazgo simultáneos se ordenan: o el hallazgo ve la versión nueva ya confirmada, o el cambio
-espera a que el hallazgo confirme y su ``effective_from`` queda después del ``received_at`` del
-hallazgo (que es anterior a su proyección). Nunca una mezcla (criterio de concurrencia).
+hallazgo nuevo (el consumidor de la proyección y el motor de avisos). El cambio toma el suyo
+antes de leer la versión vigente y de fijar ``effective_from`` (el reloj **de la base** después
+del candado, ``next_effective_from``); el consumidor toma el compartido antes de leer las
+versiones. Así un cambio y la llegada de un hallazgo simultáneos se ordenan: o el hallazgo ve la
+versión nueva ya confirmada, o el cambio espera a que el hallazgo confirme y su
+``effective_from`` queda después del ``received_at`` del hallazgo (que es anterior a su
+proyección). Nunca una mezcla (criterio de concurrencia).
 
 **Orden de candados**: este candado va **antes** de la cadena de la planta del expediente (la
 toma el escritor al anexar) y antes de las filas de la proyección, en las dos vías.
@@ -24,6 +25,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -50,6 +52,11 @@ _SELECT: Final = text(
     " WHERE organization_id = :organization_id AND zone_id = :zone_id"
     " AND standard_id = :standard_id ORDER BY version"
 )
+_SERVER_INSTANT: Final = text(
+    "SELECT date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond'"
+)
+"""El reloj de la base al ejecutar la sentencia (no el del inicio de la transacción, que es
+anterior a la espera del candado), al milisegundo, más uno (``next_effective_from``)."""
 _INSERT: Final = text(
     "INSERT INTO loop.standard_treatment (organization_id, plant_id, zone_id, standard_id,"
     " version, treatment, effective_from, set_by, reason_es, record_id)"
@@ -125,6 +132,21 @@ class PostgresStandardTreatmentRepository:
         """El candado del tratamiento hasta el fin de la transacción (ver el módulo)."""
         statement = _LOCK_EXCLUSIVE if exclusive else _LOCK_SHARED
         await transaction.execute(statement, _key(transaction, zone_id, standard_id))
+
+    async def next_effective_from(
+        self, transaction: Transaction, previous: datetime | None
+    ) -> datetime:
+        """El ``effective_from`` de una versión nueva, **con el candado exclusivo tomado**: el
+        reloj de la base (el mismo que fija ``received_at`` en el expediente) más un milisegundo,
+        y nunca antes de un milisegundo después de la versión anterior (``previous``).
+
+        El milisegundo de más deja la versión estrictamente después de todo ``received_at`` que
+        la base ya asignó: un hallazgo recibido en el mismo milisegundo pudo proyectarse con la
+        versión anterior mientras el cambio esperaba el candado."""
+        now: datetime = (await transaction.execute(_SERVER_INSTANT, {})).scalar_one()
+        if previous is not None:
+            now = max(now, previous + timedelta(milliseconds=1))
+        return now
 
     async def versions(
         self, transaction: Transaction, zone_id: uuid.UUID, standard_id: uuid.UUID

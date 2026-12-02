@@ -153,9 +153,10 @@ DESIGN_TABLE: Final[dict[str, tuple[str, str, frozenset[str], frozenset[str]]]] 
     "closure_attachment_unrecoverable": ("plant", "/declaration_id", frozenset(), frozenset()),
     # TASK-619: el tratamiento por estándar y la clasificación «Riesgo controlado» del sistema.
     "standard_treatment_set": ("plant", "/change_id", frozenset({"/reason"}), frozenset()),
+    # La clave de idempotencia es el sujeto: a lo sumo una clasificación del sistema por hallazgo.
     "controlled_risk_classification": (
         "plant",
-        "/classification_id",
+        "/subject_id",
         frozenset(),
         frozenset(),
     ),

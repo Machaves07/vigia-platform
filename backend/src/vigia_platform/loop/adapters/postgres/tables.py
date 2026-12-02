@@ -43,6 +43,7 @@ __all__ = [
     "REVIEW_RESOLUTION",
     "ROOT_CAUSE_ANALYSIS",
     "SCHEMA",
+    "STANDARD_TREATMENT",
     "UNCLOSABLE_DECLARATION",
     "UNCLOSABLE_REVIEW",
 ]
@@ -628,3 +629,20 @@ LOOP_PROJECTION_SAMPLE_RUN: Final = Table(
 )
 """Semilla registrada de la muestra diaria de ``verify_loop_projection`` (TASK-306, LC-LAZ-04,
 PAT-NUC-MAN-04, ``laz_0037``), de solo anexar."""
+
+STANDARD_TREATMENT: Final = Table(
+    "standard_treatment",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("plant_id"),
+    _uuid("zone_id", primary_key=True),
+    _uuid("standard_id", primary_key=True),
+    Column("version", Integer, primary_key=True, nullable=False),
+    _text("treatment"),
+    _instant("effective_from"),
+    _jsonb("set_by"),
+    _text("reason_es"),
+    _uuid("record_id"),
+)
+"""Una fila por versión del tratamiento de un estándar de una zona (TASK-619, ``laz_0048``), de
+solo anexar. ``PostgresStandardTreatmentRepository`` la lee y la escribe."""

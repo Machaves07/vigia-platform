@@ -132,6 +132,20 @@ SIGNER_FIELDS: Final = frozenset(
     {
         ("GET", "/loop/plants/{plant_id}/configuration", "response", "display_name"),
         ("PUT", "/loop/plants/{plant_id}/configuration", "response", "display_name"),
+        # Quien fijó el tratamiento del estándar (``SetByOut``, TASK-619): el administrador que
+        # decidió el cambio (P8), nunca una persona observada.
+        (
+            "GET",
+            "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+            "response",
+            "display_name",
+        ),
+        (
+            "PUT",
+            "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+            "response",
+            "display_name",
+        ),
         # El firmante del análisis de causa raíz (``SignerOut``, VIG-214).
         (
             "POST",
@@ -243,11 +257,11 @@ REGISTERED_U04: Final = tuple(
     if isinstance(declared.route, APIRoute)
     and declared.path.startswith(("/loop", "/accreditation", "/notifications"))
 )
-"""Las 47 rutas que realizan las 41 operaciones de U-04 (preferencias tiene GET y PUT; iniciar la
-causa raíz, POST y la lectura del análisis en curso, VIG-363; asignar la acción, POST y la lista de
-responsables posibles, TASK-583; el detalle, también la ficha de vida, TASK-585; la bandeja,
-también el histórico de lo cerrado, TASK-586; el detalle, también la imagen de la foto
-del hallazgo, TASK-589)."""
+"""Las 49 rutas que realizan las 41 operaciones de U-04 y el tratamiento por estándar (TASK-619)
+(preferencias tiene GET y PUT; iniciar la causa raíz, POST y la lectura del análisis en curso,
+VIG-363; asignar la acción, POST y la lista de responsables posibles, TASK-583; el detalle,
+también la ficha de vida, TASK-585; la bandeja, también el histórico de lo cerrado, TASK-586; el
+detalle, también la imagen de la foto del hallazgo, TASK-589)."""
 
 
 def test_pr_laz_01_no_registered_loop_operation_has_a_person_parameter_or_field() -> None:
@@ -269,7 +283,7 @@ def test_pr_laz_01_no_registered_loop_operation_has_a_person_parameter_or_field(
 
 def test_pr_laz_01_no_u04_operation_has_a_person_parameter_or_field() -> None:
     """La misma ausencia estructural se mantiene en la acreditación y las notificaciones."""
-    assert len(REGISTERED_U04) == 47
+    assert len(REGISTERED_U04) == 49
     assert violations(REGISTERED_U04, ("/loop", "/accreditation", "/notifications")) == []
 
 

@@ -30,7 +30,7 @@ from vigia_platform.ledger.registry import PersistedRecordType
 __all__ = [
     "F64DF12_COMMIT",
     "F64DF12_FIXTURE",
-    "TASK_619_TYPES",
+    "NEW_TYPES",
     "TASK_619_UPGRADED",
     "UPGRADED_TYPES",
     "V1_5_COMMIT",
@@ -70,13 +70,14 @@ TASK_619_UPGRADED: Final = {"late_segment_attached": 2}
 """TASK-619: ``late_segment_attached`` sube a la 2 (``episode_state_at_arrival`` con
 ``controlled_risk``); su versión 1 sigue con la lista congelada."""
 
-TASK_619_TYPES: Final = {
-    **TASK_619_UPGRADED,
+NEW_TYPES: Final = {
     "standard_treatment_set": 1,
     "controlled_risk_classification": 1,
 }
-"""Lo que TASK-619 cambia en cualquier tabla anterior: la versión 2 de
-``late_segment_attached`` y los dos tipos nuevos (que ninguna tabla anterior tenía)."""
+"""Tipo → versión de los tipos que **no existían** ni en ``f64df12`` ni en ``18981b6``: nacen en
+su versión 1 al sincronizar (el tratamiento por estándar y «Riesgo controlado» de TASK-619). No
+son subidas de versión: no van en ``UPGRADED_TYPES`` ni en ``V1_6_UPGRADED_TYPES``, y ninguna
+fila persistida cambia por ellos."""
 
 
 def f64df12_document() -> dict[str, Any]:

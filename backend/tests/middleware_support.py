@@ -47,6 +47,7 @@ from vigia_platform.loop.application import closure as closure_module
 from vigia_platform.loop.application import reopening as reopening_module
 from vigia_platform.loop.application import review_queue as review_queue_module
 from vigia_platform.loop.application import root_cause as root_cause_module
+from vigia_platform.loop.application import treatment as treatment_module
 from vigia_platform.loop.application import unclosable as unclosable_module
 from vigia_platform.loop.config.parameters import (
     INITIAL_DEFAULTS_REASON,
@@ -124,8 +125,9 @@ def chain_units() -> tuple[UnitRegistration, ...]:
 
     Las de ``loop`` sí entran, con sus dobles en ``app.state`` (``loop_state``): los adjuntos de
     cierre (TASK-310, el puerto real sobre memoria), la configuración del lazo (TASK-304,
-    ``LoopConfigurationDouble``, sin base), la clasificación (TASK-308, ``ClassificationDouble``)
-    y la causa raíz (TASK-315, ``RootCauseDouble``). Así los catálogos de CSRF y de cuerpos mutados
+    ``LoopConfigurationDouble``, sin base), la clasificación (TASK-308, ``ClassificationDouble``),
+    la causa raíz (TASK-315, ``RootCauseDouble``) y el tratamiento por estándar (TASK-619,
+    ``TreatmentDouble``). Así los catálogos de CSRF y de cuerpos mutados
     (PR-NUC-38) cubren todas las rutas de ``loop`` registradas."""
     return tuple(
         unit
@@ -237,6 +239,36 @@ class ClassificationDouble:
     ) -> Any:
         chosen = classification_module._outcome(outcome)
         classification_module._reason(chosen, reason_category, reason_text)
+        raise ResourceNotFound()
+
+
+class TreatmentDouble:
+    """Doble de ``StandardTreatmentService`` para el arnés, sin base (TASK-619).
+
+    Hace las comprobaciones del servicio que no miran la base, con el mismo código
+    (``checked_treatment`` y ``checked_reason``); un cuerpo válido no encuentra ningún estándar
+    sintético de la zona (``ResourceNotFound``), como la clasificación con el hallazgo."""
+
+    def __init__(self) -> None:
+        self._free_text = FreeTextPolicyRegistry()
+        self._free_text.seal()
+
+    async def treatment(
+        self, context: ScopeContext, zone_id: uuid.UUID, standard_id: uuid.UUID
+    ) -> Any:
+        raise ResourceNotFound()
+
+    async def change(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        standard_id: uuid.UUID,
+        *,
+        treatment: object,
+        reason: object,
+    ) -> Any:
+        treatment_module.checked_treatment(treatment)
+        treatment_module.checked_reason(self._free_text, reason)
         raise ResourceNotFound()
 
 
@@ -474,6 +506,7 @@ def loop_state(clock: Any) -> dict[str, Any]:
             review_queue=cast(Any, ReviewQueueDouble()),
             vocabulary=cast(Any, VocabularyDouble(clock)),
             unclosable=cast(Any, UnclosableDouble()),
+            treatment=cast(Any, TreatmentDouble()),
         ),
     }
 
