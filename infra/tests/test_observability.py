@@ -608,11 +608,11 @@ def test_the_four_provisional_latency_targets_say_so(pilot: Synthesized) -> None
             assert ("NFR-GOB-01" in description) is not provisional, key
 
 
-def test_u03_periodic_tasks_have_their_nine_stale_alarms(deployment: Synthesized) -> None:
-    """Nueve ``periodic-task-stale-*`` de U-03 con tres cadencias de su tarea (LC-GOB-18; la purga
-    de la foto del episodio, TASK-573; el resumen por turno, TASK-618): 180 s y 45 min en 3
-    periodos de 1 min, 3 h y 72 h. La prueba cruzada del backend las contrasta con
-    ``U03_TASKS``."""
+def test_u03_periodic_tasks_have_their_ten_stale_alarms(deployment: Synthesized) -> None:
+    """Diez ``periodic-task-stale-*`` de U-03 con tres cadencias de su tarea (LC-GOB-18; la purga
+    de la foto del episodio, TASK-573; el resumen por turno, TASK-618; las alarmas de señal,
+    TASK-629): 180 s y 45 min en 3 periodos de 1 min, 3 h y 72 h. La prueba cruzada del backend
+    las contrasta con ``U03_TASKS``."""
     cadences = {
         "detect_mute_nodes": 180,
         "evaluate_fleet_alarms": 180,
@@ -623,6 +623,7 @@ def test_u03_periodic_tasks_have_their_nine_stale_alarms(deployment: Synthesized
         "alert_expiring_certificates": 72 * 3600,
         "purge_episode_photos": 72 * 3600,
         "summarize_zone_shifts": 45 * 60,
+        "evaluate_signal_alarms": 45 * 60,
     }
     assert set(FLEET_PERIODIC_TASKS) == set(cadences)
     assert not set(PENDING_UNIT_TASKS) & set(cadences)
