@@ -80,7 +80,10 @@ IMAGE_HEADERS: Final = {
 """Cabeceras propias de la imagen; ``X-Content-Type-Options: nosniff`` la fija la cadena en toda
 respuesta. Sin ``Content-Disposition``: la imagen no se ofrece como descarga."""
 SEQUENCE_PATH: Final = "/loop/findings/{finding_state_id}/photos/sequence"
-SEQUENCE_HEADERS: Final = {"Cache-Control": "private, no-store"}
+SEQUENCE_HEADERS: Final = {
+    "Cache-Control": "private, no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
 """La secuencia lleva las imágenes en base64: nada de caché (``X-Content-Type-Options`` de la
 cadena)."""
 _READ: Final = PermissionKey.FINDINGS_READ.value

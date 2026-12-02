@@ -131,6 +131,7 @@ def test_21_photos_stored_out_of_order_come_back_by_index_in_one_audited_request
     response = _sequence(stack, coordinator, finding_state_id, finding.record_id)
     body = _ok(response)
     assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
     assert (body["record_id"], body["time_aggregated"]) == (str(finding.record_id), False)
     assert [p["photo_index"] for p in body["photos"]] == list(range(21))
     assert [p["photo_role"] for p in body["photos"]] == ["peak"] + ["burst"] * 20
