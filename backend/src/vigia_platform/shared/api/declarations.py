@@ -194,7 +194,8 @@ class NodeRoute(enum.Enum):
 
     ENROLLMENT = ("post_enrollment", "POST", "/enrollment", 16_384)
     CREDENTIAL_ROTATION = ("post_credential_rotation", "POST", "/credential-rotations", 16_384)
-    HEARTBEAT = ("post_heartbeat", "POST", "/heartbeats", 65_536)
+    # v1.7.0 (TASK-616): el latido lleva ``process_minutes`` y sube a 256 KB.
+    HEARTBEAT = ("post_heartbeat", "POST", "/heartbeats", 262_144)
     FINDING = ("post_finding", "POST", "/findings", 262_144)
     DETECTION_REVIEW = ("post_detection_review", "POST", "/detection-reviews", 262_144)
     OBSERVABILITY_EVENT = ("post_observability_event", "POST", "/observability-events", 65_536)
