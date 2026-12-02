@@ -547,6 +547,16 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "A-112 (TASK-573, QF10): imagen difuminada del episodio, del mismo origen y auditada en "
         "cada petición; la interfaz no la lista",
     ),
+    ("GET", "/zones/{zone_id}/minutes"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): minuto a minuto de la zona para la consola, posterior a "
+        "la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("GET", "/indicators/shifts"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): indicadores por turno, día y mes de la organización a la "
+        "zona, posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
 }
 
 PERMISSION_DIFFERENCES: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
@@ -754,6 +764,10 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "fleet_threshold_invalid": "umbral del panel fuera de 1 a 2 147 483 647 (BR-GOB-79; TASK-224)",
     "fleet_assignment_range_too_long": "assignment_history con más de 366 días (PAT-GOB-REN-04; "
     "TASK-224), para cuando U-04 lo traslade a una respuesta",
+    "fleet_indicators_shifts_not_configured": "indicadores por turno en una planta sin turnos "
+    "configurados (TASK-630)",
+    "fleet_indicators_single_occupancy_shift": "indicadores por turno de una zona unipersonal: "
+    "solo día y mes (TASK-630, BR-LAZ-122)",
 }
 """``detail_code`` del código que la interfaz no nombra (añadidos, ninguno sustituye a otro)."""
 

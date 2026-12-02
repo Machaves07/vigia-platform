@@ -31,6 +31,7 @@ from typing import Any, Final, Protocol
 from tests.attachment_support import MemoryStore
 from tests.examples.test_ledger_routes import StubEvidenceStorage
 from tests.integration.test_monthly_package_routes import FakeSigner
+from tests.isolation.m14_cases import m14_state
 from tests.isolation.route_cases import Call, Case, Kind
 from vigia_platform.accreditation.adapters.http.monthly_routes import MonthlyPackageReads
 from vigia_platform.accreditation.adapters.http.services import (
@@ -433,6 +434,7 @@ LAZ_STATE: tuple[Callable[[LazServices], Mapping[str, object]], ...] = (
     _loop,  # TASK-304, TASK-308 y TASK-315
     _accreditation,  # TASK-317
     _notifications,  # TASK-324
+    m14_state,  # TASK-630: el minuto y los indicadores (servicio propio de M14)
 )
 """Constructores del ``app.state`` de las rutas de U-04 en la aplicación de la prueba."""
 

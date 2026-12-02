@@ -1691,6 +1691,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/zones/{zone_id}/minutes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Minuto a minuto de la zona (24 h como mucho, con los huecos explícitos) */
+    get: operations['zone_minutes_zones__zone_id__minutes_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/indicators/shifts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Indicadores por turno, día o mes de la organización, una planta, un área o zona */
+    get: operations['shift_indicators_indicators_shifts_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/nodes/clip-uploads': {
     parameters: {
       query?: never;
@@ -4247,6 +4281,20 @@ export interface components {
       /** Concessions */
       concessions: components['schemas']['ConcessionView'][];
     };
+    /** ConditionIndicatorOut */
+    ConditionIndicatorOut: {
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      /** True Ms */
+      true_ms: number;
+      /** Controlled True Ms */
+      controlled_true_ms: number;
+      /** Entries */
+      entries: number;
+    };
     /**
      * ConditionSignalValue
      * @description Valor de señal que exige una condición de la gramática de predicados (`SignalCondition.value`): subconjunto de `signal_value` sin `unknown` (A-42).
@@ -5934,6 +5982,12 @@ export interface components {
       duration_hours?: number | null;
     };
     /**
+     * GroupBy
+     * @description Agrupación en el tiempo: turno (franja horaria), día (``shift_date``) o mes.
+     * @enum {string}
+     */
+    GroupBy: 'shift' | 'day' | 'month';
+    /**
      * GuardAsserted
      * @description Condición `{signal_role: guard, value: asserted}`: resguardo en su nivel afirmado (declarado cerrado).
      */
@@ -6147,6 +6201,40 @@ export interface components {
      * @enum {string}
      */
     InboxZoneNotice: 'coverage_unavailable' | 'not_observed' | 'no_node_assigned';
+    /** IndicatorGroupOut */
+    IndicatorGroupOut: {
+      /** Period */
+      period: string;
+      /** Shift Label */
+      shift_label: string | null;
+      totals: components['schemas']['TotalsOut'];
+      /** Parts */
+      parts: components['schemas']['PartOut'][];
+    };
+    /**
+     * IndicatorLevel
+     * @description Nivel de la agregación (V3.10).
+     * @enum {string}
+     */
+    IndicatorLevel: 'organization' | 'plant' | 'area' | 'zone';
+    /** IndicatorsOut */
+    IndicatorsOut: {
+      level: components['schemas']['IndicatorLevel'];
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      group_by: components['schemas']['GroupBy'];
+      /** First Day */
+      first_day: string;
+      /** Last Day */
+      last_day: string;
+      /** Day Basis */
+      day_basis: string;
+      /** Groups */
+      groups: components['schemas']['IndicatorGroupOut'][];
+    };
     /** InstallerMeasurementsBody */
     InstallerMeasurementsBody: {
       /** Beacon Latency Ms P95 */
@@ -6682,6 +6770,82 @@ export interface components {
       required_camera_ids: string[];
       /** Reason Es */
       reason_es: string;
+    };
+    /** MinuteConditionOut */
+    MinuteConditionOut: {
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      /** Standard Version */
+      standard_version: number | null;
+      /** True Ms */
+      true_ms: number;
+      /** Entries */
+      entries: number;
+    };
+    /** MinutePointOut */
+    MinutePointOut: {
+      /** Minute */
+      minute: string;
+      /** Width Minutes */
+      width_minutes: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Node Id */
+      node_id: string | null;
+      /** Running Ms */
+      running_ms: number;
+      /** Presence Ms */
+      presence_ms: number;
+      /** Presence Running Ms */
+      presence_running_ms: number;
+      /** Entries */
+      entries: number;
+      /** Values */
+      values: {
+        [key: string]: number;
+      };
+      /** Signals */
+      signals: components['schemas']['MinuteSignalOut'][];
+      /** Conditions */
+      conditions: components['schemas']['MinuteConditionOut'][];
+    };
+    /** MinuteSeriesOut */
+    MinuteSeriesOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Single Occupancy */
+      single_occupancy: boolean;
+      /** Aggregation Minutes */
+      aggregation_minutes: number;
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Points */
+      points: components['schemas']['MinutePointOut'][];
+    };
+    /** MinuteSignalOut */
+    MinuteSignalOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Value At Close */
+      value_at_close: string | null;
+      /** Asserted Ms */
+      asserted_ms: number;
+      /** Invalid Ms */
+      invalid_ms: number;
+      /** Changes */
+      changes: number;
+      /** Asserted Running Ms */
+      asserted_running_ms: number;
+      /** Deasserts While Running */
+      deasserts_while_running: number;
     };
     /** MonthlyPackageDownloadOut */
     MonthlyPackageDownloadOut: {
@@ -7272,6 +7436,16 @@ export interface components {
      * @enum {string}
      */
     PackageForm: 'with_clips' | 'without_clips';
+    /** PartOut */
+    PartOut: {
+      level: components['schemas']['IndicatorLevel'];
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      totals: components['schemas']['TotalsOut'];
+    };
     /** PartitionOut */
     PartitionOut: {
       /**
@@ -8536,6 +8710,19 @@ export interface components {
       /** Description Es */
       description_es: string;
     };
+    /** SignalIndicatorOut */
+    SignalIndicatorOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Running Ms */
+      running_ms: number;
+      /** Asserted Running Ms */
+      asserted_running_ms: number;
+      /** Availability */
+      availability: number | null;
+      /** Deasserts While Running */
+      deasserts_while_running: number;
+    };
     /**
      * SignalLevel
      * @description Nivel físico de una señal.
@@ -9109,6 +9296,23 @@ export interface components {
     };
     /** Timestamp */
     Timestamp: string;
+    /** TotalsOut */
+    TotalsOut: {
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Controlled Exposure Ms */
+      controlled_exposure_ms: number;
+      /** Signals */
+      signals: components['schemas']['SignalIndicatorOut'][];
+      /** Conditions */
+      conditions: components['schemas']['ConditionIndicatorOut'][];
+    };
     /** TrancheOut */
     TrancheOut: {
       /** Median Ms */
@@ -13464,6 +13668,75 @@ export interface operations {
         };
         content: {
           'image/jpeg': string;
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  zone_minutes_zones__zone_id__minutes_get: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MinuteSeriesOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  shift_indicators_indicators_shifts_get: {
+    parameters: {
+      query: {
+        level: components['schemas']['IndicatorLevel'];
+        id: string;
+        group_by: components['schemas']['GroupBy'];
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IndicatorsOut'];
         };
       };
       /** @description Error genérico (ApiError) */
