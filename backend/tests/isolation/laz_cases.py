@@ -676,6 +676,20 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             lambda i: Call("GET", f"/loop/findings/{i.finding}/photos/{i.finding_photo}/image"),
         ),
     ),
+    # TASK-621: la secuencia de fotos de un registro de un hallazgo de B responde igual que la de
+    # uno inexistente (not_found, nunca forbidden ni imágenes); su finding_photo_read denied queda
+    # en A, nunca en B. ``record_id`` es el platform_record_id del registro (el del hallazgo).
+    (
+        ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                f"/loop/findings/{i.finding}/photos/sequence",
+                params={"record_id": str(i.finding)},
+            ),
+        ),
+    ),
     # VIG-229 (TASK-313): el panel de vencidos de una planta de B responde igual que el de una
     # inexistente (not_found, nunca forbidden ni una página vacía con el umbral de B).
     (
@@ -980,6 +994,8 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
             ("GET", "/loop/findings/{finding_state_id}"),
             ("GET", "/loop/findings/{finding_state_id}/timeline"),
             ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"),
+            # TASK-621: la secuencia de fotos es otra lectura del mismo detalle.
+            ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
         }
     ),
     "SUP-U05-03": frozenset({("POST", "/loop/findings/{finding_state_id}/classifications")}),
@@ -1049,8 +1065,8 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 además el análisis en curso para retomarlo (VIG-363), ``SUP-U05-07`` lista además los
 responsables posibles de la acción (TASK-583), ``SUP-U05-02`` también la ficha de vida del
 mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SUP-U05-01``
-también el histórico de lo cerrado (TASK-586); por eso las 41 operaciones ocupan 47 rutas
-declaradas y 47 casos de aislamiento.
+también el histórico de lo cerrado (TASK-586), y la secuencia de fotos (TASK-621); por eso las 41
+operaciones ocupan 48 rutas declaradas y 48 casos de aislamiento.
 """
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(

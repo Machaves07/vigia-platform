@@ -2254,6 +2254,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/loop/findings/{finding_state_id}/photos/sequence': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Secuencia de fotos de un registro del hallazgo (una petición, una auditoría) */
+    get: operations['finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/accreditation/exports': {
     parameters: {
       query?: never;
@@ -5518,6 +5535,18 @@ export interface components {
       /** Height */
       height: number | null;
     };
+    /** FindingPhotoSequenceOut */
+    FindingPhotoSequenceOut: {
+      /**
+       * Record Id
+       * Format: uuid
+       */
+      record_id: string;
+      /** Time Aggregated */
+      time_aggregated: boolean;
+      /** Photos */
+      photos: components['schemas']['SequencePhotoOut'][];
+    };
     /** FindingPhotoStandardOut */
     FindingPhotoStandardOut: {
       /**
@@ -8195,6 +8224,37 @@ export interface components {
     };
     /** SemVer */
     SemVer: string;
+    /**
+     * SequencePhotoOut
+     * @description Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``).
+     */
+    SequencePhotoOut: {
+      /**
+       * Photo Id
+       * Format: uuid
+       */
+      photo_id: string;
+      /** Photo Index */
+      photo_index: number;
+      /** Photo Role */
+      photo_role: string;
+      /** Camera Id */
+      camera_id: string | null;
+      /** Frame At */
+      frame_at: string | null;
+      /** Width */
+      width: number | null;
+      /** Height */
+      height: number | null;
+      /** Sha256 */
+      sha256: string | null;
+      /** Image Base64 */
+      image_base64: string | null;
+      /** Image Absent Reason */
+      image_absent_reason: string | null;
+      /** Integrity Failed */
+      integrity_failed: boolean;
+    };
     /**
      * SessionView
      * @description Una sesión activa de la persona (sin identificador ni hash).
@@ -14988,6 +15048,39 @@ export interface operations {
         };
         content: {
           'image/jpeg': string;
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get: {
+    parameters: {
+      query: {
+        record_id: string;
+      };
+      header?: never;
+      path: {
+        finding_state_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingPhotoSequenceOut'];
         };
       };
       /** @description Error genérico (ApiError) */
