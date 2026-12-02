@@ -60,6 +60,10 @@ APPEND_ONLY_TABLES: Final[frozenset[str]] = frozenset(
         "fleet.verification_clip",
         # fleet (TASK-221, gob_0024): marca del cierre huérfano de un evento de observabilidad
         "fleet.observability_orphan_close",
+        # fleet (TASK-617, gob_0049): el minuto de la zona, particionado por mes
+        "fleet.zone_minute",
+        "fleet.zone_minute_signal",
+        "fleet.zone_minute_condition",
         # loop (TASK-301, laz_0029): adjuntos de cierre y solicitudes al asistente
         "loop.closure_attachment",
         "loop.assistant_request",

@@ -30,6 +30,7 @@ from vigia_platform.ledger.registry import PersistedRecordType
 __all__ = [
     "F64DF12_COMMIT",
     "F64DF12_FIXTURE",
+    "LATER_UPGRADED_TYPES",
     "NEW_TYPES",
     "UPGRADED_TYPES",
     "V1_5_COMMIT",
@@ -67,6 +68,13 @@ NEW_TYPES: Final = {
 su versión 1 al sincronizar (el nivel área y el cambio de nombre de TASK-620). No son subidas de
 versión: no van en ``UPGRADED_TYPES`` ni en ``V1_6_UPGRADED_TYPES``, y ninguna fila persistida
 cambia por ellos."""
+
+LATER_UPGRADED_TYPES: Final = {"audit_partition_archived": 4}
+"""Tipo → versión de las subidas **posteriores** a v1.6.0, que valen sobre las dos tablas
+(``f64df12`` y ``18981b6`` lo tenían en la 3): ``audit_partition_archived`` v4 admite las
+particiones de las tres tablas del minuto (TASK-617, gob_0049). Solo amplía; va aparte de
+``UPGRADED_TYPES`` y ``V1_6_UPGRADED_TYPES``, que fijan además los modelos congelados de su
+subida."""
 
 V1_5_FIXTURE: Final = F64DF12_FIXTURE.with_name("ledger_record_type_18981b6.json")
 V1_5_COMMIT: Final = "18981b64c94cb68a3b03d66b11babe9f8db0e808"

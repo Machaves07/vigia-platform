@@ -32,8 +32,11 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 48
-"""Versión mínima del esquema que exige el código de esta imagen: ``nuc_0048`` (la tabla
+MINIMUM_SCHEMA_VERSION: Final = 49
+"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0049`` (las seis tablas
+del minuto y del turno, cuyas particiones crea ``create_partitions`` con
+``shared.vigia_create_zone_minute_month_partitions`` y que el archivado recorre, TASK-617), que
+incluye ``nuc_0048`` (la tabla
 ``identity.area`` y la columna ``identity.zone.area_id``, que ``GET /hierarchy`` lee y las
 rutas de áreas escriben, TASK-620), que incluye ``gob_0047``
 (``process_context`` en ``catalog.zone_catalog_version.changed_fields``, que la publicación de las
