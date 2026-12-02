@@ -350,4 +350,20 @@ describe('SCR-01 áreas (TASK-622)', { timeout: 60_000 }, () => {
     const { container } = await ready(server);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('asignar área: el formulario de la zona no ofrece un área retirada', async () => {
+    const server = platform([
+      { area_id: AREA, plant_id: PLANT, code: 'FAB', name: 'Fabricación', status: 'active' },
+      { area_id: OTHER_AREA, plant_id: PLANT, code: 'OLD', name: 'Antigua', status: 'retired' },
+    ]);
+    const { container } = await ready(server);
+    const form = within(zoneItem(container, ZONE)).getByRole('form', {
+      name: `${text('scr01_hierarchy.assign_area')} Z-SINT`,
+    });
+    const select = within(form).getByRole('combobox', { name: text('scr01_hierarchy.area_id') });
+    expect([...select.querySelectorAll('option')].map((option) => option.value)).toEqual([
+      '',
+      AREA,
+    ]);
+  });
 });

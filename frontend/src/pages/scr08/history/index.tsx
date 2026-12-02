@@ -84,8 +84,16 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
   });
   const [partitions, setPartitions] = useState<ClosedFindingsPage['partitions']>([]);
   const [invalidPeriod, setInvalidPeriod] = useState(false);
+  const [emptyArea, setEmptyArea] = useState(false);
   const fetchPage = useCallback(
     async (request: KeysetRequest, signal: AbortSignal) => {
+      // Un área sin zonas actuales (también la de un ?area= viejo) no trae todo: lista vacía con su
+      // aviso y ninguna petición, como la bandeja.
+      const zone = request.filters.zone ?? '';
+      const area = request.filters.area ?? '';
+      const noZones = zone === '' && area !== '' && zonesOfArea(plants, area).length === 0;
+      setEmptyArea(noZones);
+      if (noZones) return { items: [], nextCursor: null };
       const filters = historyFilters(request.filters, plants);
       setInvalidPeriod(filters === null);
       if (filters === null) return { items: [], nextCursor: null };
@@ -231,6 +239,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         </section>
       )}
       {invalidPeriod && <p role="alert">{text('scr08.history.invalid_period')}</p>}
+      {emptyArea && <ScreenState state="empty" message={text('area_filter.empty_area')} />}
       <KeysetTable<ClosedFinding>
         caption={text('scr08.history.caption')}
         clock={historyClock()}

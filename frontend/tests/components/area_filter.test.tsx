@@ -207,4 +207,77 @@ describe('AreaFilter (TASK-622)', { timeout: 60_000 }, () => {
     await screen.findByRole('combobox', { name: text('area_filter.label') }, WAIT);
     expect(await axe(view.container)).toHaveNoViolations();
   });
+
+  it('bandeja: con zona y área a la vez, prevalece la zona elegida', async () => {
+    const { Wrapper } = await fixture({ path: '/findings', plants: [plantWithAreas()] });
+    const requests = captured('/loop/findings');
+    render(<Inbox />, { wrapper: Wrapper });
+    const area = await screen.findByRole('combobox', { name: text('area_filter.label') }, WAIT);
+    await waitFor(() => {
+      expect(requests).toHaveLength(1);
+    }, WAIT);
+    const z = zones();
+    fireEvent.change(area, { target: { value: BODEGA } });
+    fireEvent.change(screen.getByRole('combobox', { name: text('scr08.inbox.zone') }), {
+      target: { value: z.blue.zone_id },
+    });
+    fireEvent.submit(screen.getByRole('form', { name: text('scr08.inbox.filters') }));
+    await waitFor(() => {
+      expect(requests).toHaveLength(2);
+    }, WAIT);
+    expect(requests[1]?.searchParams.getAll('zone_id')).toEqual([z.blue.zone_id]);
+  });
+
+  it('histórico: abrir con ?area= de un área sin zonas actuales muestra vacío sin traer todo', async () => {
+    const empty: Plant = {
+      ...plantWithAreas(),
+      zones: [zones().loose],
+    };
+    const { Wrapper } = await fixture({
+      path: `/findings/history?area=${FAB}`,
+      plants: [empty],
+      permissions: ['findings.read'],
+    });
+    const requests = captured('/loop/closed-findings');
+    render(<History />, { wrapper: Wrapper });
+    expect(await screen.findByText(text('area_filter.empty_area'), {}, WAIT)).toBeDefined();
+    expect(requests).toEqual([]);
+  });
+
+  it('histórico: abrir con ?area= aplica el filtro de sus zonas actuales', async () => {
+    const { Wrapper } = await fixture({
+      path: `/findings/history?area=${FAB}`,
+      plants: [plantWithAreas()],
+      permissions: ['findings.read'],
+    });
+    const requests = captured('/loop/closed-findings');
+    render(<History />, { wrapper: Wrapper });
+    const z = zones();
+    await waitFor(() => {
+      expect(requests).toHaveLength(1);
+    }, WAIT);
+    expect(requests[0]?.searchParams.getAll('zone_id')).toEqual([z.blue.zone_id, z.red.zone_id]);
+  });
+
+  it('con varias plantas, los grupos del selector de zona dicen «Planta · Área»', async () => {
+    const second: Plant = {
+      ...plantWithAreas(),
+      plant_id: '0190a1b2-0000-7000-8000-000000000002',
+      name: 'Planta dos',
+      zones: [{ ...zone(9), plant_id: '0190a1b2-0000-7000-8000-000000000002', area_id: null }],
+      areas: [],
+    };
+    const { Wrapper } = await fixture({ path: '/findings', plants: [plantWithAreas(), second] });
+    captured('/loop/findings');
+    render(<Inbox />, { wrapper: Wrapper });
+    const select = await screen.findByRole('combobox', { name: text('scr08.inbox.zone') }, WAIT);
+    await waitFor(() => {
+      expect(select.querySelectorAll('optgroup')).toHaveLength(3);
+    }, WAIT);
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Planta sintética · Fabricación',
+      'Planta sintética · Bodega',
+      text('area_filter.no_area'),
+    ]);
+  });
 });

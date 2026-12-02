@@ -63,24 +63,39 @@ export function areaChoices(plants: readonly AreaPlant[]): readonly AreaChoice[]
   );
 }
 
-/** Las zonas agrupadas por su área actual (las que no tienen área, al final bajo «Sin área»). */
+/**
+ * Las zonas agrupadas por su área actual (las que no tienen área, al final bajo «Sin área»). Cada
+ * grupo se identifica por su `area_id` (dos áreas pueden llamarse igual); con varias plantas, la
+ * etiqueta es «Planta · Área», como en el filtro.
+ */
 function zoneGroups(
   plants: readonly AreaPlant[],
-): readonly { readonly label: string; readonly zones: readonly AreaZone[] }[] {
-  const groups: { label: string; zones: AreaZone[] }[] = [];
+): readonly {
+  readonly key: string;
+  readonly label: string;
+  readonly zones: readonly AreaZone[];
+}[] {
+  const several = plants.length > 1;
+  const groups: { key: string; label: string; zones: AreaZone[] }[] = [];
   const unassigned: AreaZone[] = [];
   for (const plant of plants) {
     const areas = plant.areas ?? [];
     for (const area of areas) {
       const zones = plant.zones.filter((zone) => zone.area_id === area.area_id);
-      if (zones.length > 0) groups.push({ label: area.name, zones });
+      if (zones.length > 0)
+        groups.push({
+          key: area.area_id,
+          label: several ? `${plant.name} · ${area.name}` : area.name,
+          zones,
+        });
     }
     const known = new Set(areas.map((area) => area.area_id));
     unassigned.push(
       ...plant.zones.filter((zone) => zone.area_id == null || !known.has(zone.area_id)),
     );
   }
-  if (unassigned.length > 0) groups.push({ label: text('area_filter.no_area'), zones: unassigned });
+  if (unassigned.length > 0)
+    groups.push({ key: 'no_area', label: text('area_filter.no_area'), zones: unassigned });
   return groups;
 }
 
@@ -102,7 +117,7 @@ export function ZoneOptions({ plants }: { readonly plants: readonly AreaPlant[] 
   return (
     <>
       {zoneGroups(plants).map((group) => (
-        <optgroup key={group.label} label={group.label} data-part="zone_group">
+        <optgroup key={group.key} label={group.label} data-part="zone_group">
           {group.zones.map((zone) => (
             <option key={zone.zone_id} value={zone.zone_id}>
               {zone.name}
