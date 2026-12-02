@@ -16,6 +16,11 @@ cadena fija), con un catálogo sintético v2 por zona que declara señales, vari
   ``zone_not_assigned`` y el latido responde como siempre; antes de la baja de la asignación sí;
 - **catálogo**: un ``signal_id``, ``variable_id`` o estándar que no está en la versión citada, o
   una versión que no existe, descartan el minuto con ``catalog_mismatch``;
+- **nodo revocado** entre la verificación previa y la transacción: responde ``revoked`` y no
+  guarda ningún minuto, todos cuentan ``node_revoked`` (BR-GOB-66, G-1; ``m_sin_guarda_revocado``);
+- **reloj adelantado**: un minuto cuyo fin pasa de ``received_at`` más la tolerancia de reloj de
+  la ingesta (``min(|offset_ms|, 5 min)``) se descarta con ``clock_ahead``
+  (``m_sin_reloj_adelantado``);
 - **transacción**: un fallo inyectado al escribir el segundo minuto no deja nada del latido;
 - **sin minutos**: un latido de 1.6.x no escribe minutos ni cambia ``payload_summary``;
 - **métricas**: ``zone_minutes_ingested_total`` y ``zone_minutes_dropped_total{reason}`` sin nodo,
@@ -500,6 +505,88 @@ def test_an_identifier_outside_the_cited_catalog_version_drops_the_minute(
     points = _points(reader)
     assert _dropped(points) == {"catalog_mismatch": 5}
     assert _ingested(points) == 1
+    provider.shutdown()
+
+
+# --- Nodo revocado (BR-GOB-66, G-1) --------------------------------------------------------------
+
+
+def test_a_node_revoked_before_the_transaction_stores_no_minute(stack: HeartbeatStack) -> None:
+    """``m_sin_guarda_revocado``: sin la guarda, los minutos del nodo revocado se guardarían."""
+    from vigia_contracts.models.enumerations import CompatibilityResult
+    from vigia_contracts.models.heartbeat import Heartbeat
+
+    from vigia_platform.identity.authz.context import PresentedNode
+    from vigia_platform.node_api.certificate_profile import serial_hex
+
+    reader, provider, instance = _metrics(stack)
+    built = _minute_site(stack, zones=1)
+    site = built.site
+    (zone,) = site.zones
+    minutes = [_minute(zone, built.codes[zone], at) for at in _closed_minutes(stack, 2)]
+    body = _body(stack, built, minutes)
+
+    async def revoke_in_between() -> Any:
+        presented = PresentedNode(
+            node_id=site.node_id,
+            organization_id=site.organization_id,
+            plant_id=site.plant_id,
+            certificate_serial=serial_hex(site.certificate.serial_number),
+        )
+        node = await instance.gate.identity.resolve(presented, stack.uuid7())
+        # La revocación confirma entre la verificación previa y la transacción del latido.
+        await stack.authz.sessions.admin.execute(
+            "UPDATE fleet.node_fleet_record SET revoked_at = $2,"
+            " revocation_reason_es = 'Equipo retirado por mantenimiento' WHERE node_id = $1",
+            site.node_id,
+            stack.now(),
+        )
+        heartbeat = Heartbeat.model_validate_json(json.dumps(body))
+        return await instance.service.accept(node, heartbeat, CompatibilityResult.ACCEPTED)
+
+    reply = stack.run(revoke_in_between())
+    assert json.loads(reply.content)["revoked"] is True
+    assert len(stack.history(site.node_id)) == 1
+    assert _minutes(stack, site.node_id) == []
+    assert _rows(stack, "zone_minute_signal", site.node_id) == []
+    assert _rows(stack, "zone_minute_condition", site.node_id) == []
+    points = _points(reader)
+    assert _dropped(points) == {"node_revoked": 2}
+    assert _ingested(points) == 0
+    provider.shutdown()
+
+
+# --- Reloj adelantado ----------------------------------------------------------------------------
+
+
+def test_a_minute_ending_after_reception_plus_the_clock_tolerance_is_dropped(
+    stack: HeartbeatStack,
+) -> None:
+    """``m_sin_reloj_adelantado``: sin la comprobación, el minuto futuro quedaría fijado."""
+    reader, provider, instance = _metrics(stack)
+    built = _minute_site(stack, zones=1)
+    site = built.site
+    (zone,) = site.zones
+    codes = built.codes[zone]
+    (closed,) = _closed_minutes(stack, 1)
+    current = closed + 2 * MINUTE  # el minuto siguiente al en curso: termina tras recibirse
+    ahead = current + 10 * MINUTE
+    # Desfase de 12 ms: tolerancia de 12 ms, el minuto siguiente no cabe.
+    body = _body(stack, built, [_minute(zone, codes, closed), _minute(zone, codes, current)])
+    _post_ok(stack, built, body, instance)
+    assert [row["minute"] for row in _minutes(stack, site.node_id)] == [closed]
+    # Desfase declarado de 5 min (la cota): el minuto siguiente cabe; 10 min después, no.
+    stack.tick()
+    late = stack.body(
+        site,
+        node_clock={"synchronized": True, "offset_ms": 300_000, "source": "ntp_local"},
+        process_minutes=[_minute(zone, codes, current), _minute(zone, codes, ahead)],
+    )
+    _post_ok(stack, built, late, instance)
+    assert [row["minute"] for row in _minutes(stack, site.node_id)] == [closed, current]
+    points = _points(reader)
+    assert _dropped(points) == {"clock_ahead": 2}
+    assert _ingested(points) == 2
     provider.shutdown()
 
 

@@ -4,6 +4,11 @@
 después del anexo a ``heartbeat_history`` y con la fila del nodo bloqueada (los latidos del mismo
 nodo llegan aquí de uno en uno). Por cada ``ProcessMinute`` del bloque:
 
+0. el minuto ya terminó según la plataforma: su fin (``minute + 60 s``) no pasa de
+   ``received_at`` más la tolerancia de reloj de la ingesta de registros
+   (``fleet.domain.clock_tolerance``, ``min(|offset_ms|, 5 min)``, BR-GOB-90); si no, se descarta
+   con ``clock_ahead`` (un nodo con el reloj adelantado no fija minutos futuros, que ganarían por
+   ser los primeros);
 1. la zona estaba asignada al nodo **en ese minuto** (``identity.zone_node_assignment``,
    ``[assigned_at, unassigned_at)``, la regla de la ingesta de registros, BR-GOB-88); si no, el
    minuto se descarta con ``zone_not_assigned``;
@@ -16,6 +21,9 @@ nodo llegan aquí de uno en uno). Por cada ``ProcessMinute`` del bloque:
    ``conflicting_resend`` (gana el primero, nada se mezcla); si no, la inserción idempotente de
    ``zone_minute_store`` (``ON CONFLICT DO NOTHING``): un reenvío idéntico no añade nada;
 5. ``heartbeat_id`` y ``received_at`` son los del latido que lo trae.
+
+Un nodo revocado o dado de baja no llega aquí: ``fleet.heartbeat`` cuenta sus minutos como
+``node_revoked`` sin guardarlos (BR-GOB-66, G-1).
 
 Un minuto descartado **nunca** rechaza el latido (BR-CTR-52: el latido describe la salud del
 nodo); queda contado en ``zone_minutes_dropped_total{reason}`` (lista cerrada ``MinuteDropReason``)
@@ -31,8 +39,8 @@ import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Protocol, cast
+from datetime import datetime, timedelta
+from typing import Any, Final, Protocol, cast
 
 from vigia_contracts.models.heartbeat import ProcessMinute
 
@@ -52,16 +60,27 @@ from vigia_platform.fleet.domain.ingest_order import assigned_at
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability import redaction
 
-__all__ = ["MinuteDropReason", "MinuteTally", "ZoneMinuteIngest", "ZoneMinuteWriter"]
+__all__ = [
+    "MINUTE_LENGTH",
+    "MinuteDropReason",
+    "MinuteTally",
+    "ZoneMinuteIngest",
+    "ZoneMinuteWriter",
+]
 
 
 class MinuteDropReason(enum.StrEnum):
     """Atributo ``reason`` de ``zone_minutes_dropped_total``: lista cerrada."""
 
+    NODE_REVOKED = "node_revoked"
+    CLOCK_AHEAD = "clock_ahead"
     ZONE_NOT_ASSIGNED = "zone_not_assigned"
     CATALOG_MISMATCH = "catalog_mismatch"
     CONFLICTING_RESEND = "conflicting_resend"
 
+
+MINUTE_LENGTH: Final = timedelta(minutes=1)
+"""Duración de un minuto del bloque: termina en ``minute + 60 s``."""
 
 redaction.DEFAULT_POLICY.register("reason", [reason.value for reason in MinuteDropReason])
 
@@ -78,6 +97,11 @@ class MinuteTally:
 
     ingested: int = 0
     dropped: Mapping[MinuteDropReason, int] = field(default_factory=dict)
+
+    @classmethod
+    def dropped_all(cls, reason: MinuteDropReason, count: int) -> MinuteTally:
+        """Los ``count`` minutos del bloque descartados por ``reason`` (ninguno si es 0)."""
+        return cls(dropped={reason: count} if count else {})
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +208,7 @@ class ZoneMinuteIngest:
         node_id: uuid.UUID,
         heartbeat_id: uuid.UUID,
         received_at: datetime,
+        tolerance: timedelta,
         minutes: Sequence[ProcessMinute],
     ) -> MinuteTally:
         """Guarda los minutos de ``minutes`` que cuadran y cuenta los descartados."""
@@ -192,13 +217,21 @@ class ZoneMinuteIngest:
         reads = self._reads
         dropped: Counter[MinuteDropReason] = Counter()
         origin = _Origin(plant_id, node_id, heartbeat_id, received_at)
-        # (1) La zona asignada al nodo en el minuto.
-        spans = await reads.assignments(
-            transaction, node_id=node_id, zone_ids={_uuid(m.zone_id) for m in minutes}
-        )
-        assigned: list[tuple[ProcessMinute, datetime]] = []
+        # (0) Solo minutos ya terminados para la plataforma, con la tolerancia de reloj.
+        latest_end = received_at + tolerance
+        closed: list[tuple[ProcessMinute, datetime]] = []
         for minute in minutes:
             at = parse_instant(minute.minute)
+            if at + MINUTE_LENGTH > latest_end:
+                dropped[MinuteDropReason.CLOCK_AHEAD] += 1
+            else:
+                closed.append((minute, at))
+        # (1) La zona asignada al nodo en el minuto.
+        spans = await reads.assignments(
+            transaction, node_id=node_id, zone_ids={_uuid(m.zone_id) for m, _ in closed}
+        )
+        assigned: list[tuple[ProcessMinute, datetime]] = []
+        for minute, at in closed:
             if assigned_at(spans, _uuid(minute.zone_id), at):
                 assigned.append((minute, at))
             else:

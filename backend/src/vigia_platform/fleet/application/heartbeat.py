@@ -23,7 +23,8 @@ de U-01; PAT-GOB-REN-03) y el contexto de nodo de A-51. ``accept``:
    - desde v1.7.0, el bloque ``process_minutes`` a ``fleet.zone_minute``, ``zone_minute_signal``
      y ``zone_minute_condition`` (``ZoneMinuteIngest``, TASK-631; V3.9): un minuto que no cuadra
      se descarta y se cuenta, nunca rechaza el latido (BR-CTR-52); un fallo al escribirlo revierte
-     la transacción entera. ``payload_summary`` solo guarda cuántos minutos traía;
+     la transacción entera; un nodo revocado o dado de baja no guarda ninguno (``node_revoked``,
+     BR-GOB-66). ``payload_summary`` solo guarda cuántos minutos traía;
    - ``live_view_local_url`` (nº 31) a ``NodeFleetRecord`` y a U-02 por
      ``IdentityCommandPort.update_node`` con la misma transacción, sin cambiar el estado, solo si
      cambió (su ausencia la deja nula);
@@ -109,10 +110,12 @@ from vigia_platform.fleet.adapters.postgres.zone_minute_store import PostgresZon
 from vigia_platform.fleet.application.common import FleetWriteFailed
 from vigia_platform.fleet.application.node_declaration import COMMUNICATION_RECORD_TYPE
 from vigia_platform.fleet.application.zone_minute_ingest import (
+    MinuteDropReason,
     MinuteTally,
     ZoneMinuteIngest,
     ZoneMinuteWriter,
 )
+from vigia_platform.fleet.domain.clock_tolerance import clock_tolerance
 from vigia_platform.fleet.domain.communication_state import mute_after_seconds
 from vigia_platform.fleet.domain.heartbeat import (
     GATE_RENEWAL_MARGIN,
@@ -411,15 +414,22 @@ class HeartbeatService:
         await deps.history.append(
             transaction, plant_id=node.plant_id, node_id=node_id, row=projection.history
         )
-        # El minuto del latido (v1.7.0), en la misma transacción que la historia (TASK-631).
-        minutes = await self._minutes.ingest(
-            transaction,
-            plant_id=node.plant_id,
-            node_id=node_id,
-            heartbeat_id=projection.history.heartbeat_id,
-            received_at=projection.history.received_at,
-            minutes=heartbeat.process_minutes or (),
-        )
+        # El minuto del latido (v1.7.0), en la misma transacción que la historia (TASK-631). Un
+        # nodo revocado o dado de baja (leído aquí, con la ficha bloqueada) no deja datos de
+        # proceso (BR-GOB-66, G-1): sus minutos se cuentan como ``node_revoked``.
+        process_minutes = heartbeat.process_minutes or ()
+        if retired:
+            minutes = MinuteTally.dropped_all(MinuteDropReason.NODE_REVOKED, len(process_minutes))
+        else:
+            minutes = await self._minutes.ingest(
+                transaction,
+                plant_id=node.plant_id,
+                node_id=node_id,
+                heartbeat_id=projection.history.heartbeat_id,
+                received_at=projection.history.received_at,
+                tolerance=clock_tolerance(heartbeat.node_clock.offset_ms),
+                minutes=process_minutes,
+            )
         if not retired:
             await self._live_view_url(transaction, node, fleet, heartbeat.live_view_local_url)
         if projection.model_changed and node.zone_ids:
