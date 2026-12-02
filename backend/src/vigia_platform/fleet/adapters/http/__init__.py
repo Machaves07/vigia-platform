@@ -18,6 +18,10 @@
 - ``shift_schedule``: ``GET``/``PUT /plants/{plant_id}/shift-schedule`` (``hierarchy.read`` /
   ``organization.settings``), el horario de turnos de la planta (TASK-618), con su propio servicio
   en ``app.state`` (``SHIFT_SCHEDULE_STATE_KEY``).
+- ``zone_minutes``: ``GET /zones/{zone_id}/minutes`` y ``GET /indicators/shifts``
+  (``metrics.read``), el minuto a minuto de la zona y los indicadores por turno, día y mes de la
+  organización a la zona (TASK-630), con su propio servicio en ``app.state``
+  (``ZONE_INDICATORS_STATE_KEY``).
 
 Los enrutadores no reciben dependencias al construirse (la especificación se exporta sin red,
 NFR-NUC-52): en cada petición toman los servicios de ``FleetHttp`` en ``app.state``, que la unidad
@@ -37,6 +41,7 @@ from vigia_platform.fleet.adapters.http.nodes import nodes_router
 from vigia_platform.fleet.adapters.http.services import FLEET_STATE_KEY, FleetHttp
 from vigia_platform.fleet.adapters.http.shift_schedule import shift_schedule_router
 from vigia_platform.fleet.adapters.http.target_versions import target_versions_router
+from vigia_platform.fleet.adapters.http.zone_minutes import zone_minutes_router
 
 __all__ = ["FLEET_STATE_KEY", "FleetHttp", "fleet_routers"]
 
@@ -52,4 +57,5 @@ def fleet_routers() -> tuple[APIRouter, ...]:
         alarms_router(),
         episode_photos_router(),
         shift_schedule_router(),
+        zone_minutes_router(),
     )

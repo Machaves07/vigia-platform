@@ -111,8 +111,10 @@ export type QueryOperationId =
   | 'list_review_queue_loop_review_queue_get'
   | 'list_users_users_get'
   | 'metrics_accreditation_metrics_get'
+  | 'shift_indicators_indicators_shifts_get'
   | 'status_at_zones__zone_id__coverage_at_get'
-  | 'timeline_zones__zone_id__coverage_get';
+  | 'timeline_zones__zone_id__coverage_get'
+  | 'zone_minutes_zones__zone_id__minutes_get';
 
 export declare const bodies: Readonly<Record<BodyOperationId, CompiledValidator>>;
 export declare const queries: Readonly<Record<QueryOperationId, CompiledValidator>>;

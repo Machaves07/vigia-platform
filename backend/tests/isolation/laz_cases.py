@@ -434,7 +434,8 @@ LAZ_STATE: tuple[Callable[[LazServices], Mapping[str, object]], ...] = (
     _loop,  # TASK-304, TASK-308 y TASK-315
     _accreditation,  # TASK-317
     _notifications,  # TASK-324
-    m14_state,  # TASK-618: el horario de turnos (servicio propio de M14)
+    # TASK-618 y TASK-630: el horario de turnos, el minuto y los indicadores (servicios de M14).
+    m14_state,
 )
 """Constructores del ``app.state`` de las rutas de U-04 en la aplicación de la prueba."""
 

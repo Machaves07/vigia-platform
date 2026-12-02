@@ -86,6 +86,10 @@ const POLICY_KINDS = {
   'GET /accreditation/exposure': 'reference',
   'GET /accreditation/adoption': 'reference',
   'GET /accreditation/metrics': 'reference',
+  // Minuto a minuto e indicadores por turno, día y mes (TASK-630): datos de máquina agregados,
+  // sin auditoría; como las métricas, 5 min.
+  'GET /zones/{zone_id}/minutes': 'reference',
+  'GET /indicators/shifts': 'reference',
   'GET /.well-known/vigia-checkpoint-keys': 'reference',
   'GET /.well-known/vigia-verifier': 'reference',
 

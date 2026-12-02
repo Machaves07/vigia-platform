@@ -557,6 +557,16 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "TASK-618 (M14, V3.3): versión nueva del horario, solo en un límite entre turnos; "
         "posterior a la interfaz v1.5; la interfaz no la lista",
     ),
+    ("GET", "/zones/{zone_id}/minutes"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): minuto a minuto de la zona para la consola, posterior a "
+        "la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("GET", "/indicators/shifts"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): indicadores por turno, día y mes de la organización a la "
+        "zona, posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
 }
 
 PERMISSION_DIFFERENCES: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
@@ -766,6 +776,14 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "TASK-224), para cuando U-04 lo traslade a una respuesta",
     "fleet_shift_schedule_boundary": "el horario nuevo no rige desde un límite del vigente "
     "(TASK-618)",
+    "fleet_indicators_shifts_not_configured": "indicadores por turno en una planta sin turnos "
+    "configurados (TASK-630)",
+    "fleet_indicators_single_occupancy_shift": "indicadores por turno de una zona unipersonal: "
+    "solo día y mes (TASK-630, BR-LAZ-122)",
+    "fleet_indicators_calendar_days_too_long": "indicadores por día natural de más de 31 días "
+    "(TASK-630)",
+    "fleet_minutes_window_not_aligned": "serie de una zona unipersonal fuera de la cuadrícula "
+    "de su ventana (TASK-630, BR-LAZ-06)",
 }
 """``detail_code`` del código que la interfaz no nombra (añadidos, ninguno sustituye a otro)."""
 

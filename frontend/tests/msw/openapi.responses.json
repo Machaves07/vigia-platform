@@ -1828,6 +1828,40 @@
       }
     },
     {
+      "operationId": "zone_minutes_zones__zone_id__minutes_get",
+      "method": "get",
+      "path": "/zones/{zone_id}/minutes",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/MinuteSeriesOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "shift_indicators_indicators_shifts_get",
+      "method": "get",
+      "path": "/indicators/shifts",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/IndicatorsOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "post_clip_upload",
       "method": "post",
       "path": "/api/nodes/clip-uploads",
@@ -6628,6 +6662,31 @@
         "concessions"
       ]
     },
+    "ConditionIndicatorOut": {
+      "properties": {
+        "standard_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "true_ms": {
+          "type": "integer"
+        },
+        "controlled_true_ms": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "standard_id",
+        "true_ms",
+        "controlled_true_ms",
+        "entries"
+      ]
+    },
     "ConditionSignalValue": {
       "type": "string",
       "enum": [
@@ -10322,6 +10381,14 @@
         "reason"
       ]
     },
+    "GroupBy": {
+      "type": "string",
+      "enum": [
+        "shift",
+        "day",
+        "month"
+      ]
+    },
     "GuardAsserted": {
       "properties": {
         "signal_role": {
@@ -10758,6 +10825,89 @@
         "coverage_unavailable",
         "not_observed",
         "no_node_assigned"
+      ]
+    },
+    "IndicatorGroupOut": {
+      "properties": {
+        "period": {
+          "type": "string"
+        },
+        "shift_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "totals": {
+          "$ref": "#/components/schemas/TotalsOut"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/components/schemas/PartOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "period",
+        "shift_label",
+        "totals",
+        "parts"
+      ]
+    },
+    "IndicatorLevel": {
+      "type": "string",
+      "enum": [
+        "organization",
+        "plant",
+        "area",
+        "zone"
+      ]
+    },
+    "IndicatorsOut": {
+      "properties": {
+        "level": {
+          "$ref": "#/components/schemas/IndicatorLevel"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "group_by": {
+          "$ref": "#/components/schemas/GroupBy"
+        },
+        "first_day": {
+          "type": "string"
+        },
+        "last_day": {
+          "type": "string"
+        },
+        "day_basis": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/components/schemas/IndicatorGroupOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "level",
+        "id",
+        "group_by",
+        "first_day",
+        "last_day",
+        "day_basis",
+        "groups"
       ]
     },
     "InstallerMeasurementsBody": {
@@ -11980,6 +12130,186 @@
         "required_count",
         "required_camera_ids",
         "reason_es"
+      ]
+    },
+    "MinuteConditionOut": {
+      "properties": {
+        "standard_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "standard_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "true_ms": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "standard_id",
+        "standard_version",
+        "true_ms",
+        "entries"
+      ]
+    },
+    "MinutePointOut": {
+      "properties": {
+        "minute": {
+          "type": "string"
+        },
+        "width_minutes": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "presence_ms": {
+          "type": "integer"
+        },
+        "presence_running_ms": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "values": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/components/schemas/MinuteSignalOut"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "items": {
+            "$ref": "#/components/schemas/MinuteConditionOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "minute",
+        "width_minutes",
+        "minutes_received",
+        "node_id",
+        "running_ms",
+        "presence_ms",
+        "presence_running_ms",
+        "entries",
+        "values",
+        "signals",
+        "conditions"
+      ]
+    },
+    "MinuteSeriesOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "single_occupancy": {
+          "type": "boolean"
+        },
+        "aggregation_minutes": {
+          "type": "integer"
+        },
+        "minutes_expected": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/components/schemas/MinutePointOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "single_occupancy",
+        "aggregation_minutes",
+        "minutes_expected",
+        "minutes_received",
+        "points"
+      ]
+    },
+    "MinuteSignalOut": {
+      "properties": {
+        "signal_code": {
+          "type": "string"
+        },
+        "value_at_close": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asserted_ms": {
+          "type": "integer"
+        },
+        "invalid_ms": {
+          "type": "integer"
+        },
+        "changes": {
+          "type": "integer"
+        },
+        "asserted_running_ms": {
+          "type": "integer"
+        },
+        "deasserts_while_running": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_code",
+        "value_at_close",
+        "asserted_ms",
+        "invalid_ms",
+        "changes",
+        "asserted_running_ms",
+        "deasserts_while_running"
       ]
     },
     "MonthlyPackageDownloadOut": {
@@ -13488,6 +13818,27 @@
       "enum": [
         "with_clips",
         "without_clips"
+      ]
+    },
+    "PartOut": {
+      "properties": {
+        "level": {
+          "$ref": "#/components/schemas/IndicatorLevel"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "totals": {
+          "$ref": "#/components/schemas/TotalsOut"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "level",
+        "id",
+        "totals"
       ]
     },
     "PartitionOut": {
@@ -16677,6 +17028,41 @@
         "description_es"
       ]
     },
+    "SignalIndicatorOut": {
+      "properties": {
+        "signal_code": {
+          "type": "string"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "asserted_running_ms": {
+          "type": "integer"
+        },
+        "availability": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deasserts_while_running": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_code",
+        "running_ms",
+        "asserted_running_ms",
+        "availability",
+        "deasserts_while_running"
+      ]
+    },
     "SignalLevel": {
       "type": "string",
       "enum": [
@@ -18169,6 +18555,48 @@
       "maxLength": 24,
       "minLength": 24,
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "TotalsOut": {
+      "properties": {
+        "minutes_expected": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        },
+        "controlled_exposure_ms": {
+          "type": "integer"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/components/schemas/SignalIndicatorOut"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "items": {
+            "$ref": "#/components/schemas/ConditionIndicatorOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "minutes_expected",
+        "minutes_received",
+        "running_ms",
+        "exposure_ms",
+        "controlled_exposure_ms",
+        "signals",
+        "conditions"
+      ]
     },
     "TrancheOut": {
       "properties": {

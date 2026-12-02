@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 169 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 171 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -298,6 +298,8 @@ export const OPERATIONS = {
     method: 'put',
     path: '/plants/{plant_id}/shift-schedule',
   },
+  zone_minutes_zones__zone_id__minutes_get: { method: 'get', path: '/zones/{zone_id}/minutes' },
+  shift_indicators_indicators_shifts_get: { method: 'get', path: '/indicators/shifts' },
   post_clip_upload: { method: 'post', path: '/api/nodes/clip-uploads' },
   post_clip_upload_confirmation: {
     method: 'post',

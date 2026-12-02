@@ -66,6 +66,7 @@ from vigia_platform.catalog.adapters.postgres.admission_repository import (
 from vigia_platform.catalog.adapters.postgres.agreement_repository import (
     PostgresAgreementRepository,
 )
+from vigia_platform.catalog.adapters.postgres.catalog_query import PostgresCatalogQuery
 from vigia_platform.catalog.adapters.postgres.catalog_repository import PostgresCatalogRepository
 from vigia_platform.catalog.adapters.postgres.commissioning_record_repository import (
     PostgresCommissioningRecordRepository,
@@ -117,6 +118,7 @@ from vigia_platform.catalog.record_types import register_catalog_record_types
 from vigia_platform.fleet.adapters.ca.certificate_profiles import NodeCaIssuer
 from vigia_platform.fleet.adapters.http import FLEET_STATE_KEY, FleetHttp, fleet_routers
 from vigia_platform.fleet.adapters.http.shift_schedule import SHIFT_SCHEDULE_STATE_KEY
+from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STATE_KEY
 from vigia_platform.fleet.adapters.postgres.commissioning_queries import (
     PostgresCommissioningQueries,
 )
@@ -154,8 +156,9 @@ from vigia_platform.fleet.application.shift_summary import ShiftScheduleService
 from vigia_platform.fleet.application.target_versions import TargetVersionService
 from vigia_platform.fleet.application.update_results import UpdateResultService
 from vigia_platform.fleet.application.zone_catalog_for_node import ZoneCatalogForNode
+from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 from vigia_platform.fleet.detail_codes import FLEET_DETAIL_CODE_LABEL_BINDINGS, FleetDetailCode
-from vigia_platform.fleet.domain.enums import FLEET_LABEL_BINDINGS
+from vigia_platform.fleet.domain.enums import FLEET_LABEL_BINDINGS, INDICATOR_LABEL_BINDINGS
 from vigia_platform.fleet.domain.fleet_warnings import INVENTORY_LABEL_BINDINGS
 from vigia_platform.fleet.events import register_fleet_event_types
 from vigia_platform.fleet.record_types import register_fleet_record_types
@@ -900,6 +903,13 @@ def _fleet_state(services: UnitServices) -> Mapping[str, object]:
             free_text=services.free_text,
             clock=services.clock,
         ),
+        # TASK-630: el minuto a minuto y los indicadores por turno, día y mes, con su propia clave.
+        ZONE_INDICATORS_STATE_KEY: ZoneIndicators(
+            database=services.database,
+            authorizer=services.authorizer,
+            catalog=PostgresCatalogQuery(services.database),
+            clock=services.clock,
+        ),
     }
 
 
@@ -1177,6 +1187,7 @@ REGISTERED_UNITS: Final[tuple[PlatformUnit, ...]] = (
             **FLEET_LABEL_BINDINGS,
             **FLEET_DETAIL_CODE_LABEL_BINDINGS,
             **INVENTORY_LABEL_BINDINGS,
+            **INDICATOR_LABEL_BINDINGS,
         },
         record_types=register_fleet_record_types,
         event_types=register_fleet_event_types,

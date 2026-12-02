@@ -3562,6 +3562,98 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}/minutes":
+    "get":
+      "tags":
+        - "flota"
+      "summary": "Minuto a minuto de la zona (24 h como mucho, con los huecos explícitos)"
+      "operationId": "zone_minutes_zones__zone_id__minutes_get"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+        - "name": "from"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "maxLength": 40
+            "title": "From"
+        - "name": "to"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "maxLength": 40
+            "title": "To"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MinuteSeriesOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/indicators/shifts":
+    "get":
+      "tags":
+        - "flota"
+      "summary": "Indicadores por turno, día o mes de la organización, una planta, un área o zona"
+      "operationId": "shift_indicators_indicators_shifts_get"
+      "parameters":
+        - "name": "level"
+          "in": "query"
+          "required": true
+          "schema":
+            "$ref": "#/components/schemas/IndicatorLevel"
+        - "name": "id"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Id"
+        - "name": "group_by"
+          "in": "query"
+          "required": true
+          "schema":
+            "$ref": "#/components/schemas/GroupBy"
+        - "name": "from"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "From"
+        - "name": "to"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "To"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/IndicatorsOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/api/nodes/clip-uploads":
     "post":
       "tags":
@@ -8915,6 +9007,29 @@
       "required":
         - "concessions"
       "title": "ConcessionsView"
+    "ConditionIndicatorOut":
+      "properties":
+        "standard_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Standard Id"
+        "true_ms":
+          "type": "integer"
+          "title": "True Ms"
+        "controlled_true_ms":
+          "type": "integer"
+          "title": "Controlled True Ms"
+        "entries":
+          "type": "integer"
+          "title": "Entries"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "standard_id"
+        - "true_ms"
+        - "controlled_true_ms"
+        - "entries"
+      "title": "ConditionIndicatorOut"
     "ConditionSignalValue":
       "type": "string"
       "enum":
@@ -11926,6 +12041,14 @@
         - "scope_id"
         - "reason"
       "title": "GrantBody"
+    "GroupBy":
+      "type": "string"
+      "enum":
+        - "shift"
+        - "day"
+        - "month"
+      "title": "GroupBy"
+      "description": "Agrupación de los indicadores en el tiempo (TASK-630): turno (como franja horaria,\nnunca como grupo, BR-LAZ-122), día (``shift_date``) o mes."
     "GuardAsserted":
       "properties":
         "signal_role":
@@ -12296,6 +12419,75 @@
         - "no_node_assigned"
       "title": "InboxZoneNotice"
       "description": "``inbox_zone_notice``: lo que la bandeja declara de cada zona (TASK-307; BR-LAZ-04, 149 y\n153; P2). **Ninguno afirma que la zona estuviera observada** ni que no ocurriera nada: la\nbandeja no lee la cobertura del periodo (cero llamadas, NFR-LAZ-03)."
+    "IndicatorGroupOut":
+      "properties":
+        "period":
+          "type": "string"
+          "title": "Period"
+        "shift_label":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Shift Label"
+        "totals":
+          "$ref": "#/components/schemas/TotalsOut"
+        "parts":
+          "items":
+            "$ref": "#/components/schemas/PartOut"
+          "type": "array"
+          "title": "Parts"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "period"
+        - "shift_label"
+        - "totals"
+        - "parts"
+      "title": "IndicatorGroupOut"
+    "IndicatorLevel":
+      "type": "string"
+      "enum":
+        - "organization"
+        - "plant"
+        - "area"
+        - "zone"
+      "title": "IndicatorLevel"
+      "description": "Nivel de la agregación de los indicadores (TASK-630, V3.10)."
+    "IndicatorsOut":
+      "properties":
+        "level":
+          "$ref": "#/components/schemas/IndicatorLevel"
+        "id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Id"
+        "group_by":
+          "$ref": "#/components/schemas/GroupBy"
+        "first_day":
+          "type": "string"
+          "title": "First Day"
+        "last_day":
+          "type": "string"
+          "title": "Last Day"
+        "day_basis":
+          "type": "string"
+          "title": "Day Basis"
+        "groups":
+          "items":
+            "$ref": "#/components/schemas/IndicatorGroupOut"
+          "type": "array"
+          "title": "Groups"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "level"
+        - "id"
+        - "group_by"
+        - "first_day"
+        - "last_day"
+        - "day_basis"
+        - "groups"
+      "title": "IndicatorsOut"
     "InstallerMeasurementsBody":
       "properties":
         "beacon_latency_ms_p95":
@@ -13275,6 +13467,159 @@
         - "required_camera_ids"
         - "reason_es"
       "title": "MinimumCoverageBody"
+    "MinuteConditionOut":
+      "properties":
+        "standard_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Standard Id"
+        "standard_version":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Standard Version"
+        "true_ms":
+          "type": "integer"
+          "title": "True Ms"
+        "entries":
+          "type": "integer"
+          "title": "Entries"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "standard_id"
+        - "standard_version"
+        - "true_ms"
+        - "entries"
+      "title": "MinuteConditionOut"
+    "MinutePointOut":
+      "properties":
+        "minute":
+          "type": "string"
+          "title": "Minute"
+        "width_minutes":
+          "type": "integer"
+          "title": "Width Minutes"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "node_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Node Id"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "presence_ms":
+          "type": "integer"
+          "title": "Presence Ms"
+        "presence_running_ms":
+          "type": "integer"
+          "title": "Presence Running Ms"
+        "entries":
+          "type": "integer"
+          "title": "Entries"
+        "values":
+          "additionalProperties":
+            "type": "number"
+          "type": "object"
+          "title": "Values"
+        "signals":
+          "items":
+            "$ref": "#/components/schemas/MinuteSignalOut"
+          "type": "array"
+          "title": "Signals"
+        "conditions":
+          "items":
+            "$ref": "#/components/schemas/MinuteConditionOut"
+          "type": "array"
+          "title": "Conditions"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "minute"
+        - "width_minutes"
+        - "minutes_received"
+        - "node_id"
+        - "running_ms"
+        - "presence_ms"
+        - "presence_running_ms"
+        - "entries"
+        - "values"
+        - "signals"
+        - "conditions"
+      "title": "MinutePointOut"
+    "MinuteSeriesOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "single_occupancy":
+          "type": "boolean"
+          "title": "Single Occupancy"
+        "aggregation_minutes":
+          "type": "integer"
+          "title": "Aggregation Minutes"
+        "minutes_expected":
+          "type": "integer"
+          "title": "Minutes Expected"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "points":
+          "items":
+            "$ref": "#/components/schemas/MinutePointOut"
+          "type": "array"
+          "title": "Points"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "single_occupancy"
+        - "aggregation_minutes"
+        - "minutes_expected"
+        - "minutes_received"
+        - "points"
+      "title": "MinuteSeriesOut"
+    "MinuteSignalOut":
+      "properties":
+        "signal_code":
+          "type": "string"
+          "title": "Signal Code"
+        "value_at_close":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Value At Close"
+        "asserted_ms":
+          "type": "integer"
+          "title": "Asserted Ms"
+        "invalid_ms":
+          "type": "integer"
+          "title": "Invalid Ms"
+        "changes":
+          "type": "integer"
+          "title": "Changes"
+        "asserted_running_ms":
+          "type": "integer"
+          "title": "Asserted Running Ms"
+        "deasserts_while_running":
+          "type": "integer"
+          "title": "Deasserts While Running"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "signal_code"
+        - "value_at_close"
+        - "asserted_ms"
+        - "invalid_ms"
+        - "changes"
+        - "asserted_running_ms"
+        - "deasserts_while_running"
+      "title": "MinuteSignalOut"
     "MonthlyPackageDownloadOut":
       "properties":
         "plant_id":
@@ -14439,6 +14784,23 @@
         - "without_clips"
       "title": "PackageForm"
       "description": "``package_form`` de la exportación (nota U04-H-03)."
+    "PartOut":
+      "properties":
+        "level":
+          "$ref": "#/components/schemas/IndicatorLevel"
+        "id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Id"
+        "totals":
+          "$ref": "#/components/schemas/TotalsOut"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "level"
+        - "id"
+        - "totals"
+      "title": "PartOut"
     "PartitionOut":
       "properties":
         "plant_id":
@@ -16887,6 +17249,34 @@
         - "description_es"
       "title": "SignalDeclaration"
       "description": "Señal declarada de la zona. El nodo convierte el nivel físico leído en `asserted` o `deasserted` comparándolo con `asserted_level`. Desde v1.2.0, `no_data: true` declara una señal sin dato (sin cableado o sin canal útil todavía): el nodo no la lee y la trata siempre como `valid = false`, `value = unknown` (BR-BOR-12)."
+    "SignalIndicatorOut":
+      "properties":
+        "signal_code":
+          "type": "string"
+          "title": "Signal Code"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "asserted_running_ms":
+          "type": "integer"
+          "title": "Asserted Running Ms"
+        "availability":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Availability"
+        "deasserts_while_running":
+          "type": "integer"
+          "title": "Deasserts While Running"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "signal_code"
+        - "running_ms"
+        - "asserted_running_ms"
+        - "availability"
+        - "deasserts_while_running"
+      "title": "SignalIndicatorOut"
     "SignalLevel":
       "type": "string"
       "enum":
@@ -17994,6 +18384,44 @@
       "minLength": 24
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
       "title": "Timestamp"
+    "TotalsOut":
+      "properties":
+        "minutes_expected":
+          "type": "integer"
+          "title": "Minutes Expected"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+        "controlled_exposure_ms":
+          "type": "integer"
+          "title": "Controlled Exposure Ms"
+        "signals":
+          "items":
+            "$ref": "#/components/schemas/SignalIndicatorOut"
+          "type": "array"
+          "title": "Signals"
+        "conditions":
+          "items":
+            "$ref": "#/components/schemas/ConditionIndicatorOut"
+          "type": "array"
+          "title": "Conditions"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "minutes_expected"
+        - "minutes_received"
+        - "running_ms"
+        - "exposure_ms"
+        - "controlled_exposure_ms"
+        - "signals"
+        - "conditions"
+      "title": "TotalsOut"
     "TrancheOut":
       "properties":
         "median_ms":

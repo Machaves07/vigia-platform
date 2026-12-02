@@ -25,8 +25,11 @@ from typing import Any, Final
 from tests.factories import uuid7
 from tests.hierarchy_support import new_code
 from tests.isolation.route_cases import Call, Case, Ids, Kind
+from vigia_platform.catalog.adapters.postgres.catalog_query import PostgresCatalogQuery
 from vigia_platform.fleet.adapters.http.shift_schedule import SHIFT_SCHEDULE_STATE_KEY
+from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STATE_KEY
 from vigia_platform.fleet.application.shift_summary import ShiftScheduleService
+from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 
 __all__ = ["M14_CASES", "M14_DENIED_UNDER_CONCESSION", "m14_state", "seed_m14_resources"]
 
@@ -61,6 +64,13 @@ def m14_state(services: Any) -> Mapping[str, object]:
             writer=services.writer,
             authorizer=services.authorizer,
             free_text=services.free_text,
+            clock=services.clock,
+        ),
+        # TASK-630: el minuto a minuto y los indicadores por turno, día y mes.
+        ZONE_INDICATORS_STATE_KEY: ZoneIndicators(
+            database=services.database,
+            authorizer=services.authorizer,
+            catalog=PostgresCatalogQuery(services.database),
             clock=services.clock,
         ),
     }
@@ -117,6 +127,35 @@ M14_CASES: Final[tuple[tuple[tuple[str, str], Case], ...]] = (
         Case(
             Kind.RESOURCE,
             lambda i: Call("PUT", f"/plants/{i.plant}/shift-schedule", json=SHIFT_SCHEDULE_BODY),
+        ),
+    ),
+    # TASK-630: minuto a minuto de la zona e indicadores por turno, día y mes (metrics.read).
+    (
+        ("GET", "/zones/{zone_id}/minutes"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                f"/zones/{i.zone}/minutes",
+                params={"from": "2026-01-05T05:00:00Z", "to": "2026-01-06T05:00:00Z"},
+            ),
+        ),
+    ),
+    (
+        ("GET", "/indicators/shifts"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                "/indicators/shifts",
+                params={
+                    "level": "area",
+                    "id": str(i.area),
+                    "from": "2026-01-01",
+                    "to": "2026-01-31",
+                    "group_by": "day",
+                },
+            ),
         ),
     ),
 )
