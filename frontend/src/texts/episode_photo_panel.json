@@ -35,5 +35,13 @@
   "episode_photo_panel.finding.previous": "Foto anterior",
   "episode_photo_panel.finding.next": "Foto siguiente",
   "episode_photo_panel.finding.role_peak": "Cuadro de mayor confianza",
-  "episode_photo_panel.finding.role_burst": "Ráfaga"
+  "episode_photo_panel.finding.role_burst": "Ráfaga",
+  "episode_photo_panel.sequence.show": "Ver fotos",
+  "episode_photo_panel.sequence.hide": "Ocultar fotos",
+  "episode_photo_panel.sequence.play": "Reproducir",
+  "episode_photo_panel.sequence.pause": "Pausar",
+  "episode_photo_panel.sequence.segment": "Tramo",
+  "episode_photo_panel.sequence.loading": "Cargando las fotos del tramo",
+  "episode_photo_panel.sequence.integrity_failed": "Esta foto no pasó la comprobación de integridad y no se muestra",
+  "episode_photo_panel.sequence.request_again": "Volver a pedir las fotos"
 }

@@ -43,6 +43,9 @@ lectura de la foto del hallazgo (TASK-589) es aparte: filas ``productive`` por `
   columna ``image``; ``finding_image`` exige además que el registro esté entre los del hallazgo
   (``ledger.ledger_record`` por su ``platform_record_id``, con el ``finding_id`` o el
   ``detection_id``, el episodio y el tramo de la foto en su contenido).
+- ``record_sequence`` (TASK-621): las fotos de **un** registro del hallazgo (su
+  ``platform_record_id``, que debe estar entre los del hallazgo) con sus bytes, por
+  ``photo_index``, como mucho ``limit``; las mismas condiciones que ``finding_image``.
 
 SQL sin valores en trazas ni registros (NFR-GOB-57); ``StoredImage`` no muestra sus bytes.
 """
@@ -70,6 +73,7 @@ __all__ = [
     "PhotoLocation",
     "PostgresEpisodePhotoQueries",
     "PurgedPhoto",
+    "SequencePhoto",
     "StoredImage",
 ]
 
@@ -183,6 +187,23 @@ _FINDING_IMAGE: Final = text(
     " AND r.content_json -> 'episode' ->> 'segment_index' = CAST(p.segment_index AS text))"
 )
 
+_RECORD_SEQUENCE: Final = text(
+    "SELECT p.photo_id, p.photo_index, p.photo_role, p.camera_id, p.frame_at, p.width, p.height,"
+    " p.size_bytes, p.sha256, p.image, p.image_absent_reason FROM fleet.episode_photo AS p"
+    " JOIN ledger.ledger_record AS r"
+    " ON r.organization_id = p.organization_id AND r.plant_id = p.plant_id"
+    " AND r.scope_zone_id = p.zone_id"
+    " AND (r.content_json ->> 'finding_id' = CAST(p.record_id AS text)"
+    " OR r.content_json ->> 'detection_id' = CAST(p.record_id AS text))"
+    " AND r.content_json -> 'episode' ->> 'episode_id' = CAST(p.episode_id AS text)"
+    " AND r.content_json -> 'episode' ->> 'segment_index' = CAST(p.segment_index AS text)"
+    " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
+    " AND p.zone_id = :zone_id AND p.zone_mode = 'productive'"
+    " AND (p.expires_at IS NULL OR p.expires_at > CAST(:now AS timestamptz))"
+    " AND r.record_id = :record_id AND r.record_id = ANY(CAST(:record_ids AS uuid[]))"
+    " ORDER BY p.photo_index, p.photo_id LIMIT :limit"
+)
+
 
 def _plain(value: object) -> uuid.UUID:
     """asyncpg devuelve su propio tipo de UUID."""
@@ -250,6 +271,24 @@ class StoredImage:
     size_bytes: int | None
     sha256: str | None
     data: bytes | None = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class SequencePhoto:
+    """Una foto de la secuencia de un registro (TASK-621): metadatos, lo declarado y sus bytes (si
+    los hay); ``repr`` nunca muestra los bytes."""
+
+    photo_id: uuid.UUID
+    photo_index: int
+    photo_role: str
+    camera_id: uuid.UUID | None
+    frame_at: datetime | None
+    width: int | None
+    height: int | None
+    size_bytes: int | None
+    sha256: str | None
+    data: bytes | None = field(repr=False)
+    image_absent_reason: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,6 +569,48 @@ class PostgresEpisodePhotoQueries:
             size_bytes=row.size_bytes,
             sha256=row.sha256,
             data=None if data is None else bytes(data),
+        )
+
+    async def record_sequence(
+        self,
+        transaction: Transaction,
+        record_id: uuid.UUID,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        record_ids: tuple[uuid.UUID, ...],
+        now: datetime,
+        limit: int,
+    ) -> tuple[SequencePhoto, ...]:
+        """Las fotos ``productive`` vivas del registro ``record_id`` (su ``platform_record_id``, si
+        está entre ``record_ids``) en la planta y la zona, con sus bytes, por ``photo_index``."""
+        result = await transaction.execute(
+            _RECORD_SEQUENCE,
+            {
+                "organization_id": transaction.context.organization_id,
+                "plant_id": plant_id,
+                "zone_id": zone_id,
+                "record_id": record_id,
+                "record_ids": list(record_ids),
+                "now": now,
+                "limit": limit,
+            },
+        )
+        return tuple(
+            SequencePhoto(
+                photo_id=_plain(row.photo_id),
+                photo_index=int(row.photo_index),
+                photo_role=str(row.photo_role),
+                camera_id=_optional(row.camera_id),
+                frame_at=row.frame_at,
+                width=row.width,
+                height=row.height,
+                size_bytes=row.size_bytes,
+                sha256=row.sha256,
+                data=None if row.image is None else bytes(row.image),
+                image_absent_reason=row.image_absent_reason,
+            )
+            for row in result
         )
 
     async def purge_retired(
