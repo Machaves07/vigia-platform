@@ -155,7 +155,7 @@ def test_a_revoked_or_decommissioned_node_shows_no_warnings() -> None:
     assert _warnings(status="revoked", **everything) == ()
     assert _warnings(decommissioned_at=NOW - timedelta(hours=1), **everything) == ()
     # La re-alta no retira al nodo: sigue mostrando sus avisos.
-    assert _warnings(status="re_enrollment_pending", **everything) == tuple(FleetAlarmKind)
+    assert _warnings(status="re_enrollment_pending", **everything) == node_kinds
 
 
 def test_the_thresholds_of_the_plant_decide() -> None:
