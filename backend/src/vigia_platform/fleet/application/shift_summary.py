@@ -6,7 +6,8 @@
   sin versiones, ``configured = false`` (la lectura dice «turnos sin configurar»; nunca se inventa
   un turno). ``hierarchy.read`` sobre la planta.
 - ``set_schedule``: versión nueva con los turnos validados (``fleet.domain.shifts``), los umbrales
-  de las alarmas de señales, ``effective_from`` (por omisión, ahora; nunca antes de ahora ni de la
+  de las alarmas de señales, ``effective_from`` (un límite entre el horario vigente y el nuevo,
+  ``check_transition``; por omisión, el próximo; nunca antes de ahora ni de la
   versión anterior) y ``reason_es`` de 10 a 500 que pasa la política de texto libre; en la misma
   transacción, ``plant_shift_schedule_set`` en la cadena de la planta. ``organization.settings``
   sobre la planta, como la configuración del lazo.
@@ -39,7 +40,9 @@ from vigia_platform.fleet.domain.shifts import (
     ShiftSchedule,
     ShiftScheduleInvalid,
     ShiftScheduleVersion,
+    check_transition,
     checked_shifts,
+    next_transition,
     shift_instances,
     version_at,
 )
@@ -77,6 +80,8 @@ SUMMARY_WINDOW: Final = timedelta(hours=48)
 """Turnos cerrados que se recalculan: los de las últimas 48 h (minutos que llegan tarde)."""
 REASON: Final = FreeTextField("plant_shift_schedule_set", "/reason_es", 10, 500)
 """``reason_es`` del registro: los límites de su esquema."""
+_TICK: Final = timedelta(milliseconds=1)
+"""La resolución de ``effective_from`` (al milisegundo)."""
 
 _PLANT_TIMEZONE: Final = text(
     "SELECT timezone FROM identity.plant"
@@ -174,23 +179,35 @@ class ShiftScheduleService:
         shifts = checked_shifts(request.shifts)
         reason = self._reason(request.reason_es)
         now = to_millisecond(self._clock.now())
-        effective_from = now if request.effective_from is None else request.effective_from
-        if effective_from.tzinfo is None or effective_from < now:
+        requested = request.effective_from
+        if requested is not None and (requested.tzinfo is None or requested < now):
             raise ShiftScheduleInvalid("/effective_from")
-        effective_from = to_millisecond(effective_from)
+        schedule = ShiftSchedule(shifts, request.signal_stuck_hours, request.signal_invalid_percent)
+        zone = ZoneInfo(timezone)
         writer_context = with_unit(authorized, ActorUnit.U03)
         async with self._database.transaction(writer_context) as transaction:
             await self._store.lock_plant(transaction, plant_id)
             versions = await self._store.versions(transaction, plant_id)
             last = versions[-1] if versions else None
-            if last is not None and effective_from < last.effective_from:
-                raise ShiftScheduleInvalid("/effective_from")
+            if requested is None:
+                # Por omisión, el próximo límite después de la última versión (nunca «ahora» en
+                # mitad de un turno).
+                start = now if last is None else max(now, last.effective_from + _TICK)
+                previous = None if last is None else last.schedule
+                effective_from = next_transition(previous, schedule, start, zone)
+            else:
+                effective_from = to_millisecond(requested)
+                if last is not None and effective_from < last.effective_from:
+                    raise ShiftScheduleInvalid("/effective_from")
+                # El límite es con el horario que rige justo antes; si la nueva sustituye a una
+                # versión futura con la misma vigencia, con el anterior a esa.
+                before = version_at(versions, effective_from - _TICK)
+                previous = None if before is None else before.schedule
+                check_transition(previous, schedule, effective_from, zone)
             version = ShiftScheduleVersion(
                 plant_id=plant_id,
                 version=1 if last is None else last.version + 1,
-                schedule=ShiftSchedule(
-                    shifts, request.signal_stuck_hours, request.signal_invalid_percent
-                ),
+                schedule=schedule,
                 effective_from=effective_from,
                 set_by=writer_context.actor.id,
                 reason_es=reason,

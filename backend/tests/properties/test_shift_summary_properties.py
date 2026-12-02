@@ -9,8 +9,14 @@ Para minutos generados en varias zonas y días, con el horario de Gachancipá (0
   los minutos de los límites de su turno (``shift_instances``), y la suma de los turnos de una
   fecha es la del día operativo de esa fecha (de las 06:00 a las 06:00 del día siguiente).
 
+Y ``p_cambio_en_un_limite`` (revisión del #367): para dos horarios cualesquiera de 2 a 6 turnos
+y una vigencia cualquiera de la versión 2, o ``check_transition`` la rechaza o los turnos de la
+ventana (``shift_instances``) quedan encadenados sin solaparse ni dejar huecos y sin repetir
+``(fecha, código)``; el próximo límite (``next_transition``), si lo hay, siempre se acepta.
+
 Mutación ``m_turno_noche_al_dia_siguiente`` (el de la noche cuenta para el día en que acaba): la
-detecta la primera comprobación. Que la base sume igual que esta referencia lo comprueba
+detecta la primera comprobación. Quitar cualquiera de las condiciones de ``check_transition`` la
+detecta ``p_cambio_en_un_limite``. Que la base sume igual que esta referencia lo comprueba
 ``tests/integration/test_shift_summary_task.py``.
 """
 
@@ -19,15 +25,19 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 from zoneinfo import ZoneInfo
 
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from vigia_platform.fleet.domain.shifts import (
     ShiftSchedule,
+    ShiftScheduleBoundaryInvalid,
     ShiftScheduleVersion,
+    check_transition,
     checked_shifts,
+    next_transition,
     shift_instances,
     shift_of,
 )
@@ -100,3 +110,71 @@ def test_p_turno_suma_minutos(minutes: list[tuple[int, int, int, int]]) -> None:
                 if z == zone and day * 24 * 60 <= offset < (day + 1) * 24 * 60
             )
             assert per_shift == per_day, (zone, shift_date)
+
+
+@st.composite
+def _schedules(draw: st.DrawFn) -> ShiftSchedule:
+    """Un horario válido de 2 a 6 turnos en la rejilla de media hora, con códigos T1 a T6."""
+    count = draw(st.integers(2, 6))
+    cuts = sorted(draw(st.sets(st.integers(0, 47), min_size=count, max_size=count)))
+    gaps = [(cuts[(i + 1) % count] - cuts[i]) % 48 for i in range(count)]
+    assume(all(2 <= gap <= 32 for gap in gaps))
+    codes = draw(st.permutations([f"T{n}" for n in range(1, 7)]))[:count]
+    clock = [f"{cut // 2:02d}:{cut % 2 * 30:02d}" for cut in cuts]
+    return ShiftSchedule(
+        checked_shifts(tuple((codes[i], clock[i], clock[(i + 1) % count]) for i in range(count)))
+    )
+
+
+def _version_of(
+    version: int, schedule: ShiftSchedule, effective_from: datetime
+) -> ShiftScheduleVersion:
+    return ShiftScheduleVersion(
+        plant_id=uuid.UUID(int=1),
+        version=version,
+        schedule=schedule,
+        effective_from=effective_from,
+        set_by=uuid.UUID(int=2),
+        reason_es="Horario sintético de la planta",
+        created_at=effective_from,
+    )
+
+
+def _assert_chained(first: ShiftSchedule, second: ShiftSchedule, effective_from: datetime) -> None:
+    versions = (
+        _version_of(1, first, START - timedelta(days=30)),
+        _version_of(2, second, effective_from),
+    )
+    since, until = effective_from - timedelta(days=1), effective_from + timedelta(days=1)
+    instances = shift_instances(versions, BOGOTA, since, until)
+    keys = [(instance.shift_date, instance.shift.code) for instance in instances]
+    assert len(keys) == len(set(keys)), keys
+    assert instances[0].start <= since and instances[-1].end >= until
+    for previous, following in pairwise(instances):
+        assert following.start == previous.end, (previous, following)
+    assert {instance.schedule_version for instance in instances} == {1, 2}
+
+
+@given(
+    first=_schedules(),
+    second=_schedules(),
+    offset=st.integers(0, 2 * 48 - 1),
+    seconds=st.sampled_from([0, 0, 0, 1]),
+)
+def test_p_cambio_en_un_limite(
+    first: ShiftSchedule, second: ShiftSchedule, offset: int, seconds: int
+) -> None:
+    effective_from = START + timedelta(minutes=30 * offset, seconds=seconds)
+    try:
+        check_transition(first, second, effective_from, BOGOTA)
+    except ShiftScheduleBoundaryInvalid:
+        pass
+    else:
+        _assert_chained(first, second, effective_from)
+    try:
+        boundary = next_transition(first, second, effective_from, BOGOTA)
+    except ShiftScheduleBoundaryInvalid:
+        return
+    assert boundary >= effective_from
+    check_transition(first, second, boundary, BOGOTA)
+    _assert_chained(first, second, boundary)

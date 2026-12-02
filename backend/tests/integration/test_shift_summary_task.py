@@ -38,6 +38,7 @@ from tests.identity_db import (
     IdentitySeed,
     MigratedDatabase,
     PlantRows,
+    insert_plant,
     seeded_identity,
     set_scope,
 )
@@ -267,31 +268,42 @@ async def test_night_shift_exact_sums_idempotence_and_concurrency(
 
 
 @pytest.mark.asyncio
-async def test_a_schedule_change_mid_shift_only_affects_the_next_shift(
+async def test_a_schedule_change_at_a_boundary_only_affects_the_next_shifts(
     world: World, app: Database, superuser: Any
 ) -> None:
     seed, plant = world.seed, world.seed.a.plants[1]
     await _schedule(superuser, seed, plant, 1, local(1, 0))
+    # 3x8 → 2x12 desde las 06:00 del 17-12: el fin del T3 del 16-12 y el inicio del T1 nuevo.
     await _schedule(
         superuser,
         seed,
         plant,
         2,
-        local(16, 10),
+        local(17, 6),
         [
-            {"code": "A", "start_local": "06:00", "end_local": "18:00"},
-            {"code": "B", "start_local": "18:00", "end_local": "06:00"},
+            {"code": "T1", "start_local": "06:00", "end_local": "18:00"},
+            {"code": "T2", "start_local": "18:00", "end_local": "06:00"},
         ],
     )
-    minutes = [_minute(plant, local(16, 7), 1), _minute(plant, local(16, 19), 2)]
+    minutes = [
+        _minute(plant, local(16, 7), 1),
+        _minute(plant, local(17, 5), 2),
+        _minute(plant, local(17, 19), 3),
+    ]
     await _insert(app, seed, minutes)
-    await _summarize(app, seed, local(17, 8))
+    await _summarize(app, seed, local(18, 8))
     rows = await _rows(superuser, "zone_shift_summary", plant.zone_id)
     found = {(row["shift_date"], row["shift_code"]): row["schedule_version"] for row in rows}
-    assert found == {(dt.date(2026, 12, 16), "T1"): 1, (dt.date(2026, 12, 16), "B"): 2}
-    by_code = {row["shift_code"]: row for row in rows}
-    assert by_code["B"]["minutes_expected"] == 720
-    assert (by_code["B"]["shift_start"], by_code["B"]["shift_end"]) == (local(16, 18), local(17, 6))
+    assert found == {
+        (dt.date(2026, 12, 16), "T1"): 1,
+        (dt.date(2026, 12, 16), "T3"): 1,
+        (dt.date(2026, 12, 17), "T2"): 2,
+    }
+    by_key = {(row["shift_date"], row["shift_code"]): row for row in rows}
+    night, new = by_key[(dt.date(2026, 12, 16), "T3")], by_key[(dt.date(2026, 12, 17), "T2")]
+    assert (night["shift_start"], night["shift_end"]) == (local(16, 22), local(17, 6))
+    assert new["minutes_expected"] == 720
+    assert (new["shift_start"], new["shift_end"]) == (local(17, 18), local(18, 6))
 
 
 @pytest.mark.asyncio
@@ -330,7 +342,9 @@ async def test_no_organization_reads_or_writes_the_schedule_of_the_other(
     world: World, superuser: Any
 ) -> None:
     seed = world.seed
-    await _schedule(superuser, seed, seed.a.plants[0], 50, local(20, 0))
+    # Una planta propia: no depende del orden de las otras pruebas del módulo.
+    plant = await insert_plant(superuser, seed.a.organization_id, seed.a.user_id, seed.a.user_id)
+    await _schedule(superuser, seed, plant, 1, local(20, 0))
     connection = await world.database.connect("vigia_app")
     try:
         async with connection.transaction():
@@ -349,7 +363,7 @@ async def test_no_organization_reads_or_writes_the_schedule_of_the_other(
                     " shifts, effective_from, set_by, reason_es, created_at)"
                     " VALUES ($1, $2, 99, $4::jsonb, now(), $3, 'Intrusión sintética', now())",
                     seed.a.organization_id,
-                    seed.a.plants[0].plant_id,
+                    plant.plant_id,
                     seed.a.user_id,
                     json.dumps(GACHANCIPA),
                 )

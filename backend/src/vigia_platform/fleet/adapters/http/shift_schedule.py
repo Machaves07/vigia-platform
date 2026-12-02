@@ -7,7 +7,10 @@
 - ``PUT /plants/{plant_id}/shift-schedule`` (``organization.settings`` sobre la planta, como la
   configuración del lazo): versión nueva con los turnos, los umbrales de las alarmas de señales
   (``signal_stuck_hours``, 24 por omisión; ``signal_invalid_percent``, 5 por omisión),
-  ``effective_from`` opcional (por omisión, ahora) y ``reason_es`` (10 a 500); registro
+  ``effective_from`` opcional y ``reason_es`` (10 a 500); registro. ``effective_from`` tiene que
+  ser un límite: el fin de un turno del horario vigente que sea el inicio de uno del nuevo (si
+  no, ``invalid_request`` con ``fleet_shift_schedule_boundary``); por omisión, el próximo límite,
+  nunca «ahora» en mitad de un turno. Registro
   ``plant_shift_schedule_set``. Un horario con huecos, solapes, un turno de más de 16 h, un motivo
   que no pasa la política o un ``effective_from`` anterior a ahora o a la versión anterior:
   ``invalid_request`` y ninguna versión nueva.
@@ -32,9 +35,11 @@ from vigia_platform.fleet.application.shift_summary import (
     ScheduleRequest,
     ShiftScheduleService,
 )
+from vigia_platform.fleet.detail_codes import FleetDetailCode
 from vigia_platform.fleet.domain.shifts import (
     DEFAULT_SIGNAL_INVALID_PERCENT,
     DEFAULT_SIGNAL_STUCK_HOURS,
+    ShiftScheduleBoundaryInvalid,
     ShiftScheduleInvalid,
     ShiftScheduleVersion,
 )
@@ -54,6 +59,7 @@ BODY_LIMIT_BYTES: Final = 4_096
 """Cuerpo máximo del ``PUT`` `[objetivo propio]`: seis turnos y un motivo de 500 caben holgados."""
 _READ: Final = PermissionKey.HIERARCHY_READ.value
 _SETTINGS: Final = PermissionKey.ORGANIZATION_SETTINGS.value
+_BOUNDARY: Final = FleetDetailCode.SHIFT_SCHEDULE_BOUNDARY.value
 
 _log = get_logger("fleet.http")
 
@@ -167,7 +173,7 @@ def shift_schedule_router() -> APIRouter:
     @router.put(
         PATH,
         dependencies=[
-            requires(_SETTINGS),
+            requires(_SETTINGS, detail_codes=(_BOUNDARY,)),
             body_limit(BODY_LIMIT_BYTES),
             Depends(exact_query()),
         ],
@@ -196,6 +202,8 @@ def shift_schedule_router() -> APIRouter:
                     effective_from=effective_from,
                 ),
             )
+        except ShiftScheduleBoundaryInvalid:
+            raise ApiError(ApiErrorCode.INVALID_REQUEST, detail_code=_BOUNDARY) from None
         except ShiftScheduleInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
         return _view(view)
