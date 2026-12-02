@@ -7,6 +7,7 @@ import {
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
+import { predicateLine } from './conditions';
 
 type ComparisonVersion = Pick<CatalogVersion, 'single_occupancy' | 'aggregation_window_minutes'> & {
   readonly catalog: Catalog;
@@ -42,15 +43,8 @@ function fields(version: ComparisonVersion) {
       version: String(standard.version),
       author: standard.declared_by.display_name,
       effective_from: standard.effective_from,
-      predicate: JSON.stringify(
-        standard.predicate.all_of
-          .map((condition) =>
-            'presence' in condition
-              ? text('scr04.catalog.presence')
-              : `${label('signal_role', condition.signal_role)}: ${label('signal_value', condition.value)}`,
-          )
-          .sort(),
-      ),
+      // Una línea legible con las condiciones sobre señales concretas (TASK-628).
+      predicate: predicateLine(standard.predicate, catalog.signals),
       duration: String(standard.predicate.min_duration_ms),
     };
     for (const [key, value] of Object.entries(standardFields)) {

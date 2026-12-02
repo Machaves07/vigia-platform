@@ -112,5 +112,17 @@
   "scr04.vocabulary.reason": "Motivo del cambio de vocabulario",
   "scr04.vocabulary.save": "Registrar cambio de vocabulario",
   "scr04.vocabulary.history": "Registros de cambios confirmados en esta visita",
-  "scr04.vocabulary.record": "Registro del expediente"
+  "scr04.vocabulary.record": "Registro del expediente",
+  "scr04.parameters.signal_no_data": "Señal sin dato (aún sin cablear)",
+  "scr04.parameters.signal_threshold": "Umbral analógico 4-20 mA",
+  "scr04.parameters.signal_asserted_above": "Afirmada si es mayor que",
+  "scr04.parameters.signal_hold_seconds": "Antirrebote, segundos (0 a 60)",
+  "scr04.parameters.signal_scale_flat": "El valor a 20 mA debe ser distinto del valor a 4 mA.",
+  "scr04.parameters.signal_threshold_number": "Indique el umbral como un número.",
+  "scr04.parameters.signal_threshold_outside": "El umbral debe quedar estrictamente entre el valor a 4 mA y el valor a 20 mA.",
+  "scr04.parameters.signal_threshold_no_data": "Una señal sin dato no lleva umbral analógico.",
+  "scr04.parameters.signal_hold_no_data": "Una señal sin dato no lleva antirrebote.",
+  "scr04.parameters.signal_hold_range": "Indique de 0 a 60 segundos, con una décima como mucho.",
+  "scr04.parameters.signal_fix_fields": "Corrija los campos señalados de las señales antes de guardar.",
+  "scr04.parameters.regression_note": "La regresión de la zona queda pendiente hasta reejecutar el walk-test con esta versión."
 }

@@ -41,19 +41,35 @@ function contractArbitrary(name: string): fc.Arbitrary<unknown> {
   return arbitrary;
 }
 
+/**
+ * Campos opcionales que añadieron v1.6.0 y v1.7.0 (A-129: `process_context` del registro y
+ * `process_minutes` del latido). Sus reglas entre campos (`x-vigia-rule`: desplazamientos dentro
+ * de la ventana, valor según validez, minutos de presencia) no las resuelve `fromSchema`, y
+ * ninguna propiedad de la consola los lee: se omiten, y el documento sigue siendo válido.
+ */
+const LATER_OPTIONAL_FIELDS = ['process_context', 'process_minutes'] as const;
+
+function withoutLaterOptional(name: string): fc.Arbitrary<unknown> {
+  return contractArbitrary(name).map((value) => {
+    const copy = { ...(value as Record<string, unknown>) };
+    for (const field of LATER_OPTIONAL_FIELDS) Reflect.deleteProperty(copy, field);
+    return copy;
+  });
+}
+
 /** `Finding` del contrato (con `receipt`), válido según `validateFinding`. */
 export function finding(): fc.Arbitrary<Finding> {
-  return contractArbitrary('finding') as fc.Arbitrary<Finding>;
+  return withoutLaterOptional('finding') as fc.Arbitrary<Finding>;
 }
 
 /** `Heartbeat` del contrato, válido según `validateHeartbeat`. */
 export function heartbeat(): fc.Arbitrary<Heartbeat> {
-  return contractArbitrary('heartbeat') as fc.Arbitrary<Heartbeat>;
+  return withoutLaterOptional('heartbeat') as fc.Arbitrary<Heartbeat>;
 }
 
 /** `DetectionForReview` del contrato (con `receipt`), válido según `validateDetectionForReview`. */
 export function detectionForReview(): fc.Arbitrary<DetectionForReview> {
-  return contractArbitrary('detection_for_review') as fc.Arbitrary<DetectionForReview>;
+  return withoutLaterOptional('detection_for_review') as fc.Arbitrary<DetectionForReview>;
 }
 
 // --- Principal y asignaciones (matriz de U-02) ----------------------------------------------

@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.104.5",
-    "@vigia/contracts": "git+ssh://git@github.com/Machaves07/vigia-contracts.git#v1.1.0",
+    "@vigia/contracts": "git+ssh://git@github.com/Machaves07/vigia-contracts.git#c4937692fe6c765fd9c3b40f898aca21a686609a",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "date-fns": "4.4.0",

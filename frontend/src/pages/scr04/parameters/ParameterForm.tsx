@@ -12,7 +12,6 @@ import {
   type Camera,
   type Catalog,
   type ParameterKind,
-  type Signal,
 } from '@/ports/scr04Parameters';
 import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
@@ -25,7 +24,7 @@ import {
   ProcessContextFields,
 } from './ProcessContextFields';
 import { Failure } from './shared';
-import { SignalFields } from './SignalFields';
+import { signalDrafts, signalIssues, SignalFields, signalsBody } from './SignalFields';
 import styles from './parameters.module.css';
 
 const KINDS: readonly ParameterKind[] = [
@@ -81,26 +80,6 @@ function initialCameras(initial: Catalog): Camera[] {
   });
 }
 
-function initialSignals(initial: Catalog): Signal[] {
-  if (!Array.isArray(initial.catalog.signals)) return [];
-  return initial.catalog.signals.map((value: unknown) => {
-    const signal = object(value);
-    const source = object(signal.source);
-    const role = signal.role;
-    return {
-      signal_id: typeof signal.signal_id === 'string' ? signal.signal_id : '',
-      code: typeof signal.code === 'string' ? signal.code : '',
-      description_es: typeof signal.description_es === 'string' ? signal.description_es : '',
-      role: role === 'energy' || role === 'guard' || role === 'start_command' ? role : 'auxiliary',
-      asserted_level: signal.asserted_level === 'low' ? 'low' : 'high',
-      source: {
-        reader: typeof source.reader === 'string' ? source.reader : '',
-        channel: typeof source.channel === 'number' ? source.channel : 0,
-      },
-    };
-  });
-}
-
 export function ParameterForm({
   zoneId,
   initial,
@@ -118,7 +97,7 @@ export function ParameterForm({
       ? ids.filter((value): value is string => typeof value === 'string').join('\n')
       : '';
   });
-  const [signals, setSignals] = useState<Signal[]>(() => initialSignals(initial));
+  const [signals, setSignals] = useState(() => signalDrafts(initial));
   // El selector de la variable de estado solo ofrece las señales de la versión publicada.
   const [declared] = useState(() => declaredSignals(initial));
   const [process, setProcess] = useState(() => processDraft(initial));
@@ -207,7 +186,12 @@ export function ParameterForm({
           setIssue('scr04.parameters.signal_cited_by_process');
           return;
         }
-        body.signals = signals;
+        // Reglas (9) y (10) del contrato, en vivo (TASK-628): nada se envía con un problema.
+        if (signalIssues(signals).size > 0) {
+          setIssue('scr04.parameters.signal_fix_fields');
+          return;
+        }
+        body.signals = signalsBody(signals);
         break;
       case 'thresholds':
         Object.assign(body, { review: number('review'), publication: number('publication') });
@@ -305,7 +289,9 @@ export function ParameterForm({
             {numeric('max_segment_ms')}
           </>
         )}
-        {kind === 'signals' && <SignalFields signals={signals} onChange={setSignals} />}
+        {kind === 'signals' && (
+          <SignalFields signals={signals} onChange={setSignals} showAll={attempted} />
+        )}
         {kind === 'process_context' && (
           <ProcessContextFields
             draft={process}
@@ -406,10 +392,19 @@ export function ParameterForm({
         <button type="submit">{text('scr04.parameters.save')}</button>
       </fieldset>
       {receipt !== null && (
-        <WriteReceipt
-          record={`${text('scr04.parameters.version')} ${String(receipt.catalog_version)}`}
-          roleInUse={receipt.role_in_use}
-        />
+        <>
+          <WriteReceipt
+            record={`${text('scr04.parameters.version')} ${String(receipt.catalog_version)}`}
+            roleInUse={receipt.role_in_use}
+          />
+          {/* Configuración crítica (A-97, BR-GOB-52): un cambio que entra en los predicados deja
+              la regresión de la zona pendiente; las variables de proceso no. */}
+          {receipt.changed_fields.some((field) => field !== 'process_context') && (
+            <p data-part="regression_note" data-text-key="scr04.parameters.regression_note">
+              {text('scr04.parameters.regression_note')}
+            </p>
+          )}
+        </>
       )}
     </form>
   );

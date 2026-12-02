@@ -127,6 +127,7 @@ function ZoneCatalog({
                     }
                     zoneId={zoneId}
                     plantId={plant.plant_id}
+                    signals={data?.catalog.signals ?? []}
                     {...(form === 'declare' ? {} : { standard: form })}
                   />
                 </>

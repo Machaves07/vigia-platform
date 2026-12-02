@@ -1,4 +1,10 @@
-/** Declaración y sustitución append-only: el predicado viaja sin transformaciones. */
+/**
+ * Declaración y sustitución append-only: el predicado viaja sin transformaciones.
+ *
+ * TASK-628 (v1.7.0): las condiciones sobre señales concretas se editan con filas (hasta 2, solo
+ * señales de resguardo de la zona, sin repetir) y la forma nueva de ``guard_bypass`` con una casilla;
+ * las dos reescriben el predicado, que el validador del contrato sigue juzgando.
+ */
 import { useId, useState } from 'react';
 import { StepWizard } from '@/components/StepWizard/StepWizard';
 import { ReasonField, reasonIssueKey } from '@/components/ReasonField/ReasonField';
@@ -19,16 +25,33 @@ import {
 import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
+import {
+  acceptsConditions,
+  conditionIssues,
+  conditionRows,
+  guardSignals,
+  isSignalBypass,
+  MAX_CONDITIONS,
+  predicateObject,
+  signalBypass,
+  withConditions,
+  type ConditionRow,
+  type ConditionValue,
+  type ZoneSignal,
+} from './conditions';
 import { Refresh, Result, useCatalogQuery } from './shared';
 
 export function StandardForm({
   zoneId,
   plantId,
   standard,
+  signals = [],
 }: {
   readonly zoneId: string;
   readonly plantId: string;
   readonly standard?: Standard;
+  /** Las señales del catálogo vigente de la zona (solo se ofrecen las de resguardo). */
+  readonly signals?: readonly ZoneSignal[];
 }) {
   const id = useId();
   const [family, setFamily] = useState<StandardBody['family'] | ''>(standard?.family ?? '');
@@ -69,6 +92,106 @@ export function StandardForm({
     return value === undefined ? null : <FieldNotice id={`${id}-${name}-notice`} notice={value} />;
   };
   const predicateInvalid = predicate !== '' && parsed === null;
+  const draft = predicateObject(predicate);
+  const rows = conditionRows(draft);
+  const bypass = family === 'guard_bypass' && isSignalBypass(draft);
+  const editable = acceptsConditions(family) || bypass;
+  const issues = conditionIssues(rows, signals);
+  const guards = guardSignals(signals);
+  const writeRows = (next: readonly ConditionRow[]) => {
+    const base = draft ?? (family === '' ? null : predicateObject(predicateTemplate(family)));
+    if (base === null) return;
+    setPredicate(JSON.stringify(bypass ? signalBypass(next) : withConditions(base, next), null, 2));
+  };
+  const conditions = (
+    <fieldset data-part="guard_conditions">
+      <legend>{text('scr04.catalog.conditions')}</legend>
+      <p>{text('scr04.catalog.conditions_help')}</p>
+      {guards.length === 0 ? (
+        <p data-part="no_guard_signals">{text('scr04.catalog.no_guard_signals')}</p>
+      ) : null}
+      {rows.map((row, index) => {
+        const issue = issues.get(index);
+        const issueId = `${id}-condition-${String(index)}-issue`;
+        const known = guards.some((signal) => signal.signal_id === row.signal_id);
+        return (
+          <fieldset key={index} data-part="guard_condition">
+            <legend>{`${text('scr04.catalog.condition')} ${String(index + 1)}`}</legend>
+            <label>
+              {text('scr04.catalog.condition_signal')}
+              <select
+                value={row.signal_id}
+                aria-invalid={issue !== undefined}
+                aria-describedby={issue === undefined ? undefined : issueId}
+                onChange={(event) => {
+                  writeRows(
+                    rows.map((item, position) =>
+                      position === index ? { ...item, signal_id: event.target.value } : item,
+                    ),
+                  );
+                }}
+              >
+                {known ? null : <option value="">{text('scr04.catalog.select')}</option>}
+                {guards.map((signal) => (
+                  <option key={signal.signal_id} value={signal.signal_id}>
+                    {`${signal.code} · ${signal.description_es}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {bypass ? null : (
+              <label>
+                {text('scr04.catalog.condition_value')}
+                <select
+                  value={row.value}
+                  onChange={(event) => {
+                    writeRows(
+                      rows.map((item, position) =>
+                        position === index
+                          ? { ...item, value: event.target.value as ConditionValue }
+                          : item,
+                      ),
+                    );
+                  }}
+                >
+                  {(['asserted', 'deasserted'] as const).map((value) => (
+                    <option key={value} value={value}>
+                      {text(`scr04.catalog.condition_${value}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {issue === undefined ? null : (
+              <p id={issueId} role="alert" data-part="condition_issue" data-text-key={issue}>
+                {text(issue)}
+              </p>
+            )}
+            {bypass && rows.length === 1 ? null : (
+              <button
+                type="button"
+                onClick={() => {
+                  writeRows(rows.filter((_, position) => position !== index));
+                }}
+              >
+                {text('scr04.catalog.condition_remove')}
+              </button>
+            )}
+          </fieldset>
+        );
+      })}
+      {rows.length < MAX_CONDITIONS && guards.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            writeRows([...rows, { signal_id: '', value: bypass ? 'asserted' : 'deasserted' }]);
+          }}
+        >
+          {text('scr04.catalog.condition_add')}
+        </button>
+      ) : null}
+    </fieldset>
+  );
   const summary = (
     <section>
       <h3>{text('scr04.catalog.summary')}</h3>
@@ -171,9 +294,31 @@ export function StandardForm({
           {
             id: 'predicate',
             title: text('scr04.catalog.predicate'),
-            complete: parsed !== null,
+            complete: parsed !== null && issues.size === 0,
             content: (
               <>
+                {family === 'guard_bypass' ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={bypass}
+                      onChange={(event) => {
+                        setPredicate(
+                          event.target.checked
+                            ? JSON.stringify(
+                                signalBypass([{ signal_id: '', value: 'asserted' }]),
+                                null,
+                                2,
+                              )
+                            : predicateTemplate('guard_bypass'),
+                        );
+                      }}
+                    />
+                    {text('scr04.catalog.signal_bypass')}
+                  </label>
+                ) : null}
+                {bypass ? <p>{text('scr04.catalog.signal_bypass_help')}</p> : null}
+                {editable ? conditions : null}
                 <label htmlFor={`${id}-predicate`}>{text('scr04.catalog.predicate')}</label>
                 <p id={`${id}-help`}>{text('scr04.catalog.predicate_help')}</p>
                 <button
@@ -222,6 +367,7 @@ export function StandardForm({
           if (
             family === '' ||
             parsed === null ||
+            issues.size > 0 ||
             !titleCheck.ok ||
             !declaredCheck.ok ||
             reasonIssueKey(reason, LIMITS) !== null
