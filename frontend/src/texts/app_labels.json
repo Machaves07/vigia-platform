@@ -27,5 +27,12 @@
   "labels.image_absent_reason.too_large": "La imagen superaba el tamaño máximo admitido",
   "labels.image_absent_reason.disk_pressure": "El nodo tenía poco espacio en disco",
   "labels.image_absent_reason.pending_cap": "El nodo había llegado al tope de fotos pendientes",
-  "labels.audit_operation.episode_photo_read": "Lectura de la foto de un episodio de puesta en marcha"
+  "labels.audit_operation.episode_photo_read": "Lectura de la foto de un episodio de puesta en marcha",
+  "labels.group_by.shift": "Turno (franja horaria)",
+  "labels.group_by.day": "Día",
+  "labels.group_by.month": "Mes",
+  "labels.indicator_level.organization": "Organización",
+  "labels.indicator_level.plant": "Planta",
+  "labels.indicator_level.area": "Área",
+  "labels.indicator_level.zone": "Zona"
 }
