@@ -16854,6 +16854,8 @@ const schema117 = {
     'certificate_expiring',
     'camera_below_min_fps',
     'orphan_clips_growing',
+    'signal_stuck',
+    'signal_unhealthy',
   ],
 };
 
@@ -16892,7 +16894,9 @@ function validate206(
     data === 'simulated_adapter_in_productive' ||
     data === 'certificate_expiring' ||
     data === 'camera_below_min_fps' ||
-    data === 'orphan_clips_growing'
+    data === 'orphan_clips_growing' ||
+    data === 'signal_stuck' ||
+    data === 'signal_unhealthy'
   )) {
     const err1 = {
       instancePath,
@@ -17511,7 +17515,9 @@ function validate213(
     data === 'simulated_adapter_in_productive' ||
     data === 'certificate_expiring' ||
     data === 'camera_below_min_fps' ||
-    data === 'orphan_clips_growing'
+    data === 'orphan_clips_growing' ||
+    data === 'signal_stuck' ||
+    data === 'signal_unhealthy'
   )) {
     const err1 = {
       instancePath,

@@ -14,7 +14,9 @@ sentencias por lote, nunca una por nodo.
   decidir; las que faltan se insertan con ``ON CONFLICT DO NOTHING`` y solo cuentan las que este
   ciclo insertó. Así dos ciclos solapados se serializan en la fila y el segundo la ve ya evaluada
   (NFR-GOB-47);
-- ``open_alarms``: las alarmas abiertas de los nodos, por la ranura ``open_fleet_alarm``;
+- ``open_alarms``: las alarmas abiertas **de nodo** de los nodos, por la ranura
+  ``open_fleet_alarm``; ``open_signal_alarms``, las de una señal de una zona (TASK-629), que solo
+  decide ``evaluate_signal_alarms``;
 - ``open_alarm_counts``: las alarmas abiertas de la organización **por clase** (una sentencia), la
   métrica ``fleet_alarms_open`` de los paneles de flota (VIG-187, NFR-GOB-58);
 - ``lock_open`` / ``clear``: el cierre bloquea las filas abiertas (las que otro ciclo ya cerró no
@@ -156,17 +158,19 @@ _UPDATE_EVALUATIONS: Final = text(
 
 _OPEN_ALARMS: Final = text(
     "SELECT a.alarm_id, a.plant_id, a.alarm_kind, a.node_id, a.zone_id, a.raised_at,"
-    " a.cleared_at, a.raised_event_id, a.cleared_event_id"
+    " a.cleared_at, a.raised_event_id, a.cleared_event_id, a.signal_code"
     " FROM fleet.open_fleet_alarm AS s JOIN fleet.fleet_alarm AS a"
     " ON a.organization_id = s.organization_id AND a.alarm_id = s.alarm_id"
     " AND a.raised_at = s.raised_at"
     " WHERE s.organization_id = :organization_id AND s.alarm_id IS NOT NULL"
     " AND s.node_id = ANY(CAST(:node_ids AS uuid[]))"
+    # Las de una señal (TASK-629) son de evaluate_signal_alarms: aquí solo las de nodo.
+    " AND s.alarm_kind NOT IN ('signal_stuck', 'signal_unhealthy')"
     " ORDER BY a.node_id, a.alarm_kind"
 )
 _LOCK_OPEN: Final = text(
     "SELECT a.alarm_id, a.plant_id, a.alarm_kind, a.node_id, a.zone_id, a.raised_at,"
-    " a.cleared_at, a.raised_event_id, a.cleared_event_id"
+    " a.cleared_at, a.raised_event_id, a.cleared_event_id, a.signal_code"
     " FROM fleet.fleet_alarm AS a"
     " JOIN unnest(CAST(:alarm_ids AS uuid[]), CAST(:raised_ats AS timestamptz[]))"
     " AS t(alarm_id, raised_at) ON a.alarm_id = t.alarm_id AND a.raised_at = t.raised_at"
@@ -182,14 +186,26 @@ _CLEAR: Final = text(
 )
 _RAISE: Final = text(
     "INSERT INTO fleet.fleet_alarm (alarm_id, organization_id, plant_id, alarm_kind, node_id,"
-    " zone_id, raised_at, raised_event_id)"
+    " zone_id, raised_at, raised_event_id, signal_code)"
     " SELECT r.alarm_id, :organization_id, r.plant_id, r.alarm_kind, r.node_id, r.zone_id,"
-    " :raised_at, r.event_id"
+    " :raised_at, r.event_id, r.signal_code"
     " FROM unnest(CAST(:alarm_ids AS uuid[]), CAST(:plant_ids AS uuid[]),"
     " CAST(:kinds AS text[]), CAST(:node_ids AS uuid[]), CAST(:zone_ids AS uuid[]),"
-    " CAST(:event_ids AS uuid[])) AS r(alarm_id, plant_id, alarm_kind, node_id, zone_id, event_id)"
-    " ORDER BY r.node_id, r.alarm_kind"
+    " CAST(:event_ids AS uuid[]), CAST(:signal_codes AS text[]))"
+    " AS r(alarm_id, plant_id, alarm_kind, node_id, zone_id, event_id, signal_code)"
+    " ORDER BY r.node_id, r.alarm_kind, r.zone_id, r.signal_code"
 )
+_OPEN_SIGNAL_ALARMS: Final = text(
+    "SELECT a.alarm_id, a.plant_id, a.alarm_kind, a.node_id, a.zone_id, a.raised_at,"
+    " a.cleared_at, a.raised_event_id, a.cleared_event_id, a.signal_code"
+    " FROM fleet.open_fleet_alarm AS s JOIN fleet.fleet_alarm AS a"
+    " ON a.organization_id = s.organization_id AND a.alarm_id = s.alarm_id"
+    " AND a.raised_at = s.raised_at"
+    " WHERE s.organization_id = :organization_id AND s.alarm_id IS NOT NULL"
+    " AND s.alarm_kind IN ('signal_stuck', 'signal_unhealthy')"
+    " ORDER BY a.zone_id, a.signal_code, a.alarm_kind"
+)
+"""Las alarmas de señal abiertas de la organización (TASK-629), por la ranura."""
 
 # Los nodos silenciosos (o ya ``mute`` sin su alarma), con la fila del inventario bloqueada: la
 # condición se vuelve a evaluar sobre la versión bloqueada (un latido concurrente la deja fuera).
@@ -250,7 +266,7 @@ _OPEN_ALARM_COUNTS: Final = text(
 
 _ALARM_PAGE: Final = text(
     "SELECT a.alarm_id, a.plant_id, a.alarm_kind, a.node_id, a.zone_id, a.raised_at,"
-    " a.cleared_at, a.raised_event_id, a.cleared_event_id"
+    " a.cleared_at, a.raised_event_id, a.cleared_event_id, a.signal_code"
     " FROM fleet.fleet_alarm AS a"
     " WHERE a.organization_id = :organization_id"
     " AND (CAST(:whole_organization AS boolean)"
@@ -338,6 +354,7 @@ def _alarm(organization_id: uuid.UUID, row: Row[Any]) -> FleetAlarm:
         cleared_at=row.cleared_at,
         raised_event_id=_uuid(row.raised_event_id),
         cleared_event_id=_optional_uuid(row.cleared_event_id),
+        signal_code=None if row.signal_code is None else str(row.signal_code),
     )
 
 
@@ -521,6 +538,14 @@ class PostgresFleetAlarmStore:
         alarms = (_alarm(organization_id, row) for row in result)
         return {(alarm.node_id, alarm.alarm_kind): alarm for alarm in alarms}
 
+    async def open_signal_alarms(self, transaction: Transaction) -> tuple[FleetAlarm, ...]:
+        """Las alarmas de señal abiertas de la organización (TASK-629): una sentencia."""
+        organization_id = transaction.context.organization_id
+        result = await transaction.execute(
+            _OPEN_SIGNAL_ALARMS, {"organization_id": organization_id}
+        )
+        return tuple(_alarm(organization_id, row) for row in result)
+
     async def open_alarm_counts(self, transaction: Transaction) -> dict[FleetAlarmKind, int]:
         """Las alarmas abiertas de la organización por clase (una sentencia, VIG-187)."""
         result = await transaction.execute(
@@ -585,6 +610,7 @@ class PostgresFleetAlarmStore:
                     "node_ids": [str(alarm.node_id) for alarm in raised],
                     "zone_ids": [_text_or_none(alarm.zone_id) for alarm in raised],
                     "event_ids": [str(alarm.raised_event_id) for alarm in raised],
+                    "signal_codes": [alarm.signal_code for alarm in raised],
                 },
             )
         except Exception as error:

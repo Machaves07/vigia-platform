@@ -43,6 +43,7 @@ from tests.fleet_inventory_support import (
 )
 from tests.integration.conftest import PostgresEndpoint
 from vigia_platform.fleet.domain.enums import FleetAlarmKind
+from vigia_platform.fleet.domain.fleet_alarm import SIGNAL_KINDS
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.shared.context import Role, ScopeLevel
@@ -50,7 +51,8 @@ from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
 
 pytestmark = pytest.mark.integration
 
-ALL_WARNINGS = [kind.value for kind in FleetAlarmKind]
+ALL_WARNINGS = [kind.value for kind in FleetAlarmKind if kind not in SIGNAL_KINDS]
+"""Los avisos de un nodo: las ocho clases de nodo (las de señal de TASK-629 son de una zona)."""
 LIVE_VIEW_URL = "https://nodo-01.planta.local:8443/"
 
 

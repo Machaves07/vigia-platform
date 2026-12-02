@@ -133,6 +133,9 @@ PERIODIC_TASK_MAX_AGE_SECONDS: Final = {
     "alert_expiring_certificates": 259_200,
     # TASK-573 (A-112): la purga diaria de la foto del episodio de la sombra.
     "purge_episode_photos": 259_200,
+    # TASK-618 y TASK-629 (M14): el resumen por turno y las alarmas de señal, cada 15 min.
+    "summarize_zone_shifts": 2_700,  # 45 min
+    "evaluate_signal_alarms": 2_700,
 }
 """``periodic_task_last_success_age_seconds`` por tarea: una alarma ``periodic-task-stale-*``."""
 
@@ -211,8 +214,10 @@ FLEET_PERIODIC_TASKS: Final = (
     "expire_walk_test_sessions",
     "alert_expiring_certificates",
     "purge_episode_photos",
+    "summarize_zone_shifts",
+    "evaluate_signal_alarms",
 )
-"""Las ocho tareas de U-03 (LC-GOB-18 y TASK-573, ``U03_TASKS`` del worker), estén o no
+"""Las diez tareas de U-03 (LC-GOB-18, TASK-573, TASK-618 y TASK-629, ``U03_TASKS`` del worker), estén o no
 pendientes: el panel de duración, resultado y edad del último éxito las recorre todas (nota de
 VIG-155)."""
 
@@ -238,9 +243,11 @@ FLEET_ALARM_KINDS: Final = (
     "certificate_expiring",
     "camera_below_min_fps",
     "orphan_clips_growing",
+    "signal_stuck",
+    "signal_unhealthy",
 )
-"""Las ocho clases de alarma de flota (``FleetAlarmKind``). El panel «Alarmas abiertas por clase»
-dibuja una serie por clase (VIG-187, NFR-GOB-58) y «Certificados por vencer» la de
+"""Las diez clases de alarma de flota (``FleetAlarmKind``; TASK-629 suma las dos de señal). El
+panel «Alarmas abiertas por clase» dibuja una serie por clase (VIG-187, NFR-GOB-58) y «Certificados por vencer» la de
 ``certificate_expiring``."""
 
 FLEET_PANELS: Final = (
@@ -396,6 +403,12 @@ APPLICATION_ALARM_METRICS: Final = {
         ("periodic_task_last_success_age_seconds", ("task",)),
     ),
     "periodic-task-stale-purge-episode-photos": (
+        ("periodic_task_last_success_age_seconds", ("task",)),
+    ),
+    "periodic-task-stale-summarize-zone-shifts": (
+        ("periodic_task_last_success_age_seconds", ("task",)),
+    ),
+    "periodic-task-stale-evaluate-signal-alarms": (
         ("periodic_task_last_success_age_seconds", ("task",)),
     ),
     "latency-node-findings": (("http_server_duration_ms", ("route",)),),

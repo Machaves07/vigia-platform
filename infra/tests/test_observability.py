@@ -961,7 +961,7 @@ def test_the_fleet_alarm_panels_filter_and_sum_the_published_metric(pilot: Synth
     _, widgets = _dashboard(pilot)
     section = {str(w["properties"].get("title")): w for w in _section(widgets, FLEET_SECTION)}
     by_class = _search_expressions(section["Alarmas abiertas por clase"])
-    assert len(FLEET_ALARM_KINDS) == 8
+    assert len(FLEET_ALARM_KINDS) == 10  # TASK-629: signal_stuck y signal_unhealthy
     assert len(by_class) == len(FLEET_ALARM_KINDS)
     for kind in FLEET_ALARM_KINDS:
         assert any("SUM(SEARCH(" in e and f'alarm_kind="{kind}"' in e for e in by_class), kind

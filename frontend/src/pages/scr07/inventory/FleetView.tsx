@@ -21,6 +21,8 @@ export const WARNINGS: readonly FleetWarning[] = [
   'certificate_expiring',
   'camera_below_min_fps',
   'orphan_clips_growing',
+  'signal_stuck',
+  'signal_unhealthy',
 ];
 export const COMMUNICATION = ['unknown', 'reachable', 'mute'] as const;
 export function warningLabel(warning: string): string {

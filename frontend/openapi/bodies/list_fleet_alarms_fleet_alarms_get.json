@@ -29,7 +29,9 @@
           "simulated_adapter_in_productive",
           "certificate_expiring",
           "camera_below_min_fps",
-          "orphan_clips_growing"
+          "orphan_clips_growing",
+          "signal_stuck",
+          "signal_unhealthy"
         ]
       }
     }

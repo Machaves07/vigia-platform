@@ -11511,8 +11511,10 @@
         - "certificate_expiring"
         - "camera_below_min_fps"
         - "orphan_clips_growing"
+        - "signal_stuck"
+        - "signal_unhealthy"
       "title": "FleetAlarmKind"
-      "description": "Las ocho clases de alarma de flota (manda sobre las listas de cinco y de siete)."
+      "description": "Las clases de alarma de flota: las ocho de nodo (manda sobre las listas de cinco y de\nsiete) y, desde TASK-629 (gob_0052), las dos de una señal de una zona."
     "FleetAlarmPage":
       "properties":
         "alarms":
@@ -11561,6 +11563,11 @@
             - "type": "string"
             - "type": "null"
           "title": "Cleared At"
+        "signal_code":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Signal Code"
       "additionalProperties": false
       "type": "object"
       "required":

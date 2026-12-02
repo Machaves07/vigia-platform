@@ -457,7 +457,51 @@ def _seed(stack: FleetStack, now: datetime) -> Organization:
         uuid.uuid4(),
         uuid.uuid4(),
     )
+    _seed_unhealthy_signal(stack, organization, plant, zones[0], node, now)
     return Organization(organization, node, code_id, clip_id, session_id, photo_id)
+
+
+def _seed_unhealthy_signal(
+    stack: FleetStack,
+    organization: uuid.UUID,
+    plant: uuid.UUID,
+    zone: uuid.UUID,
+    node: uuid.UUID,
+    now: datetime,
+) -> None:
+    """TASK-629: una puerta ``guard`` en el catálogo vigente de la zona y, cada 30 min de las
+    últimas 24 h, un minuto suyo sin dato: el último turno cerrado abre ``signal_unhealthy``."""
+    signal = uuid.uuid4()
+    stack.execute(
+        "INSERT INTO catalog.zone_catalog_version (organization_id, plant_id, zone_id,"
+        " catalog_version, issued_at, issued_by, role_in_use, reason_es, changed_fields,"
+        " payload, envelope, single_occupancy, ledger_record_id)"
+        " VALUES ($1, $2, $3, 1, $4, $5, 'administrator', 'Catálogo sintético de prueba',"
+        " ARRAY['signals'], $6::jsonb, '{}', false, $7)",
+        organization,
+        plant,
+        zone,
+        now - timedelta(days=2),
+        stack.authz.operator_id,
+        json.dumps({"signals": [{"signal_id": str(signal), "code": "P1", "role": "guard"}]}),
+        uuid.uuid4(),
+    )
+    first = (now - timedelta(hours=24)).replace(second=0, microsecond=0)
+    stack.execute(
+        "INSERT INTO fleet.zone_minute_signal (organization_id, plant_id, area_id, zone_id,"
+        " node_id, minute, row_id, received_at, signal_id, signal_code, value_at_close,"
+        " asserted_ms, invalid_ms, changes, asserted_running_ms, deasserts_while_running)"
+        " SELECT $1, $2, NULL, $3, $4, m, gen_random_uuid(), m, $5, 'P1', 'unknown',"
+        " 0, 60000, 0, 0, 0"
+        " FROM generate_series($6::timestamptz, $7::timestamptz, interval '30 minutes') AS m",
+        organization,
+        plant,
+        zone,
+        node,
+        signal,
+        first,
+        now - timedelta(minutes=1),
+    )
 
 
 async def _mark(stack: FleetStack, now: datetime) -> int:
