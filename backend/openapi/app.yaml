@@ -5452,6 +5452,79 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/zones/{zone_id}/standards/{standard_id}/treatment":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Tratamiento vigente de un estándar de la zona"
+      "operationId": "standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+        - "name": "standard_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Standard Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/TreatmentOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+    "put":
+      "tags":
+        - "lazo"
+      "summary": "Cambia el tratamiento de un estándar de la zona con motivo (hallazgos nuevos)"
+      "operationId": "change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+        - "name": "standard_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Standard Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/TreatmentChangeBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/TreatmentOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/accreditation/exports":
     "post":
       "tags":
@@ -6701,6 +6774,30 @@
         - "code"
       "title": "ApiErrorRejection"
       "type": "object"
+    "AppliedTreatmentOut":
+      "properties":
+        "treatment":
+          "type": "string"
+          "title": "Treatment"
+        "version":
+          "type": "integer"
+          "title": "Version"
+        "effective_from":
+          "type": "string"
+          "title": "Effective From"
+        "record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Record Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "treatment"
+        - "version"
+        - "effective_from"
+        - "record_id"
+      "title": "AppliedTreatmentOut"
+      "description": "El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619)."
     "ApprovalOut":
       "properties":
         "agreement":
@@ -11208,6 +11305,10 @@
             "$ref": "#/components/schemas/DetailNoticeOut"
           "type": "array"
           "title": "Notices"
+        "applied_treatment":
+          "anyOf":
+            - "$ref": "#/components/schemas/AppliedTreatmentOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -11252,6 +11353,7 @@
         - "closed"
         - "unclosable"
         - "suspended_by_reclassification"
+        - "controlled_risk"
       "title": "FindingLifecycleState"
       "description": "``finding_lifecycle_state``: el estado del hallazgo en el lazo (RF-PLA-02, respuesta 6).\n\nNo existe un estado «sin hallazgos» ni «seguro» (P2)."
     "FindingNoticeOut":
@@ -13067,6 +13169,7 @@
         - "reopening"
         - "unclosable_state_declared"
         - "unclosable_review"
+        - "controlled_risk_classification"
         - "other"
       "title": "MilestoneKind"
       "description": "``milestone_kind``: los hitos de la ficha de vida del hallazgo (TASK-585), un tipo de\nregistro del sujeto cada uno, y ``other`` para un tipo que no está en la lista (nunca se\noculta)."
@@ -16452,6 +16555,24 @@
       "required":
         - "sessions"
       "title": "SessionsResponse"
+    "SetByOut":
+      "properties":
+        "user_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "User Id"
+        "display_name":
+          "type": "string"
+          "title": "Display Name"
+        "role_in_use":
+          "type": "string"
+          "title": "Role In Use"
+      "type": "object"
+      "required":
+        - "user_id"
+        - "display_name"
+        - "role_in_use"
+      "title": "SetByOut"
     "SettingsBody":
       "properties":
         "name":
@@ -16932,6 +17053,13 @@
         - "title_es"
         - "declared_text"
       "title": "StandardOut"
+    "StandardTreatment":
+      "type": "string"
+      "enum":
+        - "action_plan_required"
+        - "controlled_risk"
+      "title": "StandardTreatment"
+      "description": "``standard_treatment`` (TASK-619): qué hace la organización con los hallazgos **nuevos**\nde un estándar. Sin ninguna versión, ``action_plan_required``."
     "StandardVersionBody":
       "properties":
         "changes":
@@ -17512,6 +17640,16 @@
             - "type": "string"
             - "type": "null"
           "title": "Review Note"
+        "treatment":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Treatment"
+        "treatment_version":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Treatment Version"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -17707,6 +17845,73 @@
         - "gates"
         - "pending_confirmation_for_me"
       "title": "TransparencyOut"
+    "TreatmentChangeBody":
+      "properties":
+        "treatment":
+          "type": "string"
+          "enum":
+            - "action_plan_required"
+            - "controlled_risk"
+          "title": "Treatment"
+        "reason":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 500
+              "minLength": 10
+            - "type": "null"
+          "title": "Reason"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "treatment"
+      "title": "TreatmentChangeBody"
+      "description": "El tratamiento nuevo y el motivo."
+    "TreatmentOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "standard_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Standard Id"
+        "treatment":
+          "$ref": "#/components/schemas/StandardTreatment"
+        "version":
+          "type": "integer"
+          "title": "Version"
+        "effective_from":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Effective From"
+        "set_by":
+          "anyOf":
+            - "$ref": "#/components/schemas/SetByOut"
+            - "type": "null"
+        "reason":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Reason"
+        "record_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Record Id"
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "standard_id"
+        - "treatment"
+        - "version"
+        - "effective_from"
+        - "set_by"
+        - "reason"
+        - "record_id"
+      "title": "TreatmentOut"
     "UUID":
       "type": "string"
       "maxLength": 36

@@ -87,6 +87,7 @@
   "scr09.closure.ended.closed": "Lazo cerrado",
   "scr09.closure.ended.discarded": "Hallazgo descartado",
   "scr09.closure.ended.unclosable": "Lazo declarado incerrable",
+  "scr09.closure.ended.controlled_risk": "Riesgo controlado, sin plan de acción",
   "scr09.closure.ended.on": "el",
   "scr09.closure.ended.by": "por",
   "scr09.closure.ended.root_cause": "Causa raíz",

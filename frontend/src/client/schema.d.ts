@@ -2356,6 +2356,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/loop/zones/{zone_id}/standards/{standard_id}/treatment': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tratamiento vigente de un estándar de la zona */
+    get: operations['standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get'];
+    /** Cambia el tratamiento de un estándar de la zona con motivo (hallazgos nuevos) */
+    put: operations['change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/accreditation/exports': {
     parameters: {
       query?: never;
@@ -3023,6 +3041,23 @@ export interface components {
        * @default null
        */
       suggestion: string | null;
+    };
+    /**
+     * AppliedTreatmentOut
+     * @description El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619).
+     */
+    AppliedTreatmentOut: {
+      /** Treatment */
+      treatment: string;
+      /** Version */
+      version: number;
+      /** Effective From */
+      effective_from: string;
+      /**
+       * Record Id
+       * Format: uuid
+       */
+      record_id: string;
     };
     /** ApprovalOut */
     ApprovalOut: {
@@ -5589,6 +5624,7 @@ export interface components {
       analyses: components['schemas']['vigia_platform__loop__adapters__http__findings_routes__AnalysisOut'][];
       /** Notices */
       notices: components['schemas']['DetailNoticeOut'][];
+      applied_treatment?: components['schemas']['AppliedTreatmentOut'] | null;
     };
     /**
      * FindingLifecycleState
@@ -5606,7 +5642,8 @@ export interface components {
       | 'overdue'
       | 'closed'
       | 'unclosable'
-      | 'suspended_by_reclassification';
+      | 'suspended_by_reclassification'
+      | 'controlled_risk';
     /** FindingNoticeOut */
     FindingNoticeOut: {
       code: components['schemas']['InboxFindingNotice'];
@@ -6625,6 +6662,7 @@ export interface components {
       | 'reopening'
       | 'unclosable_state_declared'
       | 'unclosable_review'
+      | 'controlled_risk_classification'
       | 'other';
     /**
      * MinimumCoverage
@@ -8440,6 +8478,18 @@ export interface components {
       /** Sessions */
       sessions: components['schemas']['SessionView'][];
     };
+    /** SetByOut */
+    SetByOut: {
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Role In Use */
+      role_in_use: string;
+    };
     /** SettingsBody */
     SettingsBody: {
       /** Name */
@@ -8694,6 +8744,13 @@ export interface components {
       /** Declared Text */
       declared_text: string;
     };
+    /**
+     * StandardTreatment
+     * @description ``standard_treatment`` (TASK-619): qué hace la organización con los hallazgos **nuevos**
+     *     de un estándar. Sin ninguna versión, ``action_plan_required``.
+     * @enum {string}
+     */
+    StandardTreatment: 'action_plan_required' | 'controlled_risk';
     /** StandardVersionBody */
     StandardVersionBody: {
       changes: components['schemas']['StandardChanges'];
@@ -9006,6 +9063,10 @@ export interface components {
       review_due_at: string | null;
       /** Review Note */
       review_note: string | null;
+      /** Treatment */
+      treatment?: string | null;
+      /** Treatment Version */
+      treatment_version?: number | null;
     };
     /** TimelineMilestoneOut */
     TimelineMilestoneOut: {
@@ -9075,6 +9136,42 @@ export interface components {
       gates: components['schemas']['GatesOut'];
       /** Pending Confirmation For Me */
       pending_confirmation_for_me: string | null;
+    };
+    /**
+     * TreatmentChangeBody
+     * @description El tratamiento nuevo y el motivo.
+     */
+    TreatmentChangeBody: {
+      /**
+       * Treatment
+       * @enum {string}
+       */
+      treatment: 'action_plan_required' | 'controlled_risk';
+      /** Reason */
+      reason?: string | null;
+    };
+    /** TreatmentOut */
+    TreatmentOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      treatment: components['schemas']['StandardTreatment'];
+      /** Version */
+      version: number;
+      /** Effective From */
+      effective_from: string | null;
+      set_by: components['schemas']['SetByOut'] | null;
+      /** Reason */
+      reason: string | null;
+      /** Record Id */
+      record_id: string | null;
     };
     /** UUID */
     UUID: string;
@@ -15427,6 +15524,74 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingPhotoSequenceOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        standard_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TreatmentOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        standard_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TreatmentChangeBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TreatmentOut'];
         };
       };
       /** @description Error genérico (ApiError) */

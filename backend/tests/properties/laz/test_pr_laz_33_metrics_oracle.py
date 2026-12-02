@@ -137,3 +137,47 @@ def test_first_classification_flag_survives_reclassification_and_future_records(
     assert {v.key: v for v in future_result}[
         MetricKey.CLASSIFIED_IN_TIME
     ].status is MetricStatus.NOT_COMPUTABLE
+
+
+@given(program_histories())
+def test_controlled_risk_findings_leave_the_classified_in_time_universe(
+    history: ProgramHistory,
+) -> None:
+    """TASK-619 (T22): «Riesgo controlado» lo clasifica el sistema al recibir el hallazgo; no es
+    una clasificación humana a tiempo ni tardía. Los hallazgos del periodo que nadie clasificó y
+    el sistema clasificó así salen del universo; el numerador no cambia."""
+    original = {v.key: v for v in calculate(history)}[MetricKey.CLASSIFIED_IN_TIME]
+    records = list(history.records)
+    controlled = 0
+    for subject in history.subjects:
+        if subject.kind != "finding" or subject.state != "received":
+            continue
+        assert subject.first_classified is None
+        controlled += START <= subject.received < END
+        seq = len(records) + 1
+        records.append(
+            ProjectionInput(
+                record_id=uuid.UUID(int=7000 + seq),
+                organization_id=ORG,
+                plant_id=PLANT,
+                chain_sequence=seq,
+                record_type="controlled_risk_classification",
+                received_at=subject.received,
+                document={
+                    "subject_id": str(subject.subject_id),
+                    "subject_kind": "finding",
+                    "outcome": "controlled_risk",
+                    "reason_category": "standard_treatment",
+                    "classified_by": "system",
+                    "classified_at": subject.received.isoformat(),
+                },
+            )
+        )
+    metric = {v.key: v for v in calculate(dataclasses.replace(history, records=tuple(records)))}[
+        MetricKey.CLASSIFIED_IN_TIME
+    ]
+    before = original.denominator or 0
+    if before - controlled:
+        assert (metric.numerator, metric.denominator) == (original.numerator, before - controlled)
+    else:
+        assert metric.status is MetricStatus.NOT_COMPUTABLE

@@ -18,6 +18,7 @@ export type BodyOperationId =
   | 'cameras_zones__zone_id__cameras_put'
   | 'change_configuration_loop_plants__plant_id__configuration_put'
   | 'change_password_auth_password_post'
+  | 'change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put'
   | 'change_vocabulary_loop_vocabulary_changes_post'
   | 'classify_loop_findings__finding_state_id__classifications_post'
   | 'close_loop_findings__finding_state_id__closure_post'

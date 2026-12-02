@@ -63,6 +63,9 @@ from vigia_platform.loop.adapters.attachments.repository import PostgresAttachme
 from vigia_platform.loop.adapters.http.attachment_routes import ATTACHMENTS_STATE_KEY
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.adapters.postgres.review_queue_repository import ReviewQueueRepository
+from vigia_platform.loop.adapters.postgres.treatment_repository import (
+    PostgresStandardTreatmentRepository,
+)
 from vigia_platform.loop.application.actions import ActionService
 from vigia_platform.loop.application.assignees import AssigneeService
 from vigia_platform.loop.application.attachments import build_attachment_service
@@ -78,6 +81,7 @@ from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
 from vigia_platform.loop.application.timeline import FindingTimelineService
+from vigia_platform.loop.application.treatment import StandardTreatmentService
 from vigia_platform.loop.application.unclosable import UnclosableService
 from vigia_platform.loop.assistant.service import AssistantService
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
@@ -101,12 +105,14 @@ __all__ = [
     "LAZ_DENIED_UNDER_CONCESSION",
     "LAZ_EVENT_REGISTRARS",
     "LAZ_OPERATION_CASES",
+    "LAZ_PLAN_OPERATION_CASES",
     "LAZ_STATE",
     "LazServices",
     "laz_state",
 ]
 
 _CONFIGURATION: Final = "/loop/plants/{plant_id}/configuration"
+_TREATMENT: Final = "/loop/zones/{zone_id}/standards/{standard_id}/treatment"
 _NO_PROVIDER: Final = uuid.UUID("00000000-0000-4000-8000-000000000315")
 """``FleetQueryPort.nodes_by_zone`` (lo único que usa el análisis) no mira la organización del
 proveedor; la de esta prueba no se usa."""
@@ -266,6 +272,15 @@ def _loop(services: LazServices) -> Mapping[str, object]:
                 authorizer=services.authorizer,
                 clock=services.clock,
                 gates=catalog_query_ports(database).gates,
+            ),
+            treatment=StandardTreatmentService(  # TASK-619
+                repository=PostgresStandardTreatmentRepository(),
+                database=database,
+                writer=services.writer,
+                authorizer=services.authorizer,
+                catalog=catalog_query_ports(database).catalog,
+                free_text=services.free_text,
+                clock=services.clock,
             ),
         ),
     }
@@ -444,6 +459,29 @@ def _export_body(plant: Any, zone: Any) -> dict[str, Any]:
 
 
 LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
+    # TASK-619: el tratamiento de un estándar de una zona de B responde igual que el de una zona
+    # inexistente (not_found); nada se escribe en B (``m_sin_permiso`` lo rompe).
+    (
+        ("GET", _TREATMENT),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call("GET", f"/loop/zones/{i.zone}/standards/{i.standard}/treatment"),
+        ),
+    ),
+    (
+        ("PUT", _TREATMENT),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "PUT",
+                f"/loop/zones/{i.zone}/standards/{i.standard}/treatment",
+                json={
+                    "treatment": "controlled_risk",
+                    "reason": "Peligro controlado acordado en el comité de seguridad",
+                },
+            ),
+        ),
+    ),
     # VIG-205 (TASK-304): configuración del lazo de la planta (SUP-U05-38 y 39).
     (
         ("GET", _CONFIGURATION),
@@ -1068,6 +1106,15 @@ mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SU
 también el histórico de lo cerrado (TASK-586), y la secuencia de fotos (TASK-621); por eso las 41
 operaciones ocupan 48 rutas declaradas y 48 casos de aislamiento.
 """
+
+LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
+    # TASK-619 (V3.2 del plan de salida a productivo): fijar el tratamiento de un estándar de la
+    # zona y leerlo, con ``catalog.manage`` (solo el administrador).
+    "V3.2-tratamiento": frozenset({("GET", _TREATMENT), ("PUT", _TREATMENT)}),
+}
+"""Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
+añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
+PR-LAZ-62 las cuenta aparte; con ellas, 50 rutas declaradas y 50 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(
     {

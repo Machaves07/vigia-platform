@@ -69,6 +69,11 @@ BODIES: dict[str, dict[str, Any]] = {
         "review_deadline_business_days": 7,
         "reason": "Ajuste acordado en el comité de seguridad",
     },
+    # TASK-619: tratamiento por estándar de la zona.
+    "/loop/zones/{zone_id}/standards/{standard_id}/treatment": {
+        "treatment": "controlled_risk",
+        "reason": "Peligro controlado acordado en el comité de seguridad",
+    },
     "/loop/findings/{finding_state_id}/classifications": {
         "outcome": "confirmed",
         "reason_category": "real_coexistence",
@@ -185,6 +190,8 @@ def _url(path: str) -> str:
         .replace("{action_id}", str(uuid.uuid4()))
         .replace("{attachment_id}", str(uuid.uuid4()))
         .replace("{plant_id}", str(uuid.uuid4()))
+        .replace("{zone_id}", str(uuid.uuid4()))
+        .replace("{standard_id}", str(uuid.uuid4()))
         .replace("{export_id}", str(uuid.uuid4()))
         .replace("{finding_state_id}", str(uuid.uuid4()))
         .replace("{detection_id}", str(uuid.uuid4()))
@@ -243,6 +250,8 @@ def test_the_catalog_has_state_changing_routes(harness: Harness) -> None:
         # Declaración del incerrable y su revisión de U-04 (TASK-312).
         ("POST", "/loop/findings/{finding_state_id}/unclosable"),
         ("POST", "/loop/unclosable/{declaration_id}/reviews"),
+        # Tratamiento por estándar de la zona (TASK-619).
+        ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
         # Solicitud de exportación de U-04 (TASK-317).
         ("POST", "/accreditation/exports"),
         # URL de descarga del documento de una exportación (TASK-345).

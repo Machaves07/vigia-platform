@@ -40,7 +40,7 @@ from fastapi.routing import APIRoute
 from hypothesis import given
 from pydantic import BaseModel
 
-from tests.isolation.laz_cases import LAZ_CASES, LAZ_OPERATION_CASES
+from tests.isolation.laz_cases import LAZ_CASES, LAZ_OPERATION_CASES, LAZ_PLAN_OPERATION_CASES
 from tests.properties.laz.strategies.projection import loop_projection_commands
 from vigia_platform.accreditation.registration import accreditation_routers
 from vigia_platform.loop.adapters.postgres.tables import FINDING_STATE
@@ -66,12 +66,22 @@ BOOKKEEPING: Final = frozenset(
     {"last_event_id", "last_record_id", "projection_updated_at", "projection_digest"}
 )
 ADDRESSING: Final = frozenset(
-    {"organization_id", "plant_id", "zone_id", "subject_kind", "subject_id", "finding_state_id"}
+    {
+        "organization_id",
+        "plant_id",
+        "zone_id",
+        "subject_kind",
+        "subject_id",
+        "finding_state_id",
+        "standard_id",
+    }
 )
 """Lo que localiza al sujeto: una operación lo recibe para decir **sobre qué** actúa.
 ``finding_state_id`` es el identificador de la fila de la bandeja en la ruta de todas las
 operaciones sobre un hallazgo (LC-LAZ §6.3, p. ej. la clasificación de TASK-308): localiza al
-sujeto, no escribe ningún campo de estado."""
+sujeto, no escribe ningún campo de estado. ``standard_id`` nombra en la ruta el estándar de la
+zona cuyo tratamiento se lee o se fija (TASK-619): el PUT escribe ``loop.standard_treatment``,
+nunca la fila, que copia ``standard_id`` del registro del hallazgo."""
 RECORD_INPUTS: Final = frozenset({"assignee_user_id"})
 """Datos que una operación recibe para escribir **su registro** (``action_assigned``) y que la
 proyección copia de ese registro: no se escriben en la fila sino en el expediente."""
@@ -185,7 +195,8 @@ def test_no_u04_operation_accepts_a_projection_state_field() -> None:
 
 
 def test_pr_laz_45_covers_the_complete_u04_operation_catalog() -> None:
-    """La ausencia de escritura aplica a cada una de las 41 operaciones, no solo a ``loop``."""
+    """La ausencia de escritura aplica a cada una de las 41 operaciones, no solo a ``loop``, y a
+    las del plan de salida a productivo (el tratamiento por estándar, TASK-619)."""
     routes = {
         (method, declared.path)
         for declared in iter_declared_routes(build_openapi_app().routes)
@@ -193,7 +204,12 @@ def test_pr_laz_45_covers_the_complete_u04_operation_catalog() -> None:
         for method in declared.methods
     }
     case_keys = {key for key, _ in LAZ_CASES}
-    operation_keys = {key for keys in LAZ_OPERATION_CASES.values() for key in keys}
+    operation_keys = {
+        key
+        for operations in (LAZ_OPERATION_CASES, LAZ_PLAN_OPERATION_CASES)
+        for keys in operations.values()
+        for key in keys
+    }
     assert len(LAZ_OPERATION_CASES) == 41
     assert routes == case_keys == operation_keys
 
