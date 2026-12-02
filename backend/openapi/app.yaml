@@ -6708,12 +6708,8 @@
           "title": "Name"
         "status":
           "anyOf":
-            - "type": "string"
-              "enum":
-                - "active"
-                - "retired"
+            - "$ref": "#/components/schemas/AreaStatus"
             - "type": "null"
-          "title": "Status"
       "additionalProperties": false
       "type": "object"
       "title": "AreaPatch"

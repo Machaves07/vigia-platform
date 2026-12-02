@@ -48,6 +48,8 @@ const DESIGN_ABUSE = Array.from({ length: 10 }, (_, i) => `A-${String(i + 1)}`);
 
 const NODES = 'ruta del nodo (mTLS, contrato de U-01): la consume el nodo de U-06, no la SPA';
 const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pantalla la expone';
+const AREAS =
+  'nivel área y cambio de nombre (TASK-620): las consume «Plantas y zonas» de SCR-01 en TASK-622';
 
 /**
  * Operaciones de `app.yaml` que ninguna pantalla consume, con su motivo. Cualquier cambio (una
@@ -71,6 +73,11 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'POST /api/nodes/observability-events': NODES,
   'POST /api/nodes/update-results': NODES,
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
+  'POST /plants/{plant_id}/areas': AREAS,
+  'PATCH /areas/{area_id}': AREAS,
+  'PUT /zones/{zone_id}/area': AREAS,
+  'PATCH /plants/{plant_id}': AREAS,
+  'PATCH /zones/{zone_id}': AREAS,
 };
 
 function files(dir: string): string[] {

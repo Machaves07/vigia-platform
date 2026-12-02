@@ -3026,8 +3026,7 @@ export interface components {
     AreaPatch: {
       /** Name */
       name?: string | null;
-      /** Status */
-      status?: ('active' | 'retired') | null;
+      status?: components['schemas']['AreaStatus'] | null;
     };
     /**
      * AreaStatus

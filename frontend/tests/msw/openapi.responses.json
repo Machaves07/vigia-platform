@@ -4067,11 +4067,7 @@
         "status": {
           "anyOf": [
             {
-              "type": "string",
-              "enum": [
-                "active",
-                "retired"
-              ]
+              "$ref": "#/components/schemas/AreaStatus"
             },
             {
               "type": "null"

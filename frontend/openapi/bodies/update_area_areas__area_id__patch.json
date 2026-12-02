@@ -13,13 +13,12 @@
           "name": {
             "anyOf": [{ "type": "string", "maxLength": 120, "minLength": 1 }, { "type": "null" }]
           },
-          "status": {
-            "anyOf": [{ "type": "string", "enum": ["active", "retired"] }, { "type": "null" }]
-          }
+          "status": { "anyOf": [{ "$ref": "#/$defs/AreaStatus" }, { "type": "null" }] }
         },
         "additionalProperties": false,
         "type": "object"
-      }
+      },
+      "AreaStatus": { "type": "string", "enum": ["active", "retired"] }
     }
   },
   "query": null

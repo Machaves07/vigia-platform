@@ -23,7 +23,7 @@ Pedir el mismo valor que ya tiene responde igual y no escribe nada.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
@@ -46,6 +46,7 @@ from vigia_platform.identity.adapters.http.services import (
 from vigia_platform.identity.application import hierarchy as model
 from vigia_platform.identity.application.common import IdentityRejected
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.identity.domain.area import AreaStatus
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.middleware import request_context
 
@@ -67,7 +68,7 @@ class AreaPatch(_Strict):
     """Al menos uno de los dos (si no, ``invalid_request``)."""
 
     name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
-    status: Literal["active", "retired"] | None = None
+    status: AreaStatus | None = None
 
 
 class ZoneAreaBody(_Strict):
