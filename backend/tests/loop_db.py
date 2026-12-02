@@ -55,8 +55,8 @@ LOOP_TABLES: Final = (
 )
 """Las 19 tablas de ``loop`` de ``laz_0029`` (TASK-301) más las tres de ``laz_0037`` (TASK-306):
 la sombra de la reconstrucción y la semilla de la muestra diaria; y el tratamiento por estándar
-de ``laz_0050`` (TASK-619). ``tests/integration/test_laz_loop_schema.py`` sigue comprobando solo
-las 19 originales contra ``MIGRATION.TABLES``."""
+de ``laz_0050`` (TASK-619). ``tests/integration/test_laz_loop_schema.py`` las comprueba contra
+``MIGRATION.TABLES`` más las aditivas de laz_0037 y laz_0050."""
 
 ORGANIZATION_ONLY_TABLES: Final = (
     "assistant_request",

@@ -92,6 +92,8 @@ LAZ_0037_SHADOW_TABLES: Final = LAZ_0037._SHADOW_TABLES
 tienen ``DELETE`` concedido (el intercambio las vacía)."""
 LAZ_0037_TABLES: Final = (*LAZ_0037._SHADOW_TABLES, "loop_projection_sample_run")
 """Las tres tablas que ``laz_0037`` añade al esquema ``loop``, aditivas sobre laz_0029."""
+LAZ_0050 = _load("laz_0050_standard_treatment.py")
+"""laz_0050 (TASK-619): ``loop.standard_treatment``, una tabla más, aditiva sobre laz_0029."""
 
 
 @dataclass(frozen=True)
@@ -201,13 +203,14 @@ async def test_upgrade_head_applies_laz_0029(superuser: Any) -> None:
         " WHERE n.nspname = 'loop' AND c.relkind IN ('r', 'p') AND NOT c.relispartition"
     )
     # Las tres de laz_0037 (TASK-306) son aditivas, como monthly_package_lease sobre laz_0031
-    # (VIG-239): no las creó laz_0029, pero ya están en el esquema y en LOOP_TABLES.
+    # (VIG-239): no las creó laz_0029, pero ya están en el esquema y en LOOP_TABLES. También la
+    # de laz_0050 (TASK-619), el tratamiento por estándar, y ninguna más.
     assert (
         {row["relname"] for row in rows}
         == set(LOOP_TABLES)
-        == set(MIGRATION.TABLES) | set(LAZ_0037_TABLES)
+        == set(MIGRATION.TABLES) | set(LAZ_0037_TABLES) | {LAZ_0050.TABLE}
     )
-    assert len(LOOP_TABLES) == 19 + len(LAZ_0037_TABLES)
+    assert len(LOOP_TABLES) == 19 + len(LAZ_0037_TABLES) + 1
     assert all(row["relrowsecurity"] and row["relforcerowsecurity"] for row in rows), rows
     assert {row["owner"] for row in rows} == {"vigia_migrate"}
     partitioned = {row["relname"] for row in rows if row["kind"] == "p"}

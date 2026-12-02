@@ -20,8 +20,8 @@ const WAIT = { timeout: 10_000 };
 
 /**
  * Oráculos del servidor (`backend/openapi/u05-fixtures.json`): `inbox_states`, los estados que
- * admite el filtro de la bandeja (`INBOX_STATES`, BR-LAZ-02), y `lifecycle.states`, los nueve de
- * `finding_lifecycle_state`.
+ * admite el filtro de la bandeja (`INBOX_STATES`, BR-LAZ-02), y `lifecycle.states`, los diez de
+ * `finding_lifecycle_state` (con «Riesgo controlado» desde TASK-619).
  */
 const FIXTURES = JSON.parse(
   readFileSync(
@@ -524,8 +524,11 @@ describe('SCR-08 bandeja', { timeout: 40_000 }, () => {
     expect(screen.queryByRole('button', { name: text('screen_state.retry') })).toBeNull();
   });
 
-  it('las etiquetas siguen con los nueve estados: un hallazgo cerrado muestra la suya', async () => {
+  it('las etiquetas siguen con los diez estados: un hallazgo cerrado muestra la suya', async () => {
     const states = FIXTURES.lifecycle.states;
+    // El décimo es «Riesgo controlado» (TASK-619), con su etiqueta propia.
+    expect(states).toHaveLength(10);
+    expect(findingLabel('state', 'controlled_risk')).not.toBe(text('scr08.inbox.unknown'));
     expect(states.map((state) => findingLabel('state', state))).toEqual(
       states.map((state) => text(`scr08.inbox.state.${state}`)),
     );
