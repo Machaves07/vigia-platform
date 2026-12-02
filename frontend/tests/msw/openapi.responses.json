@@ -2916,6 +2916,40 @@
       }
     },
     {
+      "operationId": "standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get",
+      "method": "get",
+      "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/TreatmentOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put",
+      "method": "put",
+      "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/TreatmentOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "request_export_accreditation_exports_post",
       "method": "post",
       "path": "/accreditation/exports",
@@ -4064,6 +4098,31 @@
         "code"
       ],
       "type": "object"
+    },
+    "AppliedTreatmentOut": {
+      "properties": {
+        "treatment": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "effective_from": {
+          "type": "string"
+        },
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "treatment",
+        "version",
+        "effective_from",
+        "record_id"
+      ]
     },
     "ApprovalOut": {
       "properties": {
@@ -9565,6 +9624,16 @@
             "$ref": "#/components/schemas/DetailNoticeOut"
           },
           "type": "array"
+        },
+        "applied_treatment": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AppliedTreatmentOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -9611,7 +9680,8 @@
         "overdue",
         "closed",
         "unclosable",
-        "suspended_by_reclassification"
+        "suspended_by_reclassification",
+        "controlled_risk"
       ]
     },
     "FindingNoticeOut": {
@@ -11860,6 +11930,7 @@
         "reopening",
         "unclosable_state_declared",
         "unclosable_review",
+        "controlled_risk_classification",
         "other"
       ]
     },
@@ -16317,6 +16388,26 @@
         "sessions"
       ]
     },
+    "SetByOut": {
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "role_in_use": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "user_id",
+        "display_name",
+        "role_in_use"
+      ]
+    },
     "SettingsBody": {
       "properties": {
         "name": {
@@ -17078,6 +17169,13 @@
         "version",
         "title_es",
         "declared_text"
+      ]
+    },
+    "StandardTreatment": {
+      "type": "string",
+      "enum": [
+        "action_plan_required",
+        "controlled_risk"
       ]
     },
     "StandardVersionBody": {
@@ -17868,6 +17966,26 @@
               "type": "null"
             }
           ]
+        },
+        "treatment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "treatment_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -18147,6 +18265,104 @@
         "current_agreement",
         "gates",
         "pending_confirmation_for_me"
+      ]
+    },
+    "TreatmentChangeBody": {
+      "properties": {
+        "treatment": {
+          "type": "string",
+          "enum": [
+            "action_plan_required",
+            "controlled_risk"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500,
+              "minLength": 10
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "treatment"
+      ]
+    },
+    "TreatmentOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "standard_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "treatment": {
+          "$ref": "#/components/schemas/StandardTreatment"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "effective_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "set_by": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SetByOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "record_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "zone_id",
+        "standard_id",
+        "treatment",
+        "version",
+        "effective_from",
+        "set_by",
+        "reason",
+        "record_id"
       ]
     },
     "UUID": {

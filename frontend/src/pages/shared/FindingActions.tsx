@@ -24,6 +24,11 @@ export type FindingAccess = 'review_queue' | 'classify' | 'reclassify' | 'loop';
  * Lo que la tabla de transiciones admite desde cada estado (§4.1 de U-04): `in_review` solo sale
  * por la cola; `received`, por la primera clasificación; los demás tienen lazo y toda clasificación
  * es una reclasificación con motivo reforzado.
+ *
+ * `controlled_risk` (TASK-619) es posterior a la llegada (T22 sale de `received`) y su sujeto se
+ * proyecta como el de cualquier hallazgo: tiene expediente, que se consulta en solo lectura desde
+ * el lazo, como el de uno descartado. No se reclasifica: ninguna clasificación sale de él (la
+ * reclasificación manual queda fuera del corte).
  */
 export const FINDING_ACCESS: Readonly<Record<string, readonly FindingAccess[]>> = {
   received: ['classify'],
@@ -35,6 +40,7 @@ export const FINDING_ACCESS: Readonly<Record<string, readonly FindingAccess[]>> 
   closed: ['loop', 'reclassify'],
   unclosable: ['loop', 'reclassify'],
   discarded: ['loop', 'reclassify'],
+  controlled_risk: ['loop'],
 };
 
 /** Estados de lazo abierto: reclasificar como no confirmado los suspende (T15, BR-LAZ-24). */

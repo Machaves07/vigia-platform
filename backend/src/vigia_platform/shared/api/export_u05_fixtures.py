@@ -55,6 +55,7 @@ import json
 import random
 import struct
 import sys
+import unicodedata
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -436,7 +437,9 @@ class _Corpus:
         core = f" {snippet} "
         route = self.route_for(len(core) + 1)
         room = route.max_length - len(core)
-        padding = max(route.min_length - len(core), 0)
+        # El mínimo se mide tras NFC, como la política: un fragmento que se compone (``e`` más
+        # el acento) ocupa menos y, rellenado antes de normalizar, quedaría corto.
+        padding = max(route.min_length - len(unicodedata.normalize("NFC", core)), 0)
         padding += self._random.randrange(max(min(room - padding, 16), 0) + 1)
         before = self._random.randrange(padding + 1)
         self.add(case, route, self.filler(before) + core + self.filler(padding - before))

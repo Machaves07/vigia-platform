@@ -88,7 +88,8 @@ def test_synchronizing_over_the_18981b6_table_starts_and_only_raises_the_changed
         if name in ROWS and row != ROWS[name]
     }
     assert changed == V1_6_UPGRADED_TYPES | LATER_UPGRADED_TYPES
-    # Los tipos nuevos (TASK-620) se añaden en su versión 1; no cambian ninguna fila existente.
+    # Los tipos nuevos (TASK-619 y TASK-620) se añaden en su versión 1; no cambian ninguna
+    # fila existente.
     added = {name: row.schema_version for name, row in after.items() if name not in ROWS}
     assert added == NEW_TYPES
     for name in changed:

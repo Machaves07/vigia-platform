@@ -49,7 +49,7 @@ def seed_laz_resources(world: Any, ids: Ids) -> Ids:
             "max_segment_ms": 60000,
         },
         "family": "coexistence",
-        "standard": {"standard_id": str(uuid7()), "version": 1},
+        "standard": {"standard_id": str(ids.standard), "version": 1},
         "tier": "tier_1",
         "node_time": {
             "started_at": stamp(at),

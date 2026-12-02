@@ -71,5 +71,7 @@ APPEND_ONLY_TABLES: Final[frozenset[str]] = frozenset(
         "loop.assistant_request",
         # loop (TASK-306, laz_0037): la semilla registrada de la muestra diaria
         "loop.loop_projection_sample_run",
+        # loop (TASK-619, laz_0050): una fila por versión del tratamiento de un estándar
+        "loop.standard_treatment",
     }
 )

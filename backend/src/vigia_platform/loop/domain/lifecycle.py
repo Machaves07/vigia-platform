@@ -6,7 +6,11 @@ la proyección **es** esta tabla aplicada a los registros del expediente, y es e
 PR-LAZ-10 (TASK-314) contrasta con el sistema.
 
 - ``TRANSITIONS``: las 21 filas de §4.1, cada una con su origen, su destino, sus claves de
-  permiso, los registros que escribe y los eventos que publica.
+  permiso, los registros que escribe y los eventos que publica, y desde TASK-619 la T22: el
+  sistema clasifica un ``received`` como «Riesgo controlado» (``controlled_risk``, terminal)
+  por el tratamiento vigente de su estándar (``ApplyControlledRisk``). Ninguna persona la
+  ejecuta y ningún comando sale de ``controlled_risk``: la reclasificación manual queda fuera
+  (decisión del dueño del 02-12).
 - ``FORBIDDEN_TRANSITIONS``: las filas de §4.2 (transiciones que no existen), con el código que
   la tabla fija o ``transition_not_allowed``.
 - ``transition(snapshot, command)``: el estado nuevo (``Accepted``, con la fila aplicada) o el
@@ -53,6 +57,7 @@ __all__ = [
     "FORBIDDEN_TRANSITIONS",
     "TRANSITIONS",
     "Accepted",
+    "ApplyControlledRisk",
     "AssignAction",
     "AttachLateSegment",
     "Classify",
@@ -195,6 +200,12 @@ class AttachLateSegment:
     """Llega un tramo tardío del mismo episodio (T21): no reabre el lazo."""
 
 
+@dataclass(frozen=True, slots=True)
+class ApplyControlledRisk:
+    """El sistema clasifica un hallazgo nuevo como «Riesgo controlado» (T22, TASK-619): el
+    tratamiento vigente de su estándar en su ``received_at`` es ``controlled_risk``."""
+
+
 type Command = (
     ReceiveFinding
     | ReceiveDetection
@@ -207,6 +218,7 @@ type Command = (
     | ReviewUnclosable
     | Reopen
     | AttachLateSegment
+    | ApplyControlledRisk
 )
 """Lista cerrada de comandos: no existe comando de borrar, archivar, ocultar, caducar ni
 reevaluar con otra versión del estándar (§4.2)."""
@@ -405,10 +417,18 @@ TRANSITIONS: Final[Mapping[str, Transition]] = MappingProxyType(
                 ("late_segment_attached",),
                 ("late_segment_attached",),
             ),
+            _row(
+                "T22",
+                {S.RECEIVED},
+                S.CONTROLLED_RISK,
+                (),
+                ("controlled_risk_classification",),
+                (),
+            ),
         )
     )
 )
-"""Las 21 transiciones que existen (§4.1), por identificador."""
+"""Las 21 transiciones de §4.1 y la T22 de TASK-619, por identificador."""
 
 
 # --- la tabla de §4.2 -----------------------------------------------------------------------
@@ -561,6 +581,9 @@ def _accept(transition_id: str, snapshot: LifecycleSnapshot) -> Accepted:
 
 def _classify(snapshot: LifecycleSnapshot, command: Classify) -> Result:
     state = snapshot.state
+    if command.outcome is ClassificationOutcome.CONTROLLED_RISK:
+        # Solo el sistema la escribe, por la T22 (``ApplyControlledRisk``).
+        return _NOT_ALLOWED
     confirmed = command.outcome is ClassificationOutcome.CONFIRMED
     if state is S.RECEIVED:
         return _accept("T03" if confirmed else "T04", snapshot)
@@ -646,6 +669,8 @@ def transition(snapshot: LifecycleSnapshot, command: Command) -> Result:
             return _accept("T02", snapshot) if state is None else _NOT_ALLOWED
         case AttachLateSegment():
             return _NOT_ALLOWED if state is None else _accept("T21", snapshot)
+        case ApplyControlledRisk():
+            return _accept("T22", snapshot) if state is S.RECEIVED else _NOT_ALLOWED
         case _ if state is None:
             return _NOT_ALLOWED
         case Classify():

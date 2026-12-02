@@ -100,6 +100,10 @@ class TimelineDetailsOut(_Strict):
     compensatory_measure: str | None
     review_due_at: str | None
     review_note: str | None
+    treatment: str | None = None
+    """En ``controlled_risk_classification``: el tratamiento aplicado (TASK-619)."""
+    treatment_version: int | None = None
+    """En ``controlled_risk_classification``: la versión del tratamiento aplicada (TASK-619)."""
 
 
 class TimelineAttachmentOut(_Strict):
@@ -192,6 +196,8 @@ def _details(details: MilestoneDetails) -> TimelineDetailsOut:
         compensatory_measure=details.compensatory_measure,
         review_due_at=_optional(details.review_due_at),
         review_note=details.review_note,
+        treatment=details.treatment,
+        treatment_version=details.treatment_version,
     )
 
 

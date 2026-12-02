@@ -60,15 +60,22 @@ export const classifyPort = defineScreenPort('SCR-09', {
   },
 });
 
-/** Salidas de `classification_outcome` (H-21), en el orden de la etiqueta de U-04. */
-export const OUTCOMES: readonly string[] = Object.keys(loop.classification_outcome);
-
-/** Lista de categorías de motivo de cada salida (DE §1 de U-04). */
+/** Lista de categorías de motivo de cada salida que elige una persona (DE §1 de U-04). */
 const REASON_LISTS = {
   confirmed: 'reason_category_confirmed',
   authorized_operation: 'reason_category_authorized',
   false_positive: 'reason_category_false_positive',
 } as const;
+
+/**
+ * Salidas de `classification_outcome` que elige una persona (H-21), en el orden de la etiqueta de
+ * U-04: las de su lista de motivos. «Riesgo controlado» (TASK-619) la escribe solo el sistema por
+ * el tratamiento del estándar y el servidor la rechaza en una clasificación humana
+ * (`HUMAN_CLASSIFICATION_OUTCOMES`), así que el formulario no la ofrece.
+ */
+export const OUTCOMES: readonly string[] = Object.keys(loop.classification_outcome).filter(
+  (outcome) => Object.hasOwn(REASON_LISTS, outcome),
+);
 
 /** Categorías de motivo de la salida, con el nombre de su lista para `label()`. */
 export function reasonCategories(outcome: string): { list: string; values: readonly string[] } {
@@ -77,7 +84,7 @@ export function reasonCategories(outcome: string): { list: string; values: reado
   return { list, values: Object.keys(loop[list]) };
 }
 
-/** Los nueve estados de `finding_lifecycle_state` (P2: ninguno es «sin hallazgos»). */
+/** Los diez estados de `finding_lifecycle_state` (P2: ninguno es «sin hallazgos»). */
 export const LIFECYCLE_STATES: readonly string[] = Object.keys(loop.finding_lifecycle_state);
 
 /** Tipos de `action_type` (H-24): solo sobre la zona, nunca sobre una persona. */

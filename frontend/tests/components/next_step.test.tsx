@@ -96,7 +96,17 @@ afterEach(() => {
 
 describe('siguiente paso por estado contra la tabla del servidor (BR-APP-43)', () => {
   it('cubre exactamente los estados de finding_lifecycle_state', () => {
+    // Diez desde TASK-619: el décimo es «Riesgo controlado».
+    expect(lifecycle.states).toHaveLength(10);
+    expect(lifecycle.states).toContain('controlled_risk');
     expect(Object.keys(NEXT_STEP).sort()).toEqual([...lifecycle.states].sort());
+  });
+
+  it('riesgo controlado: ninguna transición sale de él con un registro del coordinador', () => {
+    // Solo el anexo de un tramo tardío (T21), que escribe el nodo sin permiso de persona.
+    const outgoing = lifecycle.transitions.filter((t) => t.from.includes('controlled_risk'));
+    expect(outgoing.flatMap((t) => t.records)).toEqual(['late_segment_attached']);
+    expect(nextStep('controlled_risk')).toEqual({ primary: null, secondary: [] });
   });
 
   it.each(Object.keys(ORIGINS) as StepAccess[])(
@@ -189,6 +199,7 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
     ['closed', [['reopening', path('loop/reopening'), 'true']]],
     ['suspended_by_reclassification', [['reclassify', path('classify'), 'true']]],
     ['discarded', [['reclassify', path('classify'), null]]],
+    ['controlled_risk', []],
   ] as const)('%s: sus controles exactos', async (state, expected) => {
     const { container } = renderPanel(state);
     expect(controls(container)).toEqual(expected);
@@ -216,6 +227,15 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
     expect(container.querySelector('[data-part="nothing_pending"]')?.textContent).toBe(
       text('next_step.nothing_pending'),
     );
+  });
+
+  it('riesgo controlado: «No hay nada pendiente», sin plazo ni «Más acciones»', () => {
+    const { container } = renderPanel('controlled_risk');
+    expect(container.querySelector('[data-part="nothing_pending"]')?.textContent).toBe(
+      text('next_step.nothing_pending'),
+    );
+    expect(container.querySelector('[data-part="due"]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: text('next_step.more') })).toBeNull();
   });
 
   it('en el lazo, «Comprometer una acción» es un botón que abre el formulario', async () => {

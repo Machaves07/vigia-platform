@@ -905,6 +905,20 @@
         "max_length": 2000
       },
       {
+        "route": "standard_treatment_set/reason",
+        "record_type": "standard_treatment_set",
+        "path": "/reason",
+        "min_length": 10,
+        "max_length": 500
+      },
+      {
+        "route": "standard_treatment_set/set_by/display_name",
+        "record_type": "standard_treatment_set",
+        "path": "/set_by/display_name",
+        "min_length": 1,
+        "max_length": 120
+      },
+      {
         "route": "unclosable_review/review_note",
         "record_type": "unclosable_review",
         "path": "/review_note",
@@ -3273,30 +3287,86 @@
         "normalized": null
       },
       {
+        "case": "length:below-min:standard_treatment_set/reason",
+        "route": "standard_treatment_set/reason",
+        "text": "revisi\u00f3n ",
+        "verdict": "too_short",
+        "normalized": null
+      },
+      {
+        "case": "length:min:standard_treatment_set/reason",
+        "route": "standard_treatment_set/reason",
+        "text": "turno plan",
+        "verdict": "accepted",
+        "normalized": "turno plan"
+      },
+      {
+        "case": "length:max:standard_treatment_set/reason",
+        "route": "standard_treatment_set/reason",
+        "text": "c\u00e1mara revisi\u00f3n cierre acci\u00f3n acci\u00f3n turno planta se\u00f1al turno l\u00ednea cierre zona acci\u00f3n acreditaci\u00f3n revisi\u00f3n turno acci\u00f3n turno est\u00e1ndar cierre c\u00e1mara revisi\u00f3n est\u00e1ndar revisi\u00f3n baliza zona l\u00ednea cierre l\u00ednea planta se\u00f1al se\u00f1al se\u00f1al planta turno revisi\u00f3n acreditaci\u00f3n planta se\u00f1al revisi\u00f3n turno acreditaci\u00f3n se\u00f1al acreditaci\u00f3n turno acci\u00f3n baliza zona cierre l\u00ednea baliza cierre acci\u00f3n est\u00e1ndar acreditaci\u00f3n se\u00f1al cierre turno cierre se\u00f1al se\u00f1al turno c\u00e1mara l\u00ednea se\u00f1al acci\u00f3n planta est\u00e1ndar acre",
+        "verdict": "accepted",
+        "normalized": "c\u00e1mara revisi\u00f3n cierre acci\u00f3n acci\u00f3n turno planta se\u00f1al turno l\u00ednea cierre zona acci\u00f3n acreditaci\u00f3n revisi\u00f3n turno acci\u00f3n turno est\u00e1ndar cierre c\u00e1mara revisi\u00f3n est\u00e1ndar revisi\u00f3n baliza zona l\u00ednea cierre l\u00ednea planta se\u00f1al se\u00f1al se\u00f1al planta turno revisi\u00f3n acreditaci\u00f3n planta se\u00f1al revisi\u00f3n turno acreditaci\u00f3n se\u00f1al acreditaci\u00f3n turno acci\u00f3n baliza zona cierre l\u00ednea baliza cierre acci\u00f3n est\u00e1ndar acreditaci\u00f3n se\u00f1al cierre turno cierre se\u00f1al se\u00f1al turno c\u00e1mara l\u00ednea se\u00f1al acci\u00f3n planta est\u00e1ndar acre"
+      },
+      {
+        "case": "length:above-max:standard_treatment_set/reason",
+        "route": "standard_treatment_set/reason",
+        "text": "se\u00f1al l\u00ednea se\u00f1al baliza se\u00f1al zona revisi\u00f3n turno baliza cierre cierre revisi\u00f3n zona zona acreditaci\u00f3n cierre planta c\u00e1mara acreditaci\u00f3n turno acreditaci\u00f3n l\u00ednea cierre l\u00ednea l\u00ednea cierre zona planta baliza cierre acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea turno acreditaci\u00f3n cierre acci\u00f3n revisi\u00f3n turno est\u00e1ndar turno zona est\u00e1ndar revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n se\u00f1al turno revisi\u00f3n l\u00ednea l\u00ednea turno l\u00ednea baliza l\u00ednea cierre cierre planta cierre cierre acreditaci\u00f3n baliza acci\u00f3n pl",
+        "verdict": "too_long",
+        "normalized": null
+      },
+      {
+        "case": "length:below-min:standard_treatment_set/set_by/display_name",
+        "route": "standard_treatment_set/set_by/display_name",
+        "text": "",
+        "verdict": "too_short",
+        "normalized": null
+      },
+      {
+        "case": "length:min:standard_treatment_set/set_by/display_name",
+        "route": "standard_treatment_set/set_by/display_name",
+        "text": "a",
+        "verdict": "accepted",
+        "normalized": "a"
+      },
+      {
+        "case": "length:max:standard_treatment_set/set_by/display_name",
+        "route": "standard_treatment_set/set_by/display_name",
+        "text": "baliza baliza se\u00f1al baliza zona planta baliza planta acreditaci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara cierre turno",
+        "verdict": "accepted",
+        "normalized": "baliza baliza se\u00f1al baliza zona planta baliza planta acreditaci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara cierre turno"
+      },
+      {
+        "case": "length:above-max:standard_treatment_set/set_by/display_name",
+        "route": "standard_treatment_set/set_by/display_name",
+        "text": "acci\u00f3n planta acreditaci\u00f3n zona revisi\u00f3n est\u00e1ndar c\u00e1mara zona zona acreditaci\u00f3n turno planta est\u00e1ndar cierre est\u00e1ndar tur",
+        "verdict": "too_long",
+        "normalized": null
+      },
+      {
         "case": "length:below-min:unclosable_review/review_note",
         "route": "unclosable_review/review_note",
-        "text": "revisi\u00f3n turno plan",
+        "text": "acci\u00f3n acci\u00f3n se\u00f1al",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:unclosable_review/review_note",
         "route": "unclosable_review/review_note",
-        "text": "c\u00e1mara revisi\u00f3n cier",
+        "text": "turno planta revisi\u00f3",
         "verdict": "accepted",
-        "normalized": "c\u00e1mara revisi\u00f3n cier"
+        "normalized": "turno planta revisi\u00f3"
       },
       {
         "case": "length:max:unclosable_review/review_note",
         "route": "unclosable_review/review_note",
-        "text": "acci\u00f3n acci\u00f3n turno planta se\u00f1al turno l\u00ednea cierre zona acci\u00f3n acreditaci\u00f3n revisi\u00f3n turno acci\u00f3n turno est\u00e1ndar cierre c\u00e1mara revisi\u00f3n est\u00e1ndar revisi\u00f3n baliza zona l\u00ednea cierre l\u00ednea planta se\u00f1al se\u00f1al se\u00f1al planta turno revisi\u00f3n acreditaci\u00f3n planta se\u00f1al revisi\u00f3n turno acreditaci\u00f3n se\u00f1al acreditaci\u00f3n turno acci\u00f3n baliza zona cierre l\u00ednea baliza cierre acci\u00f3n est\u00e1ndar acreditaci\u00f3n se\u00f1al cierre turno cierre se\u00f1al se\u00f1al turno c\u00e1mara l\u00ednea se\u00f1al acci\u00f3n planta est\u00e1ndar acreditaci\u00f3n se\u00f1al l\u00ednea se\u00f1al baliza se\u00f1al zona revisi\u00f3n turno baliza cierre cierre revisi\u00f3n zona zona acreditaci\u00f3n cierre planta c\u00e1mara acreditaci\u00f3n turno acreditaci\u00f3n l\u00ednea cierre l\u00ednea l\u00ednea cierre zona planta baliza cierre acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea turno acreditaci\u00f3n cierre acci\u00f3n revisi\u00f3n turno est\u00e1ndar turno zona est\u00e1ndar revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n se\u00f1al turno revisi\u00f3n l\u00ednea l\u00ednea turno l\u00ednea baliza l\u00ednea cierre cierre planta cierre cierre acreditaci\u00f3n baliza acci\u00f3n planta acreditaci\u00f3n baliza baliza se\u00f1al baliza zona planta baliza planta acreditaci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara cierre turno acci\u00f3n planta acreditaci\u00f3n zona revisi\u00f3n est\u00e1ndar c\u00e1mara zona zona acreditaci\u00f3n turno planta est\u00e1ndar cierre est\u00e1ndar turno acci\u00f3n acci\u00f3n se\u00f1al turno planta revisi\u00f3n zona se\u00f1al acci\u00f3n acreditaci\u00f3n cierre revisi\u00f3n est\u00e1ndar acci\u00f3n l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al l\u00ednea acreditaci\u00f3n baliza cierre planta cierre acci\u00f3n baliza cierre baliza turno baliza l\u00ednea l\u00ednea se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n acreditaci\u00f3n zona planta acreditaci\u00f3n l\u00ednea l\u00ednea zona est\u00e1ndar revisi\u00f3n acci\u00f3n zona acci\u00f3n revisi\u00f3n revisi\u00f3n revisi\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n turno se\u00f1al est\u00e1ndar baliza acreditaci\u00f3n zona planta est\u00e1ndar l\u00ednea planta baliza baliza baliza acci\u00f3n revisi\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n planta l\u00ednea se\u00f1al acreditaci\u00f3n cierre c\u00e1mara c\u00e1mara baliza cierre revisi\u00f3n acci\u00f3n cierre revisi\u00f3n l\u00ednea cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n se\u00f1al acci\u00f3n revisi\u00f3n planta se\u00f1al es",
+        "text": "zona se\u00f1al acci\u00f3n acreditaci\u00f3n cierre revisi\u00f3n est\u00e1ndar acci\u00f3n l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al l\u00ednea acreditaci\u00f3n baliza cierre planta cierre acci\u00f3n baliza cierre baliza turno baliza l\u00ednea l\u00ednea se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n acreditaci\u00f3n zona planta acreditaci\u00f3n l\u00ednea l\u00ednea zona est\u00e1ndar revisi\u00f3n acci\u00f3n zona acci\u00f3n revisi\u00f3n revisi\u00f3n revisi\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n turno se\u00f1al est\u00e1ndar baliza acreditaci\u00f3n zona planta est\u00e1ndar l\u00ednea planta baliza baliza baliza acci\u00f3n revisi\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n planta l\u00ednea se\u00f1al acreditaci\u00f3n cierre c\u00e1mara c\u00e1mara baliza cierre revisi\u00f3n acci\u00f3n cierre revisi\u00f3n l\u00ednea cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n se\u00f1al acci\u00f3n revisi\u00f3n planta se\u00f1al est\u00e1ndar acci\u00f3n turno acreditaci\u00f3n zona l\u00ednea revisi\u00f3n l\u00ednea se\u00f1al acci\u00f3n est\u00e1ndar se\u00f1al acreditaci\u00f3n revisi\u00f3n baliza se\u00f1al acreditaci\u00f3n baliza baliza turno baliza planta l\u00ednea turno turno l\u00ednea c\u00e1mara zona planta acreditaci\u00f3n se\u00f1al revisi\u00f3n acreditaci\u00f3n l\u00ednea turno est\u00e1ndar baliza se\u00f1al planta acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n turno revisi\u00f3n acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n est\u00e1ndar planta baliza acreditaci\u00f3n turno l\u00ednea acreditaci\u00f3n c\u00e1mara cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre revisi\u00f3n c\u00e1mara cierre revisi\u00f3n turno c\u00e1mara est\u00e1ndar se\u00f1al zona acreditaci\u00f3n baliza l\u00ednea l\u00ednea baliza se\u00f1al planta l\u00ednea acci\u00f3n l\u00ednea l\u00ednea revisi\u00f3n se\u00f1al baliza se\u00f1al acci\u00f3n zona l\u00ednea baliza zona se\u00f1al acci\u00f3n c\u00e1mara planta acreditaci\u00f3n baliza zona se\u00f1al planta se\u00f1al baliza turno acci\u00f3n acci\u00f3n planta baliza l\u00ednea turno acci\u00f3n turno est\u00e1ndar baliza turno baliza est\u00e1ndar cierre l\u00ednea acreditaci\u00f3n acreditaci\u00f3n zona se\u00f1al acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al acci\u00f3n acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara zona acci\u00f3n c\u00e1mara cierre est\u00e1ndar cierre acci\u00f3n turno revisi\u00f3n l\u00ednea cierre planta revisi\u00f3n turno baliza se\u00f1al revisi\u00f3n zona turno zona c\u00e1mara acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n baliza acreditaci\u00f3n est\u00e1ndar acci\u00f3n acci\u00f3n revisi\u00f3n est\u00e1ndar cierre se\u00f1al acreditaci\u00f3n revisi\u00f3n zona planta se\u00f1a",
         "verdict": "accepted",
-        "normalized": "acci\u00f3n acci\u00f3n turno planta se\u00f1al turno l\u00ednea cierre zona acci\u00f3n acreditaci\u00f3n revisi\u00f3n turno acci\u00f3n turno est\u00e1ndar cierre c\u00e1mara revisi\u00f3n est\u00e1ndar revisi\u00f3n baliza zona l\u00ednea cierre l\u00ednea planta se\u00f1al se\u00f1al se\u00f1al planta turno revisi\u00f3n acreditaci\u00f3n planta se\u00f1al revisi\u00f3n turno acreditaci\u00f3n se\u00f1al acreditaci\u00f3n turno acci\u00f3n baliza zona cierre l\u00ednea baliza cierre acci\u00f3n est\u00e1ndar acreditaci\u00f3n se\u00f1al cierre turno cierre se\u00f1al se\u00f1al turno c\u00e1mara l\u00ednea se\u00f1al acci\u00f3n planta est\u00e1ndar acreditaci\u00f3n se\u00f1al l\u00ednea se\u00f1al baliza se\u00f1al zona revisi\u00f3n turno baliza cierre cierre revisi\u00f3n zona zona acreditaci\u00f3n cierre planta c\u00e1mara acreditaci\u00f3n turno acreditaci\u00f3n l\u00ednea cierre l\u00ednea l\u00ednea cierre zona planta baliza cierre acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea turno acreditaci\u00f3n cierre acci\u00f3n revisi\u00f3n turno est\u00e1ndar turno zona est\u00e1ndar revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n se\u00f1al turno revisi\u00f3n l\u00ednea l\u00ednea turno l\u00ednea baliza l\u00ednea cierre cierre planta cierre cierre acreditaci\u00f3n baliza acci\u00f3n planta acreditaci\u00f3n baliza baliza se\u00f1al baliza zona planta baliza planta acreditaci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n acreditaci\u00f3n c\u00e1mara cierre turno acci\u00f3n planta acreditaci\u00f3n zona revisi\u00f3n est\u00e1ndar c\u00e1mara zona zona acreditaci\u00f3n turno planta est\u00e1ndar cierre est\u00e1ndar turno acci\u00f3n acci\u00f3n se\u00f1al turno planta revisi\u00f3n zona se\u00f1al acci\u00f3n acreditaci\u00f3n cierre revisi\u00f3n est\u00e1ndar acci\u00f3n l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al l\u00ednea acreditaci\u00f3n baliza cierre planta cierre acci\u00f3n baliza cierre baliza turno baliza l\u00ednea l\u00ednea se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n acreditaci\u00f3n zona planta acreditaci\u00f3n l\u00ednea l\u00ednea zona est\u00e1ndar revisi\u00f3n acci\u00f3n zona acci\u00f3n revisi\u00f3n revisi\u00f3n revisi\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n turno se\u00f1al est\u00e1ndar baliza acreditaci\u00f3n zona planta est\u00e1ndar l\u00ednea planta baliza baliza baliza acci\u00f3n revisi\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n planta l\u00ednea se\u00f1al acreditaci\u00f3n cierre c\u00e1mara c\u00e1mara baliza cierre revisi\u00f3n acci\u00f3n cierre revisi\u00f3n l\u00ednea cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n se\u00f1al acci\u00f3n revisi\u00f3n planta se\u00f1al es"
+        "normalized": "zona se\u00f1al acci\u00f3n acreditaci\u00f3n cierre revisi\u00f3n est\u00e1ndar acci\u00f3n l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al l\u00ednea acreditaci\u00f3n baliza cierre planta cierre acci\u00f3n baliza cierre baliza turno baliza l\u00ednea l\u00ednea se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n acreditaci\u00f3n zona planta acreditaci\u00f3n l\u00ednea l\u00ednea zona est\u00e1ndar revisi\u00f3n acci\u00f3n zona acci\u00f3n revisi\u00f3n revisi\u00f3n revisi\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n turno se\u00f1al est\u00e1ndar baliza acreditaci\u00f3n zona planta est\u00e1ndar l\u00ednea planta baliza baliza baliza acci\u00f3n revisi\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n planta l\u00ednea se\u00f1al acreditaci\u00f3n cierre c\u00e1mara c\u00e1mara baliza cierre revisi\u00f3n acci\u00f3n cierre revisi\u00f3n l\u00ednea cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n se\u00f1al acci\u00f3n revisi\u00f3n planta se\u00f1al est\u00e1ndar acci\u00f3n turno acreditaci\u00f3n zona l\u00ednea revisi\u00f3n l\u00ednea se\u00f1al acci\u00f3n est\u00e1ndar se\u00f1al acreditaci\u00f3n revisi\u00f3n baliza se\u00f1al acreditaci\u00f3n baliza baliza turno baliza planta l\u00ednea turno turno l\u00ednea c\u00e1mara zona planta acreditaci\u00f3n se\u00f1al revisi\u00f3n acreditaci\u00f3n l\u00ednea turno est\u00e1ndar baliza se\u00f1al planta acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n turno revisi\u00f3n acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n est\u00e1ndar planta baliza acreditaci\u00f3n turno l\u00ednea acreditaci\u00f3n c\u00e1mara cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre revisi\u00f3n c\u00e1mara cierre revisi\u00f3n turno c\u00e1mara est\u00e1ndar se\u00f1al zona acreditaci\u00f3n baliza l\u00ednea l\u00ednea baliza se\u00f1al planta l\u00ednea acci\u00f3n l\u00ednea l\u00ednea revisi\u00f3n se\u00f1al baliza se\u00f1al acci\u00f3n zona l\u00ednea baliza zona se\u00f1al acci\u00f3n c\u00e1mara planta acreditaci\u00f3n baliza zona se\u00f1al planta se\u00f1al baliza turno acci\u00f3n acci\u00f3n planta baliza l\u00ednea turno acci\u00f3n turno est\u00e1ndar baliza turno baliza est\u00e1ndar cierre l\u00ednea acreditaci\u00f3n acreditaci\u00f3n zona se\u00f1al acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al acci\u00f3n acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara zona acci\u00f3n c\u00e1mara cierre est\u00e1ndar cierre acci\u00f3n turno revisi\u00f3n l\u00ednea cierre planta revisi\u00f3n turno baliza se\u00f1al revisi\u00f3n zona turno zona c\u00e1mara acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n baliza acreditaci\u00f3n est\u00e1ndar acci\u00f3n acci\u00f3n revisi\u00f3n est\u00e1ndar cierre se\u00f1al acreditaci\u00f3n revisi\u00f3n zona planta se\u00f1a"
       },
       {
         "case": "length:above-max:unclosable_review/review_note",
         "route": "unclosable_review/review_note",
-        "text": "acci\u00f3n turno acreditaci\u00f3n zona l\u00ednea revisi\u00f3n l\u00ednea se\u00f1al acci\u00f3n est\u00e1ndar se\u00f1al acreditaci\u00f3n revisi\u00f3n baliza se\u00f1al acreditaci\u00f3n baliza baliza turno baliza planta l\u00ednea turno turno l\u00ednea c\u00e1mara zona planta acreditaci\u00f3n se\u00f1al revisi\u00f3n acreditaci\u00f3n l\u00ednea turno est\u00e1ndar baliza se\u00f1al planta acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n turno revisi\u00f3n acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n est\u00e1ndar planta baliza acreditaci\u00f3n turno l\u00ednea acreditaci\u00f3n c\u00e1mara cierre acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre revisi\u00f3n c\u00e1mara cierre revisi\u00f3n turno c\u00e1mara est\u00e1ndar se\u00f1al zona acreditaci\u00f3n baliza l\u00ednea l\u00ednea baliza se\u00f1al planta l\u00ednea acci\u00f3n l\u00ednea l\u00ednea revisi\u00f3n se\u00f1al baliza se\u00f1al acci\u00f3n zona l\u00ednea baliza zona se\u00f1al acci\u00f3n c\u00e1mara planta acreditaci\u00f3n baliza zona se\u00f1al planta se\u00f1al baliza turno acci\u00f3n acci\u00f3n planta baliza l\u00ednea turno acci\u00f3n turno est\u00e1ndar baliza turno baliza est\u00e1ndar cierre l\u00ednea acreditaci\u00f3n acreditaci\u00f3n zona se\u00f1al acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al acci\u00f3n acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara zona acci\u00f3n c\u00e1mara cierre est\u00e1ndar cierre acci\u00f3n turno revisi\u00f3n l\u00ednea cierre planta revisi\u00f3n turno baliza se\u00f1al revisi\u00f3n zona turno zona c\u00e1mara acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n baliza acreditaci\u00f3n est\u00e1ndar acci\u00f3n acci\u00f3n revisi\u00f3n est\u00e1ndar cierre se\u00f1al acreditaci\u00f3n revisi\u00f3n zona planta se\u00f1al c\u00e1mara acci\u00f3n acreditaci\u00f3n zona l\u00ednea cierre acci\u00f3n cierre zona turno acci\u00f3n c\u00e1mara se\u00f1al acci\u00f3n zona zona l\u00ednea c\u00e1mara planta c\u00e1mara est\u00e1ndar c\u00e1mara c\u00e1mara l\u00ednea turno planta baliza turno cierre l\u00ednea turno l\u00ednea acreditaci\u00f3n est\u00e1ndar revisi\u00f3n revisi\u00f3n est\u00e1ndar zona baliza c\u00e1mara turno l\u00ednea c\u00e1mara l\u00ednea acci\u00f3n c\u00e1mara l\u00ednea baliza acreditaci\u00f3n est\u00e1ndar c\u00e1mara l\u00ednea cierre revisi\u00f3n turno baliza se\u00f1al acci\u00f3n acci\u00f3n cierre cierre baliza baliza c\u00e1mara acreditaci\u00f3n c\u00e1mara est\u00e1ndar se\u00f1al c\u00e1mara planta c\u00e1mara est\u00e1ndar c\u00e1mara c\u00e1mara acreditaci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n se\u00f1al zona acreditaci\u00f3n acci\u00f3n zona zona l\u00ednea acci\u00f3n c\u00e1mara acreditaci\u00f3n planta turno cierre acreditaci\u00f3n est\u00e1ndar zona cierre turno se\u00f1a",
+        "text": "c\u00e1mara acci\u00f3n acreditaci\u00f3n zona l\u00ednea cierre acci\u00f3n cierre zona turno acci\u00f3n c\u00e1mara se\u00f1al acci\u00f3n zona zona l\u00ednea c\u00e1mara planta c\u00e1mara est\u00e1ndar c\u00e1mara c\u00e1mara l\u00ednea turno planta baliza turno cierre l\u00ednea turno l\u00ednea acreditaci\u00f3n est\u00e1ndar revisi\u00f3n revisi\u00f3n est\u00e1ndar zona baliza c\u00e1mara turno l\u00ednea c\u00e1mara l\u00ednea acci\u00f3n c\u00e1mara l\u00ednea baliza acreditaci\u00f3n est\u00e1ndar c\u00e1mara l\u00ednea cierre revisi\u00f3n turno baliza se\u00f1al acci\u00f3n acci\u00f3n cierre cierre baliza baliza c\u00e1mara acreditaci\u00f3n c\u00e1mara est\u00e1ndar se\u00f1al c\u00e1mara planta c\u00e1mara est\u00e1ndar c\u00e1mara c\u00e1mara acreditaci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n se\u00f1al zona acreditaci\u00f3n acci\u00f3n zona zona l\u00ednea acci\u00f3n c\u00e1mara acreditaci\u00f3n planta turno cierre acreditaci\u00f3n est\u00e1ndar zona cierre turno se\u00f1al l\u00ednea zona revisi\u00f3n est\u00e1ndar cierre baliza acci\u00f3n planta est\u00e1ndar acreditaci\u00f3n acreditaci\u00f3n planta se\u00f1al acci\u00f3n c\u00e1mara planta acreditaci\u00f3n planta planta zona baliza est\u00e1ndar acreditaci\u00f3n acci\u00f3n est\u00e1ndar planta se\u00f1al baliza se\u00f1al planta turno acci\u00f3n cierre planta revisi\u00f3n l\u00ednea turno est\u00e1ndar baliza planta baliza l\u00ednea zona cierre cierre planta acreditaci\u00f3n baliza turno acreditaci\u00f3n est\u00e1ndar zona cierre acreditaci\u00f3n acci\u00f3n c\u00e1mara acci\u00f3n se\u00f1al l\u00ednea planta turno l\u00ednea zona se\u00f1al acreditaci\u00f3n l\u00ednea l\u00ednea zona c\u00e1mara est\u00e1ndar se\u00f1al acci\u00f3n c\u00e1mara planta cierre est\u00e1ndar revisi\u00f3n cierre c\u00e1mara zona cierre baliza l\u00ednea est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n baliza baliza turno se\u00f1al se\u00f1al est\u00e1ndar acreditaci\u00f3n est\u00e1ndar revisi\u00f3n acreditaci\u00f3n l\u00ednea l\u00ednea baliza cierre se\u00f1al planta c\u00e1mara planta turno planta revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n planta acci\u00f3n turno baliza revisi\u00f3n acci\u00f3n est\u00e1ndar planta baliza se\u00f1al planta c\u00e1mara l\u00ednea turno zona planta l\u00ednea revisi\u00f3n l\u00ednea c\u00e1mara baliza se\u00f1al acreditaci\u00f3n revisi\u00f3n se\u00f1al planta c\u00e1mara se\u00f1al l\u00ednea zona revisi\u00f3n revisi\u00f3n se\u00f1al turno revisi\u00f3n se\u00f1al zona acci\u00f3n revisi\u00f3n c\u00e1mara baliza cierre revisi\u00f3n baliza zona turno revisi\u00f3n zona acci\u00f3n l\u00ednea c\u00e1mara acci\u00f3n est\u00e1ndar zona acci\u00f3n planta acci\u00f3n l\u00ednea baliza se\u00f1al cierre est\u00e1n",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3310,21 +3380,21 @@
       {
         "case": "length:min:unclosable_review/reviewer/display_name",
         "route": "unclosable_review/reviewer/display_name",
-        "text": "l",
+        "text": "z",
         "verdict": "accepted",
-        "normalized": "l"
+        "normalized": "z"
       },
       {
         "case": "length:max:unclosable_review/reviewer/display_name",
         "route": "unclosable_review/reviewer/display_name",
-        "text": "zona revisi\u00f3n est\u00e1ndar cierre baliza acci\u00f3n planta est\u00e1ndar acreditaci\u00f3n acreditaci\u00f3n planta se\u00f1al acci\u00f3n c\u00e1mara planta ",
+        "text": "acreditaci\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n planta cierre revisi\u00f3n est\u00e1ndar planta acci\u00f3n zona se\u00f1al revisi\u00f3n c",
         "verdict": "accepted",
-        "normalized": "zona revisi\u00f3n est\u00e1ndar cierre baliza acci\u00f3n planta est\u00e1ndar acreditaci\u00f3n acreditaci\u00f3n planta se\u00f1al acci\u00f3n c\u00e1mara planta "
+        "normalized": "acreditaci\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n planta cierre revisi\u00f3n est\u00e1ndar planta acci\u00f3n zona se\u00f1al revisi\u00f3n c"
       },
       {
         "case": "length:above-max:unclosable_review/reviewer/display_name",
         "route": "unclosable_review/reviewer/display_name",
-        "text": "acreditaci\u00f3n planta planta zona baliza est\u00e1ndar acreditaci\u00f3n acci\u00f3n est\u00e1ndar planta se\u00f1al baliza se\u00f1al planta turno acci\u00f3",
+        "text": "turno revisi\u00f3n c\u00e1mara planta cierre acreditaci\u00f3n est\u00e1ndar zona revisi\u00f3n c\u00e1mara baliza est\u00e1ndar l\u00ednea turno cierre c\u00e1mara ",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3338,105 +3408,105 @@
       {
         "case": "length:min:unclosable_review/reviewer/professional_license",
         "route": "unclosable_review/reviewer/professional_license",
-        "text": "c",
+        "text": "l",
         "verdict": "accepted",
-        "normalized": "c"
+        "normalized": "l"
       },
       {
         "case": "length:max:unclosable_review/reviewer/professional_license",
         "route": "unclosable_review/reviewer/professional_license",
-        "text": "planta revisi\u00f3n l\u00ednea turno est\u00e1ndar baliza planta baliza l\u00ednea ",
+        "text": "cierre planta planta baliza revisi\u00f3n zona se\u00f1al baliza acci\u00f3n tu",
         "verdict": "accepted",
-        "normalized": "planta revisi\u00f3n l\u00ednea turno est\u00e1ndar baliza planta baliza l\u00ednea "
+        "normalized": "cierre planta planta baliza revisi\u00f3n zona se\u00f1al baliza acci\u00f3n tu"
       },
       {
         "case": "length:above-max:unclosable_review/reviewer/professional_license",
         "route": "unclosable_review/reviewer/professional_license",
-        "text": "zona cierre cierre planta acreditaci\u00f3n baliza turno acreditaci\u00f3n ",
+        "text": "se\u00f1al acci\u00f3n l\u00ednea c\u00e1mara baliza c\u00e1mara zona c\u00e1mara baliza revisi",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:unclosable_state_declared/compensatory_measure",
         "route": "unclosable_state_declared/compensatory_measure",
-        "text": "est\u00e1ndar zona cierr",
+        "text": "turno l\u00ednea l\u00ednea c",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:unclosable_state_declared/compensatory_measure",
         "route": "unclosable_state_declared/compensatory_measure",
-        "text": "acreditaci\u00f3n acci\u00f3n ",
+        "text": "cierre se\u00f1al l\u00ednea r",
         "verdict": "accepted",
-        "normalized": "acreditaci\u00f3n acci\u00f3n "
+        "normalized": "cierre se\u00f1al l\u00ednea r"
       },
       {
         "case": "length:max:unclosable_state_declared/compensatory_measure",
         "route": "unclosable_state_declared/compensatory_measure",
-        "text": "c\u00e1mara acci\u00f3n se\u00f1al l\u00ednea planta turno l\u00ednea zona se\u00f1al acreditaci\u00f3n l\u00ednea l\u00ednea zona c\u00e1mara est\u00e1ndar se\u00f1al acci\u00f3n c\u00e1mara planta cierre est\u00e1ndar revisi\u00f3n cierre c\u00e1mara zona cierre baliza l\u00ednea est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n baliza baliza turno se\u00f1al se\u00f1al est\u00e1ndar acreditaci\u00f3n est\u00e1ndar revisi\u00f3n acreditaci\u00f3n l\u00ednea l\u00ednea baliza cierre se\u00f1al planta c\u00e1mara planta turno planta revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n planta acci\u00f3n turno baliza revisi\u00f3n acci\u00f3n est\u00e1ndar planta baliza se\u00f1al planta c\u00e1mara l\u00ednea turno zona planta l\u00ednea revisi\u00f3n l\u00ednea c\u00e1mara baliza se\u00f1al acreditaci\u00f3n revisi\u00f3n se\u00f1al planta c\u00e1mara se\u00f1al l\u00ednea zona revisi\u00f3n revisi\u00f3n se\u00f1al turno revisi\u00f3n se\u00f1al zona acci\u00f3n revisi\u00f3n c\u00e1mara baliza cierre revisi\u00f3n baliza zona turno revisi\u00f3n zona acci\u00f3n l\u00ednea c\u00e1mara acci\u00f3n est\u00e1ndar zona acci\u00f3n planta acci\u00f3n l\u00ednea baliza se\u00f1al cierre est\u00e1ndar zona acreditaci\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n planta cierre revisi\u00f3n est\u00e1ndar planta acci\u00f3n zona se\u00f1al revisi\u00f3n cierre turno revisi\u00f3n c\u00e1mara planta cierre acreditaci\u00f3n est\u00e1ndar zona revisi\u00f3n c\u00e1mara baliza est\u00e1ndar l\u00ednea turno cierre c\u00e1mara l\u00ednea cierre planta planta baliza revisi\u00f3n zona se\u00f1al baliza acci\u00f3n turno se\u00f1al acci\u00f3n l\u00ednea c\u00e1mara baliza c\u00e1mara zona c\u00e1mara baliza revisi\u00f3n turno l\u00ednea l\u00ednea cierre cierre se\u00f1al l\u00ednea revisi\u00f3n acci\u00f3n zona est\u00e1ndar se\u00f1al est\u00e1ndar c\u00e1mara turno zona acci\u00f3n se\u00f1al acreditaci\u00f3n cierre acci\u00f3n baliza se\u00f1al baliza acreditaci\u00f3n revisi\u00f3n acci\u00f3n zona baliza c\u00e1mara est\u00e1ndar zona planta revisi\u00f3n se\u00f1al cierre revisi\u00f3n l\u00ednea turno acreditaci\u00f3n planta c\u00e1mara revisi\u00f3n turno c\u00e1mara zona zona baliza acci\u00f3n acci\u00f3n se\u00f1al baliza zona acci\u00f3n c\u00e1mara baliza turno c\u00e1mara est\u00e1ndar cierre turno cierre planta turno acreditaci\u00f3n baliza zona c\u00e1mara turno zona revisi\u00f3n revisi\u00f3n zona zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al baliza l\u00ednea est\u00e1ndar baliza baliza zona cierre acreditaci\u00f3n cierre acci\u00f3n cierre l\u00ednea acci\u00f3n tu",
+        "text": "acci\u00f3n zona est\u00e1ndar se\u00f1al est\u00e1ndar c\u00e1mara turno zona acci\u00f3n se\u00f1al acreditaci\u00f3n cierre acci\u00f3n baliza se\u00f1al baliza acreditaci\u00f3n revisi\u00f3n acci\u00f3n zona baliza c\u00e1mara est\u00e1ndar zona planta revisi\u00f3n se\u00f1al cierre revisi\u00f3n l\u00ednea turno acreditaci\u00f3n planta c\u00e1mara revisi\u00f3n turno c\u00e1mara zona zona baliza acci\u00f3n acci\u00f3n se\u00f1al baliza zona acci\u00f3n c\u00e1mara baliza turno c\u00e1mara est\u00e1ndar cierre turno cierre planta turno acreditaci\u00f3n baliza zona c\u00e1mara turno zona revisi\u00f3n revisi\u00f3n zona zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al baliza l\u00ednea est\u00e1ndar baliza baliza zona cierre acreditaci\u00f3n cierre acci\u00f3n cierre l\u00ednea acci\u00f3n turno cierre est\u00e1ndar acreditaci\u00f3n baliza zona planta zona c\u00e1mara cierre revisi\u00f3n acreditaci\u00f3n turno zona zona acreditaci\u00f3n zona baliza revisi\u00f3n est\u00e1ndar zona cierre cierre l\u00ednea baliza planta planta c\u00e1mara revisi\u00f3n se\u00f1al cierre l\u00ednea cierre zona planta planta se\u00f1al c\u00e1mara acci\u00f3n c\u00e1mara zona cierre zona turno est\u00e1ndar cierre planta cierre acreditaci\u00f3n zona cierre cierre acreditaci\u00f3n revisi\u00f3n se\u00f1al planta l\u00ednea acci\u00f3n se\u00f1al c\u00e1mara est\u00e1ndar l\u00ednea baliza c\u00e1mara zona c\u00e1mara turno planta baliza est\u00e1ndar revisi\u00f3n acreditaci\u00f3n c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea turno acci\u00f3n revisi\u00f3n planta est\u00e1ndar revisi\u00f3n se\u00f1al planta acreditaci\u00f3n zona se\u00f1al cierre baliza cierre planta acci\u00f3n cierre revisi\u00f3n acci\u00f3n l\u00ednea c\u00e1mara baliza cierre zona acci\u00f3n turno baliza turno acreditaci\u00f3n est\u00e1ndar baliza c\u00e1mara zona se\u00f1al turno turno planta baliza c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n se\u00f1al revisi\u00f3n turno acci\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza acreditaci\u00f3n est\u00e1ndar turno acreditaci\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n acreditaci\u00f3n cierre acreditaci\u00f3n cierre est\u00e1ndar acreditaci\u00f3n turno cierre acci\u00f3n zona baliza planta turno zona l\u00ednea revisi\u00f3n acreditaci\u00f3n l\u00ednea planta cierre turno est\u00e1ndar l\u00ednea acreditaci\u00f3n est\u00e1ndar c\u00e1mara est\u00e1ndar zona est\u00e1ndar baliza cierre revisi\u00f3n acreditaci\u00f3n zona est\u00e1ndar baliza turno tu",
         "verdict": "accepted",
-        "normalized": "c\u00e1mara acci\u00f3n se\u00f1al l\u00ednea planta turno l\u00ednea zona se\u00f1al acreditaci\u00f3n l\u00ednea l\u00ednea zona c\u00e1mara est\u00e1ndar se\u00f1al acci\u00f3n c\u00e1mara planta cierre est\u00e1ndar revisi\u00f3n cierre c\u00e1mara zona cierre baliza l\u00ednea est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n baliza baliza turno se\u00f1al se\u00f1al est\u00e1ndar acreditaci\u00f3n est\u00e1ndar revisi\u00f3n acreditaci\u00f3n l\u00ednea l\u00ednea baliza cierre se\u00f1al planta c\u00e1mara planta turno planta revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n planta acci\u00f3n turno baliza revisi\u00f3n acci\u00f3n est\u00e1ndar planta baliza se\u00f1al planta c\u00e1mara l\u00ednea turno zona planta l\u00ednea revisi\u00f3n l\u00ednea c\u00e1mara baliza se\u00f1al acreditaci\u00f3n revisi\u00f3n se\u00f1al planta c\u00e1mara se\u00f1al l\u00ednea zona revisi\u00f3n revisi\u00f3n se\u00f1al turno revisi\u00f3n se\u00f1al zona acci\u00f3n revisi\u00f3n c\u00e1mara baliza cierre revisi\u00f3n baliza zona turno revisi\u00f3n zona acci\u00f3n l\u00ednea c\u00e1mara acci\u00f3n est\u00e1ndar zona acci\u00f3n planta acci\u00f3n l\u00ednea baliza se\u00f1al cierre est\u00e1ndar zona acreditaci\u00f3n c\u00e1mara acreditaci\u00f3n cierre acreditaci\u00f3n planta cierre revisi\u00f3n est\u00e1ndar planta acci\u00f3n zona se\u00f1al revisi\u00f3n cierre turno revisi\u00f3n c\u00e1mara planta cierre acreditaci\u00f3n est\u00e1ndar zona revisi\u00f3n c\u00e1mara baliza est\u00e1ndar l\u00ednea turno cierre c\u00e1mara l\u00ednea cierre planta planta baliza revisi\u00f3n zona se\u00f1al baliza acci\u00f3n turno se\u00f1al acci\u00f3n l\u00ednea c\u00e1mara baliza c\u00e1mara zona c\u00e1mara baliza revisi\u00f3n turno l\u00ednea l\u00ednea cierre cierre se\u00f1al l\u00ednea revisi\u00f3n acci\u00f3n zona est\u00e1ndar se\u00f1al est\u00e1ndar c\u00e1mara turno zona acci\u00f3n se\u00f1al acreditaci\u00f3n cierre acci\u00f3n baliza se\u00f1al baliza acreditaci\u00f3n revisi\u00f3n acci\u00f3n zona baliza c\u00e1mara est\u00e1ndar zona planta revisi\u00f3n se\u00f1al cierre revisi\u00f3n l\u00ednea turno acreditaci\u00f3n planta c\u00e1mara revisi\u00f3n turno c\u00e1mara zona zona baliza acci\u00f3n acci\u00f3n se\u00f1al baliza zona acci\u00f3n c\u00e1mara baliza turno c\u00e1mara est\u00e1ndar cierre turno cierre planta turno acreditaci\u00f3n baliza zona c\u00e1mara turno zona revisi\u00f3n revisi\u00f3n zona zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al baliza l\u00ednea est\u00e1ndar baliza baliza zona cierre acreditaci\u00f3n cierre acci\u00f3n cierre l\u00ednea acci\u00f3n tu"
+        "normalized": "acci\u00f3n zona est\u00e1ndar se\u00f1al est\u00e1ndar c\u00e1mara turno zona acci\u00f3n se\u00f1al acreditaci\u00f3n cierre acci\u00f3n baliza se\u00f1al baliza acreditaci\u00f3n revisi\u00f3n acci\u00f3n zona baliza c\u00e1mara est\u00e1ndar zona planta revisi\u00f3n se\u00f1al cierre revisi\u00f3n l\u00ednea turno acreditaci\u00f3n planta c\u00e1mara revisi\u00f3n turno c\u00e1mara zona zona baliza acci\u00f3n acci\u00f3n se\u00f1al baliza zona acci\u00f3n c\u00e1mara baliza turno c\u00e1mara est\u00e1ndar cierre turno cierre planta turno acreditaci\u00f3n baliza zona c\u00e1mara turno zona revisi\u00f3n revisi\u00f3n zona zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al baliza l\u00ednea est\u00e1ndar baliza baliza zona cierre acreditaci\u00f3n cierre acci\u00f3n cierre l\u00ednea acci\u00f3n turno cierre est\u00e1ndar acreditaci\u00f3n baliza zona planta zona c\u00e1mara cierre revisi\u00f3n acreditaci\u00f3n turno zona zona acreditaci\u00f3n zona baliza revisi\u00f3n est\u00e1ndar zona cierre cierre l\u00ednea baliza planta planta c\u00e1mara revisi\u00f3n se\u00f1al cierre l\u00ednea cierre zona planta planta se\u00f1al c\u00e1mara acci\u00f3n c\u00e1mara zona cierre zona turno est\u00e1ndar cierre planta cierre acreditaci\u00f3n zona cierre cierre acreditaci\u00f3n revisi\u00f3n se\u00f1al planta l\u00ednea acci\u00f3n se\u00f1al c\u00e1mara est\u00e1ndar l\u00ednea baliza c\u00e1mara zona c\u00e1mara turno planta baliza est\u00e1ndar revisi\u00f3n acreditaci\u00f3n c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea turno acci\u00f3n revisi\u00f3n planta est\u00e1ndar revisi\u00f3n se\u00f1al planta acreditaci\u00f3n zona se\u00f1al cierre baliza cierre planta acci\u00f3n cierre revisi\u00f3n acci\u00f3n l\u00ednea c\u00e1mara baliza cierre zona acci\u00f3n turno baliza turno acreditaci\u00f3n est\u00e1ndar baliza c\u00e1mara zona se\u00f1al turno turno planta baliza c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n se\u00f1al revisi\u00f3n turno acci\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza acreditaci\u00f3n est\u00e1ndar turno acreditaci\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n acreditaci\u00f3n cierre acreditaci\u00f3n cierre est\u00e1ndar acreditaci\u00f3n turno cierre acci\u00f3n zona baliza planta turno zona l\u00ednea revisi\u00f3n acreditaci\u00f3n l\u00ednea planta cierre turno est\u00e1ndar l\u00ednea acreditaci\u00f3n est\u00e1ndar c\u00e1mara est\u00e1ndar zona est\u00e1ndar baliza cierre revisi\u00f3n acreditaci\u00f3n zona est\u00e1ndar baliza turno tu"
       },
       {
         "case": "length:above-max:unclosable_state_declared/compensatory_measure",
         "route": "unclosable_state_declared/compensatory_measure",
-        "text": "cierre est\u00e1ndar acreditaci\u00f3n baliza zona planta zona c\u00e1mara cierre revisi\u00f3n acreditaci\u00f3n turno zona zona acreditaci\u00f3n zona baliza revisi\u00f3n est\u00e1ndar zona cierre cierre l\u00ednea baliza planta planta c\u00e1mara revisi\u00f3n se\u00f1al cierre l\u00ednea cierre zona planta planta se\u00f1al c\u00e1mara acci\u00f3n c\u00e1mara zona cierre zona turno est\u00e1ndar cierre planta cierre acreditaci\u00f3n zona cierre cierre acreditaci\u00f3n revisi\u00f3n se\u00f1al planta l\u00ednea acci\u00f3n se\u00f1al c\u00e1mara est\u00e1ndar l\u00ednea baliza c\u00e1mara zona c\u00e1mara turno planta baliza est\u00e1ndar revisi\u00f3n acreditaci\u00f3n c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea turno acci\u00f3n revisi\u00f3n planta est\u00e1ndar revisi\u00f3n se\u00f1al planta acreditaci\u00f3n zona se\u00f1al cierre baliza cierre planta acci\u00f3n cierre revisi\u00f3n acci\u00f3n l\u00ednea c\u00e1mara baliza cierre zona acci\u00f3n turno baliza turno acreditaci\u00f3n est\u00e1ndar baliza c\u00e1mara zona se\u00f1al turno turno planta baliza c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n se\u00f1al revisi\u00f3n turno acci\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza acreditaci\u00f3n est\u00e1ndar turno acreditaci\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n l\u00ednea baliza acreditaci\u00f3n acreditaci\u00f3n cierre acreditaci\u00f3n cierre est\u00e1ndar acreditaci\u00f3n turno cierre acci\u00f3n zona baliza planta turno zona l\u00ednea revisi\u00f3n acreditaci\u00f3n l\u00ednea planta cierre turno est\u00e1ndar l\u00ednea acreditaci\u00f3n est\u00e1ndar c\u00e1mara est\u00e1ndar zona est\u00e1ndar baliza cierre revisi\u00f3n acreditaci\u00f3n zona est\u00e1ndar baliza turno turno acreditaci\u00f3n l\u00ednea cierre est\u00e1ndar cierre est\u00e1ndar cierre zona c\u00e1mara se\u00f1al acreditaci\u00f3n acreditaci\u00f3n baliza c\u00e1mara planta l\u00ednea l\u00ednea revisi\u00f3n est\u00e1ndar acreditaci\u00f3n est\u00e1ndar revisi\u00f3n acreditaci\u00f3n c\u00e1mara l\u00ednea acreditaci\u00f3n baliza turno l\u00ednea planta acci\u00f3n planta l\u00ednea l\u00ednea acreditaci\u00f3n turno zona cierre baliza c\u00e1mara revisi\u00f3n acci\u00f3n est\u00e1ndar c\u00e1mara baliza acci\u00f3n zona turno acci\u00f3n c\u00e1mara se\u00f1al acci\u00f3n se\u00f1al turno baliza acci\u00f3n est\u00e1ndar baliza acreditaci\u00f3n turno c\u00e1mara baliza zona acreditaci\u00f3n turno cierre revisi\u00f3n cierre acci\u00f3n se\u00f1al se\u00f1al se\u00f1al acreditaci\u00f3n zona est\u00e1ndar planta c\u00e1mara se\u00f1al c\u00e1mara zona est\u00e1ndar se\u00f1al revisi\u00f3n acreditaci\u00f3n turno acci\u00f3n baliza baliza planta est\u00e1ndar l",
+        "text": "acreditaci\u00f3n l\u00ednea cierre est\u00e1ndar cierre est\u00e1ndar cierre zona c\u00e1mara se\u00f1al acreditaci\u00f3n acreditaci\u00f3n baliza c\u00e1mara planta l\u00ednea l\u00ednea revisi\u00f3n est\u00e1ndar acreditaci\u00f3n est\u00e1ndar revisi\u00f3n acreditaci\u00f3n c\u00e1mara l\u00ednea acreditaci\u00f3n baliza turno l\u00ednea planta acci\u00f3n planta l\u00ednea l\u00ednea acreditaci\u00f3n turno zona cierre baliza c\u00e1mara revisi\u00f3n acci\u00f3n est\u00e1ndar c\u00e1mara baliza acci\u00f3n zona turno acci\u00f3n c\u00e1mara se\u00f1al acci\u00f3n se\u00f1al turno baliza acci\u00f3n est\u00e1ndar baliza acreditaci\u00f3n turno c\u00e1mara baliza zona acreditaci\u00f3n turno cierre revisi\u00f3n cierre acci\u00f3n se\u00f1al se\u00f1al se\u00f1al acreditaci\u00f3n zona est\u00e1ndar planta c\u00e1mara se\u00f1al c\u00e1mara zona est\u00e1ndar se\u00f1al revisi\u00f3n acreditaci\u00f3n turno acci\u00f3n baliza baliza planta est\u00e1ndar l\u00ednea cierre acci\u00f3n se\u00f1al acci\u00f3n acreditaci\u00f3n planta c\u00e1mara planta zona planta se\u00f1al revisi\u00f3n turno se\u00f1al turno zona l\u00ednea revisi\u00f3n turno l\u00ednea acreditaci\u00f3n zona zona est\u00e1ndar cierre zona l\u00ednea est\u00e1ndar se\u00f1al est\u00e1ndar zona acci\u00f3n acci\u00f3n zona acreditaci\u00f3n c\u00e1mara turno acreditaci\u00f3n cierre zona est\u00e1ndar acci\u00f3n cierre zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n turno acreditaci\u00f3n est\u00e1ndar est\u00e1ndar c\u00e1mara se\u00f1al cierre baliza se\u00f1al est\u00e1ndar acreditaci\u00f3n revisi\u00f3n se\u00f1al c\u00e1mara acci\u00f3n se\u00f1al planta revisi\u00f3n baliza acci\u00f3n cierre zona cierre revisi\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona acci\u00f3n planta baliza revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar se\u00f1al turno acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acci\u00f3n acci\u00f3n planta l\u00ednea turno planta acreditaci\u00f3n planta acreditaci\u00f3n acreditaci\u00f3n planta l\u00ednea se\u00f1al l\u00ednea planta acci\u00f3n acreditaci\u00f3n cierre se\u00f1al acreditaci\u00f3n acreditaci\u00f3n turno se\u00f1al turno cierre planta acci\u00f3n c\u00e1mara l\u00ednea zona est\u00e1ndar c\u00e1mara cierre revisi\u00f3n se\u00f1al planta est\u00e1ndar l\u00ednea acci\u00f3n zona zona se\u00f1al c\u00e1mara l\u00ednea zona zona acreditaci\u00f3n planta zona acreditaci\u00f3n zona zona planta zona turno se\u00f1al baliza c\u00e1mara acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza revisi\u00f3n zona c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n cierre revisi\u00f3n cierre planta est\u00e1ndar se\u00f1al baliza planta acci\u00f3n planta baliza se\u00f1al est\u00e1ndar l\u00ed",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:unclosable_state_declared/evaluated_alternative",
         "route": "unclosable_state_declared/evaluated_alternative",
-        "text": "cierre acci\u00f3n se\u00f1al",
+        "text": "est\u00e1ndar baliza tur",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:unclosable_state_declared/evaluated_alternative",
         "route": "unclosable_state_declared/evaluated_alternative",
-        "text": "acci\u00f3n acreditaci\u00f3n ",
+        "text": "turno c\u00e1mara c\u00e1mara ",
         "verdict": "accepted",
-        "normalized": "acci\u00f3n acreditaci\u00f3n "
+        "normalized": "turno c\u00e1mara c\u00e1mara "
       },
       {
         "case": "length:max:unclosable_state_declared/evaluated_alternative",
         "route": "unclosable_state_declared/evaluated_alternative",
-        "text": "planta c\u00e1mara planta zona planta se\u00f1al revisi\u00f3n turno se\u00f1al turno zona l\u00ednea revisi\u00f3n turno l\u00ednea acreditaci\u00f3n zona zona est\u00e1ndar cierre zona l\u00ednea est\u00e1ndar se\u00f1al est\u00e1ndar zona acci\u00f3n acci\u00f3n zona acreditaci\u00f3n c\u00e1mara turno acreditaci\u00f3n cierre zona est\u00e1ndar acci\u00f3n cierre zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n turno acreditaci\u00f3n est\u00e1ndar est\u00e1ndar c\u00e1mara se\u00f1al cierre baliza se\u00f1al est\u00e1ndar acreditaci\u00f3n revisi\u00f3n se\u00f1al c\u00e1mara acci\u00f3n se\u00f1al planta revisi\u00f3n baliza acci\u00f3n cierre zona cierre revisi\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona acci\u00f3n planta baliza revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar se\u00f1al turno acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acci\u00f3n acci\u00f3n planta l\u00ednea turno planta acreditaci\u00f3n planta acreditaci\u00f3n acreditaci\u00f3n planta l\u00ednea se\u00f1al l\u00ednea planta acci\u00f3n acreditaci\u00f3n cierre se\u00f1al acreditaci\u00f3n acreditaci\u00f3n turno se\u00f1al turno cierre planta acci\u00f3n c\u00e1mara l\u00ednea zona est\u00e1ndar c\u00e1mara cierre revisi\u00f3n se\u00f1al planta est\u00e1ndar l\u00ednea acci\u00f3n zona zona se\u00f1al c\u00e1mara l\u00ednea zona zona acreditaci\u00f3n planta zona acreditaci\u00f3n zona zona planta zona turno se\u00f1al baliza c\u00e1mara acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza revisi\u00f3n zona c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n cierre revisi\u00f3n cierre planta est\u00e1ndar se\u00f1al baliza planta acci\u00f3n planta baliza se\u00f1al est\u00e1ndar l\u00ednea est\u00e1ndar baliza turno turno c\u00e1mara c\u00e1mara c\u00e1mara planta acci\u00f3n baliza l\u00ednea acci\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar cierre se\u00f1al c\u00e1mara revisi\u00f3n l\u00ednea turno est\u00e1ndar turno l\u00ednea turno revisi\u00f3n se\u00f1al turno est\u00e1ndar zona acci\u00f3n turno acci\u00f3n se\u00f1al zona planta cierre est\u00e1ndar l\u00ednea revisi\u00f3n acci\u00f3n turno acci\u00f3n cierre acci\u00f3n zona cierre c\u00e1mara se\u00f1al revisi\u00f3n turno l\u00ednea cierre est\u00e1ndar turno se\u00f1al baliza revisi\u00f3n planta se\u00f1al acreditaci\u00f3n se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al l\u00ednea zona se\u00f1al est\u00e1ndar planta zona zona c\u00e1mara acci\u00f3n zona se\u00f1al l\u00ednea se\u00f1al baliza baliza cierre acci\u00f3n cierre zona l\u00ednea acreditaci\u00f3n cierre l\u00ednea revisi\u00f3n baliza zona zona est\u00e1ndar turno l\u00ednea acreditaci\u00f3n c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n c\u00e1mara zon",
+        "text": "c\u00e1mara planta acci\u00f3n baliza l\u00ednea acci\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar cierre se\u00f1al c\u00e1mara revisi\u00f3n l\u00ednea turno est\u00e1ndar turno l\u00ednea turno revisi\u00f3n se\u00f1al turno est\u00e1ndar zona acci\u00f3n turno acci\u00f3n se\u00f1al zona planta cierre est\u00e1ndar l\u00ednea revisi\u00f3n acci\u00f3n turno acci\u00f3n cierre acci\u00f3n zona cierre c\u00e1mara se\u00f1al revisi\u00f3n turno l\u00ednea cierre est\u00e1ndar turno se\u00f1al baliza revisi\u00f3n planta se\u00f1al acreditaci\u00f3n se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al l\u00ednea zona se\u00f1al est\u00e1ndar planta zona zona c\u00e1mara acci\u00f3n zona se\u00f1al l\u00ednea se\u00f1al baliza baliza cierre acci\u00f3n cierre zona l\u00ednea acreditaci\u00f3n cierre l\u00ednea revisi\u00f3n baliza zona zona est\u00e1ndar turno l\u00ednea acreditaci\u00f3n c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n c\u00e1mara zona est\u00e1ndar acreditaci\u00f3n cierre turno planta acreditaci\u00f3n cierre est\u00e1ndar zona cierre revisi\u00f3n revisi\u00f3n est\u00e1ndar planta zona c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al est\u00e1ndar l\u00ednea c\u00e1mara planta cierre acci\u00f3n acci\u00f3n l\u00ednea se\u00f1al l\u00ednea cierre acci\u00f3n c\u00e1mara planta se\u00f1al revisi\u00f3n acreditaci\u00f3n planta acreditaci\u00f3n c\u00e1mara cierre cierre acci\u00f3n est\u00e1ndar baliza acreditaci\u00f3n planta acci\u00f3n zona turno zona cierre se\u00f1al zona baliza c\u00e1mara acci\u00f3n planta se\u00f1al acci\u00f3n zona acci\u00f3n baliza l\u00ednea baliza zona turno l\u00ednea revisi\u00f3n zona baliza est\u00e1ndar turno turno acci\u00f3n se\u00f1al c\u00e1mara zona planta cierre planta revisi\u00f3n baliza l\u00ednea acreditaci\u00f3n cierre c\u00e1mara acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara revisi\u00f3n est\u00e1ndar cierre l\u00ednea revisi\u00f3n est\u00e1ndar acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n l\u00ednea se\u00f1al revisi\u00f3n baliza acreditaci\u00f3n zona l\u00ednea acreditaci\u00f3n est\u00e1ndar planta acci\u00f3n est\u00e1ndar revisi\u00f3n c\u00e1mara l\u00ednea l\u00ednea cierre acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza c\u00e1mara planta zona turno acreditaci\u00f3n baliza l\u00ednea revisi\u00f3n turno c\u00e1mara turno c\u00e1mara se\u00f1al zona planta zona zona revisi\u00f3n zona planta acci\u00f3n se\u00f1al acreditaci\u00f3n est\u00e1ndar zona c\u00e1mara acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre cierre est\u00e1ndar baliza acci\u00f3n c\u00e1mara zona l\u00ednea zona planta cierre acreditaci\u00f3n planta revisi\u00f3n revisi\u00f3n c\u00e1mara acci\u00f3n turno se\u00f1al turno acreditaci\u00f3n l\u00ednea l\u00ednea planta ",
         "verdict": "accepted",
-        "normalized": "planta c\u00e1mara planta zona planta se\u00f1al revisi\u00f3n turno se\u00f1al turno zona l\u00ednea revisi\u00f3n turno l\u00ednea acreditaci\u00f3n zona zona est\u00e1ndar cierre zona l\u00ednea est\u00e1ndar se\u00f1al est\u00e1ndar zona acci\u00f3n acci\u00f3n zona acreditaci\u00f3n c\u00e1mara turno acreditaci\u00f3n cierre zona est\u00e1ndar acci\u00f3n cierre zona est\u00e1ndar revisi\u00f3n acreditaci\u00f3n turno acreditaci\u00f3n est\u00e1ndar est\u00e1ndar c\u00e1mara se\u00f1al cierre baliza se\u00f1al est\u00e1ndar acreditaci\u00f3n revisi\u00f3n se\u00f1al c\u00e1mara acci\u00f3n se\u00f1al planta revisi\u00f3n baliza acci\u00f3n cierre zona cierre revisi\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona acci\u00f3n planta baliza revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar se\u00f1al turno acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acci\u00f3n acci\u00f3n planta l\u00ednea turno planta acreditaci\u00f3n planta acreditaci\u00f3n acreditaci\u00f3n planta l\u00ednea se\u00f1al l\u00ednea planta acci\u00f3n acreditaci\u00f3n cierre se\u00f1al acreditaci\u00f3n acreditaci\u00f3n turno se\u00f1al turno cierre planta acci\u00f3n c\u00e1mara l\u00ednea zona est\u00e1ndar c\u00e1mara cierre revisi\u00f3n se\u00f1al planta est\u00e1ndar l\u00ednea acci\u00f3n zona zona se\u00f1al c\u00e1mara l\u00ednea zona zona acreditaci\u00f3n planta zona acreditaci\u00f3n zona zona planta zona turno se\u00f1al baliza c\u00e1mara acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara planta baliza revisi\u00f3n zona c\u00e1mara l\u00ednea est\u00e1ndar revisi\u00f3n cierre revisi\u00f3n cierre planta est\u00e1ndar se\u00f1al baliza planta acci\u00f3n planta baliza se\u00f1al est\u00e1ndar l\u00ednea est\u00e1ndar baliza turno turno c\u00e1mara c\u00e1mara c\u00e1mara planta acci\u00f3n baliza l\u00ednea acci\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar cierre se\u00f1al c\u00e1mara revisi\u00f3n l\u00ednea turno est\u00e1ndar turno l\u00ednea turno revisi\u00f3n se\u00f1al turno est\u00e1ndar zona acci\u00f3n turno acci\u00f3n se\u00f1al zona planta cierre est\u00e1ndar l\u00ednea revisi\u00f3n acci\u00f3n turno acci\u00f3n cierre acci\u00f3n zona cierre c\u00e1mara se\u00f1al revisi\u00f3n turno l\u00ednea cierre est\u00e1ndar turno se\u00f1al baliza revisi\u00f3n planta se\u00f1al acreditaci\u00f3n se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al l\u00ednea zona se\u00f1al est\u00e1ndar planta zona zona c\u00e1mara acci\u00f3n zona se\u00f1al l\u00ednea se\u00f1al baliza baliza cierre acci\u00f3n cierre zona l\u00ednea acreditaci\u00f3n cierre l\u00ednea revisi\u00f3n baliza zona zona est\u00e1ndar turno l\u00ednea acreditaci\u00f3n c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n c\u00e1mara zon"
+        "normalized": "c\u00e1mara planta acci\u00f3n baliza l\u00ednea acci\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea est\u00e1ndar cierre se\u00f1al c\u00e1mara revisi\u00f3n l\u00ednea turno est\u00e1ndar turno l\u00ednea turno revisi\u00f3n se\u00f1al turno est\u00e1ndar zona acci\u00f3n turno acci\u00f3n se\u00f1al zona planta cierre est\u00e1ndar l\u00ednea revisi\u00f3n acci\u00f3n turno acci\u00f3n cierre acci\u00f3n zona cierre c\u00e1mara se\u00f1al revisi\u00f3n turno l\u00ednea cierre est\u00e1ndar turno se\u00f1al baliza revisi\u00f3n planta se\u00f1al acreditaci\u00f3n se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al l\u00ednea zona se\u00f1al est\u00e1ndar planta zona zona c\u00e1mara acci\u00f3n zona se\u00f1al l\u00ednea se\u00f1al baliza baliza cierre acci\u00f3n cierre zona l\u00ednea acreditaci\u00f3n cierre l\u00ednea revisi\u00f3n baliza zona zona est\u00e1ndar turno l\u00ednea acreditaci\u00f3n c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n c\u00e1mara zona est\u00e1ndar acreditaci\u00f3n cierre turno planta acreditaci\u00f3n cierre est\u00e1ndar zona cierre revisi\u00f3n revisi\u00f3n est\u00e1ndar planta zona c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al est\u00e1ndar l\u00ednea c\u00e1mara planta cierre acci\u00f3n acci\u00f3n l\u00ednea se\u00f1al l\u00ednea cierre acci\u00f3n c\u00e1mara planta se\u00f1al revisi\u00f3n acreditaci\u00f3n planta acreditaci\u00f3n c\u00e1mara cierre cierre acci\u00f3n est\u00e1ndar baliza acreditaci\u00f3n planta acci\u00f3n zona turno zona cierre se\u00f1al zona baliza c\u00e1mara acci\u00f3n planta se\u00f1al acci\u00f3n zona acci\u00f3n baliza l\u00ednea baliza zona turno l\u00ednea revisi\u00f3n zona baliza est\u00e1ndar turno turno acci\u00f3n se\u00f1al c\u00e1mara zona planta cierre planta revisi\u00f3n baliza l\u00ednea acreditaci\u00f3n cierre c\u00e1mara acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara revisi\u00f3n est\u00e1ndar cierre l\u00ednea revisi\u00f3n est\u00e1ndar acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n l\u00ednea se\u00f1al revisi\u00f3n baliza acreditaci\u00f3n zona l\u00ednea acreditaci\u00f3n est\u00e1ndar planta acci\u00f3n est\u00e1ndar revisi\u00f3n c\u00e1mara l\u00ednea l\u00ednea cierre acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza c\u00e1mara planta zona turno acreditaci\u00f3n baliza l\u00ednea revisi\u00f3n turno c\u00e1mara turno c\u00e1mara se\u00f1al zona planta zona zona revisi\u00f3n zona planta acci\u00f3n se\u00f1al acreditaci\u00f3n est\u00e1ndar zona c\u00e1mara acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre cierre est\u00e1ndar baliza acci\u00f3n c\u00e1mara zona l\u00ednea zona planta cierre acreditaci\u00f3n planta revisi\u00f3n revisi\u00f3n c\u00e1mara acci\u00f3n turno se\u00f1al turno acreditaci\u00f3n l\u00ednea l\u00ednea planta "
       },
       {
         "case": "length:above-max:unclosable_state_declared/evaluated_alternative",
         "route": "unclosable_state_declared/evaluated_alternative",
-        "text": "est\u00e1ndar acreditaci\u00f3n cierre turno planta acreditaci\u00f3n cierre est\u00e1ndar zona cierre revisi\u00f3n revisi\u00f3n est\u00e1ndar planta zona c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al est\u00e1ndar l\u00ednea c\u00e1mara planta cierre acci\u00f3n acci\u00f3n l\u00ednea se\u00f1al l\u00ednea cierre acci\u00f3n c\u00e1mara planta se\u00f1al revisi\u00f3n acreditaci\u00f3n planta acreditaci\u00f3n c\u00e1mara cierre cierre acci\u00f3n est\u00e1ndar baliza acreditaci\u00f3n planta acci\u00f3n zona turno zona cierre se\u00f1al zona baliza c\u00e1mara acci\u00f3n planta se\u00f1al acci\u00f3n zona acci\u00f3n baliza l\u00ednea baliza zona turno l\u00ednea revisi\u00f3n zona baliza est\u00e1ndar turno turno acci\u00f3n se\u00f1al c\u00e1mara zona planta cierre planta revisi\u00f3n baliza l\u00ednea acreditaci\u00f3n cierre c\u00e1mara acreditaci\u00f3n turno c\u00e1mara baliza c\u00e1mara revisi\u00f3n est\u00e1ndar cierre l\u00ednea revisi\u00f3n est\u00e1ndar acreditaci\u00f3n revisi\u00f3n acreditaci\u00f3n l\u00ednea se\u00f1al revisi\u00f3n baliza acreditaci\u00f3n zona l\u00ednea acreditaci\u00f3n est\u00e1ndar planta acci\u00f3n est\u00e1ndar revisi\u00f3n c\u00e1mara l\u00ednea l\u00ednea cierre acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza c\u00e1mara planta zona turno acreditaci\u00f3n baliza l\u00ednea revisi\u00f3n turno c\u00e1mara turno c\u00e1mara se\u00f1al zona planta zona zona revisi\u00f3n zona planta acci\u00f3n se\u00f1al acreditaci\u00f3n est\u00e1ndar zona c\u00e1mara acreditaci\u00f3n est\u00e1ndar acci\u00f3n cierre cierre est\u00e1ndar baliza acci\u00f3n c\u00e1mara zona l\u00ednea zona planta cierre acreditaci\u00f3n planta revisi\u00f3n revisi\u00f3n c\u00e1mara acci\u00f3n turno se\u00f1al turno acreditaci\u00f3n l\u00ednea l\u00ednea planta planta est\u00e1ndar baliza zona se\u00f1al zona turno est\u00e1ndar est\u00e1ndar baliza zona se\u00f1al turno acreditaci\u00f3n est\u00e1ndar revisi\u00f3n cierre est\u00e1ndar turno c\u00e1mara zona se\u00f1al est\u00e1ndar cierre c\u00e1mara acreditaci\u00f3n se\u00f1al baliza se\u00f1al l\u00ednea l\u00ednea baliza acreditaci\u00f3n se\u00f1al baliza cierre l\u00ednea zona l\u00ednea c\u00e1mara cierre turno est\u00e1ndar acreditaci\u00f3n c\u00e1mara acci\u00f3n turno revisi\u00f3n c\u00e1mara turno acci\u00f3n cierre turno revisi\u00f3n se\u00f1al se\u00f1al baliza acreditaci\u00f3n l\u00ednea se\u00f1al se\u00f1al turno baliza acreditaci\u00f3n se\u00f1al acci\u00f3n acreditaci\u00f3n revisi\u00f3n se\u00f1al l\u00ednea zona zona acreditaci\u00f3n est\u00e1ndar baliza est\u00e1ndar cierre acreditaci\u00f3n est\u00e1ndar l\u00ednea baliza planta cierre acreditaci\u00f3n l\u00ednea est\u00e1ndar acreditaci\u00f3n revisi\u00f3n zona acreditaci\u00f3n ac",
+        "text": "planta est\u00e1ndar baliza zona se\u00f1al zona turno est\u00e1ndar est\u00e1ndar baliza zona se\u00f1al turno acreditaci\u00f3n est\u00e1ndar revisi\u00f3n cierre est\u00e1ndar turno c\u00e1mara zona se\u00f1al est\u00e1ndar cierre c\u00e1mara acreditaci\u00f3n se\u00f1al baliza se\u00f1al l\u00ednea l\u00ednea baliza acreditaci\u00f3n se\u00f1al baliza cierre l\u00ednea zona l\u00ednea c\u00e1mara cierre turno est\u00e1ndar acreditaci\u00f3n c\u00e1mara acci\u00f3n turno revisi\u00f3n c\u00e1mara turno acci\u00f3n cierre turno revisi\u00f3n se\u00f1al se\u00f1al baliza acreditaci\u00f3n l\u00ednea se\u00f1al se\u00f1al turno baliza acreditaci\u00f3n se\u00f1al acci\u00f3n acreditaci\u00f3n revisi\u00f3n se\u00f1al l\u00ednea zona zona acreditaci\u00f3n est\u00e1ndar baliza est\u00e1ndar cierre acreditaci\u00f3n est\u00e1ndar l\u00ednea baliza planta cierre acreditaci\u00f3n l\u00ednea est\u00e1ndar acreditaci\u00f3n revisi\u00f3n zona acreditaci\u00f3n acci\u00f3n turno acreditaci\u00f3n est\u00e1ndar c\u00e1mara planta baliza baliza acci\u00f3n est\u00e1ndar baliza acci\u00f3n cierre zona c\u00e1mara est\u00e1ndar c\u00e1mara baliza zona l\u00ednea se\u00f1al zona revisi\u00f3n cierre revisi\u00f3n zona acreditaci\u00f3n revisi\u00f3n est\u00e1ndar cierre revisi\u00f3n baliza baliza acreditaci\u00f3n se\u00f1al turno cierre turno baliza baliza zona est\u00e1ndar revisi\u00f3n l\u00ednea revisi\u00f3n acreditaci\u00f3n est\u00e1ndar acci\u00f3n zona planta acci\u00f3n se\u00f1al baliza cierre baliza planta planta planta revisi\u00f3n l\u00ednea acci\u00f3n est\u00e1ndar baliza revisi\u00f3n turno revisi\u00f3n planta turno est\u00e1ndar cierre planta turno acreditaci\u00f3n planta c\u00e1mara zona l\u00ednea acci\u00f3n se\u00f1al planta se\u00f1al acci\u00f3n revisi\u00f3n baliza baliza cierre revisi\u00f3n planta l\u00ednea baliza se\u00f1al planta est\u00e1ndar cierre revisi\u00f3n baliza planta revisi\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara c\u00e1mara zona l\u00ednea planta turno acreditaci\u00f3n zona c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea cierre cierre acreditaci\u00f3n zona revisi\u00f3n baliza baliza l\u00ednea est\u00e1ndar c\u00e1mara planta turno cierre turno l\u00ednea acci\u00f3n revisi\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea zona turno l\u00ednea l\u00ednea cierre planta zona acci\u00f3n acci\u00f3n baliza planta l\u00ednea acci\u00f3n revisi\u00f3n turno baliza l\u00ednea l\u00ednea cierre cierre se\u00f1al c\u00e1mara acci\u00f3n baliza est\u00e1ndar revisi\u00f3n turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara planta zona planta turno cierre cierre acci\u00f3n turno baliza l\u00ednea planta baliza c\u00e1mara acci\u00f3n turno turno c\u00e1mara zona pla",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:unclosable_state_declared/rejection_reason",
         "route": "unclosable_state_declared/rejection_reason",
-        "text": "turno acreditaci\u00f3n ",
+        "text": "zona cierre acredit",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:unclosable_state_declared/rejection_reason",
         "route": "unclosable_state_declared/rejection_reason",
-        "text": "est\u00e1ndar c\u00e1mara plan",
+        "text": "revisi\u00f3n turno se\u00f1al",
         "verdict": "accepted",
-        "normalized": "est\u00e1ndar c\u00e1mara plan"
+        "normalized": "revisi\u00f3n turno se\u00f1al"
       },
       {
         "case": "length:max:unclosable_state_declared/rejection_reason",
         "route": "unclosable_state_declared/rejection_reason",
-        "text": "baliza baliza acci\u00f3n est\u00e1ndar baliza acci\u00f3n cierre zona c\u00e1mara est\u00e1ndar c\u00e1mara baliza zona l\u00ednea se\u00f1al zona revisi\u00f3n cierre revisi\u00f3n zona acreditaci\u00f3n revisi\u00f3n est\u00e1ndar cierre revisi\u00f3n baliza baliza acreditaci\u00f3n se\u00f1al turno cierre turno baliza baliza zona est\u00e1ndar revisi\u00f3n l\u00ednea revisi\u00f3n acreditaci\u00f3n est\u00e1ndar acci\u00f3n zona planta acci\u00f3n se\u00f1al baliza cierre baliza planta planta planta revisi\u00f3n l\u00ednea acci\u00f3n est\u00e1ndar baliza revisi\u00f3n turno revisi\u00f3n planta turno est\u00e1ndar cierre planta turno acreditaci\u00f3n planta c\u00e1mara zona l\u00ednea acci\u00f3n se\u00f1al planta se\u00f1al acci\u00f3n revisi\u00f3n baliza baliza cierre revisi\u00f3n planta l\u00ednea baliza se\u00f1al planta est\u00e1ndar cierre revisi\u00f3n baliza planta revisi\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara c\u00e1mara zona l\u00ednea planta turno acreditaci\u00f3n zona c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea cierre cierre acreditaci\u00f3n zona revisi\u00f3n baliza baliza l\u00ednea est\u00e1ndar c\u00e1mara planta turno cierre turno l\u00ednea acci\u00f3n revisi\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea zona turno l\u00ednea l\u00ednea cierre planta zona acci\u00f3n acci\u00f3n baliza planta l\u00ednea acci\u00f3n revisi\u00f3n turno baliza l\u00ednea l\u00ednea cierre cierre se\u00f1al c\u00e1mara acci\u00f3n baliza est\u00e1ndar revisi\u00f3n turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara planta zona planta turno cierre cierre acci\u00f3n turno baliza l\u00ednea planta baliza c\u00e1mara acci\u00f3n turno turno c\u00e1mara zona planta zona cierre acreditaci\u00f3n revisi\u00f3n turno se\u00f1al acci\u00f3n l\u00ednea turno l\u00ednea baliza turno est\u00e1ndar cierre turno se\u00f1al planta cierre acreditaci\u00f3n cierre zona zona planta acci\u00f3n planta acci\u00f3n revisi\u00f3n se\u00f1al acci\u00f3n turno planta baliza turno planta est\u00e1ndar c\u00e1mara baliza acreditaci\u00f3n zona se\u00f1al cierre baliza baliza zona cierre se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara revisi\u00f3n se\u00f1al cierre zona c\u00e1mara zona planta baliza turno acreditaci\u00f3n zona c\u00e1mara c\u00e1mara turno c\u00e1mara cierre revisi\u00f3n planta acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n cierre zona zona zona planta l\u00ednea l\u00ednea l\u00ednea revisi\u00f3n cierre cierre zona c\u00e1mara zona l\u00ednea zona l\u00ednea cierre est\u00e1ndar zona l\u00ednea planta zona planta se\u00f1al se\u00f1al se\u00f1al c\u00e1mara c\u00e1mara c",
+        "text": "acci\u00f3n l\u00ednea turno l\u00ednea baliza turno est\u00e1ndar cierre turno se\u00f1al planta cierre acreditaci\u00f3n cierre zona zona planta acci\u00f3n planta acci\u00f3n revisi\u00f3n se\u00f1al acci\u00f3n turno planta baliza turno planta est\u00e1ndar c\u00e1mara baliza acreditaci\u00f3n zona se\u00f1al cierre baliza baliza zona cierre se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara revisi\u00f3n se\u00f1al cierre zona c\u00e1mara zona planta baliza turno acreditaci\u00f3n zona c\u00e1mara c\u00e1mara turno c\u00e1mara cierre revisi\u00f3n planta acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n cierre zona zona zona planta l\u00ednea l\u00ednea l\u00ednea revisi\u00f3n cierre cierre zona c\u00e1mara zona l\u00ednea zona l\u00ednea cierre est\u00e1ndar zona l\u00ednea planta zona planta se\u00f1al se\u00f1al se\u00f1al c\u00e1mara c\u00e1mara c\u00e1mara turno baliza revisi\u00f3n baliza revisi\u00f3n cierre cierre zona revisi\u00f3n acci\u00f3n turno planta baliza turno cierre cierre cierre acreditaci\u00f3n acci\u00f3n turno se\u00f1al cierre turno zona revisi\u00f3n revisi\u00f3n turno acci\u00f3n planta acci\u00f3n se\u00f1al cierre cierre acci\u00f3n acci\u00f3n se\u00f1al l\u00ednea est\u00e1ndar cierre zona turno acci\u00f3n baliza c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al se\u00f1al turno planta baliza zona revisi\u00f3n baliza cierre planta zona revisi\u00f3n cierre c\u00e1mara turno c\u00e1mara acci\u00f3n revisi\u00f3n acreditaci\u00f3n planta revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n c\u00e1mara acci\u00f3n c\u00e1mara se\u00f1al turno acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n zona zona se\u00f1al zona cierre turno se\u00f1al planta acci\u00f3n c\u00e1mara baliza cierre se\u00f1al se\u00f1al l\u00ednea turno cierre acreditaci\u00f3n turno l\u00ednea l\u00ednea acci\u00f3n est\u00e1ndar c\u00e1mara planta acci\u00f3n cierre l\u00ednea est\u00e1ndar turno se\u00f1al revisi\u00f3n l\u00ednea baliza se\u00f1al l\u00ednea acreditaci\u00f3n turno se\u00f1al acreditaci\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara acci\u00f3n zona turno c\u00e1mara l\u00ednea revisi\u00f3n revisi\u00f3n zona zona se\u00f1al l\u00ednea acci\u00f3n zona acci\u00f3n revisi\u00f3n planta planta acci\u00f3n c\u00e1mara c\u00e1mara se\u00f1al l\u00ednea c\u00e1mara acci\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara c\u00e1mara l\u00ednea planta acreditaci\u00f3n revisi\u00f3n baliza baliza cierre c\u00e1mara est\u00e1ndar revisi\u00f3n est\u00e1ndar acreditaci\u00f3n cierre acreditaci\u00f3n baliza revisi\u00f3n cie",
         "verdict": "accepted",
-        "normalized": "baliza baliza acci\u00f3n est\u00e1ndar baliza acci\u00f3n cierre zona c\u00e1mara est\u00e1ndar c\u00e1mara baliza zona l\u00ednea se\u00f1al zona revisi\u00f3n cierre revisi\u00f3n zona acreditaci\u00f3n revisi\u00f3n est\u00e1ndar cierre revisi\u00f3n baliza baliza acreditaci\u00f3n se\u00f1al turno cierre turno baliza baliza zona est\u00e1ndar revisi\u00f3n l\u00ednea revisi\u00f3n acreditaci\u00f3n est\u00e1ndar acci\u00f3n zona planta acci\u00f3n se\u00f1al baliza cierre baliza planta planta planta revisi\u00f3n l\u00ednea acci\u00f3n est\u00e1ndar baliza revisi\u00f3n turno revisi\u00f3n planta turno est\u00e1ndar cierre planta turno acreditaci\u00f3n planta c\u00e1mara zona l\u00ednea acci\u00f3n se\u00f1al planta se\u00f1al acci\u00f3n revisi\u00f3n baliza baliza cierre revisi\u00f3n planta l\u00ednea baliza se\u00f1al planta est\u00e1ndar cierre revisi\u00f3n baliza planta revisi\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara c\u00e1mara zona l\u00ednea planta turno acreditaci\u00f3n zona c\u00e1mara se\u00f1al revisi\u00f3n l\u00ednea cierre cierre acreditaci\u00f3n zona revisi\u00f3n baliza baliza l\u00ednea est\u00e1ndar c\u00e1mara planta turno cierre turno l\u00ednea acci\u00f3n revisi\u00f3n acci\u00f3n est\u00e1ndar l\u00ednea zona turno l\u00ednea l\u00ednea cierre planta zona acci\u00f3n acci\u00f3n baliza planta l\u00ednea acci\u00f3n revisi\u00f3n turno baliza l\u00ednea l\u00ednea cierre cierre se\u00f1al c\u00e1mara acci\u00f3n baliza est\u00e1ndar revisi\u00f3n turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara planta zona planta turno cierre cierre acci\u00f3n turno baliza l\u00ednea planta baliza c\u00e1mara acci\u00f3n turno turno c\u00e1mara zona planta zona cierre acreditaci\u00f3n revisi\u00f3n turno se\u00f1al acci\u00f3n l\u00ednea turno l\u00ednea baliza turno est\u00e1ndar cierre turno se\u00f1al planta cierre acreditaci\u00f3n cierre zona zona planta acci\u00f3n planta acci\u00f3n revisi\u00f3n se\u00f1al acci\u00f3n turno planta baliza turno planta est\u00e1ndar c\u00e1mara baliza acreditaci\u00f3n zona se\u00f1al cierre baliza baliza zona cierre se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara revisi\u00f3n se\u00f1al cierre zona c\u00e1mara zona planta baliza turno acreditaci\u00f3n zona c\u00e1mara c\u00e1mara turno c\u00e1mara cierre revisi\u00f3n planta acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n cierre zona zona zona planta l\u00ednea l\u00ednea l\u00ednea revisi\u00f3n cierre cierre zona c\u00e1mara zona l\u00ednea zona l\u00ednea cierre est\u00e1ndar zona l\u00ednea planta zona planta se\u00f1al se\u00f1al se\u00f1al c\u00e1mara c\u00e1mara c"
+        "normalized": "acci\u00f3n l\u00ednea turno l\u00ednea baliza turno est\u00e1ndar cierre turno se\u00f1al planta cierre acreditaci\u00f3n cierre zona zona planta acci\u00f3n planta acci\u00f3n revisi\u00f3n se\u00f1al acci\u00f3n turno planta baliza turno planta est\u00e1ndar c\u00e1mara baliza acreditaci\u00f3n zona se\u00f1al cierre baliza baliza zona cierre se\u00f1al acreditaci\u00f3n l\u00ednea turno se\u00f1al acreditaci\u00f3n baliza c\u00e1mara revisi\u00f3n se\u00f1al cierre zona c\u00e1mara zona planta baliza turno acreditaci\u00f3n zona c\u00e1mara c\u00e1mara turno c\u00e1mara cierre revisi\u00f3n planta acreditaci\u00f3n se\u00f1al baliza turno revisi\u00f3n cierre zona zona zona planta l\u00ednea l\u00ednea l\u00ednea revisi\u00f3n cierre cierre zona c\u00e1mara zona l\u00ednea zona l\u00ednea cierre est\u00e1ndar zona l\u00ednea planta zona planta se\u00f1al se\u00f1al se\u00f1al c\u00e1mara c\u00e1mara c\u00e1mara turno baliza revisi\u00f3n baliza revisi\u00f3n cierre cierre zona revisi\u00f3n acci\u00f3n turno planta baliza turno cierre cierre cierre acreditaci\u00f3n acci\u00f3n turno se\u00f1al cierre turno zona revisi\u00f3n revisi\u00f3n turno acci\u00f3n planta acci\u00f3n se\u00f1al cierre cierre acci\u00f3n acci\u00f3n se\u00f1al l\u00ednea est\u00e1ndar cierre zona turno acci\u00f3n baliza c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al se\u00f1al turno planta baliza zona revisi\u00f3n baliza cierre planta zona revisi\u00f3n cierre c\u00e1mara turno c\u00e1mara acci\u00f3n revisi\u00f3n acreditaci\u00f3n planta revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n c\u00e1mara acci\u00f3n c\u00e1mara se\u00f1al turno acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n zona zona se\u00f1al zona cierre turno se\u00f1al planta acci\u00f3n c\u00e1mara baliza cierre se\u00f1al se\u00f1al l\u00ednea turno cierre acreditaci\u00f3n turno l\u00ednea l\u00ednea acci\u00f3n est\u00e1ndar c\u00e1mara planta acci\u00f3n cierre l\u00ednea est\u00e1ndar turno se\u00f1al revisi\u00f3n l\u00ednea baliza se\u00f1al l\u00ednea acreditaci\u00f3n turno se\u00f1al acreditaci\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara acci\u00f3n zona turno c\u00e1mara l\u00ednea revisi\u00f3n revisi\u00f3n zona zona se\u00f1al l\u00ednea acci\u00f3n zona acci\u00f3n revisi\u00f3n planta planta acci\u00f3n c\u00e1mara c\u00e1mara se\u00f1al l\u00ednea c\u00e1mara acci\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara c\u00e1mara l\u00ednea planta acreditaci\u00f3n revisi\u00f3n baliza baliza cierre c\u00e1mara est\u00e1ndar revisi\u00f3n est\u00e1ndar acreditaci\u00f3n cierre acreditaci\u00f3n baliza revisi\u00f3n cie"
       },
       {
         "case": "length:above-max:unclosable_state_declared/rejection_reason",
         "route": "unclosable_state_declared/rejection_reason",
-        "text": "turno baliza revisi\u00f3n baliza revisi\u00f3n cierre cierre zona revisi\u00f3n acci\u00f3n turno planta baliza turno cierre cierre cierre acreditaci\u00f3n acci\u00f3n turno se\u00f1al cierre turno zona revisi\u00f3n revisi\u00f3n turno acci\u00f3n planta acci\u00f3n se\u00f1al cierre cierre acci\u00f3n acci\u00f3n se\u00f1al l\u00ednea est\u00e1ndar cierre zona turno acci\u00f3n baliza c\u00e1mara l\u00ednea c\u00e1mara se\u00f1al se\u00f1al turno planta baliza zona revisi\u00f3n baliza cierre planta zona revisi\u00f3n cierre c\u00e1mara turno c\u00e1mara acci\u00f3n revisi\u00f3n acreditaci\u00f3n planta revisi\u00f3n se\u00f1al revisi\u00f3n est\u00e1ndar acreditaci\u00f3n acci\u00f3n baliza acreditaci\u00f3n acreditaci\u00f3n c\u00e1mara acci\u00f3n c\u00e1mara se\u00f1al turno acreditaci\u00f3n acci\u00f3n acreditaci\u00f3n zona zona se\u00f1al zona cierre turno se\u00f1al planta acci\u00f3n c\u00e1mara baliza cierre se\u00f1al se\u00f1al l\u00ednea turno cierre acreditaci\u00f3n turno l\u00ednea l\u00ednea acci\u00f3n est\u00e1ndar c\u00e1mara planta acci\u00f3n cierre l\u00ednea est\u00e1ndar turno se\u00f1al revisi\u00f3n l\u00ednea baliza se\u00f1al l\u00ednea acreditaci\u00f3n turno se\u00f1al acreditaci\u00f3n est\u00e1ndar c\u00e1mara c\u00e1mara acci\u00f3n zona turno c\u00e1mara l\u00ednea revisi\u00f3n revisi\u00f3n zona zona se\u00f1al l\u00ednea acci\u00f3n zona acci\u00f3n revisi\u00f3n planta planta acci\u00f3n c\u00e1mara c\u00e1mara se\u00f1al l\u00ednea c\u00e1mara acci\u00f3n acreditaci\u00f3n revisi\u00f3n revisi\u00f3n est\u00e1ndar acci\u00f3n revisi\u00f3n acreditaci\u00f3n c\u00e1mara c\u00e1mara l\u00ednea planta acreditaci\u00f3n revisi\u00f3n baliza baliza cierre c\u00e1mara est\u00e1ndar revisi\u00f3n est\u00e1ndar acreditaci\u00f3n cierre acreditaci\u00f3n baliza revisi\u00f3n cierre acci\u00f3n est\u00e1ndar revisi\u00f3n revisi\u00f3n acci\u00f3n revisi\u00f3n c\u00e1mara se\u00f1al est\u00e1ndar cierre turno baliza acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea est\u00e1ndar est\u00e1ndar baliza planta c\u00e1mara c\u00e1mara cierre turno planta l\u00ednea est\u00e1ndar l\u00ednea l\u00ednea baliza revisi\u00f3n est\u00e1ndar se\u00f1al zona acreditaci\u00f3n se\u00f1al l\u00ednea revisi\u00f3n baliza planta planta est\u00e1ndar revisi\u00f3n planta c\u00e1mara turno se\u00f1al baliza c\u00e1mara revisi\u00f3n acreditaci\u00f3n l\u00ednea l\u00ednea zona zona acreditaci\u00f3n turno baliza cierre revisi\u00f3n zona baliza est\u00e1ndar turno acci\u00f3n c\u00e1mara l\u00ednea zona est\u00e1ndar acreditaci\u00f3n planta acreditaci\u00f3n turno planta acreditaci\u00f3n turno est\u00e1ndar l\u00ednea turno c\u00e1mara c\u00e1mara l\u00ednea revisi\u00f3n cierre acci\u00f3n est\u00e1ndar est\u00e1ndar est\u00e1ndar baliza revisi\u00f3n cierre se\u00f1a",
+        "text": "acci\u00f3n est\u00e1ndar revisi\u00f3n revisi\u00f3n acci\u00f3n revisi\u00f3n c\u00e1mara se\u00f1al est\u00e1ndar cierre turno baliza acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea est\u00e1ndar est\u00e1ndar baliza planta c\u00e1mara c\u00e1mara cierre turno planta l\u00ednea est\u00e1ndar l\u00ednea l\u00ednea baliza revisi\u00f3n est\u00e1ndar se\u00f1al zona acreditaci\u00f3n se\u00f1al l\u00ednea revisi\u00f3n baliza planta planta est\u00e1ndar revisi\u00f3n planta c\u00e1mara turno se\u00f1al baliza c\u00e1mara revisi\u00f3n acreditaci\u00f3n l\u00ednea l\u00ednea zona zona acreditaci\u00f3n turno baliza cierre revisi\u00f3n zona baliza est\u00e1ndar turno acci\u00f3n c\u00e1mara l\u00ednea zona est\u00e1ndar acreditaci\u00f3n planta acreditaci\u00f3n turno planta acreditaci\u00f3n turno est\u00e1ndar l\u00ednea turno c\u00e1mara c\u00e1mara l\u00ednea revisi\u00f3n cierre acci\u00f3n est\u00e1ndar est\u00e1ndar est\u00e1ndar baliza revisi\u00f3n cierre se\u00f1al c\u00e1mara est\u00e1ndar acci\u00f3n cierre baliza acci\u00f3n cierre se\u00f1al se\u00f1al acci\u00f3n se\u00f1al zona l\u00ednea l\u00ednea est\u00e1ndar zona zona l\u00ednea cierre zona baliza turno l\u00ednea zona l\u00ednea cierre se\u00f1al l\u00ednea baliza revisi\u00f3n se\u00f1al zona c\u00e1mara turno acreditaci\u00f3n se\u00f1al acci\u00f3n est\u00e1ndar c\u00e1mara planta acreditaci\u00f3n turno zona revisi\u00f3n l\u00ednea baliza planta est\u00e1ndar planta c\u00e1mara turno se\u00f1al baliza revisi\u00f3n planta c\u00e1mara turno est\u00e1ndar l\u00ednea planta baliza turno turno l\u00ednea cierre se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n se\u00f1al turno se\u00f1al est\u00e1ndar se\u00f1al l\u00ednea acreditaci\u00f3n baliza turno est\u00e1ndar zona cierre acreditaci\u00f3n l\u00ednea zona baliza c\u00e1mara cierre acreditaci\u00f3n se\u00f1al turno acci\u00f3n acci\u00f3n est\u00e1ndar c\u00e1mara revisi\u00f3n est\u00e1ndar l\u00ednea planta zona se\u00f1al c\u00e1mara revisi\u00f3n acci\u00f3n revisi\u00f3n planta est\u00e1ndar c\u00e1mara turno c\u00e1mara zona turno est\u00e1ndar acreditaci\u00f3n acreditaci\u00f3n baliza acreditaci\u00f3n revisi\u00f3n turno est\u00e1ndar revisi\u00f3n se\u00f1al turno cierre zona turno revisi\u00f3n c\u00e1mara l\u00ednea turno baliza turno cierre turno l\u00ednea se\u00f1al l\u00ednea est\u00e1ndar zona l\u00ednea revisi\u00f3n planta acreditaci\u00f3n revisi\u00f3n turno est\u00e1ndar l\u00ednea revisi\u00f3n turno est\u00e1ndar baliza planta zona se\u00f1al revisi\u00f3n acci\u00f3n cierre planta acci\u00f3n baliza zona acci\u00f3n planta turno se\u00f1al zona turno c\u00e1mara turno acci\u00f3n zona c\u00e1mara acci\u00f3n baliza turno turno se\u00f1al revisi\u00f3n c\u00e1mara c\u00e1mara acci\u00f3n cierre l\u00ednea baliza cierre se\u00f1",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3450,21 +3520,21 @@
       {
         "case": "length:min:unclosable_state_declared/responsible_display_name",
         "route": "unclosable_state_declared/responsible_display_name",
-        "text": "c",
+        "text": "b",
         "verdict": "accepted",
-        "normalized": "c"
+        "normalized": "b"
       },
       {
         "case": "length:max:unclosable_state_declared/responsible_display_name",
         "route": "unclosable_state_declared/responsible_display_name",
-        "text": "est\u00e1ndar acci\u00f3n cierre baliza acci\u00f3n cierre se\u00f1al se\u00f1al acci\u00f3n se\u00f1al zona l\u00ednea l\u00ednea est\u00e1ndar zona zona l\u00ednea cierre zo",
+        "text": "acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza cierre cierre zona est\u00e1ndar c\u00e1mara est\u00e1ndar se\u00f1al est\u00e1ndar l\u00ednea acci\u00f3n c\u00e1mar",
         "verdict": "accepted",
-        "normalized": "est\u00e1ndar acci\u00f3n cierre baliza acci\u00f3n cierre se\u00f1al se\u00f1al acci\u00f3n se\u00f1al zona l\u00ednea l\u00ednea est\u00e1ndar zona zona l\u00ednea cierre zo"
+        "normalized": "acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza cierre cierre zona est\u00e1ndar c\u00e1mara est\u00e1ndar se\u00f1al est\u00e1ndar l\u00ednea acci\u00f3n c\u00e1mar"
       },
       {
         "case": "length:above-max:unclosable_state_declared/responsible_display_name",
         "route": "unclosable_state_declared/responsible_display_name",
-        "text": "baliza turno l\u00ednea zona l\u00ednea cierre se\u00f1al l\u00ednea baliza revisi\u00f3n se\u00f1al zona c\u00e1mara turno acreditaci\u00f3n se\u00f1al acci\u00f3n est\u00e1nd",
+        "text": "zona l\u00ednea revisi\u00f3n zona baliza se\u00f1al acreditaci\u00f3n se\u00f1al turno acci\u00f3n acreditaci\u00f3n zona zona acci\u00f3n baliza planta est\u00e1nda",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3478,21 +3548,21 @@
       {
         "case": "length:min:unclosable_state_declared/signer/display_name",
         "route": "unclosable_state_declared/signer/display_name",
-        "text": "c",
+        "text": "a",
         "verdict": "accepted",
-        "normalized": "c"
+        "normalized": "a"
       },
       {
         "case": "length:max:unclosable_state_declared/signer/display_name",
         "route": "unclosable_state_declared/signer/display_name",
-        "text": "planta acreditaci\u00f3n turno zona revisi\u00f3n l\u00ednea baliza planta est\u00e1ndar planta c\u00e1mara turno se\u00f1al baliza revisi\u00f3n planta c\u00e1",
+        "text": "se\u00f1al se\u00f1al acreditaci\u00f3n turno zona est\u00e1ndar c\u00e1mara acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n c\u00e1mara baliza turno turno ",
         "verdict": "accepted",
-        "normalized": "planta acreditaci\u00f3n turno zona revisi\u00f3n l\u00ednea baliza planta est\u00e1ndar planta c\u00e1mara turno se\u00f1al baliza revisi\u00f3n planta c\u00e1"
+        "normalized": "se\u00f1al se\u00f1al acreditaci\u00f3n turno zona est\u00e1ndar c\u00e1mara acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n c\u00e1mara baliza turno turno "
       },
       {
         "case": "length:above-max:unclosable_state_declared/signer/display_name",
         "route": "unclosable_state_declared/signer/display_name",
-        "text": "turno est\u00e1ndar l\u00ednea planta baliza turno turno l\u00ednea cierre se\u00f1al l\u00ednea l\u00ednea revisi\u00f3n se\u00f1al turno se\u00f1al est\u00e1ndar se\u00f1al l",
+        "text": "est\u00e1ndar planta cierre acreditaci\u00f3n est\u00e1ndar cierre zona cierre acci\u00f3n acreditaci\u00f3n revisi\u00f3n cierre revisi\u00f3n turno revisi",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3513,42 +3583,42 @@
       {
         "case": "length:max:unclosable_state_declared/signer/professional_license",
         "route": "unclosable_state_declared/signer/professional_license",
-        "text": "baliza turno est\u00e1ndar zona cierre acreditaci\u00f3n l\u00ednea zona baliza",
+        "text": "baliza turno zona acci\u00f3n est\u00e1ndar turno est\u00e1ndar turno acreditac",
         "verdict": "accepted",
-        "normalized": "baliza turno est\u00e1ndar zona cierre acreditaci\u00f3n l\u00ednea zona baliza"
+        "normalized": "baliza turno zona acci\u00f3n est\u00e1ndar turno est\u00e1ndar turno acreditac"
       },
       {
         "case": "length:above-max:unclosable_state_declared/signer/professional_license",
         "route": "unclosable_state_declared/signer/professional_license",
-        "text": "c\u00e1mara cierre acreditaci\u00f3n se\u00f1al turno acci\u00f3n acci\u00f3n est\u00e1ndar c\u00e1m",
+        "text": "baliza cierre est\u00e1ndar planta revisi\u00f3n turno revisi\u00f3n planta cier",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:update_result_received/target_version",
         "route": "update_result_received/target_version",
-        "text": "revi",
+        "text": "turn",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:update_result_received/target_version",
         "route": "update_result_received/target_version",
-        "text": "est\u00e1n",
+        "text": "c\u00e1mar",
         "verdict": "accepted",
-        "normalized": "est\u00e1n"
+        "normalized": "c\u00e1mar"
       },
       {
         "case": "length:max:update_result_received/target_version",
         "route": "update_result_received/target_version",
-        "text": "l\u00ednea planta zona se\u00f1al c\u00e1mara revisi\u00f3n acci\u00f3n revisi\u00f3n planta e",
+        "text": "revisi\u00f3n turno cierre c\u00e1mara revisi\u00f3n planta planta cierre l\u00ednea",
         "verdict": "accepted",
-        "normalized": "l\u00ednea planta zona se\u00f1al c\u00e1mara revisi\u00f3n acci\u00f3n revisi\u00f3n planta e"
+        "normalized": "revisi\u00f3n turno cierre c\u00e1mara revisi\u00f3n planta planta cierre l\u00ednea"
       },
       {
         "case": "length:above-max:update_result_received/target_version",
         "route": "update_result_received/target_version",
-        "text": "c\u00e1mara turno c\u00e1mara zona turno est\u00e1ndar acreditaci\u00f3n acreditaci\u00f3n",
+        "text": "c\u00e1mara acci\u00f3n zona se\u00f1al est\u00e1ndar c\u00e1mara revisi\u00f3n zona se\u00f1al est\u00e1",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3562,21 +3632,21 @@
       {
         "case": "length:min:vocabulary_list_changed/added[*]/suggestion_es",
         "route": "vocabulary_list_changed/added[*]/suggestion_es",
-        "text": "b",
+        "text": "a",
         "verdict": "accepted",
-        "normalized": "b"
+        "normalized": "a"
       },
       {
         "case": "length:max:vocabulary_list_changed/added[*]/suggestion_es",
         "route": "vocabulary_list_changed/added[*]/suggestion_es",
-        "text": "acreditaci\u00f3n revisi\u00f3n turno est\u00e1ndar revisi\u00f3n se\u00f1al turno cierre zona turno revisi\u00f3n c\u00e1mara l\u00ednea turno baliza turno cierre turno l\u00ednea se\u00f1al l\u00ednea est\u00e1ndar zona l\u00ednea revisi\u00f3n planta acreditaci\u00f3n rev",
+        "text": "l\u00ednea c\u00e1mara est\u00e1ndar c\u00e1mara acreditaci\u00f3n est\u00e1ndar acreditaci\u00f3n l\u00ednea acci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al revisi\u00f3n turno turno acci\u00f3n zona planta baliza zona turno l\u00ednea est\u00e1ndar baliza est\u00e1ndar c\u00e1mara zona a",
         "verdict": "accepted",
-        "normalized": "acreditaci\u00f3n revisi\u00f3n turno est\u00e1ndar revisi\u00f3n se\u00f1al turno cierre zona turno revisi\u00f3n c\u00e1mara l\u00ednea turno baliza turno cierre turno l\u00ednea se\u00f1al l\u00ednea est\u00e1ndar zona l\u00ednea revisi\u00f3n planta acreditaci\u00f3n rev"
+        "normalized": "l\u00ednea c\u00e1mara est\u00e1ndar c\u00e1mara acreditaci\u00f3n est\u00e1ndar acreditaci\u00f3n l\u00ednea acci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al revisi\u00f3n turno turno acci\u00f3n zona planta baliza zona turno l\u00ednea est\u00e1ndar baliza est\u00e1ndar c\u00e1mara zona a"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/added[*]/suggestion_es",
         "route": "vocabulary_list_changed/added[*]/suggestion_es",
-        "text": "turno est\u00e1ndar l\u00ednea revisi\u00f3n turno est\u00e1ndar baliza planta zona se\u00f1al revisi\u00f3n acci\u00f3n cierre planta acci\u00f3n baliza zona acci\u00f3n planta turno se\u00f1al zona turno c\u00e1mara turno acci\u00f3n zona c\u00e1mara acci\u00f3n baliza",
+        "text": "cierre est\u00e1ndar c\u00e1mara revisi\u00f3n revisi\u00f3n zona acci\u00f3n est\u00e1ndar planta turno turno baliza revisi\u00f3n revisi\u00f3n zona c\u00e1mara planta turno se\u00f1al baliza l\u00ednea se\u00f1al turno zona zona c\u00e1mara se\u00f1al planta est\u00e1ndar ",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3590,21 +3660,21 @@
       {
         "case": "length:min:vocabulary_list_changed/added[*]/value",
         "route": "vocabulary_list_changed/added[*]/value",
-        "text": "t",
+        "text": "p",
         "verdict": "accepted",
-        "normalized": "t"
+        "normalized": "p"
       },
       {
         "case": "length:max:vocabulary_list_changed/added[*]/value",
         "route": "vocabulary_list_changed/added[*]/value",
-        "text": "turno se\u00f1al revisi\u00f3n c\u00e1mara c\u00e1mara acci\u00f3n cierre l\u00ednea baliza cierre se\u00f1al baliza acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza cierre cierre zona est\u00e1ndar c\u00e1mara est\u00e1ndar se\u00f1al est\u00e1ndar l\u00ednea acci\u00f3n c\u00e1mara zona l\u00ednea revisi\u00f3n zona baliza se\u00f1al acreditaci\u00f3n s",
+        "text": "est\u00e1ndar baliza turno l\u00ednea planta baliza turno planta est\u00e1ndar acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n zona c\u00e1mara se\u00f1al l\u00ednea cierre turno est\u00e1ndar c\u00e1mara cierre zona c\u00e1mara c\u00e1mara l\u00ednea turno cierre est\u00e1ndar zona acreditaci\u00f3n revisi\u00f3n zona ci",
         "verdict": "accepted",
-        "normalized": "turno se\u00f1al revisi\u00f3n c\u00e1mara c\u00e1mara acci\u00f3n cierre l\u00ednea baliza cierre se\u00f1al baliza acci\u00f3n acci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n baliza cierre cierre zona est\u00e1ndar c\u00e1mara est\u00e1ndar se\u00f1al est\u00e1ndar l\u00ednea acci\u00f3n c\u00e1mara zona l\u00ednea revisi\u00f3n zona baliza se\u00f1al acreditaci\u00f3n s"
+        "normalized": "est\u00e1ndar baliza turno l\u00ednea planta baliza turno planta est\u00e1ndar acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n zona c\u00e1mara se\u00f1al l\u00ednea cierre turno est\u00e1ndar c\u00e1mara cierre zona c\u00e1mara c\u00e1mara l\u00ednea turno cierre est\u00e1ndar zona acreditaci\u00f3n revisi\u00f3n zona ci"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/added[*]/value",
         "route": "vocabulary_list_changed/added[*]/value",
-        "text": "turno acci\u00f3n acreditaci\u00f3n zona zona acci\u00f3n baliza planta est\u00e1ndar acreditaci\u00f3n se\u00f1al se\u00f1al acreditaci\u00f3n turno zona est\u00e1ndar c\u00e1mara acreditaci\u00f3n acci\u00f3n l\u00ednea revisi\u00f3n acci\u00f3n c\u00e1mara baliza turno turno est\u00e1ndar planta cierre acreditaci\u00f3n est\u00e1ndar cierre zona c",
+        "text": "est\u00e1ndar acci\u00f3n turno revisi\u00f3n l\u00ednea zona l\u00ednea est\u00e1ndar cierre planta l\u00ednea planta l\u00ednea c\u00e1mara acci\u00f3n baliza revisi\u00f3n l\u00ednea c\u00e1mara planta cierre se\u00f1al c\u00e1mara acci\u00f3n planta se\u00f1al planta baliza acreditaci\u00f3n cierre revisi\u00f3n acci\u00f3n planta planta revisi\u00f3n acci",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3618,105 +3688,105 @@
       {
         "case": "length:min:vocabulary_list_changed/changed_by/display_name",
         "route": "vocabulary_list_changed/changed_by/display_name",
-        "text": "a",
+        "text": "b",
         "verdict": "accepted",
-        "normalized": "a"
+        "normalized": "b"
       },
       {
         "case": "length:max:vocabulary_list_changed/changed_by/display_name",
         "route": "vocabulary_list_changed/changed_by/display_name",
-        "text": "acreditaci\u00f3n revisi\u00f3n cierre revisi\u00f3n turno revisi\u00f3n acci\u00f3n baliza turno zona acci\u00f3n est\u00e1ndar turno est\u00e1ndar turno acred",
+        "text": "zona se\u00f1al planta se\u00f1al baliza c\u00e1mara l\u00ednea acreditaci\u00f3n l\u00ednea c\u00e1mara l\u00ednea cierre cierre revisi\u00f3n se\u00f1al c\u00e1mara l\u00ednea ci",
         "verdict": "accepted",
-        "normalized": "acreditaci\u00f3n revisi\u00f3n cierre revisi\u00f3n turno revisi\u00f3n acci\u00f3n baliza turno zona acci\u00f3n est\u00e1ndar turno est\u00e1ndar turno acred"
+        "normalized": "zona se\u00f1al planta se\u00f1al baliza c\u00e1mara l\u00ednea acreditaci\u00f3n l\u00ednea c\u00e1mara l\u00ednea cierre cierre revisi\u00f3n se\u00f1al c\u00e1mara l\u00ednea ci"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/changed_by/display_name",
         "route": "vocabulary_list_changed/changed_by/display_name",
-        "text": "baliza cierre est\u00e1ndar planta revisi\u00f3n turno revisi\u00f3n planta cierre turno c\u00e1mara revisi\u00f3n turno cierre c\u00e1mara revisi\u00f3n pl",
+        "text": "zona turno turno planta l\u00ednea c\u00e1mara baliza turno revisi\u00f3n baliza zona revisi\u00f3n planta se\u00f1al planta c\u00e1mara l\u00ednea baliza e",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:vocabulary_list_changed/declared_names_added[*]/value",
         "route": "vocabulary_list_changed/declared_names_added[*]/value",
-        "text": "p",
+        "text": "s",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:vocabulary_list_changed/declared_names_added[*]/value",
         "route": "vocabulary_list_changed/declared_names_added[*]/value",
-        "text": "ci",
+        "text": "ac",
         "verdict": "accepted",
-        "normalized": "ci"
+        "normalized": "ac"
       },
       {
         "case": "length:max:vocabulary_list_changed/declared_names_added[*]/value",
         "route": "vocabulary_list_changed/declared_names_added[*]/value",
-        "text": "l\u00ednea c\u00e1mara acci\u00f3n zona se\u00f1al est\u00e1ndar c\u00e1mara revisi\u00f3n zona se\u00f1al est\u00e1ndar acreditaci\u00f3n l\u00ednea c\u00e1mara est\u00e1ndar c\u00e1mara ac",
+        "text": "planta zona l\u00ednea se\u00f1al c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n revisi\u00f3n zona baliza acreditaci\u00f3n acreditaci\u00f3n planta est\u00e1ndar ",
         "verdict": "accepted",
-        "normalized": "l\u00ednea c\u00e1mara acci\u00f3n zona se\u00f1al est\u00e1ndar c\u00e1mara revisi\u00f3n zona se\u00f1al est\u00e1ndar acreditaci\u00f3n l\u00ednea c\u00e1mara est\u00e1ndar c\u00e1mara ac"
+        "normalized": "planta zona l\u00ednea se\u00f1al c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n revisi\u00f3n zona baliza acreditaci\u00f3n acreditaci\u00f3n planta est\u00e1ndar "
       },
       {
         "case": "length:above-max:vocabulary_list_changed/declared_names_added[*]/value",
         "route": "vocabulary_list_changed/declared_names_added[*]/value",
-        "text": "est\u00e1ndar acreditaci\u00f3n l\u00ednea acci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al revisi\u00f3n turno turno acci\u00f3n zona planta baliza zona turno l\u00ednea e",
+        "text": "revisi\u00f3n se\u00f1al baliza turno acci\u00f3n l\u00ednea cierre est\u00e1ndar revisi\u00f3n l\u00ednea zona acreditaci\u00f3n se\u00f1al acreditaci\u00f3n acci\u00f3n turno",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:vocabulary_list_changed/declared_names_removed[*]/value",
         "route": "vocabulary_list_changed/declared_names_removed[*]/value",
-        "text": "b",
+        "text": "p",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:vocabulary_list_changed/declared_names_removed[*]/value",
         "route": "vocabulary_list_changed/declared_names_removed[*]/value",
-        "text": "es",
+        "text": "ac",
         "verdict": "accepted",
-        "normalized": "es"
+        "normalized": "ac"
       },
       {
         "case": "length:max:vocabulary_list_changed/declared_names_removed[*]/value",
         "route": "vocabulary_list_changed/declared_names_removed[*]/value",
-        "text": "c\u00e1mara zona acci\u00f3n cierre est\u00e1ndar c\u00e1mara revisi\u00f3n revisi\u00f3n zona acci\u00f3n est\u00e1ndar planta turno turno baliza revisi\u00f3n revi",
+        "text": "c\u00e1mara revisi\u00f3n est\u00e1ndar planta se\u00f1al l\u00ednea l\u00ednea acreditaci\u00f3n cierre est\u00e1ndar turno baliza turno baliza l\u00ednea turno acc",
         "verdict": "accepted",
-        "normalized": "c\u00e1mara zona acci\u00f3n cierre est\u00e1ndar c\u00e1mara revisi\u00f3n revisi\u00f3n zona acci\u00f3n est\u00e1ndar planta turno turno baliza revisi\u00f3n revi"
+        "normalized": "c\u00e1mara revisi\u00f3n est\u00e1ndar planta se\u00f1al l\u00ednea l\u00ednea acreditaci\u00f3n cierre est\u00e1ndar turno baliza turno baliza l\u00ednea turno acc"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/declared_names_removed[*]/value",
         "route": "vocabulary_list_changed/declared_names_removed[*]/value",
-        "text": "zona c\u00e1mara planta turno se\u00f1al baliza l\u00ednea se\u00f1al turno zona zona c\u00e1mara se\u00f1al planta est\u00e1ndar planta est\u00e1ndar baliza tur",
+        "text": "acreditaci\u00f3n turno revisi\u00f3n acci\u00f3n zona se\u00f1al acci\u00f3n planta acreditaci\u00f3n est\u00e1ndar zona acreditaci\u00f3n se\u00f1al baliza c\u00e1mara a",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:vocabulary_list_changed/reason",
         "route": "vocabulary_list_changed/reason",
-        "text": "l\u00ednea pla",
+        "text": "c\u00e1mara se",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:vocabulary_list_changed/reason",
         "route": "vocabulary_list_changed/reason",
-        "text": "baliza tur",
+        "text": "c\u00e1mara se\u00f1",
         "verdict": "accepted",
-        "normalized": "baliza tur"
+        "normalized": "c\u00e1mara se\u00f1"
       },
       {
         "case": "length:max:vocabulary_list_changed/reason",
         "route": "vocabulary_list_changed/reason",
-        "text": "planta est\u00e1ndar acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n zona c\u00e1mara se\u00f1al l\u00ednea cierre turno est\u00e1ndar c\u00e1mara cierre zona c\u00e1mara c\u00e1mara l\u00ednea turno cierre est\u00e1ndar zona acreditaci\u00f3n revisi\u00f3n zona cierre est\u00e1ndar acci\u00f3n turno revisi\u00f3n l\u00ednea zona l\u00ednea est\u00e1ndar cierre planta l\u00ednea planta l\u00ednea c\u00e1mara acci\u00f3n baliza revisi\u00f3n l\u00ednea c\u00e1mara planta cierre se\u00f1al c\u00e1mara acci\u00f3n planta se\u00f1al planta baliza acreditaci\u00f3n cierre revisi\u00f3n acci\u00f3n planta planta revisi\u00f3n acci\u00f3n baliza zona se\u00f1al planta se",
+        "text": "acci\u00f3n se\u00f1al baliza est\u00e1ndar zona est\u00e1ndar est\u00e1ndar cierre baliza zona revisi\u00f3n l\u00ednea zona planta acci\u00f3n l\u00ednea cierre revisi\u00f3n zona planta baliza acreditaci\u00f3n baliza baliza revisi\u00f3n se\u00f1al cierre l\u00ednea zona c\u00e1mara se\u00f1al cierre cierre c\u00e1mara zona baliza l\u00ednea baliza acreditaci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al planta c\u00e1mara c\u00e1mara se\u00f1al c\u00e1mara acreditaci\u00f3n se\u00f1al se\u00f1al se\u00f1al se\u00f1al zona revisi\u00f3n revisi\u00f3n se\u00f1al baliza est\u00e1ndar turno cierre zona baliza planta turno revisi\u00f3n se\u00f1al se\u00f1al est\u00e1ndar zona planta plant",
         "verdict": "accepted",
-        "normalized": "planta est\u00e1ndar acreditaci\u00f3n acci\u00f3n zona acreditaci\u00f3n acreditaci\u00f3n zona c\u00e1mara se\u00f1al l\u00ednea cierre turno est\u00e1ndar c\u00e1mara cierre zona c\u00e1mara c\u00e1mara l\u00ednea turno cierre est\u00e1ndar zona acreditaci\u00f3n revisi\u00f3n zona cierre est\u00e1ndar acci\u00f3n turno revisi\u00f3n l\u00ednea zona l\u00ednea est\u00e1ndar cierre planta l\u00ednea planta l\u00ednea c\u00e1mara acci\u00f3n baliza revisi\u00f3n l\u00ednea c\u00e1mara planta cierre se\u00f1al c\u00e1mara acci\u00f3n planta se\u00f1al planta baliza acreditaci\u00f3n cierre revisi\u00f3n acci\u00f3n planta planta revisi\u00f3n acci\u00f3n baliza zona se\u00f1al planta se"
+        "normalized": "acci\u00f3n se\u00f1al baliza est\u00e1ndar zona est\u00e1ndar est\u00e1ndar cierre baliza zona revisi\u00f3n l\u00ednea zona planta acci\u00f3n l\u00ednea cierre revisi\u00f3n zona planta baliza acreditaci\u00f3n baliza baliza revisi\u00f3n se\u00f1al cierre l\u00ednea zona c\u00e1mara se\u00f1al cierre cierre c\u00e1mara zona baliza l\u00ednea baliza acreditaci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al planta c\u00e1mara c\u00e1mara se\u00f1al c\u00e1mara acreditaci\u00f3n se\u00f1al se\u00f1al se\u00f1al se\u00f1al zona revisi\u00f3n revisi\u00f3n se\u00f1al baliza est\u00e1ndar turno cierre zona baliza planta turno revisi\u00f3n se\u00f1al se\u00f1al est\u00e1ndar zona planta plant"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/reason",
         "route": "vocabulary_list_changed/reason",
-        "text": "baliza c\u00e1mara l\u00ednea acreditaci\u00f3n l\u00ednea c\u00e1mara l\u00ednea cierre cierre revisi\u00f3n se\u00f1al c\u00e1mara l\u00ednea cierre zona turno turno planta l\u00ednea c\u00e1mara baliza turno revisi\u00f3n baliza zona revisi\u00f3n planta se\u00f1al planta c\u00e1mara l\u00ednea baliza est\u00e1ndar se\u00f1al acreditaci\u00f3n planta zona l\u00ednea se\u00f1al c\u00e1mara c\u00e1mara se\u00f1al acreditaci\u00f3n revisi\u00f3n zona baliza acreditaci\u00f3n acreditaci\u00f3n planta est\u00e1ndar revisi\u00f3n se\u00f1al baliza turno acci\u00f3n l\u00ednea cierre est\u00e1ndar revisi\u00f3n l\u00ednea zona acreditaci\u00f3n se\u00f1al acreditaci\u00f3n acci\u00f3n turno planta acr",
+        "text": "baliza baliza revisi\u00f3n c\u00e1mara revisi\u00f3n turno cierre cierre c\u00e1mara est\u00e1ndar l\u00ednea l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al acci\u00f3n turno c\u00e1mara l\u00ednea baliza l\u00ednea baliza se\u00f1al est\u00e1ndar turno turno c\u00e1mara cierre planta revisi\u00f3n baliza acci\u00f3n cierre c\u00e1mara acreditaci\u00f3n l\u00ednea baliza zona est\u00e1ndar l\u00ednea l\u00ednea acci\u00f3n acreditaci\u00f3n revisi\u00f3n zona baliza zona cierre zona revisi\u00f3n planta zona acci\u00f3n zona l\u00ednea turno revisi\u00f3n cierre zona zona baliza cierre se\u00f1al zona revisi\u00f3n se\u00f1al planta planta l\u00ednea acre",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3730,77 +3800,77 @@
       {
         "case": "length:min:vocabulary_list_changed/removed[*]/value",
         "route": "vocabulary_list_changed/removed[*]/value",
-        "text": "c",
+        "text": "a",
         "verdict": "accepted",
-        "normalized": "c"
+        "normalized": "a"
       },
       {
         "case": "length:max:vocabulary_list_changed/removed[*]/value",
         "route": "vocabulary_list_changed/removed[*]/value",
-        "text": "revisi\u00f3n est\u00e1ndar planta se\u00f1al l\u00ednea l\u00ednea acreditaci\u00f3n cierre est\u00e1ndar turno baliza turno baliza l\u00ednea turno acci\u00f3n acreditaci\u00f3n turno revisi\u00f3n acci\u00f3n zona se\u00f1al acci\u00f3n planta acreditaci\u00f3n est\u00e1ndar zona acreditaci\u00f3n se\u00f1al baliza c\u00e1mara acreditaci\u00f3n c\u00e1mara",
+        "text": "l\u00ednea planta planta acci\u00f3n se\u00f1al acci\u00f3n acci\u00f3n revisi\u00f3n planta turno zona c\u00e1mara turno revisi\u00f3n acci\u00f3n turno revisi\u00f3n zona se\u00f1al l\u00ednea baliza planta revisi\u00f3n planta turno acci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona turno est\u00e1ndar acci\u00f3n baliza se\u00f1al l\u00ednea",
         "verdict": "accepted",
-        "normalized": "revisi\u00f3n est\u00e1ndar planta se\u00f1al l\u00ednea l\u00ednea acreditaci\u00f3n cierre est\u00e1ndar turno baliza turno baliza l\u00ednea turno acci\u00f3n acreditaci\u00f3n turno revisi\u00f3n acci\u00f3n zona se\u00f1al acci\u00f3n planta acreditaci\u00f3n est\u00e1ndar zona acreditaci\u00f3n se\u00f1al baliza c\u00e1mara acreditaci\u00f3n c\u00e1mara"
+        "normalized": "l\u00ednea planta planta acci\u00f3n se\u00f1al acci\u00f3n acci\u00f3n revisi\u00f3n planta turno zona c\u00e1mara turno revisi\u00f3n acci\u00f3n turno revisi\u00f3n zona se\u00f1al l\u00ednea baliza planta revisi\u00f3n planta turno acci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona turno est\u00e1ndar acci\u00f3n baliza se\u00f1al l\u00ednea"
       },
       {
         "case": "length:above-max:vocabulary_list_changed/removed[*]/value",
         "route": "vocabulary_list_changed/removed[*]/value",
-        "text": "se\u00f1al c\u00e1mara se\u00f1al acci\u00f3n se\u00f1al baliza est\u00e1ndar zona est\u00e1ndar est\u00e1ndar cierre baliza zona revisi\u00f3n l\u00ednea zona planta acci\u00f3n l\u00ednea cierre revisi\u00f3n zona planta baliza acreditaci\u00f3n baliza baliza revisi\u00f3n se\u00f1al cierre l\u00ednea zona c\u00e1mara se\u00f1al cierre cierre c\u00e1mar",
+        "text": "cierre baliza acreditaci\u00f3n cierre acci\u00f3n acreditaci\u00f3n turno acci\u00f3n turno se\u00f1al l\u00ednea zona cierre cierre se\u00f1al est\u00e1ndar l\u00ednea est\u00e1ndar l\u00ednea acreditaci\u00f3n turno cierre acreditaci\u00f3n turno turno planta zona planta turno turno turno planta est\u00e1ndar acreditaci\u00f3n ",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:walk_test_regression_marked/reason_es",
         "route": "walk_test_regression_marked/reason_es",
-        "text": "zona bali",
+        "text": "turno cie",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:walk_test_regression_marked/reason_es",
         "route": "walk_test_regression_marked/reason_es",
-        "text": "l\u00ednea bali",
+        "text": "l\u00ednea zona",
         "verdict": "accepted",
-        "normalized": "l\u00ednea bali"
+        "normalized": "l\u00ednea zona"
       },
       {
         "case": "length:max:walk_test_regression_marked/reason_es",
         "route": "walk_test_regression_marked/reason_es",
-        "text": "acreditaci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al planta c\u00e1mara c\u00e1mara se\u00f1al c\u00e1mara acreditaci\u00f3n se\u00f1al se\u00f1al se\u00f1al se\u00f1al zona revisi\u00f3n revisi\u00f3n se\u00f1al baliza est\u00e1ndar turno cierre zona baliza planta turno revisi\u00f3n se\u00f1al se\u00f1al est\u00e1ndar zona planta planta baliza baliza revisi\u00f3n c\u00e1mara revisi\u00f3n turno cierre cierre c\u00e1mara est\u00e1ndar l\u00ednea l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al acci\u00f3n turno c\u00e1mara l\u00ednea baliza l\u00ednea baliza se\u00f1al est\u00e1ndar turno turno c\u00e1mara cierre planta revisi\u00f3n baliza acci\u00f3n cierre c\u00e1mara acredit",
+        "text": "revisi\u00f3n zona c\u00e1mara cierre zona est\u00e1ndar baliza c\u00e1mara baliza planta est\u00e1ndar baliza cierre c\u00e1mara cierre se\u00f1al baliza baliza planta zona se\u00f1al zona est\u00e1ndar c\u00e1mara l\u00ednea planta c\u00e1mara c\u00e1mara zona planta est\u00e1ndar acreditaci\u00f3n cierre l\u00ednea turno zona baliza c\u00e1mara revisi\u00f3n acci\u00f3n acreditaci\u00f3n est\u00e1ndar baliza turno revisi\u00f3n acreditaci\u00f3n acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al turno acci\u00f3n c\u00e1mara turno turno cierre turno est\u00e1ndar est\u00e1ndar acci\u00f3n l\u00ednea turno revisi\u00f3n baliza se\u00f1al acci\u00f3n l\u00ednea acreditaci\u00f3n acre",
         "verdict": "accepted",
-        "normalized": "acreditaci\u00f3n l\u00ednea revisi\u00f3n se\u00f1al planta c\u00e1mara c\u00e1mara se\u00f1al c\u00e1mara acreditaci\u00f3n se\u00f1al se\u00f1al se\u00f1al se\u00f1al zona revisi\u00f3n revisi\u00f3n se\u00f1al baliza est\u00e1ndar turno cierre zona baliza planta turno revisi\u00f3n se\u00f1al se\u00f1al est\u00e1ndar zona planta planta baliza baliza revisi\u00f3n c\u00e1mara revisi\u00f3n turno cierre cierre c\u00e1mara est\u00e1ndar l\u00ednea l\u00ednea acreditaci\u00f3n acreditaci\u00f3n se\u00f1al se\u00f1al acci\u00f3n turno c\u00e1mara l\u00ednea baliza l\u00ednea baliza se\u00f1al est\u00e1ndar turno turno c\u00e1mara cierre planta revisi\u00f3n baliza acci\u00f3n cierre c\u00e1mara acredit"
+        "normalized": "revisi\u00f3n zona c\u00e1mara cierre zona est\u00e1ndar baliza c\u00e1mara baliza planta est\u00e1ndar baliza cierre c\u00e1mara cierre se\u00f1al baliza baliza planta zona se\u00f1al zona est\u00e1ndar c\u00e1mara l\u00ednea planta c\u00e1mara c\u00e1mara zona planta est\u00e1ndar acreditaci\u00f3n cierre l\u00ednea turno zona baliza c\u00e1mara revisi\u00f3n acci\u00f3n acreditaci\u00f3n est\u00e1ndar baliza turno revisi\u00f3n acreditaci\u00f3n acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al turno acci\u00f3n c\u00e1mara turno turno cierre turno est\u00e1ndar est\u00e1ndar acci\u00f3n l\u00ednea turno revisi\u00f3n baliza se\u00f1al acci\u00f3n l\u00ednea acreditaci\u00f3n acre"
       },
       {
         "case": "length:above-max:walk_test_regression_marked/reason_es",
         "route": "walk_test_regression_marked/reason_es",
-        "text": "l\u00ednea baliza zona est\u00e1ndar l\u00ednea l\u00ednea acci\u00f3n acreditaci\u00f3n revisi\u00f3n zona baliza zona cierre zona revisi\u00f3n planta zona acci\u00f3n zona l\u00ednea turno revisi\u00f3n cierre zona zona baliza cierre se\u00f1al zona revisi\u00f3n se\u00f1al planta planta l\u00ednea acreditaci\u00f3n acci\u00f3n l\u00ednea planta planta acci\u00f3n se\u00f1al acci\u00f3n acci\u00f3n revisi\u00f3n planta turno zona c\u00e1mara turno revisi\u00f3n acci\u00f3n turno revisi\u00f3n zona se\u00f1al l\u00ednea baliza planta revisi\u00f3n planta turno acci\u00f3n acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n zona turno est\u00e1ndar acci\u00f3n baliza se\u00f1al l\u00ed",
+        "text": "est\u00e1ndar l\u00ednea cierre c\u00e1mara l\u00ednea acci\u00f3n c\u00e1mara se\u00f1al c\u00e1mara zona planta se\u00f1al revisi\u00f3n acci\u00f3n cierre l\u00ednea planta acci\u00f3n planta zona acci\u00f3n planta baliza planta baliza turno c\u00e1mara zona planta acci\u00f3n est\u00e1ndar turno zona zona acci\u00f3n planta cierre l\u00ednea turno est\u00e1ndar revisi\u00f3n planta revisi\u00f3n acreditaci\u00f3n baliza cierre zona baliza baliza l\u00ednea turno cierre acci\u00f3n se\u00f1al se\u00f1al acci\u00f3n zona revisi\u00f3n cierre planta cierre zona est\u00e1ndar turno est\u00e1ndar baliza turno baliza planta c\u00e1mara acreditaci\u00f3n c\u00e1mar",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "length:below-min:walk_test_result/false_alarm_acceptance/reason_es",
         "route": "walk_test_result/false_alarm_acceptance/reason_es",
-        "text": "cierre ba",
+        "text": "zona zona",
         "verdict": "too_short",
         "normalized": null
       },
       {
         "case": "length:min:walk_test_result/false_alarm_acceptance/reason_es",
         "route": "walk_test_result/false_alarm_acceptance/reason_es",
-        "text": "acreditaci",
+        "text": "c\u00e1mara rev",
         "verdict": "accepted",
-        "normalized": "acreditaci"
+        "normalized": "c\u00e1mara rev"
       },
       {
         "case": "length:max:walk_test_result/false_alarm_acceptance/reason_es",
         "route": "walk_test_result/false_alarm_acceptance/reason_es",
-        "text": "cierre acci\u00f3n acreditaci\u00f3n turno acci\u00f3n turno se\u00f1al l\u00ednea zona cierre cierre se\u00f1al est\u00e1ndar l\u00ednea est\u00e1ndar l\u00ednea acreditaci\u00f3n turno cierre acreditaci\u00f3n turno turno planta zona planta turno turno turno planta est\u00e1ndar acreditaci\u00f3n turno cierre l\u00ednea zona revisi\u00f3n zona c\u00e1mara cierre zona est\u00e1ndar baliza c\u00e1mara baliza planta est\u00e1ndar baliza cierre c\u00e1mara cierre se\u00f1al baliza baliza planta zona se\u00f1al zona est\u00e1ndar c\u00e1mara l\u00ednea planta c\u00e1mara c\u00e1mara zona planta est\u00e1ndar acreditaci\u00f3n cierre l\u00ednea turno ",
+        "text": "acreditaci\u00f3n acci\u00f3n planta baliza est\u00e1ndar se\u00f1al cierre revisi\u00f3n revisi\u00f3n acci\u00f3n acci\u00f3n baliza acreditaci\u00f3n se\u00f1al zona planta l\u00ednea zona acreditaci\u00f3n l\u00ednea baliza revisi\u00f3n se\u00f1al est\u00e1ndar se\u00f1al planta acci\u00f3n baliza acreditaci\u00f3n acci\u00f3n acci\u00f3n planta planta est\u00e1ndar c\u00e1mara zona c\u00e1mara turno acreditaci\u00f3n c\u00e1mara planta est\u00e1ndar acci\u00f3n baliza c\u00e1mara se\u00f1al cierre turno revisi\u00f3n turno se\u00f1al acci\u00f3n acreditaci\u00f3n est\u00e1ndar c\u00e1mara l\u00ednea acci\u00f3n acci\u00f3n se\u00f1al zona baliza est\u00e1ndar acci\u00f3n est\u00e1ndar est\u00e1ndar acci\u00f3n",
         "verdict": "accepted",
-        "normalized": "cierre acci\u00f3n acreditaci\u00f3n turno acci\u00f3n turno se\u00f1al l\u00ednea zona cierre cierre se\u00f1al est\u00e1ndar l\u00ednea est\u00e1ndar l\u00ednea acreditaci\u00f3n turno cierre acreditaci\u00f3n turno turno planta zona planta turno turno turno planta est\u00e1ndar acreditaci\u00f3n turno cierre l\u00ednea zona revisi\u00f3n zona c\u00e1mara cierre zona est\u00e1ndar baliza c\u00e1mara baliza planta est\u00e1ndar baliza cierre c\u00e1mara cierre se\u00f1al baliza baliza planta zona se\u00f1al zona est\u00e1ndar c\u00e1mara l\u00ednea planta c\u00e1mara c\u00e1mara zona planta est\u00e1ndar acreditaci\u00f3n cierre l\u00ednea turno "
+        "normalized": "acreditaci\u00f3n acci\u00f3n planta baliza est\u00e1ndar se\u00f1al cierre revisi\u00f3n revisi\u00f3n acci\u00f3n acci\u00f3n baliza acreditaci\u00f3n se\u00f1al zona planta l\u00ednea zona acreditaci\u00f3n l\u00ednea baliza revisi\u00f3n se\u00f1al est\u00e1ndar se\u00f1al planta acci\u00f3n baliza acreditaci\u00f3n acci\u00f3n acci\u00f3n planta planta est\u00e1ndar c\u00e1mara zona c\u00e1mara turno acreditaci\u00f3n c\u00e1mara planta est\u00e1ndar acci\u00f3n baliza c\u00e1mara se\u00f1al cierre turno revisi\u00f3n turno se\u00f1al acci\u00f3n acreditaci\u00f3n est\u00e1ndar c\u00e1mara l\u00ednea acci\u00f3n acci\u00f3n se\u00f1al zona baliza est\u00e1ndar acci\u00f3n est\u00e1ndar est\u00e1ndar acci\u00f3n"
       },
       {
         "case": "length:above-max:walk_test_result/false_alarm_acceptance/reason_es",
         "route": "walk_test_result/false_alarm_acceptance/reason_es",
-        "text": "zona baliza c\u00e1mara revisi\u00f3n acci\u00f3n acreditaci\u00f3n est\u00e1ndar baliza turno revisi\u00f3n acreditaci\u00f3n acci\u00f3n se\u00f1al est\u00e1ndar se\u00f1al turno acci\u00f3n c\u00e1mara turno turno cierre turno est\u00e1ndar est\u00e1ndar acci\u00f3n l\u00ednea turno revisi\u00f3n baliza se\u00f1al acci\u00f3n l\u00ednea acreditaci\u00f3n acreditaci\u00f3n est\u00e1ndar l\u00ednea cierre c\u00e1mara l\u00ednea acci\u00f3n c\u00e1mara se\u00f1al c\u00e1mara zona planta se\u00f1al revisi\u00f3n acci\u00f3n cierre l\u00ednea planta acci\u00f3n planta zona acci\u00f3n planta baliza planta baliza turno c\u00e1mara zona planta acci\u00f3n est\u00e1ndar turno zona zona acci\u00f3n plan",
+        "text": "planta se\u00f1al revisi\u00f3n turno acci\u00f3n l\u00ednea baliza revisi\u00f3n est\u00e1ndar cierre acci\u00f3n c\u00e1mara turno cierre revisi\u00f3n l\u00ednea acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n se\u00f1al baliza est\u00e1ndar turno est\u00e1ndar est\u00e1ndar revisi\u00f3n acreditaci\u00f3n baliza baliza planta planta acci\u00f3n se\u00f1al est\u00e1ndar c\u00e1mara est\u00e1ndar c\u00e1mara c\u00e1mara l\u00ednea se\u00f1al planta l\u00ednea c\u00e1mara se\u00f1al c\u00e1mara est\u00e1ndar acci\u00f3n se\u00f1al baliza l\u00ednea planta revisi\u00f3n turno l\u00ednea acreditaci\u00f3n est\u00e1ndar l\u00ednea zona turno c\u00e1mara baliza acreditaci\u00f3n acci\u00f3n cierre l\u00ednea zona l\u00ednea ",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3821,14 +3891,14 @@
       {
         "case": "length:max:zone_created/name",
         "route": "zone_created/name",
-        "text": "l\u00ednea turno est\u00e1ndar revisi\u00f3n planta revisi\u00f3n acreditaci\u00f3n baliza cierre zona baliza baliza l\u00ednea turno cierre acci\u00f3n se",
+        "text": "acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n baliza acreditaci\u00f3n cierre turno acci\u00f3n baliza acci\u00f3n cierre cierre acreditaci\u00f3n est\u00e1nd",
         "verdict": "accepted",
-        "normalized": "l\u00ednea turno est\u00e1ndar revisi\u00f3n planta revisi\u00f3n acreditaci\u00f3n baliza cierre zona baliza baliza l\u00ednea turno cierre acci\u00f3n se"
+        "normalized": "acci\u00f3n acreditaci\u00f3n acreditaci\u00f3n baliza acreditaci\u00f3n cierre turno acci\u00f3n baliza acci\u00f3n cierre cierre acreditaci\u00f3n est\u00e1nd"
       },
       {
         "case": "length:above-max:zone_created/name",
         "route": "zone_created/name",
-        "text": "se\u00f1al acci\u00f3n zona revisi\u00f3n cierre planta cierre zona est\u00e1ndar turno est\u00e1ndar baliza turno baliza planta c\u00e1mara acreditaci",
+        "text": "l\u00ednea l\u00ednea c\u00e1mara se\u00f1al est\u00e1ndar est\u00e1ndar c\u00e1mara acci\u00f3n l\u00ednea baliza acreditaci\u00f3n acci\u00f3n c\u00e1mara l\u00ednea c\u00e1mara cierre cier",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3842,21 +3912,21 @@
       {
         "case": "length:min:zone_renamed/name",
         "route": "zone_renamed/name",
-        "text": "c",
+        "text": "e",
         "verdict": "accepted",
-        "normalized": "c"
+        "normalized": "e"
       },
       {
         "case": "length:max:zone_renamed/name",
         "route": "zone_renamed/name",
-        "text": "zona zona c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n planta baliza est\u00e1ndar se\u00f1al cierre revisi\u00f3n revisi\u00f3n acci\u00f3n acci\u00f3n baliza",
+        "text": "l\u00ednea acci\u00f3n planta cierre l\u00ednea acreditaci\u00f3n cierre cierre l\u00ednea l\u00ednea baliza l\u00ednea acreditaci\u00f3n cierre zona cierre l\u00edn",
         "verdict": "accepted",
-        "normalized": "zona zona c\u00e1mara revisi\u00f3n acreditaci\u00f3n acci\u00f3n planta baliza est\u00e1ndar se\u00f1al cierre revisi\u00f3n revisi\u00f3n acci\u00f3n acci\u00f3n baliza"
+        "normalized": "l\u00ednea acci\u00f3n planta cierre l\u00ednea acreditaci\u00f3n cierre cierre l\u00ednea l\u00ednea baliza l\u00ednea acreditaci\u00f3n cierre zona cierre l\u00edn"
       },
       {
         "case": "length:above-max:zone_renamed/name",
         "route": "zone_renamed/name",
-        "text": "acreditaci\u00f3n se\u00f1al zona planta l\u00ednea zona acreditaci\u00f3n l\u00ednea baliza revisi\u00f3n se\u00f1al est\u00e1ndar se\u00f1al planta acci\u00f3n baliza ac",
+        "text": "acci\u00f3n baliza acreditaci\u00f3n est\u00e1ndar est\u00e1ndar revisi\u00f3n baliza c\u00e1mara turno zona se\u00f1al c\u00e1mara planta se\u00f1al zona acreditaci\u00f3",
         "verdict": "too_long",
         "normalized": null
       },
@@ -3870,632 +3940,632 @@
       {
         "case": "length:min:zone_renamed/previous_name",
         "route": "zone_renamed/previous_name",
-        "text": "a",
+        "text": "c",
         "verdict": "accepted",
-        "normalized": "a"
+        "normalized": "c"
       },
       {
         "case": "length:max:zone_renamed/previous_name",
         "route": "zone_renamed/previous_name",
-        "text": "acci\u00f3n planta planta est\u00e1ndar c\u00e1mara zona c\u00e1mara turno acreditaci\u00f3n c\u00e1mara planta est\u00e1ndar acci\u00f3n baliza c\u00e1mara se\u00f1al ci",
+        "text": "est\u00e1ndar cierre se\u00f1al est\u00e1ndar l\u00ednea baliza c\u00e1mara acreditaci\u00f3n acci\u00f3n revisi\u00f3n acreditaci\u00f3n cierre turno est\u00e1ndar zona ",
         "verdict": "accepted",
-        "normalized": "acci\u00f3n planta planta est\u00e1ndar c\u00e1mara zona c\u00e1mara turno acreditaci\u00f3n c\u00e1mara planta est\u00e1ndar acci\u00f3n baliza c\u00e1mara se\u00f1al ci"
+        "normalized": "est\u00e1ndar cierre se\u00f1al est\u00e1ndar l\u00ednea baliza c\u00e1mara acreditaci\u00f3n acci\u00f3n revisi\u00f3n acreditaci\u00f3n cierre turno est\u00e1ndar zona "
       },
       {
         "case": "length:above-max:zone_renamed/previous_name",
         "route": "zone_renamed/previous_name",
-        "text": "turno revisi\u00f3n turno se\u00f1al acci\u00f3n acreditaci\u00f3n est\u00e1ndar c\u00e1mara l\u00ednea acci\u00f3n acci\u00f3n se\u00f1al zona baliza est\u00e1ndar acci\u00f3n est\u00e1",
+        "text": "acreditaci\u00f3n planta est\u00e1ndar acreditaci\u00f3n est\u00e1ndar l\u00ednea baliza acreditaci\u00f3n c\u00e1mara se\u00f1al zona est\u00e1ndar zona se\u00f1al c\u00e1mara",
         "verdict": "too_long",
         "normalized": null
       },
       {
         "case": "character:U+0000",
-        "route": "unclosable_review/review_note",
-        "text": "se\u00f1al revisi\u00f3n tu \u0000 acci\u00f3n l\u00ednea",
+        "route": "action_assigned/assigned_by/display_name",
+        "text": "pla \u0000 re",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+0009",
-        "route": "catalog_version_published/envelope/payload/process_context/variables[*]/description_es",
-        "text": "acci\u00f3n  \t ",
+        "route": "detection_for_review_received/software_version",
+        "text": "c\u00e1mara b \t acci\u00f3n ac",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+000A",
-        "route": "loop_configuration_changed/reason",
-        "text": "revisi\u00f3 \n l\u00edne",
+        "route": "commitments_recorded/updates[*]/closed_note",
+        "text": "turn \n est\u00e1ndar",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+000D",
-        "route": "plant_created/timezone",
-        "text": "e \r turno e",
+        "route": "plant_created/name",
+        "text": "se \r z",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+001F",
-        "route": "sample_audit_result/reviewed_by/display_name",
-        "text": "baliz \u001f b",
+        "route": "unclosable_state_declared/signer/professional_license",
+        "text": "est\u00e1 \u001f c\u00e1mara bal",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+007F",
-        "route": "root_cause_analysis/cause_effect_branches[*]/factors[*]/text",
-        "text": "est\u00e1ndar  \u007f c\u00e1mara",
+        "route": "catalog_standard_retired/reason_es",
+        "text": "acci\u00f3n \u007f plan",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+0085",
-        "route": "unclosable_review/review_note",
-        "text": "l\u00ednea se\u00f1a \u0085 planta l\u00ednea c\u00e1ma",
+        "route": "root_cause_analysis/signer/professional_license",
+        "text": "se\u00f1al \u0085 turno ",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+2028",
-        "route": "finding_received/contract_version",
-        "text": "est\u00e1ndar acc \u2028 s",
+        "route": "unclosable_state_declared/compensatory_measure",
+        "text": "baliza baliza \u2028 c\u00e1mara l\u00ednea e",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+2029",
-        "route": "catalog_version_published/envelope/payload/process_context/variables[*]/description_es",
-        "text": "turno  \u2029 l\u00ednea acre",
+        "route": "plant_policy_signed/criteria_summary_es",
+        "text": "l\u00ed \u2029 ",
         "verdict": "control_character",
         "normalized": null
       },
       {
         "case": "character:U+00AD",
-        "route": "standard_admission_test/justification_es",
-        "text": " \u00ad c",
+        "route": "organization_created/name",
+        "text": "acci\u00f3n  \u00ad tur",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+061C",
-        "route": "catalog_version_published/envelope/key_id",
-        "text": "l\u00ednea z \u061c l\u00ednea",
+        "route": "action_evidence_added/description",
+        "text": "planta plant \u061c acci\u00f3n pla",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+200B",
-        "route": "loop_configuration_changed/reason",
-        "text": "ac \u200b cierre turno acci",
+        "route": "commitments_recorded/updates[*]/closed_note",
+        "text": "es \u200b c",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+200C",
-        "route": "action_evidence_added/verification_note",
-        "text": "cierre  \u200c acred",
+        "route": "unclosable_state_declared/rejection_reason",
+        "text": "est\u00e1ndar  \u200c c\u00e1mara bal",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+200D",
-        "route": "sample_audit_result/reviewed_by/display_name",
-        "text": "est\u00e1 \u200d est\u00e1nd",
+        "route": "unclosable_state_declared/signer/professional_license",
+        "text": "acci \u200d ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+200E",
-        "route": "loop_configuration_changed/reason",
-        "text": "acr \u200e acci\u00f3n c\u00e1mara l\u00ed",
+        "route": "root_cause_analysis/root_cause_statement",
+        "text": "se\u00f1al plan \u200e turno planta baliza pl",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+202E",
-        "route": "mounting_gate_record/cameras[*]/framing_description_es",
-        "text": "est\u00e1ndar l\u00ednea  \u202e ",
+        "route": "walk_test_regression_marked/reason_es",
+        "text": "revisi\u00f3n zona zona a \u202e zo",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+2060",
-        "route": "observability_event_received/contract_version",
-        "text": "cierre l\u00ednea l\u00ed \u2060 ba",
+        "route": "root_cause_analysis/why_steps[*]/statement",
+        "text": "revisi \u2060 cierre acci\u00f3n acredit",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+FEFF",
-        "route": "unclosable_review/reviewer/professional_license",
-        "text": " \ufeff cierre l\u00ednea a",
+        "route": "closure/verification_note",
+        "text": "turno re \ufeff zona ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+1D173",
-        "route": "catalog_version_published/envelope/payload/process_context/variables[*]/description_es",
-        "text": "baliza \ud834\udd73 ",
+        "route": "standard_treatment_set/set_by/display_name",
+        "text": "c \ud834\udd73 cierre tur",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+E0001",
-        "route": "node_decommissioned/reason_es",
-        "text": " \udb40\udc01 se\u00f1al c\u00e1mar",
+        "route": "finding_received/contract_version",
+        "text": " \udb40\udc01 revisi\u00f3n acci\u00f3n",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+034F",
-        "route": "root_cause_analysis/root_cause_statement",
-        "text": "a \u034f c\u00e1mara est\u00e1ndar cierre s",
+        "route": "finding_received/software_version",
+        "text": "es \u034f revisi\u00f3n est\u00e1n",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+115F",
-        "route": "single_occupancy_declared/reason_es",
-        "text": "acred \u115f acci",
+        "route": "unclosable_state_declared/responsible_display_name",
+        "text": " \u115f tu",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+1160",
-        "route": "detection_for_review_received/cameras[*]/clips[*]/storage_key",
-        "text": "es \u1160 zona acredit",
+        "route": "zone_renamed/previous_name",
+        "text": " \u1160 acci\u00f3n acci\u00f3n p",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+17B4",
-        "route": "review_resolution/resolved_by/display_name",
-        "text": "se \u17b4 z",
+        "route": "closure/verification_note",
+        "text": "acreditaci \u17b4 est",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+180B",
-        "route": "unclosable_review/review_note",
-        "text": "c\u00e1mara z \u180b acreditac",
+        "route": "vocabulary_list_changed/added[*]/suggestion_es",
+        "text": " \u180b c\u00e1mara ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+2800",
-        "route": "classification/reason_text",
-        "text": "revisi\u00f3n se\u00f1al l\u00ed \u2800 planta cierre",
+        "route": "catalog_version_published/envelope/payload/signals[*]/description_es",
+        "text": "l\u00ed \u2800 planta revisi",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+3164",
-        "route": "detection_for_review_received/node_time/clock/source",
-        "text": "a \u3164 acreditac",
+        "route": "standard_admission_test/justification_es",
+        "text": "cierre zona  \u3164 ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+FE00",
-        "route": "commitments_recorded/updates[*]/closed_note",
-        "text": "turn \ufe00 est\u00e1ndar",
+        "route": "plant_policy_signed/legal_opinion_reference",
+        "text": "acci\u00f3n c\u00e1mara  \ufe00 ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+FE0F",
-        "route": "plant_created/name",
-        "text": "se \ufe0f z",
+        "route": "catalog_version_published/envelope/key_id",
+        "text": "se\u00f1al  \ufe0f z",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+FFA0",
-        "route": "vocabulary_list_changed/added[*]/suggestion_es",
-        "text": "est\u00e1 \uffa0 c\u00e1mara bal",
+        "route": "occlusion_test_result/declared_reason_es",
+        "text": "acredit \uffa0 ",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+E0100",
-        "route": "catalog_standard_retired/reason_es",
-        "text": "acci\u00f3n \udb40\udd00 plan",
+        "route": "finding_received/cameras[*]/clips[*]/storage_key",
+        "text": "rev \udb40\udd00 est\u00e1nda",
         "verdict": "invisible_character",
         "normalized": null
       },
       {
         "case": "character:U+D800",
-        "route": "root_cause_analysis/signer/professional_license",
-        "text": "se\u00f1al \ud800 turno ",
+        "route": "catalog_standard_retired/reason_es",
+        "text": "t \ud800 c\u00e1mara turno acredita",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+DFFF",
-        "route": "unclosable_state_declared/rejection_reason",
-        "text": "baliza baliza \udfff c\u00e1mara l\u00ednea e",
+        "route": "catalog_version_published/envelope/key_id",
+        "text": "l\u00ed \udfff b",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+E000",
-        "route": "plant_policy_signed/criteria_summary_es",
-        "text": "l\u00ed \ue000 ",
+        "route": "area_renamed/name",
+        "text": "l\u00ed \ue000 ac",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+F8FF",
-        "route": "organization_created/name",
-        "text": "acci\u00f3n  \uf8ff tur",
+        "route": "action_evidence_added/added_by/display_name",
+        "text": "baliz \uf8ff cier",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+F0000",
-        "route": "action_evidence_added/description",
-        "text": "planta plant \udb80\udc00 acci\u00f3n pla",
+        "route": "root_cause_analysis/missing_information",
+        "text": "baliza c\u00e1ma \udb80\udc00 ",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+FFFE",
-        "route": "commitments_recorded/updates[*]/closed_note",
-        "text": "es \ufffe c",
+        "route": "plant_policy_signed/legal_opinion_reference",
+        "text": "zona \ufffe es",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+FFFF",
-        "route": "unclosable_state_declared/signer/display_name",
-        "text": "e \uffff c",
+        "route": "classification/reason_text",
+        "text": "se\u00f1al cierre acci \uffff a",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+10FFFF",
-        "route": "action_evidence_added/performed_by_role",
-        "text": "acci \udbff\udfff ",
+        "route": "zone_renamed/previous_name",
+        "text": "baliza \udbff\udfff zona ",
         "verdict": "disallowed_character",
         "normalized": null
       },
       {
         "case": "character:U+00A0",
-        "route": "root_cause_analysis/root_cause_statement",
-        "text": "se\u00f1al plan \u00a0 turno planta baliza pl",
+        "route": "area_renamed/name",
+        "text": "p \u00a0 ",
         "verdict": "accepted",
-        "normalized": "se\u00f1al plan \u00a0 turno planta baliza pl"
+        "normalized": "p \u00a0 "
       },
       {
         "case": "character:U+2003",
-        "route": "zone_created/name",
-        "text": "zona zo \u2003 acredita",
+        "route": "plant_created/name",
+        "text": "a \u2003 c\u00e1mara se\u00f1al",
         "verdict": "accepted",
-        "normalized": "zona zo \u2003 acredita"
+        "normalized": "a \u2003 c\u00e1mara se\u00f1al"
       },
       {
         "case": "character:U+202F",
-        "route": "action_assigned/assigned_by/display_name",
-        "text": "rev \u202f cierre ",
+        "route": "root_cause_analysis/cause_effect_branches[*]/factors[*]/text",
+        "text": "c\u00e1m \u202f ",
         "verdict": "accepted",
-        "normalized": "rev \u202f cierre "
+        "normalized": "c\u00e1m \u202f "
       },
       {
         "case": "character:U+3000",
-        "route": "organization_created/name",
-        "text": "l\u00ednea \u3000 a",
+        "route": "finding_received/node_time/clock/source",
+        "text": "a \u3000 acci\u00f3n a",
         "verdict": "accepted",
-        "normalized": "l\u00ednea \u3000 a"
+        "normalized": "a \u3000 acci\u00f3n a"
       },
       {
         "case": "character:U+1F600",
         "route": "root_cause_analysis/signer/display_name",
-        "text": "z \ud83d\ude00 l\u00edn",
+        "text": "l \ud83d\ude00 turno acci\u00f3n ac",
         "verdict": "accepted",
-        "normalized": "z \ud83d\ude00 l\u00edn"
+        "normalized": "l \ud83d\ude00 turno acci\u00f3n ac"
       },
       {
         "case": "character:U+1D400",
-        "route": "node_revoked/reason_es",
-        "text": "cierr \ud835\udc00 turn",
+        "route": "observability_event_received/node_time/clock/source",
+        "text": "e \ud835\udc00 cierre l\u00edn",
         "verdict": "accepted",
-        "normalized": "cierr \ud835\udc00 turn"
+        "normalized": "e \ud835\udc00 cierre l\u00edn"
       },
       {
         "case": "markup:tag",
-        "route": "finding_received/contract_version",
-        "text": "zona revisi <b> ac",
+        "route": "commissioning_step/correction/reason_es",
+        "text": "revisi\u00f3 <b> est\u00e1nd",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:tag-upper",
-        "route": "finding_received/software_version",
-        "text": "l\u00ednea baliz <B> est",
+        "route": "closure/signer/display_name",
+        "text": " <B> ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:closing-tag",
-        "route": "commitments_recorded/recorded_by/display_name",
-        "text": " </p> tu",
+        "route": "standard_admission_test/justification_es",
+        "text": "turn </p> est\u00e1ndar",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:comment",
-        "route": "provider_concession_granted/reason",
-        "text": "acc <!-- p",
+        "route": "unclosable_state_declared/signer/display_name",
+        "text": " <!-- ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:processing-instruction",
-        "route": "closure/verification_note",
-        "text": "acreditaci <?xml est",
+        "route": "root_cause_analysis/missing_information",
+        "text": "cierre <?xml zona",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:script",
-        "route": "vocabulary_list_changed/changed_by/display_name",
-        "text": " <script> c\u00e1mara ",
+        "route": "catalog_version_published/envelope/payload/process_context/variables[*]/description_es",
+        "text": "tu <script> planta c\u00e1mar",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:named-entity",
-        "route": "catalog_version_published/envelope/payload/signals[*]/description_es",
-        "text": "l\u00ed &lt; planta revisi",
+        "route": "sample_audit_result/reviewed_by/professional_license",
+        "text": "ac &lt; ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:named-entity-upper",
-        "route": "standard_admission_test/justification_es",
-        "text": "cierre zona  &LT; ",
+        "route": "mounting_gate_record/cameras[*]/framing_description_es",
+        "text": "planta  &LT; baliza ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:named-entity-any",
-        "route": "plant_policy_signed/legal_opinion_reference",
-        "text": "acci\u00f3n c\u00e1mara  &copy; ",
+        "route": "gate_state_changed/reason_es",
+        "text": "se\u00f1al  &copy; baliza acc",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-lt",
-        "route": "catalog_version_published/envelope/key_id",
-        "text": "se\u00f1al  &ltscript z",
+        "route": "plant_shift_schedule_set/reason_es",
+        "text": "zona tur &ltscript c\u00e1m",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-gt",
-        "route": "occlusion_test_result/declared_reason_es",
-        "text": "acr &gt se",
+        "route": "plant_policy_signed/signed_by_display_name",
+        "text": " &gt cierre ac",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-amp",
-        "route": "mounting_gate_record/cameras[*]/framing_description_es",
-        "text": "e &amp baliz",
+        "route": "detection_for_review_received/software_version",
+        "text": "es &amp se\u00f1al bali",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-prefix",
-        "route": "plant_renamed/previous_name",
-        "text": " &ampersand c",
+        "route": "node_zone_unassigned/reason_es",
+        "text": "est\u00e1 &ampersand est\u00e1ndar tu",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-quot",
-        "route": "classification/reason_text",
-        "text": "l\u00edn &quot se\u00f1al l\u00ednea b",
+        "route": "gate_state_changed/reason_es",
+        "text": "turno  &quot r",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-apos",
-        "route": "area_renamed/name",
-        "text": "l\u00ed &apos ac",
+        "route": "observability_event_received/software_version",
+        "text": "tu &apos e",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-nbsp",
-        "route": "action_evidence_added/added_by/display_name",
-        "text": "baliz &nbsp cier",
+        "route": "action_assigned/assigned_by/professional_license",
+        "text": "acred &nbsp bal",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:legacy-entity-lte",
-        "route": "root_cause_analysis/missing_information",
-        "text": "baliza c\u00e1ma &lte ",
+        "route": "review_resolution/reason_text",
+        "text": "cierre l\u00ednea turn &lte l\u00ednea",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:decimal-entity",
-        "route": "plant_policy_signed/legal_opinion_reference",
-        "text": "zona &#60 es",
+        "route": "sample_audit_result/reviewed_by/display_name",
+        "text": "acr &#60 plant",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:decimal-entity-closed",
-        "route": "classification/reason_text",
-        "text": "planta se\u00f1a &#60; cie",
+        "route": "root_cause_analysis/signer/professional_license",
+        "text": "zona es &#60; acci\u00f3n",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:hex-entity",
-        "route": "organization_created/name",
-        "text": "l\u00ednea c\u00e1mara &#x3C ",
+        "route": "catalog_version_published/reason_es",
+        "text": "l\u00ednea r &#x3C ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:hex-entity-upper",
-        "route": "plant_created/name",
-        "text": " &#X3c; bal",
+        "route": "standard_treatment_set/reason",
+        "text": "se &#X3c; ",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:fullwidth-tag",
-        "route": "action_evidence_added/added_by/display_name",
-        "text": "planta acci\u00f3 \uff1cb\uff1e ac",
+        "route": "root_cause_analysis/conclusion",
+        "text": "turno  \uff1cb\uff1e l\u00ednea se\u00f1al c\u00e1mara",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:small-form-tag",
-        "route": "organization_created/name",
-        "text": "c\u00e1 \ufe64b\ufe65 ",
+        "route": "unclosable_state_declared/signer/professional_license",
+        "text": "l\u00ednea cierre e \ufe64b\ufe65 p",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:fullwidth-digit-entity",
-        "route": "export_produced/requested_by/display_name",
-        "text": "l &#\uff16\uff10 planta cierre c",
+        "route": "detection_for_review_received/software_version",
+        "text": "ac &#\uff16\uff10 a",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "markup:word-entity",
-        "route": "finding_received/node_time/clock/source",
-        "text": "a a&b; acci\u00f3n a",
+        "route": "vocabulary_list_changed/declared_names_added[*]/value",
+        "text": "l\u00ednea pla a&b; plant",
         "verdict": "markup",
         "normalized": null
       },
       {
         "case": "plain:less-than-space",
-        "route": "root_cause_analysis/signer/display_name",
-        "text": "l a < b turno acci\u00f3n ac",
+        "route": "standard_admission_test/justification_es",
+        "text": "l\u00edne a < b l\u00ednea",
         "verdict": "accepted",
-        "normalized": "l a < b turno acci\u00f3n ac"
+        "normalized": "l\u00edne a < b l\u00ednea"
       },
       {
         "case": "plain:greater-than",
-        "route": "observability_event_received/node_time/clock/source",
-        "text": "e 3 > 2 cierre l\u00edn",
+        "route": "plant_renamed/name",
+        "text": "c\u00e1m 3 > 2 planta cierre",
         "verdict": "accepted",
-        "normalized": "e 3 > 2 cierre l\u00edn"
+        "normalized": "c\u00e1m 3 > 2 planta cierre"
       },
       {
         "case": "plain:less-than-digit",
-        "route": "commissioning_step/correction/reason_es",
-        "text": "cierre revisi\u00f3 <1 ",
+        "route": "area_renamed/previous_name",
+        "text": "re <1 l\u00ednea se",
         "verdict": "accepted",
-        "normalized": "cierre revisi\u00f3 <1 "
+        "normalized": "re <1 l\u00ednea se"
       },
       {
         "case": "plain:ampersand-word",
-        "route": "walk_test_regression_marked/reason_es",
-        "text": " R&D acci\u00f3n est\u00e1",
+        "route": "sample_audit_result/comment",
+        "text": "baliz R&D r",
         "verdict": "accepted",
-        "normalized": " R&D acci\u00f3n est\u00e1"
+        "normalized": "baliz R&D r"
       },
       {
         "case": "plain:ampersand-letters",
-        "route": "unclosable_state_declared/compensatory_measure",
-        "text": "turno est AT&T acreditaci\u00f3n est\u00e1",
+        "route": "catalog_version_published/envelope/payload/standards[*]/declared_by/display_name",
+        "text": "t AT&T ",
         "verdict": "accepted",
-        "normalized": "turno est AT&T acreditaci\u00f3n est\u00e1"
+        "normalized": "t AT&T "
       },
       {
         "case": "plain:ampersand-alone",
-        "route": "unclosable_review/review_note",
-        "text": "plant & c\u00e1mara acci\u00f3",
+        "route": "action_evidence_added/attachments[*]/filename",
+        "text": "est & turn",
         "verdict": "accepted",
-        "normalized": "plant & c\u00e1mara acci\u00f3"
+        "normalized": "est & turn"
       },
       {
         "case": "plain:ampersand-hash",
-        "route": "zone_renamed/previous_name",
-        "text": "b &# cierre turno t",
+        "route": "observability_event_received/node_time/clock/source",
+        "text": " &# ",
         "verdict": "accepted",
-        "normalized": "b &# cierre turno t"
+        "normalized": " &# "
       },
       {
         "case": "plain:ampersand-hash-x",
-        "route": "root_cause_analysis/root_cause_statement",
-        "text": "l\u00ednea l\u00ednea baliza  &#x est\u00e1nd",
+        "route": "action_assigned/assignee_display_name",
+        "text": " &#x revisi\u00f3n ",
         "verdict": "accepted",
-        "normalized": "l\u00ednea l\u00ednea baliza  &#x est\u00e1nd"
+        "normalized": " &#x revisi\u00f3n "
       },
       {
         "case": "plain:ampersand-semicolon",
-        "route": "zone_renamed/previous_name",
-        "text": "cierre  &; pla",
+        "route": "node_revoked/reason_es",
+        "text": "zona r &; ba",
         "verdict": "accepted",
-        "normalized": "cierre  &; pla"
+        "normalized": "zona r &; ba"
       },
       {
         "case": "plain:ampersand-unterminated",
-        "route": "catalog_version_published/envelope/payload/process_context/variables[*]/description_es",
-        "text": "acredit a&b l\u00edn",
+        "route": "reopening/reason_text",
+        "text": "turno est\u00e1nd a&b turn",
         "verdict": "accepted",
-        "normalized": "acredit a&b l\u00edn"
+        "normalized": "turno est\u00e1nd a&b turn"
       },
       {
         "case": "nfc:combining-acute",
-        "route": "sample_audit_result/reviewed_by/professional_license",
-        "text": "ba Cafe\u0301 acci",
+        "route": "standard_treatment_set/reason",
+        "text": "zo Cafe\u0301 c\u00e1",
         "verdict": "accepted",
-        "normalized": "ba Caf\u00e9 acci"
+        "normalized": "zo Caf\u00e9 c\u00e1"
       },
       {
         "case": "nfc:combining-ring",
-        "route": "plant_shift_schedule_set/reason_es",
-        "text": "zona turno c\u00e1mara A\u030a ",
+        "route": "zone_renamed/previous_name",
+        "text": "acredi A\u030a acci",
         "verdict": "accepted",
-        "normalized": "zona turno c\u00e1mara \u00c5 "
+        "normalized": "acredi \u00c5 acci"
       },
       {
         "case": "nfc:angstrom-sign",
-        "route": "plant_policy_signed/signed_by_display_name",
-        "text": " \u212b cierre ac",
+        "route": "action_assigned/assignee_display_name",
+        "text": "revisi\u00f3n est\u00e1n \u212b ",
         "verdict": "accepted",
-        "normalized": " \u00c5 cierre ac"
+        "normalized": "revisi\u00f3n est\u00e1n \u00c5 "
       },
       {
         "case": "nfc:hangul-jamo",
-        "route": "detection_for_review_received/software_version",
-        "text": "es \u1100\u1161\u11a8 se\u00f1al bali",
+        "route": "root_cause_analysis/signer/professional_license",
+        "text": "cierre turno  \u1100\u1161\u11a8 l\u00edn",
         "verdict": "accepted",
-        "normalized": "es \uac01 se\u00f1al bali"
+        "normalized": "cierre turno  \uac01 l\u00edn"
       },
       {
         "case": "nfc:already-composed",
-        "route": "node_zone_unassigned/reason_es",
-        "text": "est\u00e1 Caf\u00e9 est\u00e1ndar turno ",
+        "route": "closure/signer/display_name",
+        "text": "bali Caf\u00e9 acci\u00f3n p",
         "verdict": "accepted",
-        "normalized": "est\u00e1 Caf\u00e9 est\u00e1ndar turno "
+        "normalized": "bali Caf\u00e9 acci\u00f3n p"
       },
       {
         "case": "nfc:ligature-kept",
-        "route": "gate_state_changed/reason_es",
-        "text": "acredita \ufb01 acc",
+        "route": "reopening/reopened_by/display_name",
+        "text": " \ufb01 b",
         "verdict": "accepted",
-        "normalized": "acredita \ufb01 acc"
+        "normalized": " \ufb01 b"
       },
       {
         "case": "nfc:fullwidth-kept",
-        "route": "catalog_version_published/reason_es",
-        "text": "baliza \uff21\uff11 c\u00e1mara",
+        "route": "plant_policy_signed/signed_by_display_name",
+        "text": "pla \uff21\uff11 turno cierre",
         "verdict": "accepted",
-        "normalized": "baliza \uff21\uff11 c\u00e1mara"
+        "normalized": "pla \uff21\uff11 turno cierre"
       },
       {
         "case": "nfc-length:combining-at-max",
@@ -4593,7 +4663,8 @@
       "overdue",
       "closed",
       "unclosable",
-      "suspended_by_reclassification"
+      "suspended_by_reclassification",
+      "controlled_risk"
     ],
     "transitions": [
       {
@@ -4856,6 +4927,7 @@
         "from": [
           "action_assigned",
           "closed",
+          "controlled_risk",
           "discarded",
           "in_review",
           "open",
@@ -4868,6 +4940,17 @@
         "permissions": [],
         "records": [
           "late_segment_attached"
+        ]
+      },
+      {
+        "id": "T22",
+        "from": [
+          "received"
+        ],
+        "to": "controlled_risk",
+        "permissions": [],
+        "records": [
+          "controlled_risk_classification"
         ]
       }
     ]

@@ -74,6 +74,7 @@ from vigia_platform.loop.adapters.http.review_routes import review_queue_router
 from vigia_platform.loop.adapters.http.root_cause_routes import root_cause_router
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.adapters.http.timeline_routes import timeline_router
+from vigia_platform.loop.adapters.http.treatment_routes import treatment_router
 from vigia_platform.loop.adapters.http.unclosable_routes import unclosable_router
 from vigia_platform.loop.adapters.http.vocabulary_routes import vocabulary_router
 from vigia_platform.loop.application.attachments import ClosureAttachmentService
@@ -227,6 +228,9 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"),
                 # TASK-621: la secuencia de fotos de un registro (otra lectura de SUP-U05-02).
                 ("GET", "/loop/findings/{finding_state_id}/photos/sequence"),
+                # TASK-619: el tratamiento por estándar de la zona.
+                ("GET", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
+                ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
             ]
             assert state[LOOP_STATE_KEY].assignees is not None
             assert state[LOOP_STATE_KEY].overdue is not None
@@ -245,6 +249,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             assert state[LOOP_STATE_KEY].timeline is not None
             assert state[LOOP_STATE_KEY].finding_photos is not None
             assert state[LOOP_STATE_KEY].history is not None
+            assert state[LOOP_STATE_KEY].treatment is not None
             assert set(state) == {ATTACHMENTS_STATE_KEY, LOOP_STATE_KEY}
             assert isinstance(state[ATTACHMENTS_STATE_KEY], ClosureAttachmentService)
             assert isinstance(state[LOOP_STATE_KEY], LoopHttp)
@@ -365,6 +370,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
         timeline_router,  # TASK-585
         closed_findings_router,  # TASK-586
         finding_photo_router,  # TASK-589
+        treatment_router,  # TASK-619
     ) == registration.ROUTERS
     assert (notifications_router,) == notifications_registration.ROUTERS
     # email_delivery_events_poll (TASK-325), email_grouping y digest_weekly (TASK-348).
@@ -418,16 +424,18 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
 def test_the_manifests_match_the_types_and_events_of_the_code() -> None:
     # 25 eventos de §11.3 más los trabajos internos export_requested (TASK-317),
     # assistant_requested (TASK-316) y email_delivery_events_poll (TASK-325).
-    # 17 de §5.1 más closure_attachment_unrecoverable (VIG-274).
-    assert len(registration.U04_RECORD_TYPES) == 18 and len(registration.U04_EVENT_TYPES) == 28
-    # Trece tipos del lazo; ``vocabulary_list_changed`` también en su versión 2 (TASK-350).
-    # 13 del lazo de §5.1 y closure_attachment_unrecoverable (VIG-274).
-    assert len({definition.record_type for definition in LOOP_RECORD_TYPES}) == 14
+    # 17 de §5.1, closure_attachment_unrecoverable (VIG-274) y los dos de TASK-619.
+    assert len(registration.U04_RECORD_TYPES) == 20 and len(registration.U04_EVENT_TYPES) == 28
+    # Trece tipos del lazo; ``vocabulary_list_changed`` también en su versión 2 (TASK-350) y
+    # ``late_segment_attached`` en la 2 (TASK-619). 13 del lazo de §5.1,
+    # closure_attachment_unrecoverable (VIG-274), standard_treatment_set y
+    # controlled_risk_classification (TASK-619).
+    assert len({definition.record_type for definition in LOOP_RECORD_TYPES}) == 16
     assert [
         (definition.record_type, definition.schema_version)
         for definition in LOOP_RECORD_TYPES
         if definition.schema_version != 1
-    ] == [("vocabulary_list_changed", 2)]
+    ] == [("vocabulary_list_changed", 2), ("late_segment_attached", 2)]
     # Cuatro tipos de la acreditación; ``commitments_recorded`` también en su versión 2 (TASK-347).
     assert len({definition.record_type for definition in ACCREDITATION_RECORD_TYPES}) == 4
     assert [
