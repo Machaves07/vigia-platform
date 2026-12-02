@@ -8,7 +8,8 @@
   versiones, el tratamiento de por defecto (``action_plan_required``, versión 0).
 - **Validación**: sin motivo o corto, ``loop_configuration_change_reason_required``; un
   tratamiento desconocido, ``invalid_request``; en los dos casos nada se escribe.
-- **Permisos**: sin ``catalog.manage`` (coordinación SST), denegado como inexistente
+- **Permisos**: leer pide ``catalog.read`` (la coordinación SST lee, TASK-623) y cambiar,
+  ``catalog.manage``; sin la clave, denegado como inexistente
   (``not_found``, con ``authorization_denied`` auditado, la regla de toda la plataforma); un
   estándar que no está declarado en la zona y una zona de otra organización, ``not_found``; nada
   se escribe.
@@ -295,9 +296,8 @@ def test_without_catalog_manage_or_out_of_zone_nothing_is_written(stack: Treatme
     body = {"treatment": "controlled_risk", "reason": REASON}
     # La plataforma deniega como inexistente (``Authorizer.deny``: ``authorization_denied`` en la
     # auditoría y ``not_found`` hacia fuera), igual que la configuración del lazo.
-    for method, payload in (("PUT", body), ("GET", None)):
-        denied = stack.send(coordinator, method, _path(zone, standard), payload)
-        assert _error(denied)[:2] == (404, "not_found"), denied.text
+    denied = stack.send(coordinator, "PUT", _path(zone, standard), body)
+    assert _error(denied)[:2] == (404, "not_found"), denied.text
     admin = stack.member(site)
     # Un estándar que no está en la zona y una zona de otra organización: not_found.
     assert _error(stack.send(admin, "PUT", _path(zone, uuid.uuid4()), body))[:2] == (
@@ -310,6 +310,23 @@ def test_without_catalog_manage_or_out_of_zone_nothing_is_written(stack: Treatme
         "not_found",
     )
     assert stack.records(zone) == [] and stack.records(other_zone) == []
+
+
+def test_catalog_read_reads_and_without_it_not_found(stack: TreatmentStack) -> None:
+    """TASK-623: el ``GET`` pide ``catalog.read``, como las demás lecturas del catálogo: la
+    coordinación SST (sin ``catalog.manage``) lee el tratamiento vigente; una persona de la
+    organización sin ningún rol (sin ``catalog.read``) recibe ``not_found``. Nada se escribe."""
+    site, zone, standard = _seeded(stack)
+    coordinator = stack.member(site, Role.COORDINATOR_SST)
+    read = stack.send(coordinator, "GET", _path(zone, standard))
+    assert read.status_code == 200, read.text
+    assert (read.json()["treatment"], read.json()["version"]) == ("action_plan_required", 0)
+    nobody = stack.authz.open_session(
+        site.organization_id, stack.authz.add_user(site.organization_id)
+    )
+    denied = stack.send(nobody, "GET", _path(zone, standard))
+    assert _error(denied)[:2] == (404, "not_found"), denied.text
+    assert stack.records(zone) == [] and stack.rows(zone) == []
 
 
 def test_simultaneous_puts_give_consecutive_versions(stack: TreatmentStack) -> None:

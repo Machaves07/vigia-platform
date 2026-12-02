@@ -5,8 +5,8 @@
  *   confirma con el aviso «vale para los hallazgos que lleguen desde ahora» y ve el acuse con la
  *   versión nueva; sin motivo, o sin cambiar el tratamiento, no se envía;
  * - un rechazo del motivo se ancla al campo y conserva lo escrito;
- * - sin `catalog.manage` no se pide el tratamiento (el servidor lo deniega y lo audita) ni se
- *   ofrece cambiarlo;
+ * - con `catalog.read` y sin `catalog.manage` el tratamiento vigente se ve en solo lectura, sin
+ *   controles; sin `catalog.read`, nada (ni la lectura);
  * - axe sin violaciones con el formulario, la confirmación y el acuse.
  *
  * Comprobaciones por clave de texto, etiquetas de las unidades dueñas y `data-part`; datos
@@ -17,6 +17,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import Page from '@/pages/scr04/catalog';
+import { TreatmentField } from '@/pages/scr04/catalog/TreatmentField';
 import { TREATMENT_REASON_LIMITS } from '@/ports/scr04Catalog';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
@@ -37,10 +38,10 @@ const CHANGED = treatment({
 });
 
 /** El servidor del tratamiento: lo vigente cambia solo con un `PUT` aceptado. */
-function treatmentServer(reject?: () => Response) {
+function treatmentServer(reject?: () => Response, initial = treatment()) {
   const puts: unknown[] = [];
   let gets = 0;
-  let current = treatment();
+  let current = initial;
   server.use(
     http.get(URL, () => {
       gets += 1;
@@ -217,20 +218,54 @@ describe('SCR-04 tratamiento por estándar', { timeout: 30_000 }, () => {
     expect(part('treatment_value')?.getAttribute('data-value')).toBe('action_plan_required');
   });
 
-  it('sin catalog.manage: no pide el tratamiento ni ofrece cambiarlo, y dice quién lo administra', async () => {
+  it('con catalog.read y sin catalog.manage: el tratamiento vigente se ve y no hay controles', async () => {
     const { Wrapper } = await fixture(`/zones/${ZONE}/catalog`, { permissions: ['catalog.read'] });
-    const env = treatmentServer();
+    const env = treatmentServer(undefined, CHANGED);
     render(<Page />, { wrapper: Wrapper });
-    await screen.findByRole('heading', { name: 'Estándar sintético 1' });
-    expect(part('treatment_restricted')?.getAttribute('data-text-key')).toBe(
-      'scr04.treatment.restricted',
+    await waitFor(() => {
+      expect(part('treatment_value')?.getAttribute('data-value')).toBe('controlled_risk');
+    });
+    expect(part('treatment_value')?.textContent).toBe(
+      label('standard_treatment', 'controlled_risk'),
     );
-    expect(
-      within(section()).queryByRole('button', { name: text('scr04.treatment.change') }),
-    ).toBeNull();
+    expect(part('treatment_version')?.textContent).toBe('1');
+    expect(part('treatment_set_by')?.textContent).toBe(
+      `Administración sintética · ${label('role', 'administrator')}`,
+    );
+    expect(part('treatment_reason')?.textContent).toBe(REASON);
+    expect(part('treatment_meaning')?.getAttribute('data-text-key')).toBe(
+      'scr04.treatment.meaning.controlled_risk',
+    );
+    // Solo lectura: ningún botón, formulario ni campo.
+    expect(within(section()).queryAllByRole('button')).toEqual([]);
     expect(within(section()).queryByRole('form')).toBeNull();
-    expect(env.gets()).toBe(0);
+    expect(within(section()).queryAllByRole('radio')).toEqual([]);
+    expect(within(section()).queryAllByRole('textbox')).toEqual([]);
+    expect(env.gets()).toBe(1);
     expect(env.puts).toEqual([]);
     expect(await axe(section())).toHaveNoViolations();
+  });
+
+  it.each([
+    { name: 'sin catalog.read', canRead: false, underConcession: false },
+    { name: 'bajo concesión de proveedor', canRead: true, underConcession: true },
+  ])('$name no se pide ni se muestra el tratamiento', async ({ canRead, underConcession }) => {
+    const { Wrapper } = await fixture();
+    const env = treatmentServer();
+    const { container } = render(
+      <TreatmentField
+        zoneId={ZONE}
+        standardId={STANDARD}
+        timeZone="America/Bogota"
+        canRead={canRead}
+        canManage
+        underConcession={underConcession}
+      />,
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => {
+      expect(container.querySelector('[data-part="treatment"]')).toBeNull();
+    });
+    expect(env.gets()).toBe(0);
   });
 });

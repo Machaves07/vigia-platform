@@ -91,6 +91,5 @@
   "scr04.treatment.confirm": "Confirmar el cambio",
   "scr04.treatment.back": "Volver a editar",
   "scr04.treatment.cancel": "Cancelar el cambio de tratamiento",
-  "scr04.treatment.receipt": "Tratamiento",
-  "scr04.treatment.restricted": "El tratamiento de los hallazgos de este estándar lo consulta y lo cambia quien administra el catálogo."
+  "scr04.treatment.receipt": "Tratamiento"
 }

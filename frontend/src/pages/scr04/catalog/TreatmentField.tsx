@@ -10,8 +10,10 @@
  *   y se confirma con el aviso de que vale para los hallazgos que lleguen desde ahora; los ya
  *   recibidos no cambian. El acuse (`role="status"`) dice la versión nueva que devolvió el
  *   servidor. La consola no guarda nada propio: todo sale de `GET`/`PUT` del tratamiento.
- * - El servidor exige `catalog.manage` también para leerlo (TASK-619): sin el permiso no se pide
- *   (una lectura denegada se audita como `authorization_denied`) y se dice quién lo administra.
+ * - Leerlo pide `catalog.read`, como las demás lecturas del catálogo; cambiarlo, `catalog.manage`.
+ *   Con `catalog.read` y sin `catalog.manage` se ve en solo lectura, sin controles. Sin
+ *   `catalog.read`, o bajo concesión de proveedor (el servidor la deniega: es del lazo del
+ *   cliente), no se pide ni se muestra nada.
  */
 import { useId, useState } from 'react';
 import { FieldNotice, NoticeStack } from '@/components/NoticeStack/NoticeStack';
@@ -236,14 +238,16 @@ function TreatmentForm({
   );
 }
 
-function ManagedTreatment({
+function TreatmentPanel({
   zoneId,
   standardId,
   timeZone,
+  canManage,
 }: {
   readonly zoneId: string;
   readonly standardId: string;
   readonly timeZone: string;
+  readonly canManage: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [written, setWritten] = useState<Treatment | null>(null);
@@ -270,7 +274,7 @@ function ManagedTreatment({
           roleInUse={written.set_by?.role_in_use ?? null}
         />
       )}
-      {current === undefined ? null : editing ? (
+      {current === undefined || !canManage ? null : editing ? (
         <TreatmentForm
           zoneId={zoneId}
           standardId={standardId}
@@ -304,23 +308,28 @@ export function TreatmentField({
   zoneId,
   standardId,
   timeZone,
+  canRead,
   canManage,
+  underConcession,
 }: {
   readonly zoneId: string;
   readonly standardId: string;
   readonly timeZone: string;
+  readonly canRead: boolean;
   readonly canManage: boolean;
+  /** Sesión de proveedor bajo concesión: el servidor deniega el tratamiento del cliente. */
+  readonly underConcession: boolean;
 }) {
+  if (!canRead || underConcession) return null;
   return (
     <section aria-label={text('scr04.treatment.title')} data-part="treatment">
       <h4>{text('scr04.treatment.title')}</h4>
-      {canManage ? (
-        <ManagedTreatment zoneId={zoneId} standardId={standardId} timeZone={timeZone} />
-      ) : (
-        <p data-part="treatment_restricted" data-text-key="scr04.treatment.restricted">
-          {text('scr04.treatment.restricted')}
-        </p>
-      )}
+      <TreatmentPanel
+        zoneId={zoneId}
+        standardId={standardId}
+        timeZone={timeZone}
+        canManage={canManage}
+      />
     </section>
   );
 }

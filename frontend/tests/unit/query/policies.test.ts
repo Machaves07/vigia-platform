@@ -38,6 +38,8 @@ const TABLE: Readonly<
     'GET /plants/{plant_id}/policy',
     'GET /plants/{plant_id}/signatory-policy',
     'GET /loop/plants/{plant_id}/configuration',
+    // TASK-623: el tratamiento por estándar es referencia como el catálogo que lo muestra.
+    'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment',
   ],
   audited: [
     'GET /loop/findings/{finding_state_id}',

@@ -1,8 +1,8 @@
 """Las dos rutas del tratamiento por estándar (TASK-619; V3.2 del plan de salida a productivo).
 
-- ``GET /loop/zones/{zone_id}/standards/{standard_id}/treatment`` (``catalog.manage`` sobre la
-  zona): ``200`` con el tratamiento vigente; sin ninguna versión, ``action_plan_required`` con
-  ``version`` 0 y sin autor.
+- ``GET /loop/zones/{zone_id}/standards/{standard_id}/treatment`` (``catalog.read`` sobre la
+  zona, como las demás lecturas del catálogo; TASK-623): ``200`` con el tratamiento vigente; sin
+  ninguna versión, ``action_plan_required`` con ``version`` 0 y sin autor.
 - ``PUT`` (``catalog.manage``): ``treatment`` (``action_plan_required`` o ``controlled_risk``) y
   ``reason`` (10 a 500 caracteres). ``200`` con la versión nueva, vigente desde el instante del
   servidor al guardar y solo para hallazgos **nuevos**; deja ``standard_treatment_set`` en el
@@ -11,8 +11,10 @@
   desconocido o un cuerpo fuera del esquema estricto, ``invalid_request``.
 
 Un estándar que no está declarado en la zona, una zona de otra organización o fuera del alcance
-responden ``not_found``; sin ``catalog.manage``, también ``not_found`` (la regla de toda la
-plataforma: el ``Authorizer`` audita ``authorization_denied`` y responde como inexistente).
+responden ``not_found``; sin la clave de la ruta (``catalog.read`` para leer, ``catalog.manage``
+para cambiar), también ``not_found`` (la regla de toda la plataforma: el ``Authorizer`` audita
+``authorization_denied`` y responde como inexistente). Bajo concesión de proveedor, las dos se
+deniegan igual: el tratamiento es del lazo del cliente, como su configuración.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from vigia_platform.shared.signing.keys import format_timestamp
 __all__ = ["TREATMENT_PATH", "TreatmentChangeBody", "TreatmentOut", "treatment_router"]
 
 _MANAGE: Final = PermissionKey.CATALOG_MANAGE.value
+_READ: Final = PermissionKey.CATALOG_READ.value
 _PUT_DETAIL_CODES: Final = (LoopDetailCode.CONFIGURATION_CHANGE_REASON_REQUIRED.value,)
 TREATMENT_PATH: Final = "/loop/zones/{zone_id}/standards/{standard_id}/treatment"
 
@@ -114,7 +117,7 @@ def treatment_router() -> APIRouter:
 
     @router.get(
         TREATMENT_PATH,
-        dependencies=[requires(_MANAGE), Depends(exact_query())],
+        dependencies=[requires(_READ), Depends(exact_query())],
         summary="Tratamiento vigente de un estándar de la zona",
     )
     async def standard_treatment(

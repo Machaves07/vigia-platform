@@ -1,8 +1,8 @@
 """Tratamiento por estándar (TASK-619; V3.1 y V3.2 del plan de salida a productivo; BR-LAZ-13 a 17).
 
-``treatment`` (``GET /loop/zones/{zone_id}/standards/{standard_id}/treatment``) y ``change``
-(``PUT``), las dos con ``catalog.manage`` sobre la zona (el administrador, como los demás parámetros
-de la zona):
+``treatment`` (``GET /loop/zones/{zone_id}/standards/{standard_id}/treatment``, con
+``catalog.read`` sobre la zona como las demás lecturas del catálogo; TASK-623) y ``change``
+(``PUT``, con ``catalog.manage``: el administrador, como los demás parámetros de la zona):
 
 1. **Antes de la transacción**: el estándar declarado en la zona y visible para el contexto
    (``CatalogQueryPort.standard_at``; si no, ``ResourceNotFound``: un estándar de otra zona o de
@@ -211,11 +211,16 @@ class StandardTreatmentService:
         return "StandardTreatmentService()"
 
     async def _authorized(
-        self, context: ScopeContext, zone_id: uuid.UUID, standard_id: uuid.UUID
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        standard_id: uuid.UUID,
+        key: PermissionKey,
     ) -> tuple[ScopeContext, uuid.UUID]:
         """El contexto autorizado sobre la zona y su planta. Un estándar que no está declarado en
-        la zona (o una zona fuera de alcance) responde como inexistente; sin ``catalog.manage``,
-        denegado; bajo concesión, denegado (``authorization_denied``)."""
+        la zona (o una zona fuera de alcance) responde como inexistente; sin ``key``
+        (``catalog.read`` para leer, ``catalog.manage`` para cambiar), denegado; bajo concesión,
+        denegado (``authorization_denied``)."""
         if (
             not isinstance(context, ScopeContext)
             or type(zone_id) is not uuid.UUID
@@ -223,7 +228,6 @@ class StandardTreatmentService:
         ):
             raise ResourceNotFound()
         standard = await self._catalog.standard_at(context, zone_id, standard_id, self._now())
-        key = PermissionKey.CATALOG_MANAGE
         resource = Resource.zone(context.organization_id, standard.plant_id, zone_id)
         authorized = await self._authorizer.authorize(context, key, resource)
         if authorized.concession_id is not None:
@@ -239,7 +243,9 @@ class StandardTreatmentService:
         self, context: ScopeContext, zone_id: uuid.UUID, standard_id: uuid.UUID
     ) -> TreatmentView:
         """El tratamiento vigente (el de por defecto si el estándar no tiene ninguna versión)."""
-        authorized, _plant_id = await self._authorized(context, zone_id, standard_id)
+        authorized, _plant_id = await self._authorized(
+            context, zone_id, standard_id, PermissionKey.CATALOG_READ
+        )
         async with self._database.transaction(authorized) as transaction:
             versions = await self._repository.versions(transaction, zone_id, standard_id)
         return _view(zone_id, standard_id, versions[-1] if versions else None)
@@ -256,7 +262,9 @@ class StandardTreatmentService:
         reason: object,
     ) -> TreatmentView:
         """Anexa la versión siguiente con su registro; devuelve la que queda vigente."""
-        authorized, plant_id = await self._authorized(context, zone_id, standard_id)
+        authorized, plant_id = await self._authorized(
+            context, zone_id, standard_id, PermissionKey.CATALOG_MANAGE
+        )
         requested = checked_treatment(treatment)
         reason_text = checked_reason(self._free_text, reason)
         writer_context = with_unit(authorized, ActorUnit.U04)

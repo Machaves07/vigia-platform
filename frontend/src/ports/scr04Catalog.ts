@@ -94,12 +94,12 @@ export const catalogPort = defineScreenPort('SCR-04', {
     operationId: 'regression_state_zones__zone_id__regression_get',
     permission: 'catalog.read',
   },
-  // TASK-623: el servidor exige `catalog.manage` también para leer el tratamiento (TASK-619).
+  // TASK-623: leer el tratamiento pide `catalog.read`, como las demás lecturas del catálogo.
   treatment: {
     kind: 'read',
     status: 'fixed',
     operationId: 'standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get',
-    permission: 'catalog.manage',
+    permission: 'catalog.read',
   },
   changeTreatment: {
     kind: 'write',

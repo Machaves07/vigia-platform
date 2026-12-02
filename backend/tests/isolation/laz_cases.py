@@ -1109,7 +1109,8 @@ operaciones ocupan 48 rutas declaradas y 48 casos de aislamiento.
 
 LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     # TASK-619 (V3.2 del plan de salida a productivo): fijar el tratamiento de un estándar de la
-    # zona y leerlo, con ``catalog.manage`` (solo el administrador).
+    # zona, con ``catalog.manage`` (solo el administrador), y leerlo, con ``catalog.read`` como
+    # las demás lecturas del catálogo (TASK-623).
     "V3.2-tratamiento": frozenset({("GET", _TREATMENT), ("PUT", _TREATMENT)}),
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
@@ -1119,6 +1120,9 @@ PR-LAZ-62 las cuenta aparte; con ellas, 50 rutas declaradas y 50 casos."""
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("GET", _CONFIGURATION),
+        # TASK-623: ``catalog.read`` la tiene también el instalador, pero el tratamiento es del
+        # lazo del cliente, como su configuración: bajo concesión, denegado.
+        ("GET", _TREATMENT),
         # VIG-217 (TASK-324): el proveedor no entra al lazo (BR-LAZ-142) ni tiene avisos en el
         # cliente; ``notifications.read`` la tienen los siete roles, también el instalador.
         ("GET", "/notifications"),
