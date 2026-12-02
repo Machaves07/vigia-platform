@@ -68,9 +68,7 @@ export function areaChoices(plants: readonly AreaPlant[]): readonly AreaChoice[]
  * grupo se identifica por su `area_id` (dos áreas pueden llamarse igual); con varias plantas, la
  * etiqueta es «Planta · Área», como en el filtro.
  */
-function zoneGroups(
-  plants: readonly AreaPlant[],
-): readonly {
+function zoneGroups(plants: readonly AreaPlant[]): readonly {
   readonly key: string;
   readonly label: string;
   readonly zones: readonly AreaZone[];
