@@ -35,7 +35,12 @@ def test_the_labels_register_in_a_fresh_policy() -> None:
 def test_only_the_delivery_label_differs_from_the_table() -> None:
     assert {
         table: table.metric_label for table in PartitionedTable if table.metric_label != table.value
-    } == {PartitionedTable.NOTIFICATION_DELIVERY: "notifications.delivery"}
+    } == {
+        PartitionedTable.NOTIFICATION_DELIVERY: "notifications.delivery",
+        # TASK-617: dos tiras de 20 y 21 caracteres sin punto.
+        PartitionedTable.ZONE_MINUTE_CONDITION: "fleet.minute_condition",
+        PartitionedTable.ZONE_SHIFT_CONDITION: "fleet.shift_condition",
+    }
 
 
 def test_the_maintenance_registers_every_label() -> None:

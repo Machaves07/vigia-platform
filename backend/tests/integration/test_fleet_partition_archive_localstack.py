@@ -373,7 +373,7 @@ def test_the_task_archives_what_is_due_and_nothing_else(world: World) -> None:
     for partition in archived:
         record = records[partition.qualified_name]
         assert record["_organization_id"] == world.provider
-        assert record["_schema_version"] == 3
+        assert record["_schema_version"] == 4  # TASK-617: la 4 admite las del minuto
         assert record["period"] == partition.period
         assert record["entry_count"] == 2 * ROWS_PER_PARTITION
         key = record["archive_object_key"]

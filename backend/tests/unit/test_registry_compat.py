@@ -419,7 +419,7 @@ def test_u02_registers_its_twenty_types_once() -> None:
     assert len(registry.record_types()) == 20
     # audit_partition_archived con tres versiones (TASK-203, VIG-255) y node_zone_unassigned
     # (TASK-218) con dos.
-    assert len(U02_RECORD_TYPES) == 23
+    assert len(U02_RECORD_TYPES) == 24
     for name in (
         "area_created",
         "area_renamed",
@@ -429,7 +429,9 @@ def test_u02_registers_its_twenty_types_once() -> None:
         "zone_renamed",
     ):
         assert registry.get(name).schema_version == 1, name
-    assert registry.get("audit_partition_archived").schema_version == 3
+    # TASK-617: la 4 admite las particiones del minuto.
+    assert registry.get("audit_partition_archived").schema_version == 4
+    assert registry.get("audit_partition_archived", schema_version=3).schema_version == 3
     assert registry.get("audit_partition_archived", schema_version=2).schema_version == 2
     assert registry.get("audit_partition_archived", schema_version=1).schema_version == 1
     assert registry.get("node_zone_unassigned").schema_version == 2

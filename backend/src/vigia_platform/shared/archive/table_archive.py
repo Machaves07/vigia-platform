@@ -10,6 +10,8 @@ después de la auditoría, las tablas de ``ARCHIVED_TABLES`` con su **plazo por 
   cuando su mes terminó hace al menos 90 días según el reloj inyectado.
 - ``fleet.enrollment_attempt`` y ``fleet.fleet_alarm``: 24 meses en línea (NFR-GOB-39); vence la
   partición cuyo mes es anterior al mes en curso menos 24.
+- ``fleet.zone_minute``, ``zone_minute_signal`` y ``zone_minute_condition``: 13 meses en línea
+  (V3.9, TASK-617; gob_0049 las añade a las funciones de archivado, paginadas por ``row_id``).
 
 Por cada partición adjunta vencida:
 
@@ -82,6 +84,9 @@ __all__ = [
     "HEARTBEAT_HISTORY",
     "TABLE_ARCHIVE_FORMAT",
     "TABLE_ARCHIVE_FORMAT_VERSION",
+    "ZONE_MINUTE",
+    "ZONE_MINUTE_CONDITION",
+    "ZONE_MINUTE_SIGNAL",
     "ArchivedTable",
     "ArchivedTablePartition",
     "PartitionStillOpen",
@@ -198,10 +203,19 @@ ENROLLMENT_ATTEMPT: Final = ArchivedTable("fleet.enrollment_attempt", online_mon
 """24 meses en línea (NFR-GOB-39)."""
 FLEET_ALARM: Final = ArchivedTable("fleet.fleet_alarm", online_months=24)
 """24 meses en línea (NFR-GOB-39)."""
+ZONE_MINUTE: Final = ArchivedTable("fleet.zone_minute", online_months=13)
+"""13 meses en línea (V3.9, Q7 del dueño, 02-12; TASK-617)."""
+ZONE_MINUTE_SIGNAL: Final = ArchivedTable("fleet.zone_minute_signal", online_months=13)
+"""13 meses en línea, como ``zone_minute``."""
+ZONE_MINUTE_CONDITION: Final = ArchivedTable("fleet.zone_minute_condition", online_months=13)
+"""13 meses en línea, como ``zone_minute``."""
 ARCHIVED_TABLES: Final[tuple[ArchivedTable, ...]] = (
     HEARTBEAT_HISTORY,
     ENROLLMENT_ATTEMPT,
     FLEET_ALARM,
+    ZONE_MINUTE,
+    ZONE_MINUTE_SIGNAL,
+    ZONE_MINUTE_CONDITION,
 )
 """La lista ampliada de ``archive_audit_partitions`` (PAT-GOB-ESC-02)."""
 

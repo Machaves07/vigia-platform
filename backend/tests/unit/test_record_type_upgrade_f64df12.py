@@ -32,6 +32,7 @@ from vigia_contracts.canonical import canonicalize
 
 from tests.record_type_upgrade_support import (
     F64DF12_COMMIT,
+    LATER_UPGRADED_TYPES,
     NEW_TYPES,
     UPGRADED_TYPES,
     f64df12_document,
@@ -77,7 +78,7 @@ def test_synchronizing_over_the_f64df12_table_starts_and_only_raises_the_changed
         for name, row in after.items()
         if name in ROWS and row != ROWS[name]
     }
-    assert changed == UPGRADED_TYPES
+    assert changed == UPGRADED_TYPES | LATER_UPGRADED_TYPES
     # Los tipos nuevos (TASK-620) se añaden en su versión 1; no cambian ninguna fila existente.
     added = {name: row.schema_version for name, row in after.items() if name not in ROWS}
     assert added == NEW_TYPES
@@ -105,8 +106,8 @@ def test_only_the_changed_types_have_a_new_version_and_it_only_widens() -> None:
         for name, row in ROWS.items()
         if registry.get(name).schema_version != row.schema_version
     }
-    assert raised == UPGRADED_TYPES
-    for name in UPGRADED_TYPES:
+    assert raised == UPGRADED_TYPES | LATER_UPGRADED_TYPES
+    for name in (*UPGRADED_TYPES, *LATER_UPGRADED_TYPES):
         old, new = ROWS[name].content_schema, registry.get(name).content_schema
         assert normalized_schema(old) != normalized_schema(new), name
         assert compatibility_problems(old, new) == [], name
