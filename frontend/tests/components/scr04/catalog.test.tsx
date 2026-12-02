@@ -65,7 +65,8 @@ describe('SCR-04 catálogo', { timeout: 30_000 }, () => {
     );
   });
   it('declara todas las operaciones como fixed, con permiso y sin editar/borrar', () => {
-    expect(catalogPort.operations).toHaveLength(10);
+    // Diez del catálogo y las dos del tratamiento por estándar (TASK-623).
+    expect(catalogPort.operations).toHaveLength(12);
     for (const operation of catalogPort.operations) {
       expect(operation.status).toBe('fixed');
       expect(operation.api_operation_id).not.toBeNull();
@@ -86,6 +87,7 @@ describe('SCR-04 catálogo', { timeout: 30_000 }, () => {
         text('scr04.catalog.declare'),
         `${text('scr04.catalog.new_version')} · Estándar sintético 1`,
         text('scr04.catalog.retire'),
+        text('scr04.treatment.change'),
         text('scr04.catalog.save_occupancy'),
         text('scr04.catalog.compare'),
       ]),

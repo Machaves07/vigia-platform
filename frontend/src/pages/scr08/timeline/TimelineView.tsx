@@ -222,6 +222,19 @@ function MilestoneDetails({
     ),
   );
   add('review_note', text('scr08.timeline.review_note'), details.review_note);
+  // «Riesgo controlado» (TASK-623): el tratamiento que aplicó el sistema y su versión.
+  add(
+    'treatment',
+    text('scr08.timeline.treatment'),
+    labelled('standard_treatment', details.treatment ?? null),
+  );
+  add(
+    'treatment_version',
+    text('scr08.timeline.treatment_version'),
+    details.treatment_version === undefined || details.treatment_version === null
+      ? null
+      : String(details.treatment_version),
+  );
   if (kind === 'other')
     add('record_type', text('scr08.timeline.record_type'), milestone.record_type);
   if (rows.length === 0) return null;
@@ -364,6 +377,13 @@ function Milestone({
             {' · '}
             {text('scr08.timeline.deadline')}:{' '}
             <When instant={deadline.due_at} timeZone={timeZone} />
+          </p>
+        )}
+        {/* El sistema clasifica un «Riesgo controlado» por el tratamiento del estándar (TASK-623). */}
+        {actor === null && milestone.kind === 'controlled_risk_classification' && (
+          <p data-part="actor" data-actor="system">
+            {text('scr08.timeline.by')}:{' '}
+            <span data-part="actor_name">{text('scr08.timeline.system_actor')}</span>
           </p>
         )}
         {actor !== null && (

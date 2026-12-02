@@ -10,8 +10,14 @@
  *
  * Con el hallazgo consultado, su resumen y sus clips van antes del formulario (VIG-363): se
  * clasifica viendo la evidencia, y cada clip pide su URL solo al pulsar reproducir.
+ *
+ * «Riesgo controlado» (TASK-623): un hallazgo `controlled_risk` lo clasificó el sistema por el
+ * tratamiento del estándar (TASK-619) y no admite clasificación ni reclasificación a mano. La
+ * página se abre en modo lectura: dice quién lo clasificó y con qué versión del tratamiento, y
+ * por qué no se ofrece clasificar; ningún botón de clasificar, ni desde «Siguiente paso».
  */
 import { useId, useState } from 'react';
+import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { Link, useLocation } from 'react-router';
 import { canEnterGroup } from '@/app/navigation';
 import { ReasonField, reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
@@ -256,6 +262,51 @@ function ClassifyForm({
   );
 }
 
+/** El estado que clasifica el sistema por el tratamiento del estándar (TASK-619). */
+const CONTROLLED_RISK = 'controlled_risk';
+
+/**
+ * «Clasificado por el sistema como riesgo controlado (tratamiento vN del estándar)» y por qué no
+ * se ofrece clasificar. La versión y su vigencia son las que cita el registro del sistema
+ * (`applied_treatment` del detalle), nunca las de hoy.
+ */
+function ControlledRiskClassification({
+  detail,
+  timeZone,
+}: {
+  readonly detail: FindingDetail;
+  readonly timeZone: string;
+}) {
+  const applied = detail.applied_treatment ?? null;
+  return (
+    <div role="note" data-part="controlled_risk_classification">
+      <p data-part="classified_by_system">
+        <strong>
+          {text('scr09.classify.controlled_risk.by_system')}
+          {applied === null ? null : (
+            <>
+              {' ('}
+              <span data-part="applied_treatment_version" data-value={String(applied.version)}>
+                {text('scr09.classify.controlled_risk.treatment')} v{applied.version}
+              </span>{' '}
+              {text('scr09.classify.controlled_risk.of_standard')})
+            </>
+          )}
+        </strong>
+      </p>
+      {applied === null ? null : (
+        <p data-part="applied_treatment_since">
+          {text('scr09.classify.controlled_risk.since')}{' '}
+          <TimestampWithOffset instant={applied.effective_from} timeZone={timeZone} />
+        </p>
+      )}
+      <p data-part="controlled_risk_why" data-text-key="scr09.classify.controlled_risk.why">
+        {text('scr09.classify.controlled_risk.why')}
+      </p>
+    </div>
+  );
+}
+
 /** El acceso al lazo del recibo: solo si la sesión puede abrir su grupo de rutas (BR-APP-01). */
 function canOpenLoop(permissions: readonly string[]): boolean {
   const group = descriptor.route_groups.find((candidate) => candidate.id === 'loop');
@@ -285,10 +336,13 @@ export default function Page() {
     (item) => item.classification_id === written?.classification_id,
   );
   const state = detail.data?.lifecycle_state;
+  // «Riesgo controlado» se abre en modo lectura (TASK-623): nada que clasificar ni reclasificar.
+  const controlled = state === CONTROLLED_RISK;
   // Solo la primera clasificación (o la cola, en revisión) se ofrece abierta: todo lo demás es una
   // reclasificación, que suspende o reanuda el lazo (BR-LAZ-24) y no se abre por descuido.
   const intentional = state === undefined || findingAccess(state).includes('reclassify');
-  const formShown = state !== undefined && (reclassifying || (!intentional && written === null));
+  const formShown =
+    state !== undefined && !controlled && (reclassifying || (!intentional && written === null));
   return (
     <main className={layout.page}>
       <LoopNav findingId={context.findingId} />
@@ -339,15 +393,23 @@ export default function Page() {
       )}
       <section aria-label={text('scr09.classify.history')}>
         <h2>{text('scr09.classify.history')}</h2>
+        {controlled && detail.data !== undefined && (
+          <ControlledRiskClassification detail={detail.data} timeZone={timeZone} />
+        )}
         <Result query={history}>
           {history.data !== undefined && (
             <>
-              <ClassificationHistory
-                classifications={history.data.classifications}
-                reviewResolutions={history.data.review_resolutions}
-                timeAggregated={history.data.time_aggregated}
-                timeZone={timeZone}
-              />
+              {/* La clasificación del sistema no es una de personas: sin «aún no tiene». */}
+              {(!controlled ||
+                history.data.classifications.length > 0 ||
+                history.data.review_resolutions.length > 0) && (
+                <ClassificationHistory
+                  classifications={history.data.classifications}
+                  reviewResolutions={history.data.review_resolutions}
+                  timeAggregated={history.data.time_aggregated}
+                  timeZone={timeZone}
+                />
+              )}
               {intentional && state !== undefined && (
                 <button
                   type="button"

@@ -9,6 +9,7 @@ import { ScreenState } from '@/pages/shared/ScreenState';
 import { CatalogView } from './CatalogView';
 import { Changes } from './Changes';
 import { StandardForm } from './StandardForm';
+import { TreatmentField } from './TreatmentField';
 import { Versions } from './Versions';
 import { Refresh, Result, useCatalogQuery } from './shared';
 import styles from './catalog.module.css';
@@ -67,6 +68,18 @@ function ZoneCatalog({
             timeZone={timeZone}
             organizationId={principal?.organization.organization_id ?? ''}
             concessionOrganizationId={concessionOrganizationId}
+            {...(overview
+              ? {}
+              : {
+                  treatment: (standard: Standard) => (
+                    <TreatmentField
+                      zoneId={zoneId}
+                      standardId={standard.standard_id}
+                      timeZone={timeZone}
+                      canManage={canManage}
+                    />
+                  ),
+                })}
           />
         )}
       </Result>

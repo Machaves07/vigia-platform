@@ -404,6 +404,67 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     );
   });
 
+  it('TASK-623: «Riesgo controlado» con su chip, nunca «Descartado», y el paso del sistema con el tratamiento', async () => {
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({
+          lifecycle_state: 'controlled_risk',
+          summary: {
+            received_at: iso(0),
+            closed_at: null,
+            business_days_to_close: null,
+            classification_met: null,
+            action_met: null,
+          },
+          milestones: [
+            milestone(1, 'finding_received', 0, null),
+            milestone(
+              2,
+              'controlled_risk_classification',
+              0,
+              0,
+              {},
+              {
+                outcome: 'controlled_risk',
+                reason_category: 'standard_treatment',
+                treatment: 'controlled_risk',
+                treatment_version: 4,
+              },
+            ),
+          ],
+        }),
+      );
+    const { container } = await opened(env);
+    const chip = document.querySelector('[data-part="status_chip"]');
+    expect(chip?.getAttribute('data-state')).toBe('controlled_risk');
+    expect(chip?.textContent).toBe(text('status_chip.controlled_risk'));
+    expect(chip?.textContent).not.toBe(text('status_chip.discarded'));
+    const step = items()[1];
+    if (step === undefined) throw new Error('falta el paso del sistema');
+    expect(part(step, 'milestone_title')?.textContent).toBe(
+      label('milestone_kind', 'controlled_risk_classification'),
+    );
+    expect(part(step, 'actor')?.getAttribute('data-actor')).toBe('system');
+    expect(part(step, 'actor_name')?.textContent).toBe(text('scr08.timeline.system_actor'));
+    expect(part(step, 'actor_role')).toBeNull();
+    expect(part(step, 'detail_outcome')?.querySelector('dd')?.textContent).toBe(
+      label('classification_outcome', 'controlled_risk'),
+    );
+    expect(part(step, 'detail_reason')?.querySelector('dd')?.textContent).toBe(
+      label('reason_category_controlled_risk', 'standard_treatment'),
+    );
+    expect(part(step, 'detail_treatment')?.querySelector('dd')?.textContent).toBe(
+      label('standard_treatment', 'controlled_risk'),
+    );
+    expect(part(step, 'detail_treatment_version')?.querySelector('dd')?.textContent).toBe('4');
+    // Ningún otro hito sin autor se atribuye al sistema.
+    const received = items()[0];
+    if (received === undefined) throw new Error('falta la recepción');
+    expect(part(received, 'actor')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('resumen de un hallazgo cerrado: «Recibido → cerrado en N días hábiles · a tiempo · fuera de plazo»', async () => {
     const env = await fixture();
     env.responses.timeline = () =>

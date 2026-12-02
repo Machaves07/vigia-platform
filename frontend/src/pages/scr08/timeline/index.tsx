@@ -7,10 +7,14 @@
  * zona. Errores: fuera de alcance o inexistente, la pantalla uniforme «no disponible en su
  * alcance» (BR-APP-77); sin compuerta legible, la sección degradada del detalle con «reintentar»;
  * lo transitorio, el aviso de UI-19 con su cuenta regresiva y «Repetir».
+ *
+ * Junto al título, el chip del estado del hallazgo (TASK-623): un «Riesgo controlado» se dice con
+ * su etiqueta, nunca como «Descartado». La ficha no trae plazo: el chip dice solo el estado.
  */
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { NoticeStack } from '@/components/NoticeStack/NoticeStack';
+import { StatusChip } from '@/components/StatusChip/StatusChip';
 import styles from '@/pages/shared/findingLayout.module.css';
 import { findingTitle } from '@/pages/shared/findingTitle';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -102,7 +106,10 @@ export default function Page() {
         <div className={styles.heading}>
           <h1>{text('scr08.timeline.title')}</h1>
           {data !== undefined && (
-            <p data-part="finding_title">{findingTitle(data.family, zone?.name ?? null)}</p>
+            <>
+              <p data-part="finding_title">{findingTitle(data.family, zone?.name ?? null)}</p>
+              <StatusChip state={data.lifecycle_state} />
+            </>
           )}
         </div>
       </header>

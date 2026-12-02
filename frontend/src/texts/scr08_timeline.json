@@ -53,5 +53,8 @@
   "scr08.timeline.copied": "Sello copiado",
   "scr08.timeline.aggregated": "Zona unipersonal: las horas y los tiempos están redondeados al inicio de su ventana de",
   "scr08.timeline.aggregated_minutes": "minutos",
-  "scr08.timeline.truncated": "La ficha muestra los primeros 500 pasos; los demás siguen en el expediente."
+  "scr08.timeline.truncated": "La ficha muestra los primeros 500 pasos; los demás siguen en el expediente.",
+  "scr08.timeline.system_actor": "Sistema, por el tratamiento del estándar",
+  "scr08.timeline.treatment": "Tratamiento aplicado",
+  "scr08.timeline.treatment_version": "Versión del tratamiento"
 }

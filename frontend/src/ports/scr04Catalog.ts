@@ -1,5 +1,7 @@
 /** Puerto de SCR-04: versiones inmutables del catálogo y declaración de estándares. */
+import treatmentBody from '../../openapi/bodies/change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put.json';
 import type { components } from '@/client/schema';
+import { reasonLimits } from '@/components/ReasonField/limits';
 import {
   validateDeclaredStandard,
   validateZoneCatalog,
@@ -23,6 +25,13 @@ export type RetirementBody = components['schemas']['RetirementBody'];
 export type OccupancyBody = components['schemas']['SingleOccupancyBody'];
 /** catalog.domain.catalog_version: OpenAPI no publica estos límites de validación de dominio. */
 export const CATALOG_REASON_LIMITS = { minLength: 10, maxLength: 500 } as const;
+/** Tratamiento por estándar (TASK-619): el vigente, su versión, quién y desde cuándo. */
+export type Treatment = components['schemas']['TreatmentOut'];
+/** Los dos tratamientos que admite el `PUT`, en el orden del esquema. */
+export const TREATMENTS = treatmentBody.body.$defs.TreatmentChangeBody.properties.treatment
+  .enum as readonly Treatment['treatment'][];
+/** Motivo del cambio de tratamiento: los límites los fija el esquema generado (10 a 500). */
+export const TREATMENT_REASON_LIMITS = reasonLimits(treatmentBody, 'reason');
 
 export const catalogPort = defineScreenPort('SCR-04', {
   hierarchy: {
@@ -84,6 +93,20 @@ export const catalogPort = defineScreenPort('SCR-04', {
     status: 'fixed',
     operationId: 'regression_state_zones__zone_id__regression_get',
     permission: 'catalog.read',
+  },
+  // TASK-623: el servidor exige `catalog.manage` también para leer el tratamiento (TASK-619).
+  treatment: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get',
+    permission: 'catalog.manage',
+  },
+  changeTreatment: {
+    kind: 'write',
+    status: 'fixed',
+    operationId:
+      'change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put',
+    permission: 'catalog.manage',
   },
 });
 
@@ -216,6 +239,19 @@ const ERROR_FIELDS: Readonly<Record<string, string>> = {
   catalog_last_standard_in_zone: 'effective_from',
   reason_required: 'reason_es',
 };
+/**
+ * Rechazo del cambio de tratamiento: el motivo que falta o es corto
+ * (`loop_configuration_change_reason_required`) se ancla al campo del motivo, que conserva lo
+ * escrito; lo demás va al formulario.
+ */
+export function treatmentNotice(error: Error | null): Notice | null {
+  const notice = catalogNotice(error);
+  if (notice === null) return null;
+  return notice.error.detail_code === 'loop_configuration_change_reason_required'
+    ? { ...notice, field: 'reason' }
+    : { ...notice, field: 'form' };
+}
+
 export function catalogNotice(error: Error | null): Notice | null {
   if (error === null || !isPortError(error) || error.failure.kind !== 'http') return null;
   const failure = error.failure;

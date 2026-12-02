@@ -105,5 +105,9 @@
   "scr08.labels.col_outcome": "Salida",
   "scr08.labels.col_reason": "Resultado",
   "scr08.labels.col_labeled_at": "Fecha",
-  "scr08.labels.col_role": "Rol"
+  "scr08.labels.col_role": "Rol",
+  "scr08.detail.system_actor": "Sistema, por el tratamiento del estándar",
+  "scr08.detail.applied_treatment": "Tratamiento aplicado",
+  "scr08.detail.treatment_version": "versión",
+  "scr08.detail.treatment_since": "Tratamiento vigente desde"
 }

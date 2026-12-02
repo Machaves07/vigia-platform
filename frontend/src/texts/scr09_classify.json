@@ -71,5 +71,10 @@
   "scr09.classify.open_reclassification": "Reclasificar",
   "scr09.classify.close_reclassification": "Cancelar la reclasificación",
   "scr09.classify.signals": "Señales durante el episodio",
-  "scr09.classify.signals_none": "El hallazgo no trae tramos con lecturas de señales."
+  "scr09.classify.signals_none": "El hallazgo no trae tramos con lecturas de señales.",
+  "scr09.classify.controlled_risk.by_system": "Clasificado por el sistema como riesgo controlado",
+  "scr09.classify.controlled_risk.treatment": "tratamiento",
+  "scr09.classify.controlled_risk.of_standard": "del estándar",
+  "scr09.classify.controlled_risk.since": "Tratamiento aplicado, vigente desde",
+  "scr09.classify.controlled_risk.why": "No se ofrece clasificar: el tratamiento del estándar dejó este hallazgo como riesgo controlado, sin plan de acción, avisos, recordatorios ni plazos. Cuenta en los indicadores."
 }

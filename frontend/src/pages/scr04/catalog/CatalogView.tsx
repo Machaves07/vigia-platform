@@ -1,8 +1,10 @@
 /** RV-07: proyección explícita; nunca se recorren campos arbitrarios del servidor. */
+import type { ReactNode } from 'react';
 import {
   catalogOrganizationAllowed,
   type Catalog,
   type CatalogVersion,
+  type Standard,
 } from '@/ports/scr04Catalog';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { text } from '@/texts';
@@ -17,6 +19,7 @@ export function CatalogView({
   organizationId,
   concessionOrganizationId = null,
   reportContractError,
+  treatment,
 }: {
   readonly catalog: Catalog;
   readonly version: Pick<CatalogVersion, 'single_occupancy' | 'aggregation_window_minutes'>;
@@ -24,6 +27,8 @@ export function CatalogView({
   readonly organizationId: string;
   readonly concessionOrganizationId?: string | null;
   readonly reportContractError?: (error: { code: string }) => void;
+  /** El tratamiento de cada estándar (TASK-623), solo en el catálogo vigente de una zona. */
+  readonly treatment?: (standard: Standard) => ReactNode;
 }) {
   if (
     !catalogOrganizationAllowed(catalog.organization_id, organizationId, concessionOrganizationId)
@@ -77,6 +82,7 @@ export function CatalogView({
             <dt>{text('scr04.catalog.author')}</dt>
             <dd>{standard.declared_by.display_name}</dd>
           </dl>
+          {treatment?.(standard)}
         </article>
       ))}
     </section>
