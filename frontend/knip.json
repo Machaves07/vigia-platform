@@ -15,6 +15,6 @@
     "config/**/*.ts",
     "*.{ts,js}"
   ],
-  "ignoreDependencies": [],
+  "ignoreDependencies": ["ajv-formats-draft2019"],
   "ignoreBinaries": ["uv"]
 }

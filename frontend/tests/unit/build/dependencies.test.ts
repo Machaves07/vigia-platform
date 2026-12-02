@@ -60,6 +60,9 @@ const AUXILIARY = {
   '@types/react': 'react',
   '@types/react-dom': 'react-dom',
   '@vitest/coverage-v8': 'vitest',
+  // `--validate` de `npm run sbom`: desde la 7, `@cyclonedx/cyclonedx-npm` deja sus validadores
+  // como pares opcionales que instala quien los usa (`ajv` y `ajv-formats` ya son de producción).
+  'ajv-formats-draft2019': '@cyclonedx/cyclonedx-npm',
   // La usa el arranque (VIG-289) para derivar la versión mínima de la política de navegadores
   // (NFR-APP-31); ya está en el árbol de desarrollo por `eslint-plugin-react-hooks`.
   browserslist: 'eslint-plugin-react-hooks',
