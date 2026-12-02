@@ -22,7 +22,7 @@ import { TREATMENT_REASON_LIMITS } from '@/ports/scr04Catalog';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { server } from '../../msw/server';
-import { fixture, STANDARD, treatment, ZONE } from './catalogSupport';
+import { CLIENT, fixture, STANDARD, treatment, ZONE } from './catalogSupport';
 
 const URL = `http://localhost/loop/zones/${ZONE}/standards/${STANDARD}/treatment`;
 const RECORD = '0190a1b2-0000-7000-8000-0000000000a1';
@@ -128,11 +128,9 @@ describe('SCR-04 tratamiento por estándar', { timeout: 30_000 }, () => {
     const confirm = within(section()).getByRole('group', {
       name: text('scr04.treatment.confirm_title'),
     });
-    expect(
-      confirm
-        .querySelector('[data-part="treatment_new_findings_only"]')
-        ?.getAttribute('data-text-key'),
-    ).toBe('scr04.treatment.new_findings_only');
+    const notice = confirm.querySelector('[data-part="treatment_new_findings_only"]');
+    expect(notice?.getAttribute('data-text-key')).toBe('scr04.treatment.new_findings_only');
+    expect(notice?.textContent).toBe(text('scr04.treatment.new_findings_only'));
     expect(env.puts).toEqual([]);
     expect(await axe(section())).toHaveNoViolations();
     fireEvent.click(within(confirm).getByRole('button', { name: text('scr04.treatment.confirm') }));
@@ -267,5 +265,22 @@ describe('SCR-04 tratamiento por estándar', { timeout: 30_000 }, () => {
       expect(container.querySelector('[data-part="treatment"]')).toBeNull();
     });
     expect(env.gets()).toBe(0);
+  });
+
+  it('la página bajo concesión de proveedor no pide ni muestra el tratamiento del cliente', async () => {
+    // El mismo fixture que «una concesión no permite leer catálogos de un tercer cliente», con el
+    // catálogo del cliente de la concesión: el estándar se ve, su tratamiento no.
+    const { Wrapper } = await fixture(`/zones/${ZONE}/catalog`, {
+      permissions: ['catalog.read'],
+      concessionOrganizationId: CLIENT,
+    });
+    const env = treatmentServer();
+    render(<Page />, { wrapper: Wrapper });
+    await screen.findByRole('heading', { name: 'Estándar sintético 1' });
+    await screen.findByRole('table', { name: text('scr04.catalog.history') });
+    expect(screen.queryByRole('region', { name: text('scr04.treatment.title') })).toBeNull();
+    expect(document.querySelector('[data-part="treatment"]')).toBeNull();
+    expect(env.gets()).toBe(0);
+    expect(env.puts).toEqual([]);
   });
 });
