@@ -58,6 +58,7 @@ from vigia_platform.loop.domain.enums import (
 )
 from vigia_platform.loop.domain.lifecycle import (
     Accepted,
+    ApplyControlledRisk,
     AssignAction,
     AttachLateSegment,
     Classify,
@@ -131,9 +132,12 @@ U04_RECORD_TYPES: Final = frozenset(
         "loop_configuration_changed",
         "late_segment_attached",
         "closure_attachment_unrecoverable",
+        "standard_treatment_set",
+        "controlled_risk_classification",
     }
 )
-"""Los diecisiete tipos de U-04 (§5.1) y ``closure_attachment_unrecoverable`` (VIG-274). Los que
+"""Los diecisiete tipos de U-04 (§5.1), ``closure_attachment_unrecoverable`` (VIG-274) y los dos
+del tratamiento por estándar (TASK-619). Los que
 no cambian ``Episode`` ni ``FindingState`` (acreditación, vocabulario, configuración, entradas de
 evidencia y adjuntos declarados no recuperables) solo avanzan el control."""
 
@@ -150,6 +154,8 @@ _NO_SUBJECT_EFFECT: Final = frozenset(
         "loop_configuration_changed",
         # El hallazgo y su cierre no se alteran (P4, P5; runbook 7.3, paso 4).
         "closure_attachment_unrecoverable",
+        # El tratamiento vale para hallazgos nuevos: no altera ninguno ya recibido (TASK-619).
+        "standard_treatment_set",
     }
 )
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -652,6 +658,23 @@ def _classification(finding: FindingStateRow, item: ProjectionInput) -> tuple[Fi
     return _moved(finding, accepted, **changes), transition_id
 
 
+def _controlled_risk(
+    finding: FindingStateRow, item: ProjectionInput
+) -> tuple[FindingStateRow, str]:
+    """T22 (TASK-619): el sistema clasifica el hallazgo como «Riesgo controlado», terminal."""
+    document = item.document
+    at = _instant(document["classified_at"])
+    accepted = _expect(item, _snapshot(finding), ApplyControlledRisk())
+    changes: dict[str, Any] = {
+        "current_classification_outcome": ClassificationOutcome.CONTROLLED_RISK.value,
+        "current_reason_category": str(document["reason_category"]),
+        "classification_count": finding.classification_count + 1,
+        "first_classified_at": finding.first_classified_at or at,
+        "last_classified_at": at,
+    }
+    return _moved(finding, accepted, **changes), accepted.transition.transition_id
+
+
 def _action_assigned(
     finding: FindingStateRow, item: ProjectionInput
 ) -> tuple[FindingStateRow, str | None]:
@@ -814,6 +837,8 @@ def _subject_step(
         case "late_segment_attached":
             accepted = _expect(item, _snapshot(finding), AttachLateSegment())
             return finding, accepted.transition.transition_id
+        case "controlled_risk_classification":
+            return _controlled_risk(finding, item)
     raise ProjectionInconsistent(
         item.record_id, f"tipo sin efecto sobre el sujeto: {item.record_type}"
     )

@@ -36,6 +36,14 @@ zona, y no son exentas.
 U-02, con ``subject_record_id`` en ``/anchor_record_id`` y el firmante en ``/signer`` y
 ``/resolved_by``; una etiqueta nunca lleva texto libre.
 
+**TASK-619** (tratamiento por estándar y «Riesgo controlado»): ``standard_treatment_set`` (el
+administrador cambia el tratamiento de un estándar de una zona, con motivo) y
+``controlled_risk_classification`` (el sistema clasifica un hallazgo nuevo como «Riesgo
+controlado» con la versión del tratamiento aplicada; sin firmante humano, sin etiqueta y sin
+texto libre). ``late_segment_attached`` sube a la versión 2 (``episode_state_at_arrival`` con
+``controlled_risk``); la 1, ``classification`` y los eventos de clasificación siguen con las
+listas congeladas de ``record_types_frozen_v1_6``: su esquema persistido no cambia (BR-NUC-52).
+
 Las longitudes de los textos son las de §2 (motivos de 20 a 1000 caracteres, descripciones de 20
 a 2000, notas de hasta 1000); los topes de las listas sin cifra en el diseño son
 ``[estimación propia]``.
@@ -63,7 +71,6 @@ from vigia_platform.loop.domain.enums import (
     BlockedTermCategory,
     BlockedTermForm,
     CauseCategory,
-    ClassificationOutcome,
     DeclaredNameKind,
     EffectOnLoop,
     EscalationLevel,
@@ -73,8 +80,13 @@ from vigia_platform.loop.domain.enums import (
     ReasonCategoryConfirmed,
     ReasonCategoryFalsePositive,
     ReviewResolutionOutcome,
+    StandardTreatment,
     SubjectKind,
     UnclosableReviewOutcome,
+)
+from vigia_platform.loop.record_types_frozen_v1_6 import (
+    ClassificationOutcome,
+    LateSegmentAttachedV1,
 )
 from vigia_platform.shared.context import ActorUnit, Role
 
@@ -627,7 +639,10 @@ class ClosureAttachmentUnrecoverable(ContentModel):
 
 
 class LateSegmentAttached(ContentModel):
-    """Un tramo que llega tarde se adjunta al episodio; nunca reabre el lazo (§5.2)."""
+    """Un tramo que llega tarde se adjunta al episodio; nunca reabre el lazo (§5.2).
+
+    Versión 2 (TASK-619): ``episode_state_at_arrival`` admite ``controlled_risk``; la 1 sigue
+    registrada con la lista congelada (``LateSegmentAttachedV1``)."""
 
     segment_record_id: UUID
     episode_id: UUID
@@ -637,6 +652,55 @@ class LateSegmentAttached(ContentModel):
     episode_state_at_arrival: FindingLifecycleState
     reopened_loop: Literal[False]
     delay_ms: Annotated[StrictInt, Field(ge=0, le=MAX_DELAY_MS)]
+
+
+class TreatmentRef(ContentModel):
+    """La versión del tratamiento que el sistema aplicó (TASK-619)."""
+
+    record_id: UUID
+    """El registro ``standard_treatment_set`` de esa versión."""
+    version: Sequence32
+    treatment: Literal[StandardTreatment.CONTROLLED_RISK]
+
+
+class StandardTreatmentSet(ContentModel):
+    """El administrador cambia el tratamiento de un estándar de una zona (TASK-619): vale para los
+    hallazgos **nuevos** desde ``effective_from`` (el instante del servidor al guardar)."""
+
+    change_id: UUIDv7
+    zone_id: UUID
+    standard_id: UUID
+    version: Sequence32
+    treatment: StandardTreatment
+    previous_treatment: StandardTreatment
+    """El vigente antes del cambio (``action_plan_required`` si no había ninguna versión)."""
+    reason: ChangeReason
+    set_by: UserSnapshot
+    effective_from: Timestamp
+    applies_to_new_findings_only: Literal[True]
+
+
+class ControlledRiskClassification(ContentModel):
+    """El sistema clasifica un hallazgo nuevo como «Riesgo controlado» (TASK-619, T22): el
+    tratamiento de su estándar vigente en su ``received_at`` es ``controlled_risk``.
+
+    Sin firmante humano (``classified_by`` es el sistema), sin etiqueta de U-02 y sin texto libre:
+    no es un juicio sobre el hecho, es lo que la organización decidió hacer con ese estándar."""
+
+    classification_id: UUIDv7
+    subject_kind: Literal[SubjectKind.FINDING]
+    subject_id: UUID
+    anchor_record_id: UUID
+    outcome: Literal["controlled_risk"]
+    reason_category: Literal["standard_treatment"]
+    treatment: TreatmentRef
+    standard: StandardRef
+    family: PredicateFamily
+    zone_id: UUID
+    received_at: Timestamp
+    """El ``received_at`` del hallazgo con el que se eligió la versión del tratamiento."""
+    classified_by: Literal["system"]
+    classified_at: Timestamp
 
 
 # --- registro -------------------------------------------------------------------------------
@@ -666,6 +730,8 @@ NARRATIVE_FREE_TEXT_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
     "loop_configuration_changed": ("/reason",),
     "late_segment_attached": (),
     "closure_attachment_unrecoverable": (),
+    "standard_treatment_set": ("/reason",),
+    "controlled_risk_classification": (),
 }
 """La columna «Rutas de texto libre» de §5.1 para los tipos del lazo, exactamente (más
 ``closure_attachment_unrecoverable``, VIG-274, sin texto libre)."""
@@ -702,6 +768,8 @@ SNAPSHOT_TEXT_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
     "loop_configuration_changed": ("/changed_by/display_name",),
     "late_segment_attached": (),
     "closure_attachment_unrecoverable": (),
+    "standard_treatment_set": ("/set_by/display_name",),
+    "controlled_risk_classification": (),
 }
 """Cadenas de instantánea y de términos que la metapropiedad de U-02 cuenta como texto libre."""
 
@@ -834,14 +902,28 @@ LOOP_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     _u04("loop_configuration_changed", LoopConfigurationChanged, "/change_id", ()),
     _u04(
         "late_segment_attached",
+        LateSegmentAttachedV1,
+        "/segment_record_id",
+        ("late_segment_attached",),
+    ),
+    _u04(
+        "late_segment_attached",
         LateSegmentAttached,
         "/segment_record_id",
         ("late_segment_attached",),
+        schema_version=2,
     ),
     _u04(
         "closure_attachment_unrecoverable",
         ClosureAttachmentUnrecoverable,
         "/declaration_id",
+        (),
+    ),
+    _u04("standard_treatment_set", StandardTreatmentSet, "/change_id", ()),
+    _u04(
+        "controlled_risk_classification",
+        ControlledRiskClassification,
+        "/classification_id",
         (),
     ),
 )

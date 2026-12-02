@@ -11,8 +11,9 @@ TASK-303 y TASK-340) o ``API_STATE``.
 PAT-LAZ-RES-07): la composición contrasta lo registrado por **todas** las unidades con los
 manifiestos de U-04, escritos **a mano** (no derivados de los registros):
 
-- ``U04_RECORD_TYPES``: los 17 tipos de §5.1 (13 del lazo y 4 de la acreditación) y
-  ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04);
+- ``U04_RECORD_TYPES``: los 17 tipos de §5.1 (13 del lazo y 4 de la acreditación),
+  ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04) y los dos del tratamiento por
+  estándar (TASK-619);
 - ``U04_EVENT_TYPES``: los 25 eventos de §11.3 (nota R14 de §7: 25, no 20; 21 del lazo y 4 de
   la acreditación; ``user_invited`` no es de U-04, U04-H-13) y el trabajo interno
   ``export_requested`` del consumidor ``export_worker`` (TASK-317);
@@ -79,6 +80,7 @@ from vigia_platform.loop.adapters.http.review_routes import review_queue_router
 from vigia_platform.loop.adapters.http.root_cause_routes import root_cause_router
 from vigia_platform.loop.adapters.http.services import loop_http_state
 from vigia_platform.loop.adapters.http.timeline_routes import timeline_router
+from vigia_platform.loop.adapters.http.treatment_routes import treatment_router
 from vigia_platform.loop.adapters.http.unclosable_routes import unclosable_router
 from vigia_platform.loop.adapters.http.vocabulary_routes import vocabulary_router
 from vigia_platform.loop.adapters.postgres.declared_names import PostgresDeclaredNamesStore
@@ -232,6 +234,9 @@ U04_RECORD_TYPES: Final = frozenset(
         "late_segment_attached",
         # loop, fuera de §5.1: el adjunto de cierre no recuperable (VIG-274, runbook 7.3)
         "closure_attachment_unrecoverable",
+        # loop, tratamiento por estándar y «Riesgo controlado» (TASK-619)
+        "standard_treatment_set",
+        "controlled_risk_classification",
         # accreditation (4)
         "export_produced",
         "monthly_package_produced",
@@ -239,7 +244,8 @@ U04_RECORD_TYPES: Final = frozenset(
         "commitments_recorded",
     }
 )
-"""Los 17 tipos de registro de U-04 (domain-entities §5.1) y el de VIG-274."""
+"""Los 17 tipos de registro de U-04 (domain-entities §5.1), el de VIG-274 y los dos de
+TASK-619."""
 
 U04_EVENT_TYPES: Final = frozenset(
     {
@@ -312,6 +318,7 @@ ROUTERS: Final[tuple[Callable[[], APIRouter], ...]] = (
     timeline_router,  # la ficha de vida del hallazgo (TASK-585)
     closed_findings_router,  # el histórico de lo cerrado (TASK-586)
     finding_photo_router,  # la imagen de la foto del hallazgo (A-128, TASK-589)
+    treatment_router,  # el tratamiento por estándar de la zona (TASK-619)
 )
 """Fábricas de los enrutadores de ``/loop/*``."""
 

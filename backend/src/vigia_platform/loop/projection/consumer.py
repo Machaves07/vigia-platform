@@ -9,7 +9,11 @@ despachador abre con el ``ScopeContext`` derivado del evento (BR-LAZ-140) y con 
   ``platform_record_id`` del evento (el evento no trae el episodio, U04-H-05), lo aplica con el
   pliegue (``LoopProjectionStore.apply_in_transaction``) y enriquece la fila **antes** de escribirla
   (``ProjectionEnrichment``). Un tramo tardío (BR-LAZ-155) escribe primero su registro
-  ``late_segment_attached`` y lo aplica después;
+  ``late_segment_attached`` y lo aplica después. Un hallazgo **nuevo** cuyo estándar tiene, en su
+  ``received_at``, el tratamiento ``controlled_risk`` (TASK-619) escribe igual primero su registro
+  ``controlled_risk_classification`` del sistema y lo aplica después (T22, terminal); el candado
+  compartido del tratamiento va antes que la cadena. Las detecciones para revisión no se
+  clasifican solas;
 - ``gate_state_changed`` de la compuerta de uso: ``zone_agreement_revoked`` (y desde cuándo) en
   **todas** las filas de la zona; con ``approved`` se levanta;
 - ``catalog_updated``: la marca unipersonal y la ventana de la zona;
@@ -48,6 +52,15 @@ from vigia_platform.ledger.application.writer import (
     Receipt,
     RecordScope,
 )
+from vigia_platform.loop.adapters.postgres.treatment_repository import (
+    PostgresStandardTreatmentRepository,
+)
+from vigia_platform.loop.domain.enums import (
+    ClassificationOutcome,
+    ReasonCategoryControlledRisk,
+    SubjectKind,
+)
+from vigia_platform.loop.domain.treatment import applies_controlled_risk, treatment_at
 from vigia_platform.loop.projection.enrichment import (
     ProjectionEnrichment,
     RegressionMark,
@@ -68,7 +81,7 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.ids import uuid7
 from vigia_platform.shared.outbox.publish import NewEvent, OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
-from vigia_platform.shared.signing.keys import format_timestamp
+from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
 
 __all__ = [
     "LOOP_PROJECTION",
@@ -102,6 +115,7 @@ LOOP_PROJECTION_EVENTS: Final = (
 )
 """Los eventos de U-03 de §8.4 que cambian la proyección y ``user_deactivated`` de U-02."""
 LATE_SEGMENT_ATTACHED: Final = "late_segment_attached"
+CONTROLLED_RISK_CLASSIFICATION: Final = "controlled_risk_classification"
 
 
 class RecordReader(Protocol):
@@ -159,12 +173,17 @@ class LoopProjectionConsumer:
         enrichment: ProjectionEnrichment,
         writer: EscritorExpediente,
         clock: Clock,
+        treatments: PostgresStandardTreatmentRepository | None = None,
     ) -> None:
         self._store = store
         self._reader = reader
         self._enrichment = enrichment
         self._writer = writer
         self._clock = clock
+        # Sin estado: el de la base del consumidor (las sentencias van en su transacción).
+        self._treatments = (
+            treatments if treatments is not None else PostgresStandardTreatmentRepository()
+        )
 
     async def __call__(self, event: OutboxEvent, transaction: Transaction) -> None:
         await self.apply(event, transaction)
@@ -221,13 +240,82 @@ class LoopProjectionConsumer:
             now=self._clock.now(),
         )
         late = preview.late_segment
+        created = preview.finding if current is None else None
+        controlled = (
+            await self._controlled_risk(transaction, item, created)
+            if created is not None and created.subject_kind == SubjectKind.FINDING.value
+            else None
+        )
         receipt = await self._late_record(transaction, item, late) if late is not None else None
         result = await self._store.apply_in_transaction(transaction, item, enrich=facts.enrich)
         if result.late_segment != late:
             raise LateSegmentRace(str(item.record_id))
         if receipt is not None:
             await self._store.apply_in_transaction(transaction, receipt)
+        if controlled is not None:
+            if result.finding is None or result.finding.anchor_record_id != item.record_id:
+                # Otro tramo creó el sujeto entre la previsión y la aplicación: se revierte
+                # también la clasificación escrita y el despachador reintenta.
+                raise LateSegmentRace(str(item.record_id))
+            await self._store.apply_in_transaction(transaction, controlled)
         return 1 if result.applied and result.finding is not None else 0
+
+    async def _controlled_risk(
+        self, transaction: Transaction, item: ProjectionInput, created: FindingStateRow
+    ) -> Receipt | None:
+        """«Riesgo controlado» (TASK-619): si el tratamiento del estándar del hallazgo nuevo
+        **vigente en su** ``received_at`` es ``controlled_risk``, escribe el registro
+        ``controlled_risk_classification`` del sistema (con la versión aplicada) antes de
+        proyectar, como el tramo tardío; si no, ``None`` y el hallazgo sigue el lazo.
+
+        Toma antes el candado **compartido** del tratamiento: un cambio simultáneo
+        (``PUT``, exclusivo) se ordena con esta llegada y nunca deja una mezcla."""
+        await self._treatments.lock(
+            transaction, created.zone_id, created.standard_id, exclusive=False
+        )
+        stored = await self._treatments.versions(transaction, created.zone_id, created.standard_id)
+        version = treatment_at((entry.current for entry in stored), item.received_at)
+        if version is None or not applies_controlled_risk(version):
+            return None
+        document = item.document
+        classified_at = to_millisecond(self._clock.now())
+        record_id = uuid7(self._clock)
+        content: dict[str, Any] = {
+            "classification_id": str(uuid7(self._clock)),
+            "subject_kind": SubjectKind.FINDING.value,
+            "subject_id": str(created.subject_id),
+            "anchor_record_id": str(created.anchor_record_id),
+            "outcome": ClassificationOutcome.CONTROLLED_RISK.value,
+            "reason_category": ReasonCategoryControlledRisk.STANDARD_TREATMENT.value,
+            "treatment": {
+                "record_id": str(version.record_id),
+                "version": version.version,
+                "treatment": version.treatment.value,
+            },
+            "standard": {
+                "standard_id": str(document["standard"]["standard_id"]),
+                "version": int(document["standard"]["version"]),
+            },
+            "family": str(document["family"]),
+            "zone_id": str(created.zone_id),
+            "received_at": format_timestamp(item.received_at),
+            "classified_by": "system",
+            "classified_at": format_timestamp(classified_at),
+        }
+        written = await self._writer.write(
+            transaction.context,
+            CONTROLLED_RISK_CLASSIFICATION,
+            content,
+            scope=RecordScope(plant_id=item.plant_id, zone_id=created.zone_id),
+            occurred_at=classified_at,
+            transaction=transaction,
+            record_id=record_id,
+        )
+        if isinstance(written, LedgerRejection):
+            raise RuntimeError(f"controlled_risk_classification rechazado: {written.code.value}")
+        if written.status is not AcceptanceStatus.ACCEPTED:
+            raise LateSegmentRace(str(item.record_id))
+        return written
 
     async def _late_record(
         self, transaction: Transaction, item: ProjectionInput, notice: LateSegmentNotice

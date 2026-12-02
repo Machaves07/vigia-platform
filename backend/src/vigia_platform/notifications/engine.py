@@ -23,9 +23,16 @@ la entrega se revierte y reintenta; si se confirma y después falla lo del clien
 encuentra hecha (su propia clave de idempotencia). Los avisos del proveedor no llevan planta ni zona
 (son del cliente); el enlace sí apunta al objeto del cliente, que exige sesión y alcance.
 
-**Orden de candados**: ninguno explícito. Las únicas exclusiones son las claves
-``notification_source_key``, que se reclaman en orden de ``recipient_user_id`` (dos entregas del
-mismo evento no se interbloquean: la segunda espera a la primera en la primera clave).
+**«Riesgo controlado»** (TASK-619): un ``finding_received`` cuyo estándar tiene, en el
+``received_at`` del hallazgo, el tratamiento ``controlled_risk`` no deja **ningún** aviso (ni al
+cliente ni al proveedor): es un peligro aceptado, sin acción posible. Se decide con la misma regla y
+la misma tabla que el consumidor de la proyección (``loop.domain.treatment.treatment_at`` sobre
+``loop.standard_treatment``), así que no depende de cuál de los dos consumidores llega antes.
+
+**Orden de candados**: solo el compartido del tratamiento (``finding_received``, antes de
+escribir nada). Las demás exclusiones son las claves ``notification_source_key``, que se reclaman
+en orden de ``recipient_user_id`` (dos entregas del mismo evento no se interbloquean: la segunda
+espera a la primera en la primera clave).
 """
 
 from __future__ import annotations
@@ -33,13 +40,18 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Protocol
 
 from sqlalchemy import exc as sa_exc
 
 from vigia_platform.ledger.application.writer import violated_constraint
 from vigia_platform.ledger.free_text import FreeTextPolicyRegistry, FreeTextPreparation
+from vigia_platform.loop.adapters.postgres.treatment_repository import (
+    PostgresStandardTreatmentRepository,
+)
 from vigia_platform.loop.domain.enums import NotificationAudience, NotificationUrgency
+from vigia_platform.loop.domain.treatment import applies_controlled_risk, treatment_at
 from vigia_platform.notifications.catalog import (
     CatalogEntry,
     catalog_entry,
@@ -91,6 +103,7 @@ SOURCE_KEY_CONSTRAINT: Final = "notification_source_key_pkey"
 _UNIQUE_VIOLATION: Final = "23505"
 
 _FINDING_SUBJECT: Final = "finding"
+_FINDING_RECEIVED: Final = "finding_received"
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "finding_received": ("finding", "finding_id"),
     "detection_for_review_received": ("queue_item", "detection_id"),
@@ -200,7 +213,11 @@ class NotificationEngine:
         free_text: FreeTextPolicyRegistry,
         clock: Clock,
         provider_organization_id: uuid.UUID,
+        treatments: PostgresStandardTreatmentRepository | None = None,
     ) -> None:
+        self._treatments = (
+            treatments if treatments is not None else PostgresStandardTreatmentRepository()
+        )
         self._directory = directory
         self._records = records
         self._contexts = contexts
@@ -224,6 +241,10 @@ class NotificationEngine:
         context = transaction.context
         if context.organization_id != event.organization_id:
             raise ValueError("la transacción no es de la organización del evento")
+        if event.event_name == _FINDING_RECEIVED and await self._controlled_risk(
+            event, transaction
+        ):
+            return 0
         urgency = entry.urgency_for(event.payload)
         content = render(entry.template_key, facts_for(event.event_name, event.payload))
         link = deep_link(event)
@@ -272,6 +293,22 @@ class NotificationEngine:
             )
             created += await self._write(transaction, draft, sorted(local), plan)
         return created
+
+    async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:
+        """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619)."""
+        payload = event.payload
+        zone_id = _uuid(payload.get("zone_id"))
+        standard = payload.get("standard")
+        standard_id = _uuid(standard.get("standard_id")) if isinstance(standard, Mapping) else None
+        received = payload.get("received_at")
+        if zone_id is None or standard_id is None or not isinstance(received, str):
+            return False
+        received_at = datetime.fromisoformat(received.replace("Z", "+00:00"))
+        await self._treatments.lock(transaction, zone_id, standard_id, exclusive=False)
+        stored = await self._treatments.versions(transaction, zone_id, standard_id)
+        return applies_controlled_risk(
+            treatment_at((entry.current for entry in stored), received_at)
+        )
 
     async def _provider_side(
         self, provider_context: ScopeContext, draft: _Draft, users: Sequence[uuid.UUID]

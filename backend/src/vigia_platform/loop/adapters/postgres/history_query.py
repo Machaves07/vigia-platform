@@ -52,8 +52,14 @@ __all__ = [
     "closed_findings_statement",
 ]
 
-CLOSED_STATES: Final = (FindingLifecycleState.CLOSED, FindingLifecycleState.DISCARDED)
-"""Los dos estados del histórico y del índice parcial ``finding_state_closed`` (laz_0044)."""
+CLOSED_STATES: Final = (
+    FindingLifecycleState.CLOSED,
+    FindingLifecycleState.DISCARDED,
+    FindingLifecycleState.CONTROLLED_RISK,
+)
+"""Los estados del histórico y del índice parcial ``finding_state_closed`` (laz_0044; desde
+laz_0048 también ``controlled_risk``, TASK-619: un hallazgo de riesgo controlado se ve en la lista
+con su estado, nunca como pendiente)."""
 
 _STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in CLOSED_STATES)
 _MARGIN_SQL: Final = f"interval '{MAX_WINDOW_MINUTES} minutes'"

@@ -35,6 +35,7 @@ from vigia_contracts.conformance.checks._core import draw_seeded
 from vigia_contracts.conformance.generators import finding, with_process_context, zone_catalog
 
 from tests.record_type_upgrade_support import (
+    TASK_619_TYPES,
     V1_5_COMMIT,
     V1_6_UPGRADED_TYPES,
     v1_5_document,
@@ -81,7 +82,7 @@ def test_synchronizing_over_the_18981b6_table_starts_and_only_raises_the_changed
     assert registry.sealed
     after = asyncio.run(store.load())
     changed = {name: row.schema_version for name, row in after.items() if row != ROWS.get(name)}
-    assert changed == V1_6_UPGRADED_TYPES
+    assert changed == V1_6_UPGRADED_TYPES | TASK_619_TYPES
     for name in changed:
         assert after[name] == registry.get(name).to_persisted()
     again = InMemoryRecordTypeStore(after)

@@ -32,8 +32,10 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 47
-"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0047``
+MINIMUM_SCHEMA_VERSION: Final = 48
+"""Versión mínima del esquema que exige el código de esta imagen: ``laz_0048`` (la tabla
+``loop.standard_treatment``, que el consumidor de la proyección lee, y ``controlled_risk`` en las
+listas del lazo, TASK-619), que incluye ``gob_0047``
 (``process_context`` en ``catalog.zone_catalog_version.changed_fields``, que la publicación de las
 variables de proceso escribe, TASK-594), que incluye ``gob_0046`` (la columna
 ``process_context`` de ``fleet.episode_photo``, que la ingesta de la foto escribe, TASK-593), que

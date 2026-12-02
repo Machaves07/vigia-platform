@@ -113,10 +113,14 @@ from vigia_platform.ledger.application.evidence_read import (
 from vigia_platform.ledger.application.reader import LedgerRecordView
 from vigia_platform.ledger.application.writer import LedgerDatabase
 from vigia_platform.ledger.domain.coverage import CoverageStatus
+from vigia_platform.loop.adapters.postgres.treatment_repository import (
+    PostgresStandardTreatmentRepository,
+)
 from vigia_platform.loop.application.classification import SUBJECT_RESOURCE_KIND
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingDetailNotice, FindingLifecycleState, SubjectKind
 from vigia_platform.loop.domain.time_aggregation import presented
+from vigia_platform.loop.domain.treatment import TreatmentVersion, treatment_at
 from vigia_platform.shared.api.errors import ExternalDependencyDown
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -126,6 +130,7 @@ __all__ = [
     "MAX_DETAIL_RECORDS",
     "ActionView",
     "AnalysisView",
+    "AppliedTreatmentView",
     "ClassificationHistory",
     "ClassificationView",
     "ClipView",
@@ -467,6 +472,18 @@ class AnalysisView:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AppliedTreatmentView:
+    """El tratamiento del estándar que clasificó el hallazgo como «Riesgo controlado» (TASK-619):
+    la versión vigente en el ``received_at`` de su registro de anclaje."""
+
+    treatment: str
+    version: int
+    effective_from: datetime
+    record_id: uuid.UUID
+    """El registro ``standard_treatment_set`` de esa versión."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FindingDetail:
     """SUP-U05-02: el hallazgo con todas sus marcas presentadas y sus secciones degradadas."""
 
@@ -498,6 +515,8 @@ class FindingDetail:
     actions: tuple[ActionView, ...]
     analyses: tuple[AnalysisView, ...]
     notices: tuple[DetailNotice, ...]
+    applied_treatment: AppliedTreatmentView | None = None
+    """Solo en ``controlled_risk``: el tratamiento aplicado y su versión (TASK-619)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -537,6 +556,8 @@ class DetailInputs:
     declarations: Mapping[uuid.UUID, DeclaredCatalogVersion | None] = field(default_factory=dict)
     """La versión del catálogo de cada registro leído, por ``record_id`` del expediente; un
     registro que no está o con ``None`` va sin declaración."""
+    treatments: Sequence[TreatmentVersion] = ()
+    """Las versiones del tratamiento del estándar del hallazgo (solo si es ``controlled_risk``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -985,6 +1006,28 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
         actions=tuple(_action(r, shown) for r in inputs.actions),
         analyses=tuple(_analysis(r, shown) for r in inputs.analyses),
         notices=_notices(inputs, shown),
+        applied_treatment=_applied_treatment(inputs),
+    )
+
+
+def _applied_treatment(inputs: DetailInputs) -> AppliedTreatmentView | None:
+    """La versión del tratamiento vigente en el ``received_at`` del registro de anclaje (la misma
+    regla con la que el consumidor de la proyección lo clasificó)."""
+    subject = inputs.subject
+    if subject["lifecycle_state"] != FindingLifecycleState.CONTROLLED_RISK.value:
+        return None
+    anchor_id = _uuid(subject["anchor_record_id"])
+    anchor = next((r for r in inputs.records if r.record_id == anchor_id), None)
+    if anchor is None:
+        return None
+    version = treatment_at(inputs.treatments, anchor.received_at)
+    if version is None:
+        return None
+    return AppliedTreatmentView(
+        treatment=version.treatment.value,
+        version=version.version,
+        effective_from=version.effective_from,
+        record_id=version.record_id,
     )
 
 
@@ -1057,8 +1100,21 @@ class FindingDetailService:
                 analyses=analyses,
                 photos=photos,
                 declarations=declarations,
+                treatments=await self._treatments(authorized, subject),
             )
         )
+
+    async def _treatments(
+        self, context: ScopeContext, subject: Mapping[str, Any]
+    ) -> tuple[TreatmentVersion, ...]:
+        """Las versiones del tratamiento del estándar, solo para un hallazgo ``controlled_risk``."""
+        if subject["lifecycle_state"] != FindingLifecycleState.CONTROLLED_RISK.value:
+            return ()
+        async with self._database.transaction(context) as transaction:
+            stored = await PostgresStandardTreatmentRepository().versions(
+                transaction, _uuid(subject["zone_id"]), _uuid(subject["standard_id"])
+            )
+        return tuple(entry.current for entry in stored)
 
     async def record_declarations(
         self,

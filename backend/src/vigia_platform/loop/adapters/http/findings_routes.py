@@ -468,6 +468,15 @@ class AnalysisOut(_Strict):
     created_at: str
 
 
+class AppliedTreatmentOut(_Strict):
+    """El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619)."""
+
+    treatment: str
+    version: int
+    effective_from: str
+    record_id: uuid.UUID
+
+
 class FindingDetailOut(_Strict):
     finding_state_id: uuid.UUID
     subject_kind: str
@@ -500,6 +509,9 @@ class FindingDetailOut(_Strict):
     actions: tuple[ActionOut, ...]
     analyses: tuple[AnalysisOut, ...]
     notices: tuple[DetailNoticeOut, ...]
+    applied_treatment: AppliedTreatmentOut | None = None
+    """Solo en ``controlled_risk``: el tratamiento del estándar aplicado y su versión
+    (TASK-619)."""
 
 
 class ReviewResolutionItemOut(_Strict):
@@ -730,6 +742,16 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
         notices=tuple(
             DetailNoticeOut(code=notice.code, since=_stamp(notice.since), cause=notice.cause)
             for notice in detail.notices
+        ),
+        applied_treatment=(
+            None
+            if detail.applied_treatment is None
+            else AppliedTreatmentOut(
+                treatment=detail.applied_treatment.treatment,
+                version=detail.applied_treatment.version,
+                effective_from=format_timestamp(detail.applied_treatment.effective_from),
+                record_id=detail.applied_treatment.record_id,
+            )
         ),
     )
 
