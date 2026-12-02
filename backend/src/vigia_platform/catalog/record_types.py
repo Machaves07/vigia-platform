@@ -3,14 +3,17 @@
 Trece de los veintiséis tipos de U-03; los otros trece (ingesta, alta, credenciales y versiones
 de flota) están en ``fleet.record_types``. Todos los escribe U-03, en la cadena de **planta** y en
 su versión 1 (``walk_test_result`` también en la 2, TASK-216; ``catalog_version_published`` en la
-2 desde VIG-457, con el sobre del contrato v1.5.0, en la 3 desde TASK-593, con el de v1.6.0, y
-en la 4 desde TASK-594, con ``process_context`` en ``changed_fields``), con un modelo de contenido
+2 desde VIG-457, con el sobre del contrato v1.5.0, en la 3 desde TASK-593, con el de v1.6.0, en
+la 4 desde TASK-594, con ``process_context`` en ``changed_fields``, y en la 5 desde TASK-616, con el
+sobre de v1.7.0), con un modelo de contenido
 estricto (``ContentModel``). Retirar un tipo o una
 versión está prohibido (BR-NUC-52): una versión nueva solo amplía. Las versiones 1 y 2 de
 ``catalog_version_published`` quedan **congeladas** en ``record_types_frozen`` (VIG-457: el sobre
 del contrato v1.1.0 que persistió ``f64df12``) y ``record_types_frozen_v1_5`` (TASK-593: el de
-v1.5.0), y la 3 en ``CatalogVersionPublishedV3`` (los ocho ``changed_fields`` de la 1), para que el
-contrato vigente no las cambie.
+v1.5.0, con las piezas de v1.6.0 de ``catalog.frozen_v1_6``), y la 3 y la 4 en
+``CatalogVersionPublishedV3`` y ``CatalogVersionPublishedV4`` (el sobre de v1.6.0 de
+``catalog.frozen_v1_6``; la 3 con los ocho ``changed_fields`` de la 1), para que el contrato vigente
+no las cambie.
 
 - **Texto libre** (A-45): solo en las rutas declaradas de ``free_text_paths``; pasa la política
   base de U-02 y el validador mínimo de U-03 (D-7). Ningún campo identifica a una persona
@@ -46,6 +49,7 @@ from vigia_platform.catalog.domain.enums import (
     StepKind,
     WalkTestKind,
 )
+from vigia_platform.catalog.frozen_v1_6.zone_catalog import SignedEnvelope as SignedZoneCatalogV16
 from vigia_platform.catalog.record_types_frozen import CatalogChangedField as ChangedFieldV1
 from vigia_platform.catalog.record_types_frozen import CatalogVersionPublishedV1
 from vigia_platform.catalog.record_types_frozen_v1_5 import CatalogVersionPublishedV2
@@ -165,7 +169,18 @@ class CatalogVersionPublished(ContentModel):
         return self
 
 
-class CatalogVersionPublishedV3(CatalogVersionPublished):
+class CatalogVersionPublishedV4(CatalogVersionPublished):
+    """Versión 4 congelada (TASK-616): el sobre de v1.6.0 (``catalog.frozen_v1_6``).
+
+    La 5 lleva el sobre de v1.7.0 (umbral analógico, antirrebote, ``guard_conditions`` de hasta 2 y
+    la forma nueva de ``guard_bypass``); sin congelar la 4, una base que ya la persistió no
+    arrancaría (BR-NUC-52).
+    """
+
+    envelope: SignedZoneCatalogV16  # type: ignore[assignment]
+
+
+class CatalogVersionPublishedV3(CatalogVersionPublishedV4):
     """Versión 3 congelada (TASK-593): el sobre de v1.6.0 con los ocho ``changed_fields`` de la 1.
 
     La 4 (TASK-594) solo añade ``process_context`` a la lista; sin congelar la 3, una base que ya
@@ -762,7 +777,7 @@ CATALOG_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     ),
     _catalog(
         "catalog_version_published",
-        CatalogVersionPublished,
+        CatalogVersionPublishedV4,
         source_key_path="/source_key",
         free_text_paths=(
             "/reason_es",
@@ -771,6 +786,18 @@ CATALOG_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         ),
         outbox_events=("catalog_updated", "regression_marked"),
         schema_version=4,
+    ),
+    _catalog(
+        "catalog_version_published",
+        CatalogVersionPublished,
+        source_key_path="/source_key",
+        free_text_paths=(
+            "/reason_es",
+            *ENVELOPE_FREE_TEXT_PATHS,
+            PROCESS_VARIABLE_FREE_TEXT_PATH,
+        ),
+        outbox_events=("catalog_updated", "regression_marked"),
+        schema_version=5,
     ),
     _catalog(
         "standard_admission_test",

@@ -442,14 +442,16 @@ def test_a_repeated_variable_is_rejected_by_the_model_before_step_7(kind: Ingest
 # --- Versión (BR-CTR-19) -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", ["1.4.0", "1.4.9", "1.5.0", "1.5.2", "1.6.0", "1.6.7"])
-def test_nodes_of_1_4_to_1_6_are_accepted(version: str) -> None:
+@pytest.mark.parametrize(
+    "version", ["1.4.0", "1.4.9", "1.5.0", "1.5.2", "1.6.0", "1.6.7", "1.7.0", "1.7.3"]
+)
+def test_nodes_of_1_4_to_1_7_are_accepted(version: str) -> None:
     assert check_version([version], VersionPolicy(), T0).value.startswith("accepted")
 
 
-def test_a_1_7_node_is_rejected_newer() -> None:
+def test_a_1_8_node_is_rejected_newer() -> None:
     with pytest.raises(NodeRejection) as rejected:
-        check_version(["1.7.0"], VersionPolicy(), T0)
+        check_version(["1.8.0"], VersionPolicy(), T0)
     assert rejected.value.code.value == "contract_version_unsupported"
     assert rejected.value.compatibility_result is not None
     assert rejected.value.compatibility_result.value == "rejected_newer"

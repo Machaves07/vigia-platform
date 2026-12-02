@@ -47,7 +47,7 @@ F64DF12_FIXTURE: Final = (
 F64DF12_COMMIT: Final = "f64df12ad91deb1e6457fa5d4db4afe15290a99c"
 
 UPGRADED_TYPES: Final = {
-    "catalog_version_published": 4,
+    "catalog_version_published": 5,
     "ingest_rejected": 2,
     "finding_received": 2,
     "detection_for_review_received": 2,
@@ -58,7 +58,7 @@ V1_5_FIXTURE: Final = F64DF12_FIXTURE.with_name("ledger_record_type_18981b6.json
 V1_5_COMMIT: Final = "18981b64c94cb68a3b03d66b11babe9f8db0e808"
 
 V1_6_UPGRADED_TYPES: Final = {
-    "catalog_version_published": 4,
+    "catalog_version_published": 5,
     "finding_received": 2,
     "detection_for_review_received": 2,
 }
