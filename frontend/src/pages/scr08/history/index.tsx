@@ -11,7 +11,8 @@
  * redondeadas a su ventana tal como las da el servidor (BR-LAZ-06).
  */
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { areaChoices, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { KeysetTable, type KeysetFilterField } from '@/components/KeysetTable/KeysetTable';
 import type { KeysetFilters, KeysetRequest } from '@/components/KeysetTable/keyset';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -51,6 +52,9 @@ function yesNo(value: boolean): string {
  */
 function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): HistoryFilters | null {
   const zone = applied.zone ?? '';
+  // Área (TASK-622): sus zonas actuales, salvo que se haya elegido una zona.
+  const area = applied.area ?? '';
+  const areaZones = zone === '' && area !== '' ? zonesOfArea(plants, area) : [];
   const timeZone = filterTimeZone(plants, zone === '' ? null : zone);
   const family = FAMILIES.find((value) => value === applied.family);
   const tier = TIERS.find((value) => value === applied.tier);
@@ -62,6 +66,7 @@ function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): Histo
   if ((from !== '' && start === null) || (to !== '' && end === null)) return null;
   return {
     ...(zone === '' ? {} : { zone_id: [zone] }),
+    ...(areaZones.length === 0 ? {} : { zone_id: [...areaZones] }),
     ...(family === undefined ? {} : { family }),
     ...(tier === undefined ? {} : { tier }),
     ...(state === undefined ? {} : { lifecycle_state: [state] }),
@@ -72,10 +77,23 @@ function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): Histo
 
 function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialFilters] = useState(() => {
+    const area = searchParams.get('area');
+    return area === null || area === '' ? {} : { area };
+  });
   const [partitions, setPartitions] = useState<ClosedFindingsPage['partitions']>([]);
   const [invalidPeriod, setInvalidPeriod] = useState(false);
+  const [emptyArea, setEmptyArea] = useState(false);
   const fetchPage = useCallback(
     async (request: KeysetRequest, signal: AbortSignal) => {
+      // Un área sin zonas actuales (también la de un ?area= viejo) no trae todo: lista vacía con su
+      // aviso y ninguna petición, como la bandeja.
+      const zone = request.filters.zone ?? '';
+      const area = request.filters.area ?? '';
+      const noZones = zone === '' && area !== '' && zonesOfArea(plants, area).length === 0;
+      setEmptyArea(noZones);
+      if (noZones) return { items: [], nextCursor: null };
       const filters = historyFilters(request.filters, plants);
       setInvalidPeriod(filters === null);
       if (filters === null) return { items: [], nextCursor: null };
@@ -102,6 +120,19 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         kind: 'select',
         options: zones.map((zone) => ({ value: zone.zone_id, label: zone.name })),
       },
+      ...(areaChoices(plants).length === 0
+        ? []
+        : [
+            {
+              name: 'area',
+              label: text('area_filter.label'),
+              kind: 'select',
+              options: areaChoices(plants).map((choice) => ({
+                value: choice.areaId,
+                label: choice.label,
+              })),
+            } satisfies KeysetFilterField,
+          ]),
       ...(['family', 'tier', 'state'] as const).map((kind): KeysetFilterField => ({
         name: kind,
         label: text(`scr08.history.${kind}`),
@@ -113,7 +144,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
       { name: 'from', label: text('scr08.history.from'), kind: 'date' },
       { name: 'to', label: text('scr08.history.to'), kind: 'date' },
     ],
-    [zones],
+    [zones, plants],
   );
   const columns = useMemo(() => {
     const zoneName = (id: string) =>
@@ -208,6 +239,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         </section>
       )}
       {invalidPeriod && <p role="alert">{text('scr08.history.invalid_period')}</p>}
+      {emptyArea && <ScreenState state="empty" message={text('area_filter.empty_area')} />}
       <KeysetTable<ClosedFinding>
         caption={text('scr08.history.caption')}
         clock={historyClock()}
@@ -215,6 +247,20 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         rowKey={(finding) => finding.finding_state_id}
         columns={columns}
         filterFields={filterFields}
+        initialFilters={initialFilters}
+        onFiltersApplied={(applied) => {
+          // La URL conserva el área elegida (TASK-622).
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              const area = applied.area ?? '';
+              if (area === '') next.delete('area');
+              else next.set('area', area);
+              return next;
+            },
+            { replace: true },
+          );
+        }}
         emptyText={text('scr08.history.empty')}
         onRowActivate={(finding) => {
           void navigate(`/findings/${finding.finding_state_id}/timeline`);
