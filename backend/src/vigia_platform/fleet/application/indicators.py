@@ -75,6 +75,7 @@ __all__ = [
     "availability",
     "bucketed",
     "calendar_day_bounds",
+    "closed_rows",
     "expected_minutes",
     "select",
     "shift_label",
@@ -381,6 +382,49 @@ def aggregate(
             )
         )
     return tuple(result)
+
+
+def _period_end(
+    rows: Sequence[PeriodRow], group_by: GroupBy, period: date, timezone: str
+) -> datetime:
+    """Cuándo termina **del todo** el periodo de ``rows`` (filas de una planta y un periodo).
+
+    Nunca antes que el fin real: un turno termina en su ``end``; un día, como pronto 24 h después
+    del inicio de su primera fila (el horario cubre 24 h desde su primer turno, y si falta la fila
+    del primero la cuenta se alarga, nunca se acorta); un mes, al terminar su último día (con
+    turnos, el último turno acaba el día siguiente: se toma el fin de ese día).
+    """
+    ends = max(row.end for row in rows)
+    if group_by is GroupBy.SHIFT:
+        return ends
+    if group_by is GroupBy.DAY:
+        return max(ends, min(row.start for row in rows) + timedelta(days=1))
+    next_month = date(period.year + period.month // 12, period.month % 12 + 1, 1)
+    with_shifts = any(row.shift_label is not None for row in rows)
+    last = next_month if with_shifts else next_month - timedelta(days=1)
+    return max(ends, calendar_day_bounds(last, timezone)[1])
+
+
+def closed_rows(
+    rows: Iterable[PeriodRow],
+    group_by: GroupBy,
+    timezones: Mapping[uuid.UUID, str],
+    closed_before: datetime,
+) -> tuple[PeriodRow, ...]:
+    """Solo las filas de los periodos (por planta) que terminaron antes de ``closed_before``.
+
+    En una zona unipersonal, un periodo en curso pedido una y otra vez daría por diferencia lo
+    ocurrido minuto a minuto (BR-LAZ-06): ese periodo no se sirve hasta que termina, con margen.
+    """
+    by_period: dict[tuple[uuid.UUID, str, str | None], list[PeriodRow]] = {}
+    for row in rows:
+        by_period.setdefault((row.plant_id, *_group_key(row, group_by)), []).append(row)
+    kept: list[PeriodRow] = []
+    for (plant_id, _, _), members in by_period.items():
+        period = members[0].shift_date
+        if _period_end(members, group_by, period, timezones[plant_id]) <= closed_before:
+            kept.extend(members)
+    return tuple(kept)
 
 
 def shift_label(start: datetime, end: datetime, timezone: str) -> str:

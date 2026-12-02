@@ -37,6 +37,7 @@ from vigia_platform.fleet.application.indicators import (
     availability,
     bucketed,
     calendar_day_bounds,
+    closed_rows,
     expected_minutes,
     select,
     shift_label,
@@ -353,3 +354,63 @@ def test_a_window_start_is_aligned_to_the_grid_of_the_window() -> None:
     assert not aligned(datetime(2026, 12, 7, 5, tzinfo=UTC), 120)
     assert not aligned(datetime(2026, 12, 7, 4, 7, tzinfo=UTC), 15)
     assert aligned(datetime(2026, 12, 7, 4, 15, tzinfo=UTC), 15)
+
+
+# --- Periodos cerrados de una zona unipersonal (BR-LAZ-06) ---------------------------------------
+
+
+def _calendar_row(day: date) -> PeriodRow:
+    start, end = calendar_day_bounds(day, BOGOTA)
+    return PeriodRow(
+        plant_id=PLANT,
+        area_id=AREA_A,
+        zone_id=ZONE,
+        shift_date=day,
+        shift_label=None,
+        start=start,
+        end=end,
+        minutes_expected=1_440,
+        minutes_received=1_440,
+        running_ms=1_000,
+        presence_running_ms=100,
+    )
+
+
+GRACE: Final = timedelta(hours=1)
+
+
+def test_a_day_is_served_only_once_closed_more_than_the_grace_before() -> None:
+    rows = [_calendar_row(DAY), _calendar_row(DAY + timedelta(days=1))]
+    _, end = calendar_day_bounds(DAY, BOGOTA)  # 00:00 local del día siguiente
+    timezones = {PLANT: BOGOTA}
+
+    # m_sin_margen_de_gracia: cerrado hace 59 min no sale; hace 61 min, sí.
+    early = closed_rows(rows, GroupBy.DAY, timezones, end + timedelta(minutes=59) - GRACE)
+    late = closed_rows(rows, GroupBy.DAY, timezones, end + timedelta(minutes=61) - GRACE)
+
+    assert early == ()
+    # m_dia_en_curso_unipersonal: el día en curso (el siguiente) nunca sale.
+    assert late == (rows[0],)
+
+
+def test_a_month_is_served_only_once_its_last_day_is_closed() -> None:
+    november = [_calendar_row(date(2026, 11, 30))]
+    december = [_calendar_row(DAY)]
+    timezones = {PLANT: BOGOTA}
+    _, end_of_november = calendar_day_bounds(date(2026, 11, 30), BOGOTA)
+
+    served = closed_rows(
+        [*november, *december], GroupBy.MONTH, timezones, end_of_november + timedelta(days=9)
+    )
+    assert served == tuple(november)
+    assert closed_rows(november, GroupBy.MONTH, timezones, end_of_november - SHIFT) == ()
+
+
+def test_a_shift_day_without_its_first_shift_waits_a_full_day_from_its_first_row() -> None:
+    # Sin la fila de T1 (sin minutos), el día no se da por cerrado al acabar T3 de lo que hay.
+    t2 = _row(T2_START)
+    timezones = {PLANT: BOGOTA}
+    assert closed_rows([t2], GroupBy.DAY, timezones, T3_END) == ()
+    assert closed_rows([t2], GroupBy.DAY, timezones, T2_START + timedelta(days=1)) == (t2,)
+    full = [_row(T1_START), t2, _row(T3_START)]
+    assert closed_rows(full, GroupBy.DAY, timezones, T3_END) == tuple(full)

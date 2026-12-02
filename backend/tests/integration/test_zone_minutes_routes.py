@@ -632,3 +632,68 @@ def test_permissions_scope_and_other_organizations(stack: FleetStack) -> None:
     assert [p["id"] for p in group["parts"]] == [str(place.zones[1])]
     organization = _indicators(stack, whole, "organization", place.organization, place, "day")
     assert organization.json()["groups"][0]["totals"]["exposure_ms"] == 360
+
+
+# --- Periodos cerrados en zona unipersonal (BR-LAZ-06) -------------------------------------------
+
+
+def test_single_occupancy_periods_are_served_only_once_closed_with_a_grace(
+    stack: FleetStack,
+) -> None:
+    """Una zona unipersonal (y la planta que la contiene) no sirve el día ni el mes en curso, ni
+    el día cerrado hace menos de una hora; las zonas con varias personas no cambian."""
+    place = _place(stack, single=frozenset({0}))
+    lone, crowded = place.zones[0], place.zones[2]
+    clock = stack.authz.sessions.clock
+    original = clock.now()
+    today = original.astimezone(BOGOTA).date()
+    # Un minuto de hoy (ya pasado) y otro de hace cinco días, en la zona unipersonal y en otra.
+    for zone, area in ((lone, place.area_a), (crowded, None)):
+        for moment in (
+            max(original - dt.timedelta(minutes=30), place.day_start(today)),
+            original - dt.timedelta(days=5),
+        ):
+            minute = moment.replace(second=0, microsecond=0)
+            _minutes(stack, place, zone, minute, minute + MINUTE, area=area)
+    tomorrow = today + dt.timedelta(days=1)
+    midnight = place.day_start(tomorrow)  # fin de hoy en la hora de la planta
+    first = today - dt.timedelta(days=6)
+    try:
+        # Medianoche y media: hoy cerró hace 30 min; mañana está en curso.
+        clock.set(midnight + dt.timedelta(minutes=30))
+        who = _coordinator(stack, place)
+        soon = _indicators(stack, who, "zone", lone, place, "day", first, tomorrow).json()
+        plant = _indicators(stack, who, "plant", place.plant, place, "day", first, tomorrow)
+        crowded_now = _indicators(stack, who, "zone", crowded, place, "day", first, tomorrow)
+        months = _indicators(stack, who, "zone", lone, place, "month", first, tomorrow).json()
+        # Una hora y cinco minutos después de medianoche (sesión nueva: la otra caducó por
+        # inactividad): hoy ya sale.
+        clock.set(midnight + dt.timedelta(minutes=65))
+        who = _coordinator(stack, place)
+        later = _indicators(stack, who, "zone", lone, place, "day", first, tomorrow).json()
+    finally:
+        clock.set(original + dt.timedelta(minutes=1))
+
+    def periods(body: dict[str, Any]) -> list[str]:
+        return [group["period"] for group in body["groups"]]
+
+    # m_dia_en_curso_unipersonal: ni mañana (en curso) ni hoy (cerrado hace 30 min).
+    assert today.isoformat() not in periods(soon)
+    assert tomorrow.isoformat() not in periods(soon)
+    assert (today - dt.timedelta(days=5)).isoformat() in periods(soon)
+    assert today.isoformat() not in periods(plant.json())
+    # m_sin_margen_de_gracia: cerrado hace más de una hora, sí; mañana sigue en curso.
+    assert today.isoformat() in periods(later)
+    assert tomorrow.isoformat() not in periods(later)
+    # El mes en curso (el de mañana) no sale; uno ya cerrado, sí.
+    assert f"{tomorrow:%Y-%m}" not in periods(months)
+    closed_months = {
+        f"{day:%Y-%m}"
+        for day in (first + dt.timedelta(days=n) for n in range((tomorrow - first).days + 1))
+        if place.day_start(dt.date(day.year + day.month // 12, day.month % 12 + 1, 1))
+        <= midnight + dt.timedelta(minutes=30) - dt.timedelta(hours=1)
+    }
+    assert set(periods(months)) == closed_months
+    # Una zona con varias personas sirve también el día en curso.
+    assert crowded_now.status_code == 200, crowded_now.text
+    assert {today.isoformat(), tomorrow.isoformat()} <= set(periods(crowded_now.json()))

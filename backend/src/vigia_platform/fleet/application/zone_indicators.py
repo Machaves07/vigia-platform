@@ -19,7 +19,8 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
 4. en una zona **unipersonal** (``CatalogQueryPort.single_occupancy``), la serie se entrega sumada
    en ventanas del ancho de la zona (BR-LAZ-06): ``start`` y ``end`` tienen que ser inicios de
    ventana (si no, ``SeriesNotAligned``: con un intervalo libre, restar dos peticiones daría
-   cualquier minuto) y una ventana que aún no ha terminado no se devuelve. Si el puerto no
+   cualquier minuto) y una ventana que no terminó al menos ``CLOSED_GRACE`` antes de ahora no se
+   devuelve. Si el puerto no
    responde, se agrega con ``FALLBACK_WINDOW_MINUTES``: agregar de más es reversible, exponer de
    menos no (PAT-LAZ-MAN-05).
 
@@ -32,7 +33,9 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
    zona). Sin ninguna, ``not_found`` auditado;
 2. con ``group_by = shift``, en una zona unipersonal (o cuya marca no se puede leer)
    ``ShiftsHiddenForSingleOccupancy`` (400 con ``fleet_indicators_single_occupancy_shift``): solo
-   día y mes (Q3 del dueño, 02-12; BR-LAZ-122);
+   día y mes (Q3 del dueño, 02-12; BR-LAZ-122). Si entre las zonas pedidas hay una unipersonal,
+   tampoco sale ningún día ni mes que no terminara al menos ``CLOSED_GRACE`` antes de ahora
+   (``indicators.closed_rows``, BR-LAZ-06); las demás zonas no cambian;
 3. con turnos configurados en la planta (hay resumen por turno en los días pedidos), las filas de
    ``fleet.zone_shift_summary`` por ``shift_date``; sin turnos, el **día natural** en la hora de
    la planta desde los minutos, con una fila por zona legible y día aunque no llegara ningún
@@ -72,6 +75,7 @@ from vigia_platform.fleet.application.indicators import (
     aggregate,
     aligned,
     bucketed,
+    closed_rows,
     expected_minutes,
     select,
 )
@@ -83,6 +87,7 @@ from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import ReadRows
 
 __all__ = [
+    "CLOSED_GRACE",
     "FALLBACK_WINDOW_MINUTES",
     "MAX_CALENDAR_DAYS",
     "MAX_DAYS",
@@ -104,6 +109,10 @@ MAX_DAYS: Final = 366
 """Los indicadores, de un año como mucho."""
 MAX_CALENDAR_DAYS: Final = 31
 """Por día natural (planta sin turnos, sumado desde los minutos), un mes como mucho."""
+CLOSED_GRACE: Final = timedelta(hours=1)
+"""Margen de gracia de una zona unipersonal (BR-LAZ-06): un periodo (ventana, turno, día o mes)
+se sirve solo si terminó al menos esto antes de ahora, para que los datos que llegan tarde no lo
+cambien después de servido (la diferencia daría lo ocurrido en ese rato)."""
 FALLBACK_WINDOW_MINUTES: Final = 60
 """Ventana con la que se agrega si la marca unipersonal no se puede leer (fallo cerrado)."""
 OCCUPANCY_BATCH: Final = 50
@@ -253,7 +262,7 @@ class ZoneIndicators:
         points = await self._database.read_many(authorized, read)
         now = self._clock.now()
         if single:
-            points = bucketed(points, window, now)
+            points = bucketed(points, window, now - CLOSED_GRACE)
             received = sum(point.minutes_received for point in points)
         else:
             received = len({point.minute for point in points})
@@ -359,10 +368,13 @@ class ZoneIndicators:
             )
 
         with_shifts, selected = await self._database.read_many(context, read)
-        if group_by is GroupBy.SHIFT and await self._single_zones(
-            context, (row.zone_id for row in selected)
-        ):
+        single = await self._single_zones(context, (row.zone_id for row in selected))
+        if single and group_by is GroupBy.SHIFT:
             raise ShiftsHiddenForSingleOccupancy()
+        if single:
+            # BR-LAZ-06: con una zona unipersonal dentro, ningún periodo en curso ni recién
+            # cerrado (restar dos peticiones daría lo ocurrido minuto a minuto).
+            selected = closed_rows(selected, group_by, timezones, now - CLOSED_GRACE)
 
         async def treatments_of(rows: ReadRows) -> Treatments:
             return Treatments(await queries.treatments(rows, (row.zone_id for row in selected)))
