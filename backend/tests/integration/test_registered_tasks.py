@@ -117,8 +117,8 @@ U03_TASKS: Final[dict[str, tuple[ScheduleKind, int, TaskIteration]]] = {
     # TASK-618 (V3.9): el resumen por zona y turno, cada 15 min.
     "summarize_zone_shifts": (ScheduleKind.EVERY, 15 * _MINUTE, TaskIteration.PER_ORGANIZATION),
 }
-"""Las ocho tareas de U-03 (siete de TASK-227 y la purga de TASK-573): horario, intervalo (cada N
-s) o desfase (diaria, a las HH UTC) e iteración."""
+"""Las nueve tareas de U-03 (siete de TASK-227, la purga de TASK-573 y el resumen por turno de
+TASK-618): horario, intervalo (cada N s) o desfase (diaria, a las HH UTC) e iteración."""
 
 U02_CONSUMERS: Final = (ALERTS_CONSUMER, INTEGRITY_ON_DEMAND_CONSUMER)
 
@@ -137,7 +137,7 @@ U04_CADENCES: Final = {
 """Cadencias independientes del código de las tareas; reconstruir no es periódica (U04-H-14)."""
 
 TASK_COUNT: Final = 11 + 9 + 10
-"""Las once de U-02, las ocho de U-03 (TASK-227 y TASK-573) y las del manifiesto de U-04
+"""Las once de U-02, las nueve de U-03 (TASK-227, 573 y 618) y las del manifiesto de U-04
 (TASK-302)."""
 
 
