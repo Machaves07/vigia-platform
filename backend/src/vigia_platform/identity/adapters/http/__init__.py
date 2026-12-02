@@ -6,6 +6,7 @@
 - ``me``: ``GET /me`` y la aceptación del aviso de tratamiento.
 - ``users``: usuarios y roles (``users.manage``, ``roles.manage``).
 - ``hierarchy``: jerarquía (``hierarchy.read``, ``hierarchy.manage``).
+- ``areas``: áreas y cambio de nombre de planta y zona (``hierarchy.manage``; TASK-620).
 - ``organization``: configuración de la organización (``organization.settings``).
 - ``concessions``: concesiones del lado cliente y del lado proveedor (``concessions.*``).
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from vigia_platform.identity.adapters.http.areas import areas_router
 from vigia_platform.identity.adapters.http.auth import auth_router
 from vigia_platform.identity.adapters.http.concessions import concessions_router
 from vigia_platform.identity.adapters.http.hierarchy import hierarchy_router
@@ -38,6 +40,7 @@ def identity_routers() -> tuple[APIRouter, ...]:
         me_router(),
         users_router(),
         hierarchy_router(),
+        areas_router(),
         organization_router(),
         concessions_router(),
     )

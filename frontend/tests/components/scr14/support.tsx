@@ -41,6 +41,7 @@ const plant: Plant = {
   country: 'CO',
   status: 'active',
   data_region: 'co',
+  areas: [],
   zones,
 };
 export function job(export_state: ExportJob['export_state'] = 'ready'): ExportJob {

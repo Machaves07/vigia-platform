@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 160 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 165 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -66,6 +66,11 @@ export const OPERATIONS = {
   hierarchy_hierarchy_get: { method: 'get', path: '/hierarchy' },
   create_plant_plants_post: { method: 'post', path: '/plants' },
   create_zone_plants__plant_id__zones_post: { method: 'post', path: '/plants/{plant_id}/zones' },
+  create_area_plants__plant_id__areas_post: { method: 'post', path: '/plants/{plant_id}/areas' },
+  update_area_areas__area_id__patch: { method: 'patch', path: '/areas/{area_id}' },
+  assign_zone_area_zones__zone_id__area_put: { method: 'put', path: '/zones/{zone_id}/area' },
+  rename_plant_plants__plant_id__patch: { method: 'patch', path: '/plants/{plant_id}' },
+  rename_zone_zones__zone_id__patch: { method: 'patch', path: '/zones/{zone_id}' },
   read_settings_organization_settings_get: { method: 'get', path: '/organization/settings' },
   update_settings_organization_settings_patch: { method: 'patch', path: '/organization/settings' },
   list_concessions_concessions_get: { method: 'get', path: '/concessions' },

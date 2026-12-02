@@ -8,6 +8,12 @@
   (``plant_created``). Responde ``201``.
 - ``POST /plants/{plant_id}/zones`` (``hierarchy.manage`` sobre la planta): zona nueva con
   ``zone_created``. Responde ``201``. Una planta de otra organización responde ``not_found``.
+  Acepta ``area_id`` (TASK-620): obligatorio si la planta tiene un área activa
+  (``invalid_request``); un área de otra planta, ``invalid_request``; retirada, ``conflict``; de
+  otra organización, ``not_found``.
+
+``GET /hierarchy`` devuelve además las áreas de cada planta (``areas``) y el ``area_id`` de cada
+zona (TASK-620); las rutas de áreas y de cambio de nombre están en ``areas.py``.
 
 Un código repetido responde ``conflict``; un nombre que no pasa la política de texto libre, un
 país, región o zona horaria inválidos, ``invalid_request``.
@@ -31,10 +37,19 @@ from vigia_platform.identity.adapters.http.services import (
 from vigia_platform.identity.application import hierarchy as model
 from vigia_platform.identity.application.common import IdentityRejected
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.identity.domain.area import AreaStatus
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.middleware import request_context
 
-__all__ = ["hierarchy_router"]
+__all__ = [
+    "AreaView",
+    "PlantView",
+    "ZoneView",
+    "area_view",
+    "hierarchy_router",
+    "plant_view",
+    "zone_view",
+]
 
 Services = Annotated[IdentityHttp, Depends(identity_http)]
 
@@ -54,6 +69,7 @@ class PlantBody(_Strict):
 class ZoneBody(_Strict):
     code: StrictStr = Field(min_length=2, max_length=32)
     name: StrictStr = Field(min_length=1, max_length=120)
+    area_id: uuid.UUID | None = None
 
 
 class ZoneView(_Strict):
@@ -62,6 +78,15 @@ class ZoneView(_Strict):
     code: str
     name: str
     node_id: uuid.UUID | None
+    area_id: uuid.UUID | None = None
+
+
+class AreaView(_Strict):
+    area_id: uuid.UUID
+    plant_id: uuid.UUID
+    code: str
+    name: str
+    status: AreaStatus
 
 
 class PlantView(_Strict):
@@ -73,6 +98,7 @@ class PlantView(_Strict):
     timezone: str
     status: str
     zones: tuple[ZoneView, ...]
+    areas: tuple[AreaView, ...] = ()
 
 
 class NodeView(_Strict):
@@ -97,17 +123,28 @@ class HierarchyView(_Strict):
     nodes: tuple[NodeView, ...]
 
 
-def _zone(zone: model.ZoneView) -> ZoneView:
+def zone_view(zone: model.ZoneView) -> ZoneView:
     return ZoneView(
         zone_id=zone.zone_id,
         plant_id=zone.plant_id,
         code=zone.code,
         name=zone.name,
         node_id=zone.node_id,
+        area_id=zone.area_id,
     )
 
 
-def _plant(plant: model.PlantView) -> PlantView:
+def area_view(area: model.AreaView) -> AreaView:
+    return AreaView(
+        area_id=area.area_id,
+        plant_id=area.plant_id,
+        code=area.code,
+        name=area.name,
+        status=area.status,
+    )
+
+
+def plant_view(plant: model.PlantView) -> PlantView:
     return PlantView(
         plant_id=plant.plant_id,
         code=plant.code,
@@ -116,7 +153,8 @@ def _plant(plant: model.PlantView) -> PlantView:
         data_region=plant.data_region,
         timezone=plant.timezone,
         status=plant.status,
-        zones=tuple(_zone(zone) for zone in plant.zones),
+        zones=tuple(zone_view(zone) for zone in plant.zones),
+        areas=tuple(area_view(area) for area in plant.areas),
     )
 
 
@@ -144,7 +182,7 @@ def hierarchy_router() -> APIRouter:
                 kind=organization.kind,
                 status=organization.status,
             ),
-            plants=tuple(_plant(plant) for plant in view.plants),
+            plants=tuple(plant_view(plant) for plant in view.plants),
             nodes=tuple(
                 NodeView(
                     node_id=node.node_id,
@@ -180,7 +218,7 @@ def hierarchy_router() -> APIRouter:
             )
         except IdentityRejected as error:
             raise identity_error(error) from None
-        return _plant(plant)
+        return plant_view(plant)
 
     @router.post(
         "/plants/{plant_id}/zones",
@@ -198,10 +236,12 @@ def hierarchy_router() -> APIRouter:
         no_store(response)
         try:
             zone = await installed(services.hierarchy).create_zone(
-                request_context(request), plant_id, model.ZoneSpec(code=body.code, name=body.name)
+                request_context(request),
+                plant_id,
+                model.ZoneSpec(code=body.code, name=body.name, area_id=body.area_id),
             )
         except IdentityRejected as error:
             raise identity_error(error) from None
-        return _zone(zone)
+        return zone_view(zone)
 
     return router

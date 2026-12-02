@@ -411,13 +411,24 @@ def test_sealed_registry_rejects_new_types_and_unknown_types_are_reported() -> N
         registry.get("finding_received")
 
 
-def test_u02_registers_its_fourteen_types_once() -> None:
+def test_u02_registers_its_twenty_types_once() -> None:
     registry = RecordTypeRegistry()
     register_u02_record_types(registry)
-    assert len(registry.record_types()) == 14
+    # Los catorce del registro inicial y los seis del nivel área y del cambio de nombre
+    # (TASK-620), todos en la versión 1.
+    assert len(registry.record_types()) == 20
     # audit_partition_archived con tres versiones (TASK-203, VIG-255) y node_zone_unassigned
     # (TASK-218) con dos.
-    assert len(U02_RECORD_TYPES) == 17
+    assert len(U02_RECORD_TYPES) == 23
+    for name in (
+        "area_created",
+        "area_renamed",
+        "area_retired",
+        "zone_area_assigned",
+        "plant_renamed",
+        "zone_renamed",
+    ):
+        assert registry.get(name).schema_version == 1, name
     assert registry.get("audit_partition_archived").schema_version == 3
     assert registry.get("audit_partition_archived", schema_version=2).schema_version == 2
     assert registry.get("audit_partition_archived", schema_version=1).schema_version == 1

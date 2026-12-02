@@ -12,6 +12,27 @@
   y auditoría ``zone_created``. Con ``zone_gates`` (``ZoneGateGenesis``, A-60), además el sobre
   ``GateState`` inicial ``pending``/``pending`` firmado antes de la transacción y guardado en ella;
   si la firma no responde, ``GateUnavailable`` (``temporarily_unavailable``) y nada escrito.
+  Acepta ``area_id`` (TASK-620): si la planta tiene al menos un área ``active`` es obligatorio
+  (``area_required`` en ``/area_id``); con él, la zona nace en esa área y escribe además
+  ``zone_area_assigned`` (área anterior nula).
+
+**Nivel área y cambio de nombre** (TASK-620; V3.10 y § 6 del plan), todo con ``hierarchy.manage``
+sobre la planta y su registro en la cadena de la planta y su auditoría en la misma transacción.
+El área es solo agrupación: no cambia permisos, concesiones ni aislamiento.
+
+- ``create_area``: área ``active`` con código único en la planta (``area_created``); dos altas
+  simultáneas con el mismo código dejan una sola fila (``code_taken`` para la otra).
+- ``update_area``: ``name`` (``area_renamed``, con el anterior) y ``status`` ``retired``
+  (``area_retired``); un área con zonas no se retira y una retirada no vuelve a ``active``
+  (``conflict``). Bloquea la fila del área (``FOR NO KEY UPDATE``): una asignación en curso la
+  comparte (``FOR SHARE``), así que retirar y asignar no se cruzan.
+- ``assign_zone_area``: la zona pasa a un área activa de su planta (``zone_area_assigned`` con la
+  anterior); un área de otra planta, ``area_plant_mismatch``; de otra organización, como
+  inexistente.
+- ``rename_plant`` y ``rename_zone``: el nombre cambia, el código no (``plant_renamed`` y
+  ``zone_renamed`` con el anterior y el nuevo).
+
+Pedir el mismo valor que ya tiene no escribe nada.
 
 **``IdentityQueryPort``** (U-03, U-04): ``hierarchy``, ``users_by_role_and_scope`` (destinatarios
 de notificaciones), ``signatory_candidates`` (firmantes pedidos sobre una zona, A-58),
@@ -95,6 +116,7 @@ from vigia_platform.identity.application.users import (
 from vigia_platform.identity.authz.authorize import Resource, ResourceNotFound
 from vigia_platform.identity.authz.context import operator_in_organization, with_unit
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.identity.domain.area import AreaSpec, AreaStatus, AreaView
 from vigia_platform.ledger.application.audit_writer import AuditOperation, ResourceRef
 from vigia_platform.ledger.application.writer import RecordScope
 from vigia_platform.ledger.free_text import FreeTextField, FreeTextRejected
@@ -115,6 +137,10 @@ __all__ = [
     "PROVIDER_CONCESSION_DEFAULT_DAYS",
     "PROVIDER_CONCESSION_MAX_DAYS",
     "SIGNATORY_CANDIDATES_MAX",
+    "AreaChange",
+    "AreaSpec",
+    "AreaStatus",
+    "AreaView",
     "FirstOperator",
     "GenesisRequest",
     "GenesisResult",
@@ -177,6 +203,16 @@ class PlantSpec:
 class ZoneSpec:
     code: str
     name: str
+    area_id: uuid.UUID | None = None
+    """El área de la zona (TASK-620): obligatoria si la planta tiene un área activa."""
+
+
+@dataclass(frozen=True, slots=True)
+class AreaChange:
+    """``PATCH /areas/{area_id}``: el nombre nuevo, el estado nuevo o los dos (TASK-620)."""
+
+    name: str | None = None
+    status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +232,8 @@ class ZoneView:
     name: str
     node_id: uuid.UUID | None
     """El nodo vigente de la zona, si tiene."""
+    area_id: uuid.UUID | None = None
+    """El área de la zona, si tiene (TASK-620)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +246,8 @@ class PlantView:
     timezone: str
     status: str
     zones: tuple[ZoneView, ...] = ()
+    areas: tuple[AreaView, ...] = ()
+    """Las áreas de la planta, activas y retiradas (TASK-620)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,7 +429,33 @@ def _checked_zone(deps: IdentityDependencies, spec: ZoneSpec) -> ZoneSpec:
     return ZoneSpec(
         code=checked_code(spec.code),
         name=checked_free_text(deps, spec.name, entity="zone", path="/name", max_length=NAME_MAX),
+        area_id=spec.area_id,
     )
+
+
+def _checked_area(deps: IdentityDependencies, spec: AreaSpec) -> AreaSpec:
+    if not isinstance(spec, AreaSpec):
+        raise TypeError("spec debe ser AreaSpec")
+    return AreaSpec(
+        code=checked_code(spec.code),
+        name=checked_free_text(deps, spec.name, entity="area", path="/name", max_length=NAME_MAX),
+    )
+
+
+def _checked_change(deps: IdentityDependencies, change: AreaChange) -> AreaChange:
+    """Al menos uno de los dos; el nombre pasa la política y el estado es de la lista."""
+    if not isinstance(change, AreaChange):
+        raise TypeError("change debe ser AreaChange")
+    if change.name is None and change.status is None:
+        raise IdentityRejected(IdentityRejection.INVALID_VALUE, field="/name")
+    name = (
+        None
+        if change.name is None
+        else checked_free_text(deps, change.name, entity="area", path="/name", max_length=NAME_MAX)
+    )
+    if change.status is not None and change.status not in set(AreaStatus):
+        raise IdentityRejected(IdentityRejection.INVALID_VALUE, field="/status")
+    return AreaChange(name=name, status=change.status)
 
 
 def _whole_organization(context: ScopeContext) -> bool:
@@ -413,6 +479,50 @@ _ZONE_CODE_TAKEN: Final = text(
 )
 _NODE_CODE_TAKEN: Final = text(
     "SELECT 1 FROM identity.node_identity WHERE organization_id = :organization_id AND code = :code"
+)
+_AREA_CODE_TAKEN: Final = text(
+    "SELECT 1 FROM identity.area WHERE plant_id = :plant_id AND code = :code"
+)
+_INSERT_AREA: Final = text(
+    "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name, status,"
+    " created_at, created_by, updated_at, updated_by) VALUES (:area_id, :organization_id,"
+    " :plant_id, :code, :name, 'active', :now, :actor, :now, :actor)"
+)
+_AREA_PLANT: Final = text("SELECT plant_id FROM identity.area WHERE area_id = :area_id")
+_LOCK_AREA: Final = text(
+    "SELECT area_id, plant_id, code, name, status FROM identity.area WHERE area_id = :area_id"
+    " FOR NO KEY UPDATE"
+)
+_SHARE_AREA: Final = text(
+    # Compartido: dos asignaciones a la misma área no se esperan; un retiro (``_LOCK_AREA``) sí.
+    "SELECT plant_id, status FROM identity.area WHERE area_id = :area_id FOR SHARE"
+)
+_ACTIVE_AREA_IN_PLANT: Final = text(
+    "SELECT 1 FROM identity.area WHERE plant_id = :plant_id AND status = 'active' LIMIT 1"
+)
+_AREA_HAS_ZONES: Final = text("SELECT 1 FROM identity.zone WHERE area_id = :area_id LIMIT 1")
+_RENAME_AREA: Final = text(
+    "UPDATE identity.area SET name = :name, updated_at = :now, updated_by = :actor"
+    " WHERE area_id = :area_id"
+)
+_RETIRE_AREA: Final = text(
+    "UPDATE identity.area SET status = 'retired', updated_at = :now, updated_by = :actor"
+    " WHERE area_id = :area_id"
+)
+_LOCK_ZONE_AREA: Final = text(
+    "SELECT plant_id, code, name, area_id FROM identity.zone WHERE zone_id = :zone_id"
+    " FOR NO KEY UPDATE"
+)
+_SET_ZONE_AREA: Final = text("UPDATE identity.zone SET area_id = :area_id WHERE zone_id = :zone_id")
+_RENAME_ZONE: Final = text("UPDATE identity.zone SET name = :name WHERE zone_id = :zone_id")
+_LOCK_PLANT: Final = text(
+    "SELECT plant_id, code, name, country, data_region, timezone, status FROM identity.plant"
+    " WHERE plant_id = :plant_id FOR NO KEY UPDATE"
+)
+_RENAME_PLANT: Final = text("UPDATE identity.plant SET name = :name WHERE plant_id = :plant_id")
+_ZONE_NODE: Final = text(
+    "SELECT node_id FROM identity.zone_node_assignment"
+    " WHERE zone_id = :zone_id AND unassigned_at IS NULL"
 )
 _INSERT_ORGANIZATION: Final = text(
     "INSERT INTO identity.organization (organization_id, code, name, kind, status,"
@@ -438,9 +548,9 @@ _INSERT_PLANT: Final = text(
     " :name, :country, :data_region, :timezone, 'active', :created_at, :created_by)"
 )
 _INSERT_ZONE: Final = text(
-    "INSERT INTO identity.zone (zone_id, organization_id, plant_id, code, name, created_at,"
-    " created_by) VALUES (:zone_id, :organization_id, :plant_id, :code, :name, :created_at,"
-    " :created_by)"
+    "INSERT INTO identity.zone (zone_id, organization_id, plant_id, code, name, area_id,"
+    " created_at, created_by) VALUES (:zone_id, :organization_id, :plant_id, :code, :name,"
+    " :area_id, :created_at, :created_by)"
 )
 _INSERT_NODE: Final = text(
     "INSERT INTO identity.node_identity (node_id, organization_id, plant_id, code, status,"
@@ -479,9 +589,12 @@ _PLANTS: Final = text(
     " ORDER BY code, plant_id"
 )
 _ZONES: Final = text(
-    "SELECT z.zone_id, z.plant_id, z.code, z.name, a.node_id FROM identity.zone AS z"
+    "SELECT z.zone_id, z.plant_id, z.code, z.name, a.node_id, z.area_id FROM identity.zone AS z"
     " LEFT JOIN identity.zone_node_assignment AS a"
     " ON a.zone_id = z.zone_id AND a.unassigned_at IS NULL ORDER BY z.code, z.zone_id"
+)
+_AREAS: Final = text(
+    "SELECT area_id, plant_id, code, name, status FROM identity.area ORDER BY code, area_id"
 )
 _NODES: Final = text(
     "SELECT node_id, plant_id, code, status, live_view_local_url FROM identity.node_identity"
@@ -544,14 +657,29 @@ def _node_view(row: Any) -> NodeView:
     )
 
 
+def _area_view(row: Any) -> AreaView:
+    return AreaView(
+        area_id=as_uuid(row.area_id),
+        plant_id=as_uuid(row.plant_id),
+        code=row.code,
+        name=row.name,
+        status=AreaStatus(row.status),
+    )
+
+
 def _hierarchy_view(
     context: ScopeContext,
     organization: Any,
     plants: Iterable[Any],
     zones: Iterable[Any],
     nodes: Iterable[Any],
+    areas: Iterable[Any] = (),
 ) -> HierarchyView:
-    """Las filas leídas, recortadas al alcance del contexto."""
+    """Las filas leídas, recortadas al alcance del contexto.
+
+    Con la planta al alcance se ven todas sus áreas; con solo algunas de sus zonas, únicamente
+    las áreas de esas zonas (el área agrupa, no amplía lo que la sesión ve).
+    """
     whole = _whole_organization(context)
     zone_views = [
         ZoneView(
@@ -560,9 +688,11 @@ def _hierarchy_view(
             row.code,
             row.name,
             None if row.node_id is None else as_uuid(row.node_id),
+            None if row.area_id is None else as_uuid(row.area_id),
         )
         for row in zones
     ]
+    area_views = [_area_view(row) for row in areas]
     visible_zones = [
         zone for zone in zone_views if whole or context.covers(zone.plant_id, zone.zone_id)
     ]
@@ -570,8 +700,15 @@ def _hierarchy_view(
     for row in plants:
         plant_id = as_uuid(row.plant_id)
         own = tuple(zone for zone in visible_zones if zone.plant_id == plant_id)
-        if not (whole or context.covers(plant_id) or own):
+        whole_plant = whole or context.covers(plant_id)
+        if not (whole_plant or own):
             continue
+        grouping = {zone.area_id for zone in own}
+        plant_areas = tuple(
+            area
+            for area in area_views
+            if area.plant_id == plant_id and (whole_plant or area.area_id in grouping)
+        )
         plant_views.append(
             PlantView(
                 plant_id,
@@ -582,6 +719,7 @@ def _hierarchy_view(
                 row.timezone,
                 row.status,
                 own,
+                plant_areas,
             )
         )
     node_views = tuple(
@@ -599,6 +737,74 @@ def _hierarchy_view(
         ),
         tuple(plant_views),
         node_views,
+    )
+
+
+def _plant_of(scope: ScopeRef) -> uuid.UUID:
+    """La planta real de un alcance de planta o zona (``resolve_scope`` siempre la trae)."""
+    if scope.plant_id is None:
+        raise ResourceNotFound()
+    return scope.plant_id
+
+
+async def _require_zone_area(
+    transaction: Transaction, plant_id: uuid.UUID, area_id: uuid.UUID | None
+) -> None:
+    """El área de una zona de ``plant_id`` (V3.10), en la transacción de la operación.
+
+    Sin área: solo si la planta no tiene ningún área activa (``area_required``). Con área: tiene
+    que verse (otra organización o inexistente, ``ResourceNotFound``), estar en una planta que el
+    contexto de la transacción cubre (si no, también ``ResourceNotFound``: una sesión de una planta
+    no averigua que existe un área de otra, BR-NUC-09), ser de la misma planta
+    (``area_plant_mismatch``) y estar activa (``area_retired``). La fila queda compartida
+    (``FOR SHARE``) hasta confirmar: un retiro simultáneo espera y después ve la zona.
+    """
+    if area_id is None:
+        active = (await transaction.execute(_ACTIVE_AREA_IN_PLANT, {"plant_id": plant_id})).first()
+        if active is not None:
+            raise IdentityRejected(IdentityRejection.AREA_REQUIRED, field="/area_id")
+        return
+    row = (await transaction.execute(_SHARE_AREA, {"area_id": area_id})).one_or_none()
+    if row is None:
+        raise ResourceNotFound()
+    area_plant = as_uuid(row.plant_id)
+    _require_plant_in_scope(transaction.context, area_plant)
+    if area_plant != plant_id:
+        raise IdentityRejected(IdentityRejection.AREA_PLANT_MISMATCH, field="/area_id")
+    if row.status != AreaStatus.ACTIVE:
+        raise IdentityRejected(IdentityRejection.AREA_RETIRED, field="/area_id")
+
+
+async def _record_zone_area(
+    deps: IdentityDependencies,
+    context: ScopeContext,
+    transaction: Transaction,
+    plant_id: uuid.UUID,
+    zone_id: uuid.UUID,
+    previous: uuid.UUID | None,
+    area_id: uuid.UUID,
+) -> None:
+    """``zone_area_assigned`` con el área anterior y la nueva, y su auditoría."""
+    await write_record(
+        deps,
+        context,
+        transaction,
+        "zone_area_assigned",
+        {
+            "zone_id": str(zone_id),
+            "plant_id": str(plant_id),
+            "previous_area_id": None if previous is None else str(previous),
+            "area_id": str(area_id),
+            "assigned_by": str(context.actor.id),
+        },
+    )
+    await deps.audit.append(
+        context,
+        AuditOperation.ZONE_AREA_ASSIGNED,
+        plant_id=plant_id,
+        zone_id=zone_id,
+        resource=ResourceRef("zone", zone_id),
+        transaction=transaction,
     )
 
 
@@ -755,6 +961,7 @@ class HierarchyService:
         )
         try:
             async with deps.database.transaction(authorized) as transaction:
+                await _require_zone_area(transaction, plant.scope_id, checked.area_id)
                 await _require_absent(
                     transaction, _ZONE_CODE_TAKEN, plant_id=plant.scope_id, code=checked.code
                 )
@@ -766,6 +973,7 @@ class HierarchyService:
                         "plant_id": plant.scope_id,
                         "code": checked.code,
                         "name": checked.name,
+                        "area_id": checked.area_id,
                         "created_at": now,
                         "created_by": authorized.actor.id,
                     },
@@ -793,11 +1001,290 @@ class HierarchyService:
                     resource=ResourceRef("zone", zone_id),
                     transaction=transaction,
                 )
+                if checked.area_id is not None:
+                    await _record_zone_area(
+                        deps,
+                        authorized,
+                        transaction,
+                        plant.scope_id,
+                        zone_id,
+                        None,
+                        checked.area_id,
+                    )
         except sa_exc.IntegrityError as error:
             if _code_taken(error, "zone_code_unique"):
                 raise IdentityRejected(IdentityRejection.CODE_TAKEN, field="/code") from None
             raise
-        return ZoneView(zone_id, plant.scope_id, checked.code, checked.name, None)
+        return ZoneView(zone_id, plant.scope_id, checked.code, checked.name, None, checked.area_id)
+
+    # --- Nivel área y cambio de nombre (TASK-620) ----------------------------------------------
+
+    async def _manage_plant(self, context: ScopeContext, plant_id: uuid.UUID) -> ScopeContext:
+        """``hierarchy.manage`` sobre la planta: el contexto autorizado para escribir en ella."""
+        authorized: ScopeContext = await self._deps.authorizer.authorize(
+            context,
+            PermissionKey.HIERARCHY_MANAGE,
+            Resource.plant(context.organization_id, plant_id),
+        )
+        return authorized
+
+    async def create_area(
+        self, context: ScopeContext, plant_id: uuid.UUID, spec: AreaSpec
+    ) -> AreaView:
+        """``POST /plants/{id}/areas``: área ``active`` de ``plant_id`` (``area_created``)."""
+        deps = self._deps
+        checked = _checked_area(deps, spec)
+        plant = await resolve_scope(deps, context, ScopeLevel.PLANT, plant_id)
+        authorized = await self._manage_plant(context, plant.scope_id)
+        area_id = new_uuid4(deps.random_bytes)
+        actor = authorized.actor.id
+        try:
+            async with deps.database.transaction(authorized) as transaction:
+                await _require_absent(
+                    transaction, _AREA_CODE_TAKEN, plant_id=plant.scope_id, code=checked.code
+                )
+                await transaction.execute(
+                    _INSERT_AREA,
+                    {
+                        "area_id": area_id,
+                        "organization_id": authorized.organization_id,
+                        "plant_id": plant.scope_id,
+                        "code": checked.code,
+                        "name": checked.name,
+                        "now": deps.clock.now(),
+                        "actor": actor,
+                    },
+                )
+                await write_record(
+                    deps,
+                    authorized,
+                    transaction,
+                    "area_created",
+                    {
+                        "area_id": str(area_id),
+                        "plant_id": str(plant.scope_id),
+                        "code": checked.code,
+                        "name": checked.name,
+                        "created_by": str(actor),
+                    },
+                )
+                await deps.audit.append(
+                    authorized,
+                    AuditOperation.AREA_CREATED,
+                    plant_id=plant.scope_id,
+                    resource=ResourceRef("area", area_id),
+                    transaction=transaction,
+                )
+        except sa_exc.IntegrityError as error:
+            # Dos altas simultáneas con el mismo código: la segunda choca con la restricción.
+            if _code_taken(error, "area_code_unique"):
+                raise IdentityRejected(IdentityRejection.CODE_TAKEN, field="/code") from None
+            raise
+        return AreaView(area_id, plant.scope_id, checked.code, checked.name, AreaStatus.ACTIVE)
+
+    async def update_area(
+        self, context: ScopeContext, area_id: uuid.UUID, change: AreaChange
+    ) -> AreaView:
+        """``PATCH /areas/{id}``: nombre (``area_renamed``) o retiro (``area_retired``)."""
+        deps = self._deps
+        checked = _checked_change(deps, change)
+        plant_id = await self._area_plant(context, area_id)
+        authorized = await self._manage_plant(context, plant_id)
+        actor = authorized.actor.id
+        async with deps.database.transaction(authorized) as transaction:
+            row = (await transaction.execute(_LOCK_AREA, {"area_id": area_id})).one_or_none()
+            if row is None:
+                raise ResourceNotFound()
+            current = _area_view(row)
+            name, status = current.name, current.status
+            if checked.status == AreaStatus.ACTIVE and status is AreaStatus.RETIRED:
+                raise IdentityRejected(IdentityRejection.AREA_RETIRED, field="/status")
+            retire = checked.status == AreaStatus.RETIRED and status is AreaStatus.ACTIVE
+            zones = (await transaction.execute(_AREA_HAS_ZONES, {"area_id": area_id})).first()
+            if retire and zones is not None:
+                raise IdentityRejected(IdentityRejection.AREA_HAS_ZONES, field="/status")
+            now = deps.clock.now()
+            if checked.name is not None and checked.name != current.name:
+                name = checked.name
+                await transaction.execute(
+                    _RENAME_AREA, {"area_id": area_id, "name": name, "now": now, "actor": actor}
+                )
+                await write_record(
+                    deps,
+                    authorized,
+                    transaction,
+                    "area_renamed",
+                    {
+                        "area_id": str(area_id),
+                        "plant_id": str(current.plant_id),
+                        "previous_name": current.name,
+                        "name": name,
+                        "renamed_by": str(actor),
+                    },
+                )
+                await deps.audit.append(
+                    authorized,
+                    AuditOperation.AREA_RENAMED,
+                    plant_id=current.plant_id,
+                    resource=ResourceRef("area", area_id),
+                    transaction=transaction,
+                )
+            if retire:
+                status = AreaStatus.RETIRED
+                await transaction.execute(
+                    _RETIRE_AREA, {"area_id": area_id, "now": now, "actor": actor}
+                )
+                await write_record(
+                    deps,
+                    authorized,
+                    transaction,
+                    "area_retired",
+                    {
+                        "area_id": str(area_id),
+                        "plant_id": str(current.plant_id),
+                        "retired_by": str(actor),
+                    },
+                )
+                await deps.audit.append(
+                    authorized,
+                    AuditOperation.AREA_RETIRED,
+                    plant_id=current.plant_id,
+                    resource=ResourceRef("area", area_id),
+                    transaction=transaction,
+                )
+        return AreaView(area_id, current.plant_id, current.code, name, status)
+
+    async def assign_zone_area(
+        self, context: ScopeContext, zone_id: uuid.UUID, area_id: uuid.UUID
+    ) -> ZoneView:
+        """``PUT /zones/{id}/area``: la zona pasa a un área activa de su planta."""
+        deps = self._deps
+        zone = await self._zone_in_scope(context, zone_id)
+        plant_id = _plant_of(zone)
+        authorized = await self._manage_plant(context, plant_id)
+        async with deps.database.transaction(authorized) as transaction:
+            row = (await transaction.execute(_LOCK_ZONE_AREA, {"zone_id": zone_id})).one_or_none()
+            if row is None:
+                raise ResourceNotFound()
+            await _require_zone_area(transaction, plant_id, area_id)
+            previous = None if row.area_id is None else as_uuid(row.area_id)
+            if previous != area_id:
+                await transaction.execute(_SET_ZONE_AREA, {"zone_id": zone_id, "area_id": area_id})
+                await _record_zone_area(
+                    deps, authorized, transaction, plant_id, zone_id, previous, area_id
+                )
+            node = (await transaction.execute(_ZONE_NODE, {"zone_id": zone_id})).first()
+        return ZoneView(
+            zone_id,
+            plant_id,
+            row.code,
+            row.name,
+            None if node is None else as_uuid(node.node_id),
+            area_id,
+        )
+
+    async def rename_plant(
+        self, context: ScopeContext, plant_id: uuid.UUID, name: str
+    ) -> PlantView:
+        """``PATCH /plants/{id}``: nombre nuevo (``plant_renamed``); el código no cambia."""
+        deps = self._deps
+        checked = checked_free_text(deps, name, entity="plant", path="/name", max_length=NAME_MAX)
+        plant = await resolve_scope(deps, context, ScopeLevel.PLANT, plant_id)
+        authorized = await self._manage_plant(context, plant.scope_id)
+        async with deps.database.transaction(authorized) as transaction:
+            row = (
+                await transaction.execute(_LOCK_PLANT, {"plant_id": plant.scope_id})
+            ).one_or_none()
+            if row is None:
+                raise ResourceNotFound()
+            if checked != row.name:
+                await transaction.execute(
+                    _RENAME_PLANT, {"plant_id": plant.scope_id, "name": checked}
+                )
+                await write_record(
+                    deps,
+                    authorized,
+                    transaction,
+                    "plant_renamed",
+                    {
+                        "plant_id": str(plant.scope_id),
+                        "previous_name": row.name,
+                        "name": checked,
+                        "renamed_by": str(authorized.actor.id),
+                    },
+                )
+                await deps.audit.append(
+                    authorized,
+                    AuditOperation.PLANT_RENAMED,
+                    plant_id=plant.scope_id,
+                    resource=ResourceRef("plant", plant.scope_id),
+                    transaction=transaction,
+                )
+        return PlantView(
+            plant.scope_id,
+            row.code,
+            checked,
+            row.country,
+            row.data_region,
+            row.timezone,
+            row.status,
+        )
+
+    async def rename_zone(self, context: ScopeContext, zone_id: uuid.UUID, name: str) -> ZoneView:
+        """``PATCH /zones/{id}``: nombre nuevo (``zone_renamed``); el código no cambia."""
+        deps = self._deps
+        checked = checked_free_text(deps, name, entity="zone", path="/name", max_length=NAME_MAX)
+        zone = await self._zone_in_scope(context, zone_id)
+        plant_id = _plant_of(zone)
+        authorized = await self._manage_plant(context, plant_id)
+        async with deps.database.transaction(authorized) as transaction:
+            row = (await transaction.execute(_LOCK_ZONE_AREA, {"zone_id": zone_id})).one_or_none()
+            if row is None:
+                raise ResourceNotFound()
+            if checked != row.name:
+                await transaction.execute(_RENAME_ZONE, {"zone_id": zone_id, "name": checked})
+                await write_record(
+                    deps,
+                    authorized,
+                    transaction,
+                    "zone_renamed",
+                    {
+                        "zone_id": str(zone_id),
+                        "plant_id": str(plant_id),
+                        "previous_name": row.name,
+                        "name": checked,
+                        "renamed_by": str(authorized.actor.id),
+                    },
+                )
+                await deps.audit.append(
+                    authorized,
+                    AuditOperation.ZONE_RENAMED,
+                    plant_id=plant_id,
+                    zone_id=zone_id,
+                    resource=ResourceRef("zone", zone_id),
+                    transaction=transaction,
+                )
+            node = (await transaction.execute(_ZONE_NODE, {"zone_id": zone_id})).first()
+        return ZoneView(
+            zone_id,
+            plant_id,
+            row.code,
+            checked,
+            None if node is None else as_uuid(node.node_id),
+            None if row.area_id is None else as_uuid(row.area_id),
+        )
+
+    async def _area_plant(self, context: ScopeContext, area_id: uuid.UUID) -> uuid.UUID:
+        """La planta del área que ``context`` ve; si no la ve (otra organización o inexistente),
+        ``ResourceNotFound`` (BR-NUC-09). El alcance lo decide después ``hierarchy.manage``."""
+        rows = await self._deps.database.read(context, _AREA_PLANT, {"area_id": area_id})
+        if not rows:
+            raise ResourceNotFound()
+        return as_uuid(rows[0].plant_id)
+
+    async def _zone_in_scope(self, context: ScopeContext, zone_id: uuid.UUID) -> ScopeRef:
+        """La zona con su planta real; otra organización o inexistente, ``ResourceNotFound``."""
+        return await resolve_scope(self._deps, context, ScopeLevel.ZONE, zone_id)
 
     # --- IdentityQueryPort ---------------------------------------------------------------------
 
@@ -812,7 +1299,8 @@ class HierarchyService:
             plants = (await transaction.execute(_PLANTS)).all()
             zones = (await transaction.execute(_ZONES)).all()
             nodes = (await transaction.execute(_NODES)).all()
-            view = _hierarchy_view(context, organization, plants, zones, nodes)
+            areas = (await transaction.execute(_AREAS)).all()
+            view = _hierarchy_view(context, organization, plants, zones, nodes, areas)
             if context.concession_id is not None:
                 await self._deps.audit.append(
                     context,

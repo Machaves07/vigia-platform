@@ -66,6 +66,7 @@ IDENTITY_FIELDS: Final = (
     FreeTextField("organization", "/name", 1, 200),
     FreeTextField("plant", "/name", 1, 200),
     FreeTextField("zone", "/name", 1, 200),
+    FreeTextField("area", "/name", 1, 200),
     FreeTextField("user_account", "/display_name", 1, 200),
     FreeTextField("user_account", "/professional_license", 1, 64),
 )
@@ -97,6 +98,15 @@ NAME_PATHS: Final = frozenset(
         ("vocabulary_list_changed", "/declared_names_added[*]/value"),
         ("vocabulary_list_changed", "/declared_names_removed[*]/value"),
         ("zone_created", "/name"),
+        # TASK-620: el área y los cambios de nombre, con el nombre anterior.
+        ("area_created", "/name"),
+        ("area_renamed", "/name"),
+        ("area_renamed", "/previous_name"),
+        ("plant_renamed", "/name"),
+        ("plant_renamed", "/previous_name"),
+        ("zone_renamed", "/name"),
+        ("zone_renamed", "/previous_name"),
+        ("area", "/name"),
         ("organization", "/name"),
         ("plant", "/name"),
         ("zone", "/name"),
