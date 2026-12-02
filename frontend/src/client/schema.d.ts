@@ -1691,6 +1691,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/plants/{plant_id}/shift-schedule': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Horario de turnos de la planta (franjas horarias) */
+    get: operations['shift_schedule_plants__plant_id__shift_schedule_get'];
+    /** Fija una versión nueva del horario de turnos de la planta, con motivo */
+    put: operations['set_shift_schedule_plants__plant_id__shift_schedule_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/nodes/clip-uploads': {
     parameters: {
       query?: never;
@@ -8300,6 +8318,28 @@ export interface components {
       /** Review Completed */
       review_completed: boolean;
     };
+    /** ScheduleVersionOut */
+    ScheduleVersionOut: {
+      /** Version */
+      version: number;
+      /** Shifts */
+      shifts: components['schemas']['ShiftOut'][];
+      /** Signal Stuck Hours */
+      signal_stuck_hours: number;
+      /** Signal Invalid Percent */
+      signal_invalid_percent: number;
+      /** Effective From */
+      effective_from: string;
+      /**
+       * Set By
+       * Format: uuid
+       */
+      set_by: string;
+      /** Reason Es */
+      reason_es: string;
+      /** Created At */
+      created_at: string;
+    };
     /**
      * ScopeLevel
      * @enum {string}
@@ -8411,6 +8451,59 @@ export interface components {
     };
     /** Sha256Hex */
     Sha256Hex: string;
+    /** ShiftBody */
+    ShiftBody: {
+      /** Code */
+      code: string;
+      /** Start Local */
+      start_local: string;
+      /** End Local */
+      end_local: string;
+    };
+    /** ShiftOut */
+    ShiftOut: {
+      /** Code */
+      code: string;
+      /** Start Local */
+      start_local: string;
+      /** End Local */
+      end_local: string;
+      /** Label */
+      label: string;
+    };
+    /** ShiftScheduleBody */
+    ShiftScheduleBody: {
+      /** Shifts */
+      shifts: components['schemas']['ShiftBody'][];
+      /**
+       * Signal Stuck Hours
+       * @default 24
+       */
+      signal_stuck_hours: number;
+      /**
+       * Signal Invalid Percent
+       * @default 5
+       */
+      signal_invalid_percent: number;
+      /** Effective From */
+      effective_from?: string | null;
+      /** Reason Es */
+      reason_es: string;
+    };
+    /** ShiftScheduleView */
+    ShiftScheduleView: {
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Timezone */
+      timezone: string;
+      /** Configured */
+      configured: boolean;
+      current: components['schemas']['ScheduleVersionOut'] | null;
+      pending: components['schemas']['ScheduleVersionOut'] | null;
+    };
     /**
      * SignalDeclaration
      * @description Señal declarada de la zona. El nodo convierte el nivel físico leído en `asserted` o `deasserted` comparándolo con `asserted_level`. Desde v1.2.0, `no_data: true` declara una señal sin dato (sin cableado o sin canal útil todavía): el nodo no la lee y la trata siempre como `valid = false`, `value = unknown` (BR-BOR-12).
@@ -13307,6 +13400,72 @@ export interface operations {
         };
         content: {
           'image/jpeg': string;
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  shift_schedule_plants__plant_id__shift_schedule_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShiftScheduleView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  set_shift_schedule_plants__plant_id__shift_schedule_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShiftScheduleBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShiftScheduleView'];
         };
       };
       /** @description Error genérico (ApiError) */

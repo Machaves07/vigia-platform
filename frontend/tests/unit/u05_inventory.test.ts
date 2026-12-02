@@ -50,6 +50,8 @@ const NODES = 'ruta del nodo (mTLS, contrato de U-01): la consume el nodo de U-0
 const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pantalla la expone';
 const AREAS =
   'nivel área y cambio de nombre (TASK-620): las consume «Plantas y zonas» de SCR-01 en TASK-622';
+const SHIFTS =
+  'horario de turnos de la planta (TASK-618): lo consume la consola de turnos en TASK-625';
 
 /**
  * Operaciones de `app.yaml` que ninguna pantalla consume, con su motivo. Cualquier cambio (una
@@ -78,6 +80,8 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'PUT /zones/{zone_id}/area': AREAS,
   'PATCH /plants/{plant_id}': AREAS,
   'PATCH /zones/{zone_id}': AREAS,
+  'GET /plants/{plant_id}/shift-schedule': SHIFTS,
+  'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
 };
 
 function files(dir: string): string[] {

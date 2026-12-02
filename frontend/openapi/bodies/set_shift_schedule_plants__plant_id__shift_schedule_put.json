@@ -1,0 +1,43 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "set_shift_schedule_plants__plant_id__shift_schedule_put",
+  "method": "put",
+  "path": "/plants/{plant_id}/shift-schedule",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ShiftScheduleBody",
+    "$defs": {
+      "ShiftBody": {
+        "properties": {
+          "code": { "type": "string", "maxLength": 16, "minLength": 1 },
+          "start_local": { "type": "string", "maxLength": 5, "minLength": 5 },
+          "end_local": { "type": "string", "maxLength": 5, "minLength": 5 }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["code", "start_local", "end_local"]
+      },
+      "ShiftScheduleBody": {
+        "properties": {
+          "shifts": {
+            "items": { "$ref": "#/$defs/ShiftBody" },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1
+          },
+          "signal_stuck_hours": { "type": "integer", "maximum": 168, "minimum": 1 },
+          "signal_invalid_percent": { "type": "integer", "maximum": 100, "minimum": 1 },
+          "effective_from": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }]
+          },
+          "reason_es": { "type": "string", "maxLength": 500, "minLength": 10 }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["shifts", "reason_es"]
+      }
+    }
+  },
+  "query": null
+}

@@ -50,6 +50,7 @@ from tests.fleet_db import (
     PARTITIONED_TABLES,
     REVOCATION_STATE_COLUMNS,
     REVOCATION_STATE_TABLE,
+    SHIFT_SCHEDULE_TABLE,
     ZONE_MINUTE_TABLES,
     ZONE_SHIFT_TABLES,
     FleetScope,
@@ -124,6 +125,8 @@ def _load_zone_minute_migration() -> Any:
 
 ZONE_MINUTE_MIGRATION = _load_zone_minute_migration()
 MINUTE_AND_SHIFT_TABLES = (*ZONE_MINUTE_TABLES, *ZONE_SHIFT_TABLES)
+M14_TABLES = (*MINUTE_AND_SHIFT_TABLES, SHIFT_SCHEDULE_TABLE)
+"""Las de fleet de M14: las seis del minuto y del turno (TASK-617) y el horario (TASK-618)."""
 
 
 def _load_reissue_migration() -> Any:
@@ -318,7 +321,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
-        *MINUTE_AND_SHIFT_TABLES,
+        *M14_TABLES,
     }
     # Excepción documentada (gob_0021, TASK-218): la marca global de la lista, sin datos de cliente.
     secured = [row for row in rows if row["relname"] != REVOCATION_STATE_TABLE]
@@ -344,14 +347,14 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         GLOBAL_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
-        *MINUTE_AND_SHIFT_TABLES,
+        *M14_TABLES,
     }
     for table in (
         *FLEET_TABLES,
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
-        *MINUTE_AND_SHIFT_TABLES,
+        *M14_TABLES,
     ):
         named = by_table[table]
         assert set(named) == {"organization_isolation", "provider_concession_scope"}, table
@@ -372,7 +375,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         REVOCATION_STATE_TABLE,
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
-        *MINUTE_AND_SHIFT_TABLES,
+        *M14_TABLES,
     ):
         privileges = {
             privilege: await superuser.fetchval(
@@ -464,6 +467,7 @@ async def test_app_update_privileges_are_exactly_the_whitelist(superuser: Any) -
         "update_result",
         "open_fleet_alarm",
         *ZONE_MINUTE_TABLES,
+        SHIFT_SCHEDULE_TABLE,
     ):
         assert table not in granted
 
@@ -477,7 +481,13 @@ def test_append_only_registry_lists_every_append_only_table() -> None:
     spec.loader.exec_module(registry)
     listed = {name for name in registry.APPEND_ONLY_TABLES if name.startswith("fleet.")}
     assert listed == {
-        f"fleet.{table}" for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE, *ZONE_MINUTE_TABLES)
+        f"fleet.{table}"
+        for table in (
+            *APPEND_ONLY_TABLES,
+            ORPHAN_CLOSE_TABLE,
+            *ZONE_MINUTE_TABLES,
+            SHIFT_SCHEDULE_TABLE,
+        )
     }
     assert set(MIGRATION.APPEND_ONLY_TABLES) == set(APPEND_ONLY_TABLES)
     assert set(MIGRATION.TABLES) == set(FLEET_TABLES)
@@ -493,7 +503,12 @@ async def test_triggers_are_always_enabled(superuser: Any) -> None:
     triggers: dict[str, dict[str, str]] = {}
     for row in rows:
         triggers.setdefault(row["relname"], {})[row["tgname"]] = row["tgenabled"]
-    for table in (*APPEND_ONLY_TABLES, ORPHAN_CLOSE_TABLE, *ZONE_MINUTE_TABLES):
+    for table in (
+        *APPEND_ONLY_TABLES,
+        ORPHAN_CLOSE_TABLE,
+        *ZONE_MINUTE_TABLES,
+        SHIFT_SCHEDULE_TABLE,
+    ):
         expected = {
             "append_only_update": "A",
             "append_only_delete": "A",
@@ -511,6 +526,7 @@ async def test_triggers_are_always_enabled(superuser: Any) -> None:
         *APPEND_ONLY_TABLES,
         ORPHAN_CLOSE_TABLE,
         *ZONE_MINUTE_TABLES,
+        SHIFT_SCHEDULE_TABLE,
         "enrollment_code",
         "node_credential",
         "clip_upload_grant",
@@ -574,6 +590,7 @@ async def test_every_index_starts_with_the_scope_or_is_a_key(superuser: Any) -> 
         # TASK-617: los índices de lectura por planta y periodo.
         "zone_minute",
         "zone_shift_summary",
+        SHIFT_SCHEDULE_TABLE,  # TASK-618: su clave empieza por organización y planta
     } - {"revocation_list_dirty"}
     loose = [
         row["index_name"]

@@ -65,6 +65,7 @@ export type BodyOperationId =
   | 'revoke_node_nodes__node_id__revocation_post'
   | 'scope_record_zones__zone_id__gates_mounting_scope_record_post'
   | 'second_factor_auth_second_factor_post'
+  | 'set_shift_schedule_plants__plant_id__shift_schedule_put'
   | 'sign_policy_plants__plant_id__policy_post'
   | 'signals_zones__zone_id__signals_put'
   | 'signature_loop_root_cause_analyses__analysis_id__signature_post'

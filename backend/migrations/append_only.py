@@ -64,6 +64,8 @@ APPEND_ONLY_TABLES: Final[frozenset[str]] = frozenset(
         "fleet.zone_minute",
         "fleet.zone_minute_signal",
         "fleet.zone_minute_condition",
+        # fleet (TASK-618, gob_0051): las versiones del horario de turnos de la planta
+        "fleet.plant_shift_schedule",
         # loop (TASK-301, laz_0029): adjuntos de cierre y solicitudes al asistente
         "loop.closure_attachment",
         "loop.assistant_request",

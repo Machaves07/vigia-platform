@@ -63,6 +63,7 @@ NEW_TYPES: Final = {
     "zone_area_assigned": 1,
     "plant_renamed": 1,
     "zone_renamed": 1,
+    "plant_shift_schedule_set": 1,
 }
 """Tipo → versión de los tipos que **no existían** ni en ``f64df12`` ni en ``18981b6``: nacen en
 su versión 1 al sincronizar (el nivel área y el cambio de nombre de TASK-620). No son subidas de

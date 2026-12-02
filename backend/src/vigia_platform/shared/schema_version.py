@@ -32,8 +32,10 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 49
-"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0049`` (las seis tablas
+MINIMUM_SCHEMA_VERSION: Final = 51
+"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0051`` (el horario de
+turnos ``fleet.plant_shift_schedule``, que leen y escriben las rutas del horario y la tarea
+``summarize_zone_shifts``, TASK-618), que incluye ``gob_0049`` (las seis tablas
 del minuto y del turno, cuyas particiones crea ``create_partitions`` con
 ``shared.vigia_create_zone_minute_month_partitions`` y que el archivado recorre, TASK-617), que
 incluye ``nuc_0048`` (la tabla

@@ -74,6 +74,10 @@ from vigia_platform.fleet.application.revocation_list_task import (
     RevocationListService,
     register_regenerate_revocation_list,
 )
+from vigia_platform.fleet.application.shift_summary import (
+    ShiftSummarizer,
+    register_summarize_zone_shifts,
+)
 from vigia_platform.fleet.domain.revocation_list import (
     PublishedRevocationList,
     RevocationListPlan,
@@ -138,9 +142,11 @@ U03_RECORD_TYPES: Final = frozenset(
         "enrollment_code_issued",
         "enrollment_attempt_rejected",
         "ingest_rejected",
+        # TASK-618: el horario de turnos de la planta.
+        "plant_shift_schedule_set",
     }
 )
-"""Los 26 tipos de registro de U-03 (domain-entities §5; VIG-139)."""
+"""Los 27 tipos de registro de U-03 (domain-entities §5; VIG-139; TASK-618)."""
 
 U03_EVENT_TYPES: Final = frozenset(
     {
@@ -178,6 +184,8 @@ U03_TASKS: Final[Mapping[str, tuple[Schedule, TaskIteration]]] = {
     "regenerate_revocation_list": (Schedule.every(60), TaskIteration.GLOBAL),
     # TASK-573 (A-112): la foto del episodio vencida o de una zona que pasó a productive.
     "purge_episode_photos": (Schedule.daily(hour=4), _EACH_ORGANIZATION),
+    # TASK-618 (V3.9): el resumen por zona y turno desde los minutos.
+    "summarize_zone_shifts": (Schedule.every(900), _EACH_ORGANIZATION),
 }
 """Las ocho tareas de U-03 (las siete de TASK-227 y la purga de la foto del episodio de TASK-573):
 nombre → (cadencia, iteración); todas con ``unit = U-03``."""
@@ -246,6 +254,7 @@ def fleet_tasks(registry: PeriodicTaskRegistry, services: UnitServices) -> None:
             database=services.database, clock=services.clock, metrics=services.metrics
         ),
     )
+    register_summarize_zone_shifts(registry, ShiftSummarizer(clock=services.clock))
     edge = _EdgeOnFirstUse(services)
     register_regenerate_revocation_list(
         registry,

@@ -31,6 +31,7 @@ from typing import Any, Final, Protocol
 from tests.attachment_support import MemoryStore
 from tests.examples.test_ledger_routes import StubEvidenceStorage
 from tests.integration.test_monthly_package_routes import FakeSigner
+from tests.isolation.m14_cases import M14_DENIED_UNDER_CONCESSION, m14_state
 from tests.isolation.route_cases import Call, Case, Kind
 from vigia_platform.accreditation.adapters.http.monthly_routes import MonthlyPackageReads
 from vigia_platform.accreditation.adapters.http.services import (
@@ -418,6 +419,7 @@ LAZ_STATE: tuple[Callable[[LazServices], Mapping[str, object]], ...] = (
     _loop,  # TASK-304, TASK-308 y TASK-315
     _accreditation,  # TASK-317
     _notifications,  # TASK-324
+    m14_state,  # TASK-618: el horario de turnos (servicio propio de M14)
 )
 """Constructores del ``app.state`` de las rutas de U-04 en la aplicación de la prueba."""
 
@@ -1053,17 +1055,20 @@ también el histórico de lo cerrado (TASK-586); por eso las 41 operaciones ocup
 declaradas y 47 casos de aislamiento.
 """
 
-LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(
-    {
-        ("GET", _CONFIGURATION),
-        # VIG-217 (TASK-324): el proveedor no entra al lazo (BR-LAZ-142) ni tiene avisos en el
-        # cliente; ``notifications.read`` la tienen los siete roles, también el instalador.
-        ("GET", "/notifications"),
-        # TASK-348: mismo cierre bajo concesión (A-69: ninguna fila de notifications visible ni
-        # escribible bajo concesión de proveedor).
-        ("POST", "/notifications/{notification_id}/read"),
-        ("GET", "/notifications/preferences"),
-        ("PUT", "/notifications/preferences"),
-    }
+LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
+    frozenset(
+        {
+            ("GET", _CONFIGURATION),
+            # VIG-217 (TASK-324): el proveedor no entra al lazo (BR-LAZ-142) ni tiene avisos en el
+            # cliente; ``notifications.read`` la tienen los siete roles, también el instalador.
+            ("GET", "/notifications"),
+            # TASK-348: mismo cierre bajo concesión (A-69: ninguna fila de notifications visible ni
+            # escribible bajo concesión de proveedor).
+            ("POST", "/notifications/{notification_id}/read"),
+            ("GET", "/notifications/preferences"),
+            ("PUT", "/notifications/preferences"),
+        }
+    )
+    | M14_DENIED_UNDER_CONCESSION
 )
 """Rutas de U-04 con la clave en la columna que el servicio deniega bajo concesión."""
