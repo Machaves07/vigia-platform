@@ -145,7 +145,13 @@ def test_a_revoked_or_decommissioned_node_shows_no_warnings() -> None:
         "cameras": (CameraReading(0.0, 10.0),),
         "orphan_clips": 1_000,
     }
-    assert _warnings(**everything) == tuple(FleetAlarmKind)
+    # Las clases de señal (TASK-629) son de zona y señal, no avisos del nodo.
+    node_kinds = tuple(
+        kind
+        for kind in FleetAlarmKind
+        if kind not in (FleetAlarmKind.SIGNAL_STUCK, FleetAlarmKind.SIGNAL_UNHEALTHY)
+    )
+    assert _warnings(**everything) == node_kinds
     assert _warnings(status="revoked", **everything) == ()
     assert _warnings(decommissioned_at=NOW - timedelta(hours=1), **everything) == ()
     # La re-alta no retira al nodo: sigue mostrando sus avisos.
