@@ -27,7 +27,7 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Final
 
 import asyncpg  # type: ignore[import-untyped]
 import pytest
@@ -130,8 +130,20 @@ def partition_bounds(environment: Environment, table: PartitionedTable) -> dict[
     return {row["name"]: row["bound"] for row in rows if row["bound"] != "DEFAULT"}
 
 
-def expected_bound(month: date) -> str:
+DATE_PARTITIONED: Final = frozenset(
+    {
+        PartitionedTable.ZONE_SHIFT_SUMMARY,
+        PartitionedTable.ZONE_SHIFT_SIGNAL,
+        PartitionedTable.ZONE_SHIFT_CONDITION,
+    }
+)
+"""Las tablas del turno se parten por ``shift_date`` (``date``), no por un instante (gob_0049)."""
+
+
+def expected_bound(month: date, table: PartitionedTable | None = None) -> str:
     following = add_months(month, 1)
+    if table in DATE_PARTITIONED:
+        return f"FOR VALUES FROM ('{month.isoformat()}') TO ('{following.isoformat()}')"
     return (
         f"FOR VALUES FROM ('{month.isoformat()} 00:00:00+00') "
         f"TO ('{following.isoformat()} 00:00:00+00')"
@@ -217,7 +229,7 @@ def test_pr_nuc_43_any_date_within_three_months_has_its_partition(
     month = month_of(target)
     for table in PartitionedTable:
         bounds = partition_bounds(environment, table)
-        assert bounds.get(partition_name(table, month)) == expected_bound(month), table
+        assert bounds.get(partition_name(table, month)) == expected_bound(month, table), table
     # Y una fila de verdad cae en esa partición (evidencia: la marca la pone la aplicación).
     assert (
         insert_evidence_at(environment, target)
@@ -264,7 +276,7 @@ def test_create_partitions_twice_neither_fails_nor_duplicates(environment: Envir
     for table in PartitionedTable:
         names = [partition_name(table, month) for month in months]
         assert all(
-            after[table][name] == expected_bound(month)
+            after[table][name] == expected_bound(month, table)
             for name, month in zip(names, months, strict=True)
         )
 
@@ -307,7 +319,7 @@ def test_concurrent_create_partitions_neither_fail_nor_duplicate(
             for table in PartitionedTable:
                 bounds = partition_bounds(environment, table)
                 for month in months:
-                    assert bounds[partition_name(table, month)] == expected_bound(month)
+                    assert bounds[partition_name(table, month)] == expected_bound(month, table)
     finally:
         environment.loop.run(database.dispose())
 
@@ -328,9 +340,10 @@ def test_new_partitions_are_protected_and_not_granted_to_the_application(
 ) -> None:
     now = datetime(2041, 6, 1, tzinfo=UTC)
     report = environment.create(now)
-    # Doce tablas (tres de U-02, tres de fleet de gob_0018, tres de loop de laz_0029 y tres de
-    # notifications de laz_0030), el mes en curso y tres más.
-    assert len(report.created) == len(PartitionedTable) * 4 == 12 * 4
+    # Dieciocho tablas (tres de U-02, tres de fleet de gob_0018, tres de loop de laz_0029, tres de
+    # notifications de laz_0030 y seis del minuto y del turno de gob_0049), el mes en curso y tres
+    # más.
+    assert len(report.created) == len(PartitionedTable) * 4 == 18 * 4
     for result in report.created:
         rows = environment.fetch(
             "SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = $1::regclass"

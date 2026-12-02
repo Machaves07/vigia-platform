@@ -4,6 +4,7 @@ import {
   deploymentDataRegion,
   hierarchyPort,
   plantIssues,
+  type Plant,
   type PlantBody,
   type ValidationIssue,
 } from '@/ports/scr01Hierarchy';
@@ -11,6 +12,7 @@ import { useScreenMutation } from '@/state/query';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { text } from '@/texts';
 import { AdminField, AdminMutationResult } from './FormFields';
+import { NameForm } from './NameForm';
 import styles from '../scr01.module.css';
 
 const FIELDS = ['code', 'name', 'country', 'timezone'] as const;
@@ -84,5 +86,23 @@ export function PlantForm() {
         onDismiss={mutation.reset}
       />
     </form>
+  );
+}
+
+/**
+ * Solo el nombre de la planta; el código se muestra y no se edita. La respuesta (`PlantSummaryView`)
+ * no trae zonas ni áreas: nunca se mezcla con la jerarquía, que se relee.
+ */
+export function PlantRenameForm({ plant }: { readonly plant: Plant }) {
+  return (
+    <NameForm
+      formLabel="scr01_hierarchy.rename_plant"
+      code={plant.code}
+      current={plant.name}
+      ackKey="scr01_hierarchy.ack.plant_renamed"
+      save={(name) =>
+        hierarchyPort.renamePlant.write({ path: { plant_id: plant.plant_id }, body: { name } })
+      }
+    />
   );
 }

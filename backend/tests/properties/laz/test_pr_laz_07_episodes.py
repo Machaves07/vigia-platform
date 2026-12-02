@@ -11,7 +11,8 @@ cualquier orden de llegada):
   ``condition_duration_ms``), y los **tramos faltantes declarados** (BR-LAZ-16 y 155);
 - **tramo tardío**: si el hallazgo ya está clasificado cuando llega un tramo, el tramo se adjunta,
   el lazo **no se reabre**, no se crea elemento y el pliegue pide el registro
-  ``late_segment_attached``; aplicarlo (T21) no cambia el estado.
+  ``late_segment_attached``; aplicarlo (T21) no cambia el estado. «Riesgo controlado» (TASK-619)
+  cuenta como recibido: es tardío exactamente cuando lo sería el hallazgo ``received``.
 """
 
 from __future__ import annotations
@@ -152,3 +153,55 @@ def test_a_late_segment_never_reopens_nor_creates_an_element(
     assert episode.total_episode_duration_ms == sum(
         s.episode_duration_ms for s in scenario.segments
     )
+
+
+def _controlled_risk(
+    scenario: EpisodeScenario, sequence: int, received_at: object
+) -> ProjectionInput:
+    return ProjectionInput(
+        record_id=uuid.uuid5(scenario.episode_id, "controlled_risk"),
+        organization_id=scenario.organization_id,
+        plant_id=scenario.plant_id,
+        chain_sequence=sequence,
+        record_type="controlled_risk_classification",
+        received_at=received_at,  # type: ignore[arg-type]
+        document={
+            "subject_kind": "finding",
+            "subject_id": str(scenario.episode_id),
+            "outcome": "controlled_risk",
+            "reason_category": "standard_treatment",
+            "classified_by": "system",
+            "classified_at": stamp(received_at),  # type: ignore[arg-type]
+        },
+    )
+
+
+@given(scenario=episodes_with_segments(), data=st.data())
+def test_controlled_risk_is_late_exactly_when_received_would_be(
+    scenario: EpisodeScenario, data: st.DataObject
+) -> None:
+    """TASK-619 (T22): «Riesgo controlado» lo decide el sistema al recibir el primer tramo. Los
+    tramos siguientes de un episodio abierto y en orden no son tardíos (ningún
+    ``late_segment_attached`` ni aviso); un episodio ya cerrado o un hueco sí, igual que con el
+    hallazgo ``received``, y el aviso lleva ``controlled_risk`` como estado a la llegada."""
+    if len(scenario.inputs) < 2:
+        return
+    cut = data.draw(st.integers(1, len(scenario.inputs) - 1))
+    before, after = scenario.inputs[:cut], scenario.inputs[cut:]
+    received = PlantProjection(scenario.organization_id, scenario.plant_id)
+    controlled = PlantProjection(scenario.organization_id, scenario.plant_id)
+    for item in before:
+        received.apply(item)
+        controlled.apply(item)
+    controlled.apply(_controlled_risk(scenario, cut, before[-1].received_at))
+    assert controlled.findings[scenario.episode_id].state is S.CONTROLLED_RISK
+    sequence = cut + 1
+    for item in after:
+        baseline = received.apply(dataclasses.replace(item, chain_sequence=sequence))
+        result = controlled.apply(dataclasses.replace(item, chain_sequence=sequence + 1))
+        sequence += 2
+        assert (result.late_segment is None) is (baseline.late_segment is None)
+        if result.late_segment is not None:
+            assert result.late_segment.episode_state_at_arrival is S.CONTROLLED_RISK
+        assert controlled.findings[scenario.episode_id].state is S.CONTROLLED_RISK
+    assert controlled.episodes[scenario.episode_id].segment_count == len(scenario.segments)

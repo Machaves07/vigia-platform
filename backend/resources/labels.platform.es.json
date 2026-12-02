@@ -30,6 +30,10 @@
     "plant": "planta",
     "zone": "zona"
   },
+  "area_status": {
+    "active": "activa",
+    "retired": "retirada"
+  },
   "organization_kind": {
     "client": "cliente",
     "provider": "proveedora"

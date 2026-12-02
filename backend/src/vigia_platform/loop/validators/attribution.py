@@ -185,14 +185,23 @@ _NAME_FIELDS: Final = frozenset(
         ("organization", "/name"),
         ("plant", "/name"),
         ("zone", "/name"),
+        ("area", "/name"),
         ("organization_created", "/name"),
         ("plant_created", "/name"),
         ("zone_created", "/name"),
+        ("area_created", "/name"),
+        ("area_renamed", "/name"),
+        ("area_renamed", "/previous_name"),
+        ("plant_renamed", "/name"),
+        ("plant_renamed", "/previous_name"),
+        ("zone_renamed", "/name"),
+        ("zone_renamed", "/previous_name"),
         ("vocabulary_list_changed", "/declared_names_added[*]/value"),
         ("vocabulary_list_changed", "/declared_names_removed[*]/value"),
     }
 )
-"""Nombres de organización, planta y zona (los de ``identity`` y sus registros de alta) y los del
+"""Nombres de organización, planta, área y zona (los de ``identity``, sus registros de alta y los
+de cambio de nombre de TASK-620, con el nombre anterior) y los del
 vocabulario declarado que añade o retira ``vocabulary_list_changed`` v2 (TASK-350): un nombre ahí
 es lo esperado, y retirar uno ya no declarado no debe caer en el patrón que el nombre eximía."""
 

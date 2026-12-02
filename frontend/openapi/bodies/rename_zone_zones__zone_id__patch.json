@@ -1,0 +1,20 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "rename_zone_zones__zone_id__patch",
+  "method": "patch",
+  "path": "/zones/{zone_id}",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NameBody",
+    "$defs": {
+      "NameBody": {
+        "properties": { "name": { "type": "string", "maxLength": 120, "minLength": 1 } },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["name"]
+      }
+    }
+  },
+  "query": null
+}

@@ -121,8 +121,10 @@ describe('SCR-09 lazo', { timeout: 40_000 }, () => {
     },
   );
 
-  it('la lista del puerto son los nueve estados del esquema generado', () => {
-    expect(LIFECYCLE_STATES).toHaveLength(9);
+  it('la lista del puerto son los diez estados del esquema generado', () => {
+    // El décimo es «Riesgo controlado» (TASK-619).
+    expect(LIFECYCLE_STATES).toHaveLength(10);
+    expect(LIFECYCLE_STATES).toContain('controlled_risk');
     expect([...LIFECYCLE_STATES].sort()).toEqual([...SCHEMA_STATES].sort());
   });
 

@@ -173,6 +173,7 @@ from vigia_platform.identity.application.concessions import (
 from vigia_platform.identity.application.hierarchy import HierarchyService
 from vigia_platform.identity.authz.authorize import Authorizer
 from vigia_platform.identity.authz.context import ScopeContexts
+from vigia_platform.identity.domain.area import AreaStatus
 from vigia_platform.ledger.adapters.http import ledger_routers
 from vigia_platform.ledger.adapters.integrity_store import SqlIntegrityStore
 from vigia_platform.ledger.application.audit_writer import AuditOutcome, AuditWriter
@@ -1119,6 +1120,8 @@ REGISTERED_UNITS: Final[tuple[PlatformUnit, ...]] = (
     PlatformUnit(
         name="identity",
         routers=identity_routers,
+        # TASK-620: el estado del área que devuelven GET /hierarchy y las rutas de áreas.
+        labels={"area_status": AreaStatus},
         periodic_tasks=_identity_tasks,
     ),
     PlatformUnit(

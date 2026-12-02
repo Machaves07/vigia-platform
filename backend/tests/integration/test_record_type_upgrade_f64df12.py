@@ -38,7 +38,13 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_roles import run_alembic
 from tests.ledger_database import DatabaseLoop
 from tests.outbox_support import app_database, probe_catalog
-from tests.record_type_upgrade_support import UPGRADED_TYPES, f64df12_document, f64df12_rows
+from tests.record_type_upgrade_support import (
+    LATER_UPGRADED_TYPES,
+    NEW_TYPES,
+    UPGRADED_TYPES,
+    f64df12_document,
+    f64df12_rows,
+)
 from tests.writer_support import (
     InstrumentedStorage,
     Place,
@@ -179,11 +185,13 @@ async def _schema_version(migrated: MigratedDatabase, record_id: uuid.UUID) -> i
 
 def f64df12_registry() -> RecordTypeRegistry:
     """El registro de ``f64df12`` desde el código actual: cada tipo hasta la versión de la tabla
-    (la 1 de los dos tipos cambiados, la congelada)."""
+    (la 1 de los dos tipos cambiados, la congelada). Los tipos que ``f64df12`` no tenía
+    (``NEW_TYPES``, TASK-619 y TASK-620) no están en su registro."""
     persisted = f64df12_rows()
     registry = RecordTypeRegistry()
     for compiled in record_type_registry(registered_units()).all_versions():
-        if compiled.schema_version <= persisted[compiled.record_type].schema_version:
+        row = persisted.get(compiled.record_type)
+        if row is not None and compiled.schema_version <= row.schema_version:
             registry.register(compiled.definition)
     return registry
 
@@ -304,14 +312,17 @@ def test_the_current_code_starts_on_it_and_only_raises_the_changed_types(
     raised = {
         name: row.schema_version
         for name, row in after.items()
-        if row.schema_version != before[name].schema_version
+        if name in before and row.schema_version != before[name].schema_version
     }
-    assert raised == UPGRADED_TYPES
+    assert raised == UPGRADED_TYPES | LATER_UPGRADED_TYPES
+    # Los tipos nuevos (TASK-619 y TASK-620) nacen en su versión 1: no son subidas de versión.
+    added = {name: row.schema_version for name, row in after.items() if name not in before}
+    assert added == NEW_TYPES
     for name, row in after.items():
         current = upgraded.registry.get(name).to_persisted()
         assert row.schema_version == current.schema_version, name
         assert normalized_schema(row.content_schema) == normalized_schema(current.content_schema)
-        if name not in UPGRADED_TYPES:
+        if name in before and name not in UPGRADED_TYPES | LATER_UPGRADED_TYPES:
             assert row == before[name], name
 
 

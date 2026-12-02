@@ -7,7 +7,8 @@ Cada bloque copia aquí la tabla del diseño **tal como está escrita** y la com
 - **Rutas** (§6.3 a §6.10 y las dos notas de §6.7): las 41 operaciones ``SUP-U05-01`` a ``41`` en
   ``backend/openapi/app.yaml`` y servidas por los módulos ``loop``, ``accreditation`` y
   ``notifications``, con su clave de permiso, que es de la matriz de roles; ninguna ruta de U-04
-  es pública (§6.1 y §6.11).
+  es pública (§6.1 y §6.11). Las rutas que añade el plan de salida a productivo fuera de las 41
+  (``PLAN_ROUTES``: el tratamiento por estándar de TASK-619) llevan su clave y su nota aparte.
 - **Alcance** (columna «Clave de permiso»): el alcance no se declara en la ruta, así que aquí se
   comprueba solo lo que se ve sin base. Con los parámetros de ruta y de consulta de ``app.yaml`` y
   el tipo de aislamiento de cada ruta en ``tests/isolation/laz_cases.py`` (``Kind.OWN``: no nombra
@@ -470,6 +471,74 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/loop/findings/{finding_state_id}/photos/sequence"): (
+        "SUP-U05-02",
+        Difference(
+            design="SUP-U05-02 solo con GET /loop/findings/{finding_state_id}",
+            code=(
+                "GET …/photos/sequence?record_id=…, las fotos de un registro con su imagen en "
+                "base64 en una petición, misma clave y alcance (zona del hallazgo) y además "
+                "evidence.read en esa zona"
+            ),
+            reason=(
+                "TASK-621 (A-128 §5 y §6): el reproductor de TASK-624 necesita la secuencia entera "
+                "(hasta 21 fotos por registro); 21 lecturas sueltas dejarían 21 entradas por "
+                "apertura. PR-LAZ-62 la cuenta como otra lectura de SUP-U05-02 (41 operaciones, 48 "
+                "rutas)"
+            ),
+            note=(
+                "**Secuencia de fotos del hallazgo** (SCR-08 y SCR-09): U-04 sirve además "
+                "`GET /loop/findings/{finding_state_id}/photos/sequence?record_id=…` "
+                "(`findings.read` y `evidence.read` en la zona del hallazgo): las fotos del "
+                "registro por `photo_index` con la imagen en base64 y la `sha256` recalculada, "
+                "`frame_at` agregada en zona unipersonal, `Cache-Control: private, no-store` y una "
+                "sola entrada `finding_photo_read` con los `photo_id` servidos."
+            ),
+        ),
+    ),
+}
+
+_TREATMENT: Final = "/loop/zones/{zone_id}/standards/{standard_id}/treatment"
+_TREATMENT_REASON: Final = (
+    "TASK-619 (V3.2 del plan de salida a productivo): el administrador fija por estándar de la "
+    "zona si un hallazgo nuevo exige plan de acción o queda como «Riesgo controlado»; no es una "
+    "de las 41 operaciones de §6 y PR-LAZ-62 la cuenta aparte (41 operaciones y 2 del plan, 50 "
+    "rutas)"
+)
+
+PLAN_ROUTES: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
+    # (método, ruta): (clave de permiso, diferencia). Rutas de U-04 que no son de ninguna de las
+    # 41 operaciones de §6: las añade el plan de salida a productivo, con su propia clave.
+    ("GET", _TREATMENT): (
+        "catalog.manage",
+        Difference(
+            design="ninguna operación de §6 lee el tratamiento de un estándar",
+            code="GET …/zones/{zone_id}/standards/{standard_id}/treatment, catalog.manage, zona",
+            reason=_TREATMENT_REASON,
+            note=(
+                "**Tratamiento del estándar** (SCR-04): U-04 sirve "
+                "`GET /loop/zones/{zone_id}/standards/{standard_id}/treatment` "
+                "(`catalog.manage`, zona), que devuelve el tratamiento vigente "
+                "(`action_plan_required` o `controlled_risk`), su versión, desde cuándo rige y "
+                "quién lo fijó; sin ninguna versión, `action_plan_required` con versión 0."
+            ),
+        ),
+    ),
+    ("PUT", _TREATMENT): (
+        "catalog.manage",
+        Difference(
+            design="ninguna operación de §6 fija el tratamiento de un estándar",
+            code="PUT …/zones/{zone_id}/standards/{standard_id}/treatment, catalog.manage, zona",
+            reason=_TREATMENT_REASON,
+            note=(
+                "**Tratamiento del estándar** (SCR-04): U-04 sirve "
+                "`PUT /loop/zones/{zone_id}/standards/{standard_id}/treatment` "
+                "(`catalog.manage`, zona) con `treatment` y `reason` (10 a 500 caracteres); la "
+                "versión nueva rige desde el instante del servidor y solo para hallazgos nuevos, "
+                "y sin motivo responde `loop_configuration_change_reason_required`."
+            ),
+        ),
+    ),
 }
 
 SCOPES: Final = frozenset({"zona", "planta", "organización", "propias", "zona o planta"})
@@ -537,7 +606,11 @@ def _key(operation_id: str) -> tuple[str, str]:
 
 
 def _expected_routes() -> set[tuple[str, str]]:
-    return {_key(operation_id) for operation_id in DOCUMENTED_OPERATIONS} | set(ROUTE_ADDITIONS)
+    return (
+        {_key(operation_id) for operation_id in DOCUMENTED_OPERATIONS}
+        | set(ROUTE_ADDITIONS)
+        | set(PLAN_ROUTES)
+    )
 
 
 def _permission(route: DeclaredRoute) -> str | None:
@@ -588,6 +661,23 @@ def test_each_listed_permission_difference_is_still_a_difference(operation_id: s
     documented = DOCUMENTED_OPERATIONS[operation_id]
     assert difference.design == f"{documented.permission}, {documented.scope}"
     assert difference.code.split(", ")[0] != documented.permission
+
+
+@pytest.mark.parametrize("key", sorted(PLAN_ROUTES), ids=" ".join)
+def test_each_plan_route_declares_its_listed_permission(
+    key: tuple[str, str], u04_routes: dict[tuple[str, str], DeclaredRoute]
+) -> None:
+    permission, _ = PLAN_ROUTES[key]
+    assert _permission(u04_routes[key]) == permission
+
+
+def test_each_plan_route_is_outside_the_41_operations_and_their_additions() -> None:
+    """Si el diseño de U-05 adopta una de estas rutas como operación o como segundo verbo, la
+    entrada sobra y pasa a ``DOCUMENTED_OPERATIONS`` o a ``ROUTE_ADDITIONS``."""
+    documented = {_key(operation_id) for operation_id in DOCUMENTED_OPERATIONS}
+    assert not set(PLAN_ROUTES) & (documented | set(ROUTE_ADDITIONS))
+    permissions = {operation.permission for operation in DOCUMENTED_OPERATIONS.values()}
+    assert not {permission for permission, _ in PLAN_ROUTES.values()} & permissions
 
 
 def test_each_listed_route_addition_is_still_an_addition() -> None:
@@ -682,6 +772,16 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             assert SCOPE_PARAMETERS & set(parameters) == {"zone_id"}
             assert parameters["zone_id"] is False
             assert _KINDS[(method, path)] is Kind.RESOURCE
+
+
+def test_the_scope_of_each_plan_route_is_the_zone_it_names(app_yaml: dict[str, Any]) -> None:
+    """El tratamiento es de un estándar **de una zona**: ``zone_id`` obligatorio en la ruta y
+    ningún otro parámetro de alcance; el aislamiento lo prueba su caso ``RESOURCE``."""
+    for method, path in PLAN_ROUTES:
+        parameters = _parameters(app_yaml, method, path)
+        assert SCOPE_PARAMETERS & set(parameters) == {"zone_id"}
+        assert parameters["zone_id"] is True
+        assert _KINDS[(method, path)] is Kind.RESOURCE
 
 
 # --- domain-entities §1.2 Códigos ------------------------------------------------------------
@@ -1147,6 +1247,7 @@ def test_every_difference_has_its_reason_and_proposed_note() -> None:
     differences: list[Difference] = [
         *PERMISSION_DIFFERENCES.values(),
         *(difference for _, difference in ROUTE_ADDITIONS.values()),
+        *(difference for _, difference in PLAN_ROUTES.values()),
         *STATUS_MAP_DIFFERENCES.values(),
         *(difference for _, difference in UNDOCUMENTED_STATUSES.values()),
         *(difference for _, difference in STATUSES_WITHOUT_DETAIL_CODE.values()),

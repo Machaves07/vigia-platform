@@ -82,6 +82,9 @@ NOT_LOOP_ACTIVITY: Final = frozenset(
         # Lo escribe el sistema (tareas y consumidores).
         "action_overdue",
         "late_segment_attached",
+        # «Riesgo controlado» lo aplica el sistema al proyectar el hallazgo (TASK-619): no es
+        # atención de la zona ni la vuelve activa.
+        "controlled_risk_classification",
         # Lo escribe una orden administrativa del runbook 7.3 (VIG-274), no quien atiende la zona.
         "closure_attachment_unrecoverable",
         # Acreditación, vocabulario y configuración: no son atención de una zona.
@@ -91,6 +94,7 @@ NOT_LOOP_ACTIVITY: Final = frozenset(
         "commitments_recorded",
         "vocabulary_list_changed",
         "loop_configuration_changed",
+        "standard_treatment_set",
     }
 )
 """Los tipos proyectados que no cuentan como actividad (la partición la comprueba una prueba)."""

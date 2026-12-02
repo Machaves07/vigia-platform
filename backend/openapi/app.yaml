@@ -675,6 +675,171 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/plants/{plant_id}/areas":
+    "post":
+      "tags":
+        - "jerarquía"
+      "summary": "Crear un área de la planta"
+      "operationId": "create_area_plants__plant_id__areas_post"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AreaBody"
+      "responses":
+        "201":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/AreaView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/areas/{area_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de un área o retirarla"
+      "operationId": "update_area_areas__area_id__patch"
+      "parameters":
+        - "name": "area_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Area Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AreaPatch"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/AreaView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}/area":
+    "put":
+      "tags":
+        - "jerarquía"
+      "summary": "Asignar la zona a un área de su planta"
+      "operationId": "assign_zone_area_zones__zone_id__area_put"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ZoneAreaBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ZoneView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/plants/{plant_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de una planta"
+      "operationId": "rename_plant_plants__plant_id__patch"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/NameBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/PlantSummaryView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de una zona"
+      "operationId": "rename_zone_zones__zone_id__patch"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/NameBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ZoneView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/organization/settings":
     "get":
       "tags":
@@ -5253,6 +5418,113 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/findings/{finding_state_id}/photos/sequence":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Secuencia de fotos de un registro del hallazgo (una petición, una auditoría)"
+      "operationId": "finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get"
+      "parameters":
+        - "name": "finding_state_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Finding State Id"
+        - "name": "record_id"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Record Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/FindingPhotoSequenceOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/zones/{zone_id}/standards/{standard_id}/treatment":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Tratamiento vigente de un estándar de la zona"
+      "operationId": "standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+        - "name": "standard_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Standard Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/TreatmentOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+    "put":
+      "tags":
+        - "lazo"
+      "summary": "Cambia el tratamiento de un estándar de la zona con motivo (hallazgos nuevos)"
+      "operationId": "change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+        - "name": "standard_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Standard Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/TreatmentChangeBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/TreatmentOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/accreditation/exports":
     "post":
       "tags":
@@ -6502,6 +6774,30 @@
         - "code"
       "title": "ApiErrorRejection"
       "type": "object"
+    "AppliedTreatmentOut":
+      "properties":
+        "treatment":
+          "type": "string"
+          "title": "Treatment"
+        "version":
+          "type": "integer"
+          "title": "Version"
+        "effective_from":
+          "type": "string"
+          "title": "Effective From"
+        "record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Record Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "treatment"
+        - "version"
+        - "effective_from"
+        - "record_id"
+      "title": "AppliedTreatmentOut"
+      "description": "El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619)."
     "ApprovalOut":
       "properties":
         "agreement":
@@ -6514,6 +6810,75 @@
         - "agreement"
         - "gates"
       "title": "ApprovalOut"
+    "AreaBody":
+      "properties":
+        "code":
+          "type": "string"
+          "maxLength": 32
+          "minLength": 2
+          "title": "Code"
+        "name":
+          "type": "string"
+          "maxLength": 120
+          "minLength": 1
+          "title": "Name"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "code"
+        - "name"
+      "title": "AreaBody"
+    "AreaPatch":
+      "properties":
+        "name":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 120
+              "minLength": 1
+            - "type": "null"
+          "title": "Name"
+        "status":
+          "anyOf":
+            - "$ref": "#/components/schemas/AreaStatus"
+            - "type": "null"
+      "additionalProperties": false
+      "type": "object"
+      "title": "AreaPatch"
+      "description": "Al menos uno de los dos (si no, ``invalid_request``)."
+    "AreaStatus":
+      "type": "string"
+      "enum":
+        - "active"
+        - "retired"
+      "title": "AreaStatus"
+      "description": "Estado de un área (``identity.area.status``)."
+    "AreaView":
+      "properties":
+        "area_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Area Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "code":
+          "type": "string"
+          "title": "Code"
+        "name":
+          "type": "string"
+          "title": "Name"
+        "status":
+          "$ref": "#/components/schemas/AreaStatus"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "area_id"
+        - "plant_id"
+        - "code"
+        - "name"
+        - "status"
+      "title": "AreaView"
     "AssignedView":
       "properties":
         "assignment_id":
@@ -10940,6 +11305,10 @@
             "$ref": "#/components/schemas/DetailNoticeOut"
           "type": "array"
           "title": "Notices"
+        "applied_treatment":
+          "anyOf":
+            - "$ref": "#/components/schemas/AppliedTreatmentOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -10984,6 +11353,7 @@
         - "closed"
         - "unclosable"
         - "suspended_by_reclassification"
+        - "controlled_risk"
       "title": "FindingLifecycleState"
       "description": "``finding_lifecycle_state``: el estado del hallazgo en el lazo (RF-PLA-02, respuesta 6).\n\nNo existe un estado «sin hallazgos» ni «seguro» (P2)."
     "FindingNoticeOut":
@@ -11099,6 +11469,27 @@
         - "height"
       "title": "FindingPhotoOut"
       "description": "Una foto del hallazgo (A-128): solo metadatos. **Sin** bytes, suma, tamaño ni URL: la\nimagen se pide por ``GET …/photos/{photo_id}/image`` (``evidence.read``, auditada)."
+    "FindingPhotoSequenceOut":
+      "properties":
+        "record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Record Id"
+        "time_aggregated":
+          "type": "boolean"
+          "title": "Time Aggregated"
+        "photos":
+          "items":
+            "$ref": "#/components/schemas/SequencePhotoOut"
+          "type": "array"
+          "title": "Photos"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "record_id"
+        - "time_aggregated"
+        - "photos"
+      "title": "FindingPhotoSequenceOut"
     "FindingPhotoStandardOut":
       "properties":
         "standard_id":
@@ -12827,6 +13218,7 @@
         - "reopening"
         - "unclosable_state_declared"
         - "unclosable_review"
+        - "controlled_risk_classification"
         - "other"
       "title": "MilestoneKind"
       "description": "``milestone_kind``: los hitos de la ficha de vida del hallazgo (TASK-585), un tipo de\nregistro del sujeto cada uno, y ``other`` para un tipo que no está en la lista (nunca se\noculta)."
@@ -13004,6 +13396,18 @@
         - "record_id"
         - "decided_by"
       "title": "MountingGateOut"
+    "NameBody":
+      "properties":
+        "name":
+          "type": "string"
+          "maxLength": 120
+          "minLength": 1
+          "title": "Name"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "name"
+      "title": "NameBody"
     "NodeAssignmentView":
       "properties":
         "assignment_id":
@@ -14301,6 +14705,42 @@
         - "loaded"
       "title": "PlantPolicyOut"
       "description": "``PlantPolicy`` de ``GateQueryPort.plant_policy`` (interfaces §1.2)."
+    "PlantSummaryView":
+      "properties":
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "code":
+          "type": "string"
+          "title": "Code"
+        "name":
+          "type": "string"
+          "title": "Name"
+        "country":
+          "type": "string"
+          "title": "Country"
+        "data_region":
+          "type": "string"
+          "title": "Data Region"
+        "timezone":
+          "type": "string"
+          "title": "Timezone"
+        "status":
+          "type": "string"
+          "title": "Status"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "plant_id"
+        - "code"
+        - "name"
+        - "country"
+        - "data_region"
+        - "timezone"
+        - "status"
+      "title": "PlantSummaryView"
+      "description": "La planta sin sus listas (respuesta de ``PATCH /plants/{plant_id}``): las zonas y las\náreas al alcance de la sesión están en ``GET /hierarchy``."
     "PlantView":
       "properties":
         "plant_id":
@@ -14330,6 +14770,12 @@
             "$ref": "#/components/schemas/ZoneView"
           "type": "array"
           "title": "Zones"
+        "areas":
+          "items":
+            "$ref": "#/components/schemas/AreaView"
+          "type": "array"
+          "title": "Areas"
+          "default": []
       "additionalProperties": false
       "type": "object"
       "required":
@@ -16040,6 +16486,73 @@
       "minLength": 5
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
       "title": "SemVer"
+    "SequencePhotoOut":
+      "properties":
+        "photo_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Photo Id"
+        "photo_index":
+          "type": "integer"
+          "title": "Photo Index"
+        "photo_role":
+          "type": "string"
+          "title": "Photo Role"
+        "camera_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Camera Id"
+        "frame_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Frame At"
+        "width":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Width"
+        "height":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Height"
+        "sha256":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Sha256"
+        "image_base64":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Image Base64"
+        "image_absent_reason":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Image Absent Reason"
+        "integrity_failed":
+          "type": "boolean"
+          "title": "Integrity Failed"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "photo_id"
+        - "photo_index"
+        - "photo_role"
+        - "camera_id"
+        - "frame_at"
+        - "width"
+        - "height"
+        - "sha256"
+        - "image_base64"
+        - "image_absent_reason"
+        - "integrity_failed"
+      "title": "SequencePhotoOut"
+      "description": "Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``)."
     "SessionView":
       "properties":
         "created_at":
@@ -16091,6 +16604,24 @@
       "required":
         - "sessions"
       "title": "SessionsResponse"
+    "SetByOut":
+      "properties":
+        "user_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "User Id"
+        "display_name":
+          "type": "string"
+          "title": "Display Name"
+        "role_in_use":
+          "type": "string"
+          "title": "Role In Use"
+      "type": "object"
+      "required":
+        - "user_id"
+        - "display_name"
+        - "role_in_use"
+      "title": "SetByOut"
     "SettingsBody":
       "properties":
         "name":
@@ -16601,6 +17132,13 @@
         - "title_es"
         - "declared_text"
       "title": "StandardOut"
+    "StandardTreatment":
+      "type": "string"
+      "enum":
+        - "action_plan_required"
+        - "controlled_risk"
+      "title": "StandardTreatment"
+      "description": "``standard_treatment`` (TASK-619): qué hace la organización con los hallazgos **nuevos**\nde un estándar. Sin ninguna versión, ``action_plan_required``."
     "StandardVersionBody":
       "properties":
         "changes":
@@ -17181,6 +17719,16 @@
             - "type": "string"
             - "type": "null"
           "title": "Review Note"
+        "treatment":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Treatment"
+        "treatment_version":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Treatment Version"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -17376,6 +17924,73 @@
         - "gates"
         - "pending_confirmation_for_me"
       "title": "TransparencyOut"
+    "TreatmentChangeBody":
+      "properties":
+        "treatment":
+          "type": "string"
+          "enum":
+            - "action_plan_required"
+            - "controlled_risk"
+          "title": "Treatment"
+        "reason":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 500
+              "minLength": 10
+            - "type": "null"
+          "title": "Reason"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "treatment"
+      "title": "TreatmentChangeBody"
+      "description": "El tratamiento nuevo y el motivo."
+    "TreatmentOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "standard_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Standard Id"
+        "treatment":
+          "$ref": "#/components/schemas/StandardTreatment"
+        "version":
+          "type": "integer"
+          "title": "Version"
+        "effective_from":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Effective From"
+        "set_by":
+          "anyOf":
+            - "$ref": "#/components/schemas/SetByOut"
+            - "type": "null"
+        "reason":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Reason"
+        "record_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Record Id"
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "standard_id"
+        - "treatment"
+        - "version"
+        - "effective_from"
+        - "set_by"
+        - "reason"
+        - "record_id"
+      "title": "TreatmentOut"
     "UUID":
       "type": "string"
       "maxLength": 36
@@ -18171,6 +18786,17 @@
       "required":
         - "reason_es"
       "title": "WindowsBody"
+    "ZoneAreaBody":
+      "properties":
+        "area_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Area Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "area_id"
+      "title": "ZoneAreaBody"
     "ZoneBody":
       "properties":
         "code":
@@ -18183,6 +18809,12 @@
           "maxLength": 120
           "minLength": 1
           "title": "Name"
+        "area_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Area Id"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -18431,6 +19063,12 @@
               "format": "uuid"
             - "type": "null"
           "title": "Node Id"
+        "area_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Area Id"
       "additionalProperties": false
       "type": "object"
       "required":

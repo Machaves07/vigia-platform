@@ -80,6 +80,7 @@ const ICONS: Readonly<Record<MilestoneKind, string>> = {
   reopening: '↺',
   unclosable_state_declared: '⛔',
   unclosable_review: '⟳',
+  controlled_risk_classification: '◇',
   other: '•',
 };
 
@@ -383,6 +384,7 @@ function Milestone({
         {WITH_PHOTO.has(milestone.kind) && (
           <FindingPhoto
             findingStateId={photo.findingStateId}
+            recordId={milestone.record_id}
             photos={milestone.photos}
             segment={null}
             canView={photo.canView}

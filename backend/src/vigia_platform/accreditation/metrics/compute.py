@@ -1,8 +1,10 @@
 """Cálculo puro desde el expediente, a un corte histórico, sin leer proyecciones de hoy.
 
 La recepción fija el universo de clasificación y sus parámetros de calendario. La primera
-clasificación fija el booleano de plazo: reclasificar no lo altera. El estado al corte se
-reconstruye con el pliegue del lazo; ni un cierre ni un vencimiento posterior contamina el mes.
+clasificación fija el booleano de plazo: reclasificar no lo altera. Un hallazgo que el sistema
+clasificó como «Riesgo controlado» al recibirlo (TASK-619) no entra en ese universo. El estado al
+corte se reconstruye con el pliegue del lazo; ni un cierre ni un vencimiento posterior contamina
+el mes.
 Adopción consume el contador ya definido en BR-LAZ-134 (actividades, no sesiones ni personas).
 Vencidos es un conteo, con el subconjunto estrictamente mayor de 30 días (BR-LAZ-113).
 """
@@ -96,6 +98,7 @@ def compute_metrics(
     receipts: dict[uuid.UUID, datetime] = {}
     deadlines: dict[uuid.UUID, datetime] = {}
     first_flags: dict[uuid.UUID, bool] = {}
+    controlled: set[uuid.UUID] = set()
     # La regla del plazo es la de la ficha de vida (TASK-585): vigente en la recepción.
     rule = ClassificationDeadlineRule.defaults()
     engineering = 0
@@ -117,6 +120,12 @@ def compute_metrics(
                 first_flags.setdefault(
                     subject, classified_in_time(instant(doc["classified_at"]), deadlines[subject])
                 )
+        if item.record_type == "controlled_risk_classification":
+            # TASK-619 (T22): «Riesgo controlado» lo decide el sistema al recibirlo, no una
+            # persona dentro o fuera de plazo; si nadie lo clasificó antes, sale del universo.
+            subject = uuid.UUID(str(doc["subject_id"]))
+            if subject not in first_flags:
+                controlled.add(subject)
         if item.record_type == "action_evidence_added":
             evidence.add(str(doc["evidence_entry_id"]))
         if item.record_type == "closure":
@@ -143,7 +152,9 @@ def compute_metrics(
     received = [
         f.subject_id
         for f in findings
-        if f.subject_id in receipts and start <= receipts[f.subject_id] < end
+        if f.subject_id in receipts
+        and start <= receipts[f.subject_id] < end
+        and f.subject_id not in controlled
     ]
     episodes = [
         e
