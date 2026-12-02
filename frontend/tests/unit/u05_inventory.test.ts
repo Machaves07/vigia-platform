@@ -48,6 +48,8 @@ const DESIGN_ABUSE = Array.from({ length: 10 }, (_, i) => `A-${String(i + 1)}`);
 
 const NODES = 'ruta del nodo (mTLS, contrato de U-01): la consume el nodo de U-06, no la SPA';
 const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pantalla la expone';
+const SHIFTS =
+  'horario de turnos de la planta (TASK-618): lo consume la consola de turnos en TASK-625';
 const TREATMENT = 'tratamiento por estándar (TASK-619): lo consume SCR-04 en TASK-623';
 const INDICATORS =
   'minuto a minuto e indicadores por turno, día y mes (TASK-630): los consume la consola en TASK-625';
@@ -74,6 +76,8 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'POST /api/nodes/observability-events': NODES,
   'POST /api/nodes/update-results': NODES,
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
+  'GET /plants/{plant_id}/shift-schedule': SHIFTS,
+  'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
   'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
   'PUT /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
   'GET /zones/{zone_id}/minutes': INDICATORS,

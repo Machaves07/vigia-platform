@@ -44,6 +44,8 @@ class FleetDetailCode(enum.StrEnum):
     """Un umbral del panel que no es un entero de 1 a 2 147 483 647 (BR-GOB-79; TASK-224)."""
     ASSIGNMENT_RANGE_TOO_LONG = "fleet_assignment_range_too_long"
     """``assignment_history`` con más de 366 días (PAT-GOB-REN-04; TASK-224)."""
+    SHIFT_SCHEDULE_BOUNDARY = "fleet_shift_schedule_boundary"
+    """El horario nuevo no rige desde un límite del vigente (TASK-618)."""
     INDICATORS_SHIFTS_NOT_CONFIGURED = "fleet_indicators_shifts_not_configured"
     """Indicadores por turno de una planta sin turnos configurados (TASK-630)."""
     INDICATORS_SINGLE_OCCUPANCY_SHIFT = "fleet_indicators_single_occupancy_shift"
@@ -66,6 +68,7 @@ FLEET_API_ERROR_CODES: Final[Mapping[FleetDetailCode, ApiErrorCode]] = {
     FleetDetailCode.FREE_TEXT_REJECTED: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.THRESHOLD_INVALID: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.ASSIGNMENT_RANGE_TOO_LONG: ApiErrorCode.INVALID_REQUEST,
+    FleetDetailCode.SHIFT_SCHEDULE_BOUNDARY: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.INDICATORS_SHIFTS_NOT_CONFIGURED: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.INDICATORS_SINGLE_OCCUPANCY_SHIFT: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.INDICATORS_CALENDAR_DAYS_TOO_LONG: ApiErrorCode.INVALID_REQUEST,

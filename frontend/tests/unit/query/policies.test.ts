@@ -38,6 +38,7 @@ const TABLE: Readonly<
     'GET /plants/{plant_id}/policy',
     'GET /plants/{plant_id}/signatory-policy',
     'GET /loop/plants/{plant_id}/configuration',
+    'GET /plants/{plant_id}/shift-schedule',
   ],
   audited: [
     'GET /loop/findings/{finding_state_id}',

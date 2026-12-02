@@ -1794,6 +1794,40 @@
       }
     },
     {
+      "operationId": "shift_schedule_plants__plant_id__shift_schedule_get",
+      "method": "get",
+      "path": "/plants/{plant_id}/shift-schedule",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ShiftScheduleView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "set_shift_schedule_plants__plant_id__shift_schedule_put",
+      "method": "put",
+      "path": "/plants/{plant_id}/shift-schedule",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ShiftScheduleView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "zone_minutes_zones__zone_id__minutes_get",
       "method": "get",
       "path": "/zones/{zone_id}/minutes",
@@ -16345,6 +16379,50 @@
         "review_completed"
       ]
     },
+    "ScheduleVersionOut": {
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "shifts": {
+          "items": {
+            "$ref": "#/components/schemas/ShiftOut"
+          },
+          "type": "array"
+        },
+        "signal_stuck_hours": {
+          "type": "integer"
+        },
+        "signal_invalid_percent": {
+          "type": "integer"
+        },
+        "effective_from": {
+          "type": "string"
+        },
+        "set_by": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason_es": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "version",
+        "shifts",
+        "signal_stuck_hours",
+        "signal_invalid_percent",
+        "effective_from",
+        "set_by",
+        "reason_es",
+        "created_at"
+      ]
+    },
     "ScopeLevel": {
       "type": "string",
       "enum": [
@@ -16765,6 +16843,145 @@
       "maxLength": 64,
       "minLength": 64,
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "ShiftBody": {
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 16,
+          "minLength": 1
+        },
+        "start_local": {
+          "type": "string",
+          "maxLength": 5,
+          "minLength": 5
+        },
+        "end_local": {
+          "type": "string",
+          "maxLength": 5,
+          "minLength": 5
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "start_local",
+        "end_local"
+      ]
+    },
+    "ShiftOut": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "start_local": {
+          "type": "string"
+        },
+        "end_local": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "start_local",
+        "end_local",
+        "label"
+      ]
+    },
+    "ShiftScheduleBody": {
+      "properties": {
+        "shifts": {
+          "items": {
+            "$ref": "#/components/schemas/ShiftBody"
+          },
+          "type": "array",
+          "maxItems": 6,
+          "minItems": 1
+        },
+        "signal_stuck_hours": {
+          "type": "integer",
+          "maximum": 168,
+          "minimum": 1,
+          "default": 24
+        },
+        "signal_invalid_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1,
+          "default": 5
+        },
+        "effective_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason_es": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 10
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "shifts",
+        "reason_es"
+      ]
+    },
+    "ShiftScheduleView": {
+      "properties": {
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "configured": {
+          "type": "boolean"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ScheduleVersionOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ScheduleVersionOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "plant_id",
+        "timezone",
+        "configured",
+        "current",
+        "pending"
+      ]
     },
     "SignalDeclaration": {
       "properties": {

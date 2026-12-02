@@ -70,6 +70,8 @@ ZONE_MINUTE_TABLES = ("zone_minute", "zone_minute_signal", "zone_minute_conditio
 """``gob_0049`` (TASK-617): el minuto ⛓, particionado por ``minute``; 13 meses en línea."""
 ZONE_SHIFT_TABLES = ("zone_shift_summary", "zone_shift_signal", "zone_shift_condition")
 """``gob_0049`` (TASK-617): el turno, particionado por ``shift_date``; lo recalcula TASK-618."""
+SHIFT_SCHEDULE_TABLE = "plant_shift_schedule"
+"""``gob_0051`` (TASK-618): las versiones del horario de turnos ⛓, sin particionar."""
 
 ORPHAN_CLOSE_TABLE = "observability_orphan_close"
 """``gob_0024`` (TASK-221): marca ⛓ del cierre huérfano de un evento de observabilidad, con RLS y

@@ -26,16 +26,46 @@ from tests.factories import uuid7
 from tests.hierarchy_support import new_code
 from tests.isolation.route_cases import Call, Case, Ids, Kind
 from vigia_platform.catalog.adapters.postgres.catalog_query import PostgresCatalogQuery
+from vigia_platform.fleet.adapters.http.shift_schedule import SHIFT_SCHEDULE_STATE_KEY
 from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STATE_KEY
+from vigia_platform.fleet.application.shift_summary import ShiftScheduleService
 from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 
-__all__ = ["M14_CASES", "m14_state", "seed_m14_resources"]
+__all__ = ["M14_CASES", "M14_DENIED_UNDER_CONCESSION", "m14_state", "seed_m14_resources"]
+
+
+SHIFT_SCHEDULE_BODY: Final = {
+    "shifts": [
+        {"code": "T1", "start_local": "06:00", "end_local": "14:00"},
+        {"code": "T2", "start_local": "14:00", "end_local": "22:00"},
+        {"code": "T3", "start_local": "22:00", "end_local": "06:00"},
+    ],
+    "reason_es": "Horario de turnos sintético de la planta",
+}
+"""Los turnos de Gachancipá (TASK-618), con un motivo sintético."""
+
+M14_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = frozenset(
+    {
+        # TASK-618: hierarchy.read está en la columna del instalador, pero el horario es de la
+        # operación de la planta, no de la puesta en marcha (como la configuración del lazo).
+        ("GET", "/plants/{plant_id}/shift-schedule"),
+        ("PUT", "/plants/{plant_id}/shift-schedule"),
+    }
+)
+"""Rutas de M14 que el servicio deniega bajo concesión (con ``LAZ_DENIED_UNDER_CONCESSION``)."""
 
 
 def m14_state(services: Any) -> Mapping[str, object]:
     """El ``app.state`` de las rutas de M14 con servicio propio, sobre la infraestructura de la
-    prueba (``laz_cases.LazServices``: base, autorización y reloj)."""
+    prueba (``laz_cases.LazServices``: base, autorización, escritor, política de texto y reloj)."""
     return {
+        SHIFT_SCHEDULE_STATE_KEY: ShiftScheduleService(
+            database=services.database,
+            writer=services.writer,
+            authorizer=services.authorizer,
+            free_text=services.free_text,
+            clock=services.clock,
+        ),
         # TASK-630: el minuto a minuto y los indicadores por turno, día y mes.
         ZONE_INDICATORS_STATE_KEY: ZoneIndicators(
             database=services.database,
@@ -85,6 +115,18 @@ M14_CASES: Final[tuple[tuple[tuple[str, str], Case], ...]] = (
         Case(
             Kind.RESOURCE,
             lambda i: Call("PATCH", f"/zones/{i.zone}", json={"name": "Zona renombrada"}),
+        ),
+    ),
+    # TASK-618: el horario de turnos de la planta.
+    (
+        ("GET", "/plants/{plant_id}/shift-schedule"),
+        Case(Kind.RESOURCE, lambda i: Call("GET", f"/plants/{i.plant}/shift-schedule")),
+    ),
+    (
+        ("PUT", "/plants/{plant_id}/shift-schedule"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call("PUT", f"/plants/{i.plant}/shift-schedule", json=SHIFT_SCHEDULE_BODY),
         ),
     ),
     # TASK-630: minuto a minuto de la zona e indicadores por turno, día y mes (metrics.read).

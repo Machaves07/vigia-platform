@@ -157,7 +157,7 @@ def test_u02_record_types_come_from_the_registry() -> None:
     # U-04: sus 17 (VIG-201, TASK-302), closure_attachment_unrecoverable (VIG-274) y los dos del
     # tratamiento por estándar (TASK-619).
     assert names - u02 == U03_RECORD_TYPES | U04_RECORD_TYPES
-    assert len(U03_RECORD_TYPES) == 26
+    assert len(U03_RECORD_TYPES) == 27  # TASK-618: plant_shift_schedule_set
     assert len(U04_RECORD_TYPES) == 20
 
 
