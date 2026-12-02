@@ -1,7 +1,8 @@
 /**
  * O-18 (recorrido de cierre M10 de U-06): con el lazo cerrado, descartado, declarado incerrable o
- * con el hallazgo en «Riesgo controlado» (TASK-619), la página de evidencia y cierre ya no ofrece los formularios. Arriba dice cómo terminó, cuándo y
- * quién firmó, y enlaza lo que sigue. Todo sale de lo que la página ya leyó (el detalle y el
+ * con el hallazgo en «Riesgo controlado» (TASK-619), la página de evidencia y cierre ya no ofrece
+ * los formularios. Arriba dice cómo terminó, cuándo y quién firmó, y enlaza lo que sigue (un
+ * «Riesgo controlado» no tiene causa raíz que analizar: no se enlaza). Todo sale de lo que la página ya leyó (el detalle y el
  * expediente, o la respuesta del cierre recién firmado): ninguna lectura nueva.
  */
 import { useEffect, useRef } from 'react';
@@ -148,7 +149,7 @@ export function LoopEnded({
         )}
       </p>
       <ul>
-        {permissions.includes('root_cause.analyze') && (
+        {permissions.includes('root_cause.analyze') && ending.state !== 'controlled_risk' && (
           <li>
             <Link to={`/findings/${findingId}/root-cause`}>
               {text('scr09.closure.ended.root_cause')}

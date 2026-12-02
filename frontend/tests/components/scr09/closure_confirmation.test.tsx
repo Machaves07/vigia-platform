@@ -422,6 +422,8 @@ describe(
           ...shown,
           classifications: [{ ...first, sequence_in_subject: 1, classified_at: INSTANT }],
         },
+        // Aun con permiso de causa raíz no se enlaza: no hay plan ni causa que analizar.
+        permissions: [...PERMISSIONS, 'root_cause.analyze'],
       });
       await load();
       await waitFor(() => {
