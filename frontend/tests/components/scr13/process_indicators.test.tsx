@@ -23,8 +23,10 @@ import {
   catalogVersion,
   echo,
   fixture,
+  hierarchy,
   totals,
 } from './process_support';
+import type { Indicators } from '@/ports/scr13Process';
 
 const WAIT = { timeout: 10_000 };
 /** Un elemento que la prueba exige: sin él, falla con su nombre. */
@@ -318,5 +320,114 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     const alert = await screen.findByRole('alert', {}, WAIT);
     expect(alert.textContent).toBe(text('scr13_process.indicators.range_invalid'));
     expect(f.requests.some((url) => url.pathname === '/indicators/shifts')).toBe(false);
+  });
+  it('nivel organización bajo concesión: pide la organización de la jerarquía, no la de la sesión', async () => {
+    const f = await fixture();
+    const client = '0190a1b2-0000-7000-8000-0000000006f2';
+    const tree = hierarchy(client);
+    server.use(
+      http.get(`${API}/hierarchy`, () =>
+        HttpResponse.json({
+          ...tree,
+          organization: { ...tree.organization, name: 'Cliente sintético' },
+        }),
+      ),
+      http.get(`${API}/indicators/shifts`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const data: Indicators = {
+          ...echo(areaIndicators('day'), query),
+          level: 'organization',
+          id: query.get('id') ?? '',
+        };
+        return HttpResponse.json(data);
+      }),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    const form = await section();
+    await within(form).findByRole('option', { name: 'Fabricación' }, WAIT);
+    fireEvent.change(within(form).getByLabelText(text('scr13_process.indicators.level')), {
+      target: { value: 'organization' },
+    });
+    consult(form);
+    await table(view.container);
+    const asked = f.requests.find((url) => url.pathname === '/indicators/shifts');
+    expect(asked?.searchParams.get('level')).toBe('organization');
+    expect(asked?.searchParams.get('id')).toBe(client);
+    expect(client).not.toBe(f.organizationId);
+    expect(view.container.querySelector('[data-part="indicators_status"]')?.textContent).toBe(
+      fill('scr13_process.indicators.status', { name: 'Cliente sintético', count: 1 }),
+    );
+  });
+
+  it('una parte sin esa señal o condición dice «no aplica», nunca «sin marcha» ni 0', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/indicators/shifts`, ({ request }) => {
+        const data = echo(areaIndicators('day'), new URL(request.url).searchParams);
+        return HttpResponse.json({
+          ...data,
+          groups: data.groups.map((group) => ({
+            ...group,
+            parts: group.parts.map((part) =>
+              part.id === FOSO
+                ? {
+                    ...part,
+                    totals: totals({
+                      signals: totals().signals.filter((s) => s.signal_code !== 'DOOR-P1'),
+                      conditions: [],
+                    }),
+                  }
+                : part,
+            ),
+          })),
+        });
+      }),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    const form = await section();
+    await chooseArea(form, 'day');
+    consult(form);
+    const result = await table(view.container);
+    const foso = must(result.querySelector<HTMLElement>(`tr[data-id="${FOSO}"]`), 'la fila');
+    const cell = (part: string) =>
+      foso.querySelector<HTMLElement>(`[data-part="${part}"][data-signal="DOOR-P1"]`)?.textContent;
+    const notApplicable = text('scr13_process.indicators.not_applicable');
+    expect(cell('availability')).toBe(notApplicable);
+    expect(cell('deasserts')).toBe(notApplicable);
+    expect(foso.querySelector('[data-part="entries"]')?.textContent).toBe(notApplicable);
+    const pope = must(result.querySelector<HTMLElement>(`tr[data-id="${POPE}"]`), 'la fila');
+    expect(pope.querySelector('[data-part="entries"]')?.textContent).toBe('4');
+  });
+
+  it('«Turno» no se ofrece mientras el catálogo de las zonas no ha respondido', async () => {
+    const f = await fixture();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(`${API}/zones/:zone_id/catalog`, async ({ params }) => {
+        await gate;
+        return HttpResponse.json(catalogVersion(String(params.zone_id)));
+      }),
+    );
+    render(<Page />, { wrapper: f.Wrapper });
+    const form = await section();
+    await within(form).findByRole('option', { name: 'Fabricación' }, WAIT);
+    fireEvent.change(within(form).getByLabelText(text('area_filter.label')), {
+      target: { value: FABRICATION },
+    });
+    const values = () =>
+      within(within(form).getByLabelText(text('scr13_process.indicators.group_by')))
+        .getAllByRole<HTMLOptionElement>('option')
+        .map((option) => option.value);
+    await waitFor(() => {
+      expect(f.requests.some((url) => url.pathname.endsWith('/catalog'))).toBe(true);
+    }, WAIT);
+    expect(values()).toEqual(['day', 'month']);
+    release();
+    await waitFor(() => {
+      expect(values()).toEqual(['shift', 'day', 'month']);
+    }, WAIT);
   });
 });

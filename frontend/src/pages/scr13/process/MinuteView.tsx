@@ -331,6 +331,8 @@ function Results({
         signal,
       );
       if (data.zone_id !== applied.zoneId) throw new Error('Serie de otra zona.');
+      if (!Number.isInteger(data.aggregation_minutes) || data.aggregation_minutes <= 0)
+        throw new Error('Serie con una ventana no válida.');
       if (
         data.points.some((point) => {
           const at = Date.parse(point.minute);

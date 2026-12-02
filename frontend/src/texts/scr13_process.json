@@ -78,5 +78,6 @@
   "scr13_process.problem.shifts_not_configured": "La planta no tiene turnos registrados en esos días: agrupe por día o por mes.",
   "scr13_process.problem.period_too_long_minutes": "El minuto a minuto abarca 24 horas como máximo.",
   "scr13_process.problem.period_too_long_indicators": "Los indicadores abarcan 366 días como máximo. Elija un rango más corto.",
-  "scr13_process.problem.invalid_request": "El servidor no aceptó la consulta. Revise las fechas y la zona elegidas."
+  "scr13_process.problem.invalid_request": "El servidor no aceptó la consulta. Revise las fechas y la zona elegidas.",
+  "scr13_process.indicators.not_applicable": "no aplica"
 }

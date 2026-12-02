@@ -34,6 +34,8 @@ export function localDay(day: string, timeZone: string): Range {
 export function requestRange(day: Range, windowMinutes: number | null): Range {
   if (windowMinutes === null) return day;
   const width = windowMinutes * MINUTE_MS;
+  // Sin un ancho válido se pide el día tal cual: el servidor lo rechaza con su 400 explicado.
+  if (!(Number.isFinite(width) && width > 0)) return day;
   const fromMs = Math.floor(day.fromMs / width) * width;
   const ceil = Math.ceil(day.toMs / width) * width;
   const most = fromMs + Math.floor(DAY_MS / width) * width;
@@ -48,7 +50,7 @@ export interface Slot {
 }
 
 /** Margen con que el servidor cierra una ventana unipersonal antes de servirla (TASK-630). */
-const CLOSED_GRACE_MS = 60 * MINUTE_MS;
+export const CLOSED_GRACE_MS = 60 * MINUTE_MS;
 
 /**
  * Una casilla por minuto (o por ventana) del rango, con el punto recibido o `null`. Una casilla
@@ -56,6 +58,8 @@ const CLOSED_GRACE_MS = 60 * MINUTE_MS;
  */
 export function slots(series: MinuteSeries, range: Range, nowMs: number): readonly Slot[] {
   const width = series.aggregation_minutes * MINUTE_MS;
+  // Un ancho no positivo dejaría el bucle sin fin: fallo cerrado, la vista no se pinta.
+  if (!(Number.isFinite(width) && width > 0)) throw new Error('Ancho de ventana no válido.');
   const byStart = new Map<number, MinutePoint>();
   for (const point of series.points) byStart.set(Date.parse(point.minute), point);
   const result: Slot[] = [];

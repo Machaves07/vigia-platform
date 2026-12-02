@@ -113,9 +113,11 @@ function TotalsCells({
         const signal = totals.signals.find((entry) => entry.signal_code === code);
         return (
           <td key={code} data-part="availability" data-signal={code}>
-            {signal === undefined || signal.availability === null
-              ? text('scr13_process.indicators.no_running')
-              : percent(signal.availability)}
+            {signal === undefined
+              ? text('scr13_process.indicators.not_applicable')
+              : signal.availability === null
+                ? text('scr13_process.indicators.no_running')
+                : percent(signal.availability)}
           </td>
         );
       })}
@@ -123,13 +125,21 @@ function TotalsCells({
         const signal = totals.signals.find((entry) => entry.signal_code === code);
         return (
           <td key={code} data-part="deasserts" data-signal={code}>
-            {signal === undefined ? '' : number(signal.deasserts_while_running)}
+            {signal === undefined
+              ? text('scr13_process.indicators.not_applicable')
+              : number(signal.deasserts_while_running)}
           </td>
         );
       })}
       {conditions.map((id) => {
         const condition = totals.conditions.find((entry) => entry.standard_id === id);
-        return <td key={id}>{number(condition?.entries ?? 0)}</td>;
+        return (
+          <td key={id} data-part="entries" data-standard={id}>
+            {condition === undefined
+              ? text('scr13_process.indicators.not_applicable')
+              : number(condition.entries)}
+          </td>
+        );
       })}
     </>
   );
@@ -329,7 +339,7 @@ export function IndicatorsView(props: IndicatorsProps) {
   const names = namesOf(plants, organizationTarget, organizationName);
   const target =
     level === 'organization'
-      ? organizationId
+      ? organizationTarget
       : level === 'plant'
         ? plantId
         : level === 'area'
@@ -360,7 +370,11 @@ export function IndicatorsView(props: IndicatorsProps) {
   });
   const facts = factsQuery.data ?? new Map<string, ZoneFacts>();
   const single = zones.some((zone) => facts.get(zone)?.singleOccupancy === true);
-  const shownGroup: GroupBy = single && groupBy === 'shift' ? 'day' : groupBy;
+  // «Turno» solo con la marca unipersonal ya leída (sin catalog.read decide el servidor, con su 400).
+  const pendingFacts =
+    canCatalog && zones.length > 0 && factsQuery.data === undefined && factsQuery.error === null;
+  const shiftOffered = !single && !pendingFacts;
+  const shownGroup: GroupBy = !shiftOffered && groupBy === 'shift' ? 'day' : groupBy;
   const change = () => {
     setApplied(null);
   };
@@ -487,7 +501,7 @@ export function IndicatorsView(props: IndicatorsProps) {
               change();
             }}
           >
-            {GROUPS.filter((entry) => !(single && entry === 'shift')).map((entry) => (
+            {GROUPS.filter((entry) => shiftOffered || entry !== 'shift').map((entry) => (
               <option key={entry} value={entry}>
                 {text(`labels.group_by.${entry}`)}
               </option>

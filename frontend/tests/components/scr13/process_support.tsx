@@ -28,7 +28,7 @@ const MINUTE = 60_000;
 
 export const READ = ['metrics.read', 'catalog.read'];
 
-function hierarchy(organizationId: string) {
+export function hierarchy(organizationId: string) {
   return {
     organization: {
       organization_id: organizationId,

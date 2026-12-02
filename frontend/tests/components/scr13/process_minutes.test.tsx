@@ -11,7 +11,7 @@ import { axe } from 'vitest-axe';
 import { descriptor } from '@/pages/scr13/descriptor';
 import Page from '@/pages/scr13/process';
 import { fill } from '@/pages/scr13/process/format';
-import { gaps, localDay, requestRange, slots } from '@/pages/scr13/process/series';
+import { CLOSED_GRACE_MS, gaps, localDay, requestRange, slots } from '@/pages/scr13/process/series';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -270,6 +270,46 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     const f = await fixture();
     server.use(
       http.get(`${API}/zones/:zone_id/minutes`, () => HttpResponse.json(minuteSeries(STANDARD))),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await screen.findByRole('alert', {}, WAIT);
+    expect(view.container.querySelector('[data-part="strip"]')).toBeNull();
+  });
+  it('zona unipersonal: una ventana cerrada hace 30 min aún no es hueco; cerrada hace 65 min, sí', () => {
+    expect(CLOSED_GRACE_MS).toBe(60 * MINUTE);
+    const series = {
+      ...minuteSeries(POPE, []),
+      single_occupancy: true,
+      aggregation_minutes: 60,
+      minutes_received: 0,
+    };
+    const range = { fromMs: DAY_START, toMs: DAY_START + 120 * MINUTE };
+    const closed = DAY_START + 60 * MINUTE;
+    const early = slots(series, range, closed + 30 * MINUTE);
+    expect(early.map((slot) => slot.future)).toEqual([true, true]);
+    expect(gaps(early, 60)).toEqual([]);
+    const late = slots(series, range, closed + 65 * MINUTE);
+    expect(late.map((slot) => slot.future)).toEqual([false, true]);
+    expect(gaps(late, 60)).toEqual([{ fromMs: DAY_START, toMs: closed, minutes: 60 }]);
+  });
+
+  it('un ancho de ventana no positivo no se recorre: la cuadrícula falla y el rango es el día', () => {
+    const range = localDay('2026-12-01', TZ);
+    for (const width of [0, -15, Number.NaN]) {
+      expect(() =>
+        slots({ ...minuteSeries(POPE), aggregation_minutes: width }, range, DAY_START),
+      ).toThrow(Error);
+      expect(requestRange(range, width)).toEqual(range);
+    }
+  });
+
+  it('una serie con ventana 0 no se pinta: estado de error, sin franjas', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, ({ params }) =>
+        HttpResponse.json({ ...minuteSeries(String(params.zone_id)), aggregation_minutes: 0 }),
+      ),
     );
     const view = render(<Page />, { wrapper: f.Wrapper });
     await consultMinutes();
