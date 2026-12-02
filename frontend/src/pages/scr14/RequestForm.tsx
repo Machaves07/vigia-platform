@@ -2,6 +2,7 @@
 import { DateTimeInput } from '@/components/DateFields/DateFields';
 import { fromZonedTime } from 'date-fns-tz';
 import { useId, useState } from 'react';
+import { AreaFilter, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { FieldNotice, NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import {
   exportsClock,
@@ -102,6 +103,8 @@ export function RequestForm({
     dispatch({ type: 'set_value', field: 'package_form', value });
   };
   const [invalid, setInvalid] = useState(false);
+  // TASK-622: elegir un área marca sus zonas actuales de la planta (se pueden ajustar después).
+  const [area, setArea] = useState('');
   const plant = plants.find((item) => item.plant_id === plantId);
   // Una sola entrada agregada: veinte observadores individuales superarían el LRU por pantalla.
   const gates = useScreenQuery({
@@ -178,6 +181,7 @@ export function RequestForm({
           value={plantId}
           onChange={(event) => {
             setPlantId(event.target.value);
+            setArea('');
             setZones(() => []);
             mutation.reset();
           }}
@@ -192,6 +196,17 @@ export function RequestForm({
       </label>
       <fieldset aria-describedby={notice?.field === 'zones' ? `${id}-zones` : undefined}>
         <legend>{text('scr14.zones')}</legend>
+        {plant !== undefined && (
+          <AreaFilter
+            plants={[plant]}
+            value={area}
+            onChange={(value) => {
+              setArea(value);
+              mutation.reset();
+              setZones(() => (value === '' ? [] : zonesOfArea([plant], value)));
+            }}
+          />
+        )}
         {plant?.zones.map((zone) => (
           <ZoneOption
             key={zone.zone_id}
