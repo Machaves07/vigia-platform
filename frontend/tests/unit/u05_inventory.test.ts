@@ -71,9 +71,6 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'POST /api/nodes/observability-events': NODES,
   'POST /api/nodes/update-results': NODES,
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
-  // TASK-621 la expone y TASK-624 (reproductor de la secuencia) la consume: al fusionar 624 sale de aquí.
-  'GET /loop/findings/{finding_state_id}/photos/sequence':
-    'la consume el reproductor de la secuencia (TASK-624, siguiente PR de M14)',
 };
 
 function files(dir: string): string[] {
