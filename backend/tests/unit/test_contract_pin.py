@@ -1,18 +1,19 @@
-"""``vigia-contracts`` consumido por la etiqueta ``v1.6.0`` con su commit fijado (TASK-153, 593).
+"""``vigia-contracts`` por la etiqueta ``v1.7.0`` con su commit fijado (TASK-153, 593, 616).
 
 NFR-NUC-24 (heredada de NFR-CTR-25) y ADR-004: el backend consume el contrato por ``git+ssh``
 con ``#subdirectory=generated/python`` y **por etiqueta** ``vX.Y.Z``, nunca por rama ni por un
 hash suelto; el ``uv.lock`` fija el hash del commit de esa etiqueta. Esta prueba corre en el
 trabajo «backend (lint, tipos y pruebas sin integración)» de ``ci.yml``, sin red:
 
-- ``pyproject.toml`` pide exactamente ``@v1.6.0`` del repositorio y subdirectorio de ADR-004;
-- ``uv.lock`` resuelve esa misma etiqueta (``rev=v1.6.0``) al commit ``TAG_COMMIT`` (40
-  hexadecimales), con la versión ``1.6.0`` del paquete, y su ``requires-dist`` coincide;
+- ``pyproject.toml`` pide exactamente ``@v1.7.0`` del repositorio y subdirectorio de ADR-004;
+- ``uv.lock`` resuelve esa misma etiqueta (``rev=v1.7.0``) al commit ``TAG_COMMIT`` (40
+  hexadecimales), con la versión ``1.7.0`` del paquete, y su ``requires-dist`` coincide;
 - el paquete instalado en el entorno es ese commit (``direct_url.json``, PEP 610).
 
 ``TAG_COMMIT`` es el commit al que apunta la etiqueta (ligera) en el remoto, leído con
-``git ls-remote https://github.com/Machaves07/vigia-contracts refs/tags/v1.6.0*``
-(A-128 y A-129, TASK-593: el commit de release ``363c804``; antes ``v1.5.0`` por A-112, TASK-572,
+``git ls-remote https://github.com/Machaves07/vigia-contracts refs/tags/v1.7.0*``
+(TASK-616: el commit ``c493769`` de ``main``, al que debe apuntar la etiqueta; antes ``v1.6.0``
+por A-128 y A-129, TASK-593, ``363c804``, ``v1.5.0`` por A-112, TASK-572,
 ``v1.4.0`` por A-77 y A-112, TASK-571, y ``v1.1.0`` por A-63).
 Si una etiqueta nueva se adopta, se cambian aquí la etiqueta y su commit a la vez.
 
@@ -37,9 +38,9 @@ PYPROJECT: Final = BACKEND / "pyproject.toml"
 LOCK: Final = BACKEND / "uv.lock"
 
 PACKAGE: Final = "vigia-contracts"
-TAG: Final = "v1.6.0"
-TAG_COMMIT: Final = "363c8040f0b7835ada36e314f65f6b72fc4daf4f"
-VERSION: Final = "1.6.0"
+TAG: Final = "v1.7.0"
+TAG_COMMIT: Final = "c4937692fe6c765fd9c3b40f898aca21a686609a"
+VERSION: Final = "1.7.0"
 REPOSITORY: Final = "ssh://git@github.com/Machaves07/vigia-contracts.git"
 SUBDIRECTORY: Final = "generated/python"
 

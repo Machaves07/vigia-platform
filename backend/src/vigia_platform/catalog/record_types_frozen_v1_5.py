@@ -10,7 +10,8 @@ variables como texto libre no declarado.
 Este módulo es una **instantánea en el código** del ``ZoneCatalog`` y del ``SignedEnvelope`` de
 v1.5.0: los mismos campos, ``$defs`` y restricciones, sin ``process_context``. Las piezas anidadas
 que v1.6.0 no cambió (cámaras, cobertura, señales, estándares, umbrales, ventana y episodio) se
-toman del contrato vigente; ``tests/unit/test_record_types_frozen_v1_5.py`` compara el esquema con
+toman de la copia congelada de v1.6.0 (``catalog.frozen_v1_6``, TASK-616: v1.7.0 amplía las señales
+y los predicados); ``tests/unit/test_record_types_frozen_v1_5.py`` compara el esquema con
 el que persistía la plataforma con v1.5.0 (``tests/fixtures/record_types/``), así que un cambio
 futuro de esas piezas no pasa inadvertido. ``CatalogChangedField`` es la copia congelada de la
 versión 1 (ocho valores).
@@ -28,8 +29,9 @@ from typing import Annotated, Self
 from pydantic import Field, StrictInt, StrictStr, model_validator
 from vigia_contracts.models._base import StrictTrue
 from vigia_contracts.models.common import UUID, Code, KeyId, Sha256Hex, Timestamp
-from vigia_contracts.models.declared_standard import DeclaredStandard
-from vigia_contracts.models.zone_catalog import (
+
+from vigia_platform.catalog.frozen_v1_6.declared_standard import DeclaredStandard
+from vigia_platform.catalog.frozen_v1_6.zone_catalog import (
     CatalogCamera,
     ClipWindow,
     EpisodeParameters,
@@ -37,7 +39,6 @@ from vigia_contracts.models.zone_catalog import (
     SignalDeclaration,
     Thresholds,
 )
-
 from vigia_platform.catalog.record_types_frozen import CatalogChangedField
 from vigia_platform.ledger.registry import ContentModel
 

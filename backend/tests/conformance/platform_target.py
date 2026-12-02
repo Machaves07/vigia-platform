@@ -565,6 +565,14 @@ def _new_standard(zone: uuid.UUID) -> NewStandard:
                     "role": "energy",
                     "asserted_level": "high",
                     "source": {"reader": "plc-1", "channel": 1},
+                    # v1.7.0 (TASK-616): la señal del kit lleva umbral analógico y antirrebote,
+                    # para que la suite corra contra la plataforma real con las formas nuevas.
+                    "analog_threshold": {
+                        "scale": {"at_4_ma": 0.0, "at_20_ma": 2000.0},
+                        "unit": "m_per_min",
+                        "asserted_above": 100.0,
+                    },
+                    "hold_ms": 3000,
                     "description_es": "Energía de la prensa",
                 },
             ),
