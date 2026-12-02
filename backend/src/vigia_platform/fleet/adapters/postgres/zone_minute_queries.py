@@ -23,7 +23,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -43,7 +43,7 @@ from vigia_platform.fleet.application.indicators import (
 from vigia_platform.loop.domain.enums import StandardTreatment
 from vigia_platform.shared.db import ReadRows
 
-__all__ = ["PlantPlace", "ZoneMinuteQueries", "ZonePlace"]
+__all__ = ["PlantPlace", "ZoneMinuteQueries", "ZonePlace", "ZoneRow"]
 
 _ZONE: Final = text(
     "SELECT z.plant_id, z.zone_id, p.timezone FROM identity.zone AS z"
@@ -60,13 +60,16 @@ _PLANTS: Final = text(
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
 )
 _ZONES: Final = text(
-    "SELECT plant_id, zone_id FROM identity.zone WHERE organization_id = :organization_id"
+    "SELECT plant_id, zone_id, area_id, created_at FROM identity.zone"
+    " WHERE organization_id = :organization_id"
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
+    " AND (CAST(:zone_id AS uuid) IS NULL OR zone_id = CAST(:zone_id AS uuid))"
 )
 _SHIFT_PLANTS: Final = text(
     "SELECT q.plant_id FROM unnest(CAST(:plant_ids AS uuid[])) AS q(plant_id)"
     " WHERE EXISTS (SELECT 1 FROM fleet.zone_shift_summary AS s"
-    " WHERE s.organization_id = :organization_id AND s.plant_id = q.plant_id)"
+    " WHERE s.organization_id = :organization_id AND s.plant_id = q.plant_id"
+    " AND s.shift_date >= :first_day AND s.shift_date <= :last_day)"
 )
 _SHIFT_SUMMARY: Final = text(
     "SELECT plant_id, area_id, zone_id, shift_date, shift_code, shift_start, shift_end,"
@@ -161,6 +164,16 @@ class PlantPlace:
     timezone: str
 
 
+@dataclass(frozen=True, slots=True)
+class ZoneRow:
+    """Una zona de la organización: su planta, su área **actual** y su alta."""
+
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    area_id: uuid.UUID | None
+    created_at: datetime
+
+
 def _uuid(value: Any) -> uuid.UUID:
     return uuid.UUID(str(value))
 
@@ -200,17 +213,31 @@ class ZoneMinuteQueries:
         return tuple(PlantPlace(_uuid(row.plant_id), str(row.timezone)) for row in found)
 
     async def zones(
-        self, rows: ReadRows, plant_id: uuid.UUID | None = None
-    ) -> tuple[tuple[uuid.UUID, uuid.UUID], ...]:
-        """``(plant_id, zone_id)`` de las zonas de la organización (o de la planta)."""
-        found = await rows(_ZONES, self._scope(plant_id=plant_id))
-        return tuple((_uuid(row.plant_id), _uuid(row.zone_id)) for row in found)
+        self,
+        rows: ReadRows,
+        plant_id: uuid.UUID | None = None,
+        zone_id: uuid.UUID | None = None,
+    ) -> tuple[ZoneRow, ...]:
+        """Las zonas de la organización (o de la planta, o una sola)."""
+        found = await rows(_ZONES, self._scope(plant_id=plant_id, zone_id=zone_id))
+        return tuple(
+            ZoneRow(
+                _uuid(row.plant_id),
+                _uuid(row.zone_id),
+                None if row.area_id is None else _uuid(row.area_id),
+                row.created_at,
+            )
+            for row in found
+        )
 
     async def shift_plants(
-        self, rows: ReadRows, plant_ids: Iterable[uuid.UUID]
+        self, rows: ReadRows, plant_ids: Iterable[uuid.UUID], first_day: date, last_day: date
     ) -> frozenset[uuid.UUID]:
-        """Las plantas con resumen por turno (con turnos configurados)."""
-        found = await rows(_SHIFT_PLANTS, self._scope(plant_ids=_ids(plant_ids)))
+        """Las plantas con resumen por turno (turnos configurados) entre los dos días."""
+        found = await rows(
+            _SHIFT_PLANTS,
+            self._scope(plant_ids=_ids(plant_ids), first_day=first_day, last_day=last_day),
+        )
         return frozenset(_uuid(row.plant_id) for row in found)
 
     async def shift_rows(
@@ -267,9 +294,14 @@ class ZoneMinuteQueries:
         first_day: date,
         last_day: date,
         now: datetime,
+        zones: Sequence[ZoneRow],
         zone_id: uuid.UUID | None = None,
     ) -> tuple[PeriodRow, ...]:
-        """Sin turnos: una fila por zona y día natural de ``plants`` entre los dos días."""
+        """Sin turnos: una fila por zona y día natural de ``plants`` entre los dos días.
+
+        Cada zona de ``zones`` (las legibles de esas plantas) tiene una fila por día ya empezado
+        y posterior a su alta, **también sin ningún minuto**: ``minutes_received = 0`` frente al
+        esperado completo, con el área actual de la zona (no hay fila guardada que diga otra)."""
         if not plants:
             return ()
         bounds = [calendar_day_bounds(first_day, tz)[0] for tz in plants.values()]
@@ -282,7 +314,9 @@ class ZoneMinuteQueries:
         conditions = _grouped_conditions(
             await rows(_CALENDAR_CONDITIONS, parameters), lambda r: r.day
         )
+        created = {zone.zone_id: zone.created_at for zone in zones}
         result = []
+        seen: set[tuple[uuid.UUID, date]] = set()
         for row in minutes:
             day: date = row.day
             if not first_day <= day <= last_day:
@@ -290,16 +324,18 @@ class ZoneMinuteQueries:
             plant_id = _uuid(row.plant_id)
             start, end = calendar_day_bounds(day, plants[plant_id])
             key = (_uuid(row.zone_id), day)
+            seen.add(key)
+            since = max(start, created.get(key[0], start))
             result.append(
                 PeriodRow(
                     plant_id=plant_id,
                     area_id=None if row.area_id is None else _uuid(row.area_id),
-                    zone_id=_uuid(row.zone_id),
+                    zone_id=key[0],
                     shift_date=day,
                     shift_label=None,
                     start=start,
                     end=end,
-                    minutes_expected=expected_minutes(start, end, now),
+                    minutes_expected=expected_minutes(since, end, now),
                     minutes_received=int(row.received),
                     running_ms=int(row.running_ms),
                     presence_running_ms=int(row.presence_running_ms),
@@ -307,6 +343,29 @@ class ZoneMinuteQueries:
                     conditions=conditions.get(key, ()),
                 )
             )
+        for zone in zones:
+            if zone.plant_id not in plants or zone_id not in (None, zone.zone_id):
+                continue
+            for offset in range((last_day - first_day).days + 1):
+                day = first_day + timedelta(days=offset)
+                start, end = calendar_day_bounds(day, plants[zone.plant_id])
+                if (zone.zone_id, day) in seen or start >= now or end <= zone.created_at:
+                    continue
+                result.append(
+                    PeriodRow(
+                        plant_id=zone.plant_id,
+                        area_id=zone.area_id,
+                        zone_id=zone.zone_id,
+                        shift_date=day,
+                        shift_label=None,
+                        start=start,
+                        end=end,
+                        minutes_expected=expected_minutes(max(start, zone.created_at), end, now),
+                        minutes_received=0,
+                        running_ms=0,
+                        presence_running_ms=0,
+                    )
+                )
         return tuple(result)
 
     async def treatments(

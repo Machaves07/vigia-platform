@@ -71,6 +71,7 @@ __all__ = [
     "TreatmentChange",
     "Treatments",
     "aggregate",
+    "aligned",
     "availability",
     "bucketed",
     "calendar_day_bounds",
@@ -497,13 +498,27 @@ def _bucket(start: datetime, width: int, points: Sequence[MinutePoint]) -> Minut
     )
 
 
-def bucketed(points: Iterable[MinutePoint], window_minutes: int) -> tuple[MinutePoint, ...]:
+def aligned(moment: datetime, window_minutes: int) -> bool:
+    """¿Es ``moment`` el inicio de una ventana de ``window_minutes`` de la cuadrícula?"""
+    return bucket_start(moment, window_minutes) == moment
+
+
+def bucketed(
+    points: Iterable[MinutePoint], window_minutes: int, now: datetime
+) -> tuple[MinutePoint, ...]:
     """Los minutos sumados en ventanas de ``window_minutes`` (zona unipersonal, BR-LAZ-06).
 
     La marca de cada ventana es su inicio en la cuadrícula de ``occurred_at_bucket``
-    (``loop.domain.time_aggregation.bucket_start``); una ventana sin ningún minuto no aparece.
+    (``loop.domain.time_aggregation.bucket_start``); una ventana sin ningún minuto no aparece, y
+    una que aún no ha terminado en ``now`` tampoco: pedirla dos veces mientras crece daría por
+    diferencia los minutos sueltos.
     """
+    width = timedelta(minutes=window_minutes)
     buckets: dict[datetime, list[MinutePoint]] = {}
     for point in points:
         buckets.setdefault(bucket_start(point.minute, window_minutes), []).append(point)
-    return tuple(_bucket(start, window_minutes, found) for start, found in sorted(buckets.items()))
+    return tuple(
+        _bucket(start, window_minutes, found)
+        for start, found in sorted(buckets.items())
+        if start + width <= now
+    )

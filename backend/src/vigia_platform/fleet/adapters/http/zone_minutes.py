@@ -12,7 +12,9 @@ salen como **franjas horarias** («06:00-14:00»), y el código interno (``T1``�
   mucho; si no, ``period_too_long``), con los valores, las señales y las condiciones de cada minuto
   recibido. Los minutos sin dato **no** se rellenan: ``minutes_received`` frente a
   ``minutes_expected``. En una zona unipersonal, la serie sale sumada en ventanas del ancho de la
-  zona (``aggregation_minutes``, BR-LAZ-06).
+  zona (``aggregation_minutes``, BR-LAZ-06): ``from`` y ``to`` tienen que ser inicios de
+  ventana (si no, ``invalid_request`` con ``fleet_minutes_window_not_aligned``) y una ventana
+  que aún no ha terminado no se devuelve.
 - ``GET /indicators/shifts?level=&id=&from=&to=&group_by=``: por cada turno, día o mes entre los
   días locales ``from`` y ``to`` (366 como mucho), la exposición medida, la controlada según el
   tratamiento, la disponibilidad de cada señal en marcha, sus caídas en marcha, cada condición y
@@ -42,7 +44,9 @@ from vigia_platform.fleet.application.indicators import (
     Totals,
 )
 from vigia_platform.fleet.application.zone_indicators import (
+    CalendarDaysTooLong,
     IndicatorsRequestInvalid,
+    SeriesNotAligned,
     SeriesPeriodTooLong,
     ShiftsHiddenForSingleOccupancy,
     ShiftsNotConfigured,
@@ -73,6 +77,8 @@ INDICATORS_PATH: Final = "/indicators/shifts"
 _READ: Final = PermissionKey.METRICS_READ.value
 _NOT_CONFIGURED: Final = FleetDetailCode.INDICATORS_SHIFTS_NOT_CONFIGURED.value
 _SINGLE_OCCUPANCY: Final = FleetDetailCode.INDICATORS_SINGLE_OCCUPANCY_SHIFT.value
+_NOT_ALIGNED: Final = FleetDetailCode.MINUTES_WINDOW_NOT_ALIGNED.value
+_CALENDAR_TOO_LONG: Final = FleetDetailCode.INDICATORS_CALENDAR_DAYS_TOO_LONG.value
 _INSTANT_CHARS: Final = 40
 _DAY_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 
@@ -287,7 +293,10 @@ def zone_minutes_router() -> APIRouter:
 
     @router.get(
         MINUTES_PATH,
-        dependencies=[requires(_READ), Depends(exact_query("from", "to"))],
+        dependencies=[
+            requires(_READ, detail_codes=(_NOT_ALIGNED,)),
+            Depends(exact_query("from", "to")),
+        ],
         summary="Minuto a minuto de la zona (24 h como mucho, con los huecos explícitos)",
     )
     async def zone_minutes(
@@ -307,6 +316,8 @@ def zone_minutes_router() -> APIRouter:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
         except SeriesPeriodTooLong:
             raise ApiError(ApiErrorCode.PERIOD_TOO_LONG) from None
+        except SeriesNotAligned:
+            raise ApiError(ApiErrorCode.INVALID_REQUEST, detail_code=_NOT_ALIGNED) from None
         return MinuteSeriesOut(
             zone_id=series.zone_id,
             single_occupancy=series.single_occupancy,
@@ -319,7 +330,10 @@ def zone_minutes_router() -> APIRouter:
     @router.get(
         INDICATORS_PATH,
         dependencies=[
-            requires(_READ, detail_codes=(_NOT_CONFIGURED, _SINGLE_OCCUPANCY)),
+            requires(
+                _READ,
+                detail_codes=(_NOT_CONFIGURED, _SINGLE_OCCUPANCY, _CALENDAR_TOO_LONG),
+            ),
             Depends(exact_query("level", "id", "from", "to", "group_by")),
         ],
         summary="Indicadores por turno, día o mes de la organización, una planta, un área o zona",
@@ -352,6 +366,8 @@ def zone_minutes_router() -> APIRouter:
             raise ApiError(ApiErrorCode.PERIOD_TOO_LONG) from None
         except ShiftsNotConfigured:
             raise ApiError(ApiErrorCode.INVALID_REQUEST, detail_code=_NOT_CONFIGURED) from None
+        except CalendarDaysTooLong:
+            raise ApiError(ApiErrorCode.INVALID_REQUEST, detail_code=_CALENDAR_TOO_LONG) from None
         except ShiftsHiddenForSingleOccupancy:
             raise ApiError(ApiErrorCode.INVALID_REQUEST, detail_code=_SINGLE_OCCUPANCY) from None
         return IndicatorsOut(

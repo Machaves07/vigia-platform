@@ -397,12 +397,25 @@ def test_more_than_a_day_of_series_is_period_too_long_and_an_empty_one_is_invali
 def test_a_single_occupancy_series_comes_in_windows_of_the_zone(stack: FleetStack) -> None:
     place = _place(stack, single=frozenset({0}), window=120)
     zone = place.zones[0]
-    start = place.day_start()
+    start = place.day_start()  # 05:00Z: no es inicio de una ventana de 120 min
     _minutes(stack, place, zone, start, start + dt.timedelta(hours=5), area=place.area_a)
+    who = _coordinator(stack, place)
+    window_start = start - dt.timedelta(hours=1)  # 04:00Z, inicio de ventana
 
-    body = _series(stack, _coordinator(stack, place), zone, start, start + dt.timedelta(hours=6))
-    body = body.json()
+    response = _series(stack, who, zone, window_start, window_start + dt.timedelta(hours=6))
+    # m_serie_unipersonal_sin_alinear: un intervalo libre dejaría restar dos peticiones.
+    for unaligned in (
+        _series(stack, who, zone, start, start + dt.timedelta(hours=5)),
+        _series(stack, who, zone, window_start, window_start + dt.timedelta(minutes=127)),
+        _series(stack, who, zone, start + dt.timedelta(minutes=7), start + MINUTE * 8),
+    ):
+        assert (unaligned.status_code, unaligned.json()["detail_code"]) == (
+            400,
+            "fleet_minutes_window_not_aligned",
+        )
 
+    assert response.status_code == 200, response.text
+    body = response.json()
     assert (body["single_occupancy"], body["aggregation_minutes"]) == (True, 120)
     assert body["minutes_received"] == 300
     windows = body["points"]
@@ -486,10 +499,26 @@ def test_without_shifts_the_day_is_the_calendar_day_of_the_plant(stack: FleetSta
         stack, place, zone, late, late + MINUTE, area=None, running_ms=0, asserted_running_ms=0
     )
     _minutes(stack, place, zone, early, early + MINUTE, area=None)
+    # Un resumen por turno fuera del intervalo pedido no hace que la planta «tenga turnos» en él
+    # (m_turnos_fuera_de_la_ventana).
+    old_day = place.day - dt.timedelta(days=45)
+    _shift(
+        stack,
+        place,
+        zone,
+        old_day,
+        "T1",
+        _gachancipa_shifts(old_day)[0][1],
+        area=None,
+        exposure=1,
+        true_ms=0,
+    )
     who = _coordinator(stack, place)
+    third_day = next_day + dt.timedelta(days=1)
 
     days = _indicators(stack, who, "plant", place.plant, place, "day", place.day, next_day)
     shifts = _indicators(stack, who, "plant", place.plant, place, "shift", place.day, next_day)
+    one_zone = _indicators(stack, who, "zone", zone, place, "day", place.day, third_day)
 
     assert days.status_code == 200, days.text
     body = days.json()
@@ -498,15 +527,43 @@ def test_without_shifts_the_day_is_the_calendar_day_of_the_plant(stack: FleetSta
         (place.day.isoformat(), 1),
         (next_day.isoformat(), 1),
     ]
-    assert body["groups"][0]["totals"]["minutes_expected"] == 1_440
+    # Las tres zonas cuentan cada día, también las que no mandaron ningún minuto.
+    assert body["groups"][0]["totals"]["minutes_expected"] == 3 * 1_440
     # m_disponibilidad_cero_sin_marcha: el minuto sin marcha no da 0 ni 100 %.
     assert [s["availability"] for s in body["groups"][0]["totals"]["signals"]] == [None]
     assert [s["availability"] for s in body["groups"][1]["totals"]["signals"]] == [0.5]
-    assert [(p["level"], p["id"]) for p in body["groups"][0]["parts"]] == [("zone", str(zone))]
+    parts = body["groups"][0]["parts"]
+    assert [(p["level"], p["id"]) for p in parts] == [
+        ("area", str(place.area_a)),
+        ("zone", str(zone)),
+    ]
+    assert (parts[0]["totals"]["minutes_received"], parts[0]["totals"]["minutes_expected"]) == (
+        0,
+        2 * 1_440,
+    )
+    # Un día sin minutos sale con 0 recibidos frente al esperado completo (m_dia_vacio_desaparece).
+    assert one_zone.status_code == 200, one_zone.text
+    assert [
+        (g["period"], g["totals"]["minutes_received"], g["totals"]["minutes_expected"])
+        for g in one_zone.json()["groups"]
+    ] == [
+        (place.day.isoformat(), 1, 1_440),
+        (next_day.isoformat(), 1, 1_440),
+        (third_day.isoformat(), 0, 1_440),
+    ]
     assert (shifts.status_code, shifts.json()["detail_code"]) == (
         400,
         "fleet_indicators_shifts_not_configured",
     )
+    # Por día natural, 31 días como mucho (m_dia_natural_sin_tope); por mes, sí.
+    first = place.day - dt.timedelta(days=31)
+    too_long = _indicators(stack, who, "plant", place.plant, place, "day", first, place.day)
+    monthly = _indicators(stack, who, "plant", place.plant, place, "month", first, place.day)
+    assert (too_long.status_code, too_long.json()["detail_code"]) == (
+        400,
+        "fleet_indicators_calendar_days_too_long",
+    )
+    assert monthly.status_code == 200, monthly.text
 
 
 def test_single_occupancy_zones_answer_only_by_day_and_month(stack: FleetStack) -> None:
@@ -552,7 +609,9 @@ def test_permissions_scope_and_other_organizations(stack: FleetStack) -> None:
     ):
         assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     assert len(stack.audit(place.organization, "authorization_denied")) == denied + 2
-    # Fuera del alcance de la sesión o de otra organización: not_found, como uno inexistente.
+    # Fuera del alcance de la sesión o de otra organización: not_found, como uno inexistente, y
+    # cada denegación auditada (m_inexistente_sin_auditoria).
+    denied = len(stack.audit(place.organization, "authorization_denied"))
     missing = uuid.uuid4()
     for who, zone in ((one_zone, place.zones[0]), (whole, other.zones[0]), (whole, missing)):
         assert _series(stack, who, zone, start, start + SHIFT).json()["code"] == "not_found"
@@ -565,6 +624,7 @@ def test_permissions_scope_and_other_organizations(stack: FleetStack) -> None:
     ):
         refused = _indicators(stack, whole, level, target, place, "day")
         assert (refused.status_code, refused.json()["code"]) == (404, "not_found"), level
+    assert len(stack.audit(place.organization, "authorization_denied")) == denied + 10
     # El nivel área con una sesión de una sola zona: solo esa zona.
     area = _indicators(stack, one_zone, "area", place.area_a, place, "day").json()
     (group,) = area["groups"]

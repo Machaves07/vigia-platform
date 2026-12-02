@@ -33,6 +33,7 @@ from vigia_platform.fleet.application.indicators import (
     TreatmentChange,
     Treatments,
     aggregate,
+    aligned,
     availability,
     bucketed,
     calendar_day_bounds,
@@ -316,7 +317,7 @@ def test_a_single_occupancy_series_is_summed_in_windows_of_the_zone() -> None:
         _point(hour + timedelta(minutes=61), presence_running_ms=0),
     ]
 
-    windows = bucketed(points, 60)
+    windows = bucketed(points, 60, hour + timedelta(hours=2))
 
     assert [(w.minute, w.width_minutes, w.minutes_received) for w in windows] == [
         (hour, 60, 2),
@@ -335,3 +336,20 @@ def test_a_single_occupancy_series_is_summed_in_windows_of_the_zone() -> None:
     # Ninguna marca más fina que la ventana.
     grid = datetime(1970, 1, 1, tzinfo=UTC)
     assert all((w.minute - grid) % (60 * MINUTE) == timedelta(0) for w in windows)
+
+
+def test_a_window_that_has_not_ended_is_not_returned() -> None:
+    # Pedirla mientras crece y restar daría los minutos sueltos (BR-LAZ-06).
+    hour = datetime(2026, 12, 7, 15, tzinfo=UTC)
+    points = [_point(hour + timedelta(minutes=3)), _point(hour + timedelta(minutes=63))]
+
+    windows = bucketed(points, 60, hour + timedelta(minutes=119))
+
+    assert [w.minute for w in windows] == [hour]
+
+
+def test_a_window_start_is_aligned_to_the_grid_of_the_window() -> None:
+    assert aligned(datetime(2026, 12, 7, 4, tzinfo=UTC), 120)
+    assert not aligned(datetime(2026, 12, 7, 5, tzinfo=UTC), 120)
+    assert not aligned(datetime(2026, 12, 7, 4, 7, tzinfo=UTC), 15)
+    assert aligned(datetime(2026, 12, 7, 4, 15, tzinfo=UTC), 15)

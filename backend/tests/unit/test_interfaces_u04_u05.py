@@ -768,6 +768,10 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "configurados (TASK-630)",
     "fleet_indicators_single_occupancy_shift": "indicadores por turno de una zona unipersonal: "
     "solo día y mes (TASK-630, BR-LAZ-122)",
+    "fleet_indicators_calendar_days_too_long": "indicadores por día natural de más de 31 días "
+    "(TASK-630)",
+    "fleet_minutes_window_not_aligned": "serie de una zona unipersonal fuera de la cuadrícula "
+    "de su ventana (TASK-630, BR-LAZ-06)",
 }
 """``detail_code`` del código que la interfaz no nombra (añadidos, ninguno sustituye a otro)."""
 

@@ -48,6 +48,10 @@ class FleetDetailCode(enum.StrEnum):
     """Indicadores por turno de una planta sin turnos configurados (TASK-630)."""
     INDICATORS_SINGLE_OCCUPANCY_SHIFT = "fleet_indicators_single_occupancy_shift"
     """Indicadores por turno de una zona unipersonal: solo día y mes (TASK-630, BR-LAZ-122)."""
+    INDICATORS_CALENDAR_DAYS_TOO_LONG = "fleet_indicators_calendar_days_too_long"
+    """Indicadores por día natural de más de 31 días (TASK-630)."""
+    MINUTES_WINDOW_NOT_ALIGNED = "fleet_minutes_window_not_aligned"
+    """Serie de una zona unipersonal fuera de la cuadrícula de su ventana (TASK-630, BR-LAZ-06)."""
 
 
 FLEET_API_ERROR_CODES: Final[Mapping[FleetDetailCode, ApiErrorCode]] = {
@@ -64,6 +68,8 @@ FLEET_API_ERROR_CODES: Final[Mapping[FleetDetailCode, ApiErrorCode]] = {
     FleetDetailCode.ASSIGNMENT_RANGE_TOO_LONG: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.INDICATORS_SHIFTS_NOT_CONFIGURED: ApiErrorCode.INVALID_REQUEST,
     FleetDetailCode.INDICATORS_SINGLE_OCCUPANCY_SHIFT: ApiErrorCode.INVALID_REQUEST,
+    FleetDetailCode.INDICATORS_CALENDAR_DAYS_TOO_LONG: ApiErrorCode.INVALID_REQUEST,
+    FleetDetailCode.MINUTES_WINDOW_NOT_ALIGNED: ApiErrorCode.INVALID_REQUEST,
 }
 """``api_error_code`` de U-02 bajo el que viaja cada ``detail_code`` (BLM §4.1).
 
