@@ -5418,6 +5418,40 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/findings/{finding_state_id}/photos/sequence":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Secuencia de fotos de un registro del hallazgo (una petición, una auditoría)"
+      "operationId": "finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get"
+      "parameters":
+        - "name": "finding_state_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Finding State Id"
+        - "name": "record_id"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Record Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/FindingPhotoSequenceOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/accreditation/exports":
     "post":
       "tags":
@@ -11333,6 +11367,27 @@
         - "height"
       "title": "FindingPhotoOut"
       "description": "Una foto del hallazgo (A-128): solo metadatos. **Sin** bytes, suma, tamaño ni URL: la\nimagen se pide por ``GET …/photos/{photo_id}/image`` (``evidence.read``, auditada)."
+    "FindingPhotoSequenceOut":
+      "properties":
+        "record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Record Id"
+        "time_aggregated":
+          "type": "boolean"
+          "title": "Time Aggregated"
+        "photos":
+          "items":
+            "$ref": "#/components/schemas/SequencePhotoOut"
+          "type": "array"
+          "title": "Photos"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "record_id"
+        - "time_aggregated"
+        - "photos"
+      "title": "FindingPhotoSequenceOut"
     "FindingPhotoStandardOut":
       "properties":
         "standard_id":
@@ -16328,6 +16383,73 @@
       "minLength": 5
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
       "title": "SemVer"
+    "SequencePhotoOut":
+      "properties":
+        "photo_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Photo Id"
+        "photo_index":
+          "type": "integer"
+          "title": "Photo Index"
+        "photo_role":
+          "type": "string"
+          "title": "Photo Role"
+        "camera_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Camera Id"
+        "frame_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Frame At"
+        "width":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Width"
+        "height":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Height"
+        "sha256":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Sha256"
+        "image_base64":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Image Base64"
+        "image_absent_reason":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Image Absent Reason"
+        "integrity_failed":
+          "type": "boolean"
+          "title": "Integrity Failed"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "photo_id"
+        - "photo_index"
+        - "photo_role"
+        - "camera_id"
+        - "frame_at"
+        - "width"
+        - "height"
+        - "sha256"
+        - "image_base64"
+        - "image_absent_reason"
+        - "integrity_failed"
+      "title": "SequencePhotoOut"
+      "description": "Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``)."
     "SessionView":
       "properties":
         "created_at":
