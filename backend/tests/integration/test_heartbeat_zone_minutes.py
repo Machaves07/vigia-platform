@@ -590,6 +590,37 @@ def test_a_minute_ending_after_reception_plus_the_clock_tolerance_is_dropped(
     provider.shutdown()
 
 
+def test_a_minute_ending_exactly_at_reception_plus_the_tolerance_is_kept(
+    stack: HeartbeatStack,
+) -> None:
+    """El borde es inclusivo: fin = ``received_at`` + tolerancia se guarda; el minuto siguiente,
+    no (la mutación ``>`` → ``>=`` lo descartaría)."""
+    from vigia_platform.shared.signing.keys import to_millisecond
+
+    reader, provider, instance = _metrics(stack)
+    built = _minute_site(stack, zones=1)
+    site = built.site
+    (zone,) = site.zones
+    codes = built.codes[zone]
+    stack.tick()
+    received = to_millisecond(stack.now())
+    edge = received.astimezone(dt.UTC).replace(second=0, microsecond=0) + MINUTE
+    tolerance_ms = int((edge + MINUTE - received) / dt.timedelta(milliseconds=1))
+    body = stack.body(
+        site,
+        node_clock={"synchronized": True, "offset_ms": tolerance_ms, "source": "ntp_local"},
+        process_minutes=[_minute(zone, codes, edge), _minute(zone, codes, edge + MINUTE)],
+    )
+    _post_ok(stack, built, body, instance)
+    (history,) = stack.history(site.node_id)
+    assert history["received_at"] == received
+    assert [row["minute"] for row in _minutes(stack, site.node_id)] == [edge]
+    points = _points(reader)
+    assert _dropped(points) == {"clock_ahead": 1}
+    assert _ingested(points) == 1
+    provider.shutdown()
+
+
 # --- Transacción ---------------------------------------------------------------------------------
 
 

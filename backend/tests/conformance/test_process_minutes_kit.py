@@ -11,10 +11,10 @@ efímera de ``vigia-node-ca``) y comprueba además **lo guardado**:
   y por condición en las otras dos tablas;
 - repetido (mismo ``heartbeat_id``) y reenviado en otro latido, no añade filas.
 
-Los minutos son los últimos ya terminados de cada zona; se espera guardado cada uno que caiga
-dentro de la asignación vigente de su zona (los anteriores se descartan con ``zone_not_assigned``,
-lo que prueba ``tests/integration/test_heartbeat_zone_minutes.py``). Solo datos sintéticos
-(NFR-CTR-43).
+Los minutos son los últimos ya terminados de cada zona (uno futuro se descartaría con
+``clock_ahead``). El aprovisionamiento deja al nodo asignado a sus zonas sin huecos (una asignación
+anterior de 400 días, ``platform_target._previous_assignments``), así que **todos** se guardan.
+Solo datos sintéticos (NFR-CTR-43).
 """
 
 from __future__ import annotations
@@ -60,17 +60,6 @@ def session(platform_target: PlatformTarget) -> Iterator[PlatformSession]:
         built.close()
 
 
-def _assigned_since(platform_target: PlatformTarget, node_id: str, zone_id: str) -> dt.datetime:
-    (row,) = platform_target.stack.fetch(
-        "SELECT max(assigned_at) AS since FROM identity.zone_node_assignment"
-        " WHERE node_id = $1 AND zone_id = $2 AND unassigned_at IS NULL",
-        uuid.UUID(node_id),
-        uuid.UUID(zone_id),
-    )
-    since: dt.datetime = row["since"]
-    return since
-
-
 def _stamp(at: dt.datetime) -> str:
     return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:00.000Z")
 
@@ -85,18 +74,6 @@ def _recent_closed(session: PlatformSession, document: dict[str, Any]) -> dict[s
         taken[zone] = taken.get(zone, 0) + 1
         minute["minute"] = _stamp(now - taken[zone] * MINUTE)
     return document
-
-
-def _expected(
-    platform_target: PlatformTarget, session: PlatformSession, document: dict[str, Any]
-) -> set[tuple[uuid.UUID, dt.datetime]]:
-    """Los minutos que caen dentro de la asignación vigente de su zona (los anteriores se
-    descartan con ``zone_not_assigned``)."""
-    since = {
-        zone: _assigned_since(platform_target, session.primary.node_id, str(zone))
-        for zone, _ in _keys(document)
-    }
-    return {(zone, at) for zone, at in _keys(document) if since[zone] <= at}
 
 
 def _key(minute: dict[str, Any]) -> tuple[uuid.UUID, dt.datetime]:
@@ -128,7 +105,6 @@ def test_kit_minutes_are_stored_once_in_the_three_tables(
     drawn = draw_seeded(g.heartbeat(*catalogs, node_id=node_id, process_minutes=True), session.seed)
     document = _recent_closed(session, fresh_heartbeat(session, drawn))
     keys = _keys(document)
-    expected = _expected(platform_target, session, document)
     before = {
         (row["zone_id"], row["minute"]) for row in _stored(platform_target, node_id, "zone_minute")
     }
@@ -140,9 +116,8 @@ def test_kit_minutes_are_stored_once_in_the_three_tables(
         for row in rows
         if (row["zone_id"], row["minute"]) in keys
     }
-    # Cada minuto dentro de la asignación queda guardado; fuera de ella, solo si ya estaba.
-    assert expected <= set(mine) <= expected | before
-    fresh = expected - before
+    assert set(mine) == keys
+    fresh = keys - before
     by_key = {_key(minute): minute for minute in document["process_minutes"]}
     for key, row in mine.items():
         if key in fresh:
