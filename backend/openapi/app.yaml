@@ -800,7 +800,7 @@
           "content":
             "application/json":
               "schema":
-                "$ref": "#/components/schemas/PlantView"
+                "$ref": "#/components/schemas/PlantSummaryView"
         "default":
           "description": "Error genérico (ApiError)"
           "content":
@@ -14498,6 +14498,42 @@
         - "loaded"
       "title": "PlantPolicyOut"
       "description": "``PlantPolicy`` de ``GateQueryPort.plant_policy`` (interfaces §1.2)."
+    "PlantSummaryView":
+      "properties":
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "code":
+          "type": "string"
+          "title": "Code"
+        "name":
+          "type": "string"
+          "title": "Name"
+        "country":
+          "type": "string"
+          "title": "Country"
+        "data_region":
+          "type": "string"
+          "title": "Data Region"
+        "timezone":
+          "type": "string"
+          "title": "Timezone"
+        "status":
+          "type": "string"
+          "title": "Status"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "plant_id"
+        - "code"
+        - "name"
+        - "country"
+        - "data_region"
+        - "timezone"
+        - "status"
+      "title": "PlantSummaryView"
+      "description": "La planta sin sus listas (respuesta de ``PATCH /plants/{plant_id}``): las zonas y las\náreas al alcance de la sesión están en ``GET /hierarchy``."
     "PlantView":
       "properties":
         "plant_id":

@@ -363,29 +363,45 @@ async def insert_plant(
         BASE_TIME,
         created_by,
     )
-    await connection.execute(
-        "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name, created_at,"
-        " created_by, updated_at, updated_by)"
-        " VALUES ($1, $2, $3, $4, 'Área sintética', $5, $6, $5, $6)",
-        rows.area_id,
-        organization_id,
-        rows.plant_id,
-        _code("AR"),
-        BASE_TIME,
-        created_by,
-    )
-    await connection.execute(
-        "INSERT INTO identity.zone"
-        " (zone_id, organization_id, plant_id, code, name, area_id, created_at, created_by)"
-        " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6, $7)",
-        rows.zone_id,
-        organization_id,
-        rows.plant_id,
-        _code("ZN"),
-        rows.area_id,
-        BASE_TIME,
-        created_by,
-    )
+    # El área es de nuc_0048 (TASK-620): una base migrada hasta una revisión anterior (p. ej.
+    # gob_0046 en test_catalog_process_context) siembra la planta y la zona como antes.
+    with_area = bool(await connection.fetchval("SELECT to_regclass('identity.area') IS NOT NULL"))
+    if with_area:
+        await connection.execute(
+            "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name,"
+            " created_at, created_by, updated_at, updated_by)"
+            " VALUES ($1, $2, $3, $4, 'Área sintética', $5, $6, $5, $6)",
+            rows.area_id,
+            organization_id,
+            rows.plant_id,
+            _code("AR"),
+            BASE_TIME,
+            created_by,
+        )
+        await connection.execute(
+            "INSERT INTO identity.zone"
+            " (zone_id, organization_id, plant_id, code, name, area_id, created_at, created_by)"
+            " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6, $7)",
+            rows.zone_id,
+            organization_id,
+            rows.plant_id,
+            _code("ZN"),
+            rows.area_id,
+            BASE_TIME,
+            created_by,
+        )
+    else:
+        await connection.execute(
+            "INSERT INTO identity.zone"
+            " (zone_id, organization_id, plant_id, code, name, created_at, created_by)"
+            " VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6)",
+            rows.zone_id,
+            organization_id,
+            rows.plant_id,
+            _code("ZN"),
+            BASE_TIME,
+            created_by,
+        )
     await connection.execute(
         "INSERT INTO identity.node_identity"
         " (node_id, organization_id, plant_id, code, status, created_at)"

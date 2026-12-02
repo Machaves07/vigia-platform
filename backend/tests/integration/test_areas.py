@@ -591,6 +591,29 @@ def test_without_hierarchy_manage_the_six_routes_answer_not_found(api: Api) -> N
     assert renamed.status_code == 200, renamed.text
 
 
+def test_a_plant_session_does_not_learn_of_an_area_of_another_plant(api: Api) -> None:
+    """BR-NUC-09: para un administrador de una planta, el área de otra planta de su organización
+    es como inexistente (``not_found``), no ``area_plant_mismatch``; para el de la organización,
+    ``invalid_request``."""
+    client = Client(api)
+    plant_id, other_plant = client.plant(), client.plant()
+    zone_id = client.zone(plant_id).json()["zone_id"]
+    elsewhere = client.area(other_plant)
+    plant_admin = client.member(Role.ADMINISTRATOR, ScopeLevel.PLANT, uuid.UUID(plant_id))
+    before = records(api, client.organization_id, plant_id)
+    for method, path, body in (
+        ("PUT", f"/zones/{zone_id}/area", {"area_id": elsewhere["area_id"]}),
+        ("POST", f"/plants/{plant_id}/zones", area_b_body(elsewhere) | {"code": new_code("ZN")}),
+    ):
+        hidden = client.call(method, path, body, cookie=plant_admin)
+        assert hidden.status_code == 404 and _code(hidden) == "not_found", (path, hidden.text)
+        known = client.call(
+            method, path, body | {"code": new_code("ZN")} if "code" in body else body
+        )
+        assert known.status_code == 400 and _code(known) == "invalid_request", (path, known.text)
+    assert records(api, client.organization_id, plant_id) == before
+
+
 def test_an_area_or_zone_of_another_organization_is_not_found(api: Api) -> None:
     a, b = Client(api), Client(api)
     plant_a, plant_b = a.plant(), b.plant()

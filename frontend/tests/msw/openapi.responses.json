@@ -489,7 +489,7 @@
       "responses": {
         "200": {
           "application/json": {
-            "$ref": "#/components/schemas/PlantView"
+            "$ref": "#/components/schemas/PlantSummaryView"
           }
         },
         "default": {
@@ -13687,6 +13687,43 @@
       "type": "object",
       "required": [
         "loaded"
+      ]
+    },
+    "PlantSummaryView": {
+      "properties": {
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        },
+        "data_region": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "plant_id",
+        "code",
+        "name",
+        "country",
+        "data_region",
+        "timezone",
+        "status"
       ]
     },
     "PlantView": {

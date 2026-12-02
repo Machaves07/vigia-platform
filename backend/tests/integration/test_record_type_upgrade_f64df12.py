@@ -38,7 +38,12 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_roles import run_alembic
 from tests.ledger_database import DatabaseLoop
 from tests.outbox_support import app_database, probe_catalog
-from tests.record_type_upgrade_support import UPGRADED_TYPES, f64df12_document, f64df12_rows
+from tests.record_type_upgrade_support import (
+    NEW_TYPES,
+    UPGRADED_TYPES,
+    f64df12_document,
+    f64df12_rows,
+)
 from tests.writer_support import (
     InstrumentedStorage,
     Place,
@@ -304,14 +309,17 @@ def test_the_current_code_starts_on_it_and_only_raises_the_changed_types(
     raised = {
         name: row.schema_version
         for name, row in after.items()
-        if row.schema_version != before[name].schema_version
+        if name in before and row.schema_version != before[name].schema_version
     }
     assert raised == UPGRADED_TYPES
+    # Los tipos nuevos (TASK-620) nacen en su versión 1: no son subidas de versión.
+    added = {name: row.schema_version for name, row in after.items() if name not in before}
+    assert added == NEW_TYPES
     for name, row in after.items():
         current = upgraded.registry.get(name).to_persisted()
         assert row.schema_version == current.schema_version, name
         assert normalized_schema(row.content_schema) == normalized_schema(current.content_schema)
-        if name not in UPGRADED_TYPES:
+        if name in before and name not in UPGRADED_TYPES:
             assert row == before[name], name
 
 

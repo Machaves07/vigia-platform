@@ -45,6 +45,16 @@ def test_renaming_a_plant_keeps_its_code_and_records_both_names(api: Api) -> Non
     renamed = client.call("PATCH", f"/plants/{plant_id}", {"name": "Gachancipá"})
     assert renamed.status_code == 200, renamed.text
     assert (renamed.json()["name"], renamed.json()["code"]) == ("Gachancipá", row["code"])
+    # Sin listas: la respuesta no finge una planta sin zonas ni áreas.
+    assert set(renamed.json()) == {
+        "plant_id",
+        "code",
+        "name",
+        "country",
+        "data_region",
+        "timezone",
+        "status",
+    }
     (content,) = _renamed(api, client, plant_id, "plant_renamed", before)
     assert (content["previous_name"], content["name"]) == (
         "Planta Gachancipá sintética",

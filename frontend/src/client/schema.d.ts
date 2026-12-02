@@ -7359,6 +7359,30 @@ export interface components {
       /** Criteria Summary Es */
       criteria_summary_es?: string | null;
     };
+    /**
+     * PlantSummaryView
+     * @description La planta sin sus listas (respuesta de ``PATCH /plants/{plant_id}``): las zonas y las
+     *     áreas al alcance de la sesión están en ``GET /hierarchy``.
+     */
+    PlantSummaryView: {
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Code */
+      code: string;
+      /** Name */
+      name: string;
+      /** Country */
+      country: string;
+      /** Data Region */
+      data_region: string;
+      /** Timezone */
+      timezone: string;
+      /** Status */
+      status: string;
+    };
     /** PlantView */
     PlantView: {
       /**
@@ -10726,7 +10750,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['PlantView'];
+          'application/json': components['schemas']['PlantSummaryView'];
         };
       };
       /** @description Error genérico (ApiError) */

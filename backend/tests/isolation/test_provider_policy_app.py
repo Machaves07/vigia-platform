@@ -87,6 +87,8 @@ def _table(name: str, plant: str, *, own_concession: bool = False) -> Table:
 _PORT_QUERIES: Final[dict[str, TextClause]] = {
     "identity.plant": text("SELECT tableoid::regclass::text || ctid::text FROM identity.plant"),
     "identity.zone": text("SELECT tableoid::regclass::text || ctid::text FROM identity.zone"),
+    # TASK-620 (nuc_0048): el área, con la política de proveedor de las tablas con planta.
+    "identity.area": text("SELECT tableoid::regclass::text || ctid::text FROM identity.area"),
     "identity.node_identity": text(
         "SELECT tableoid::regclass::text || ctid::text FROM identity.node_identity"
     ),
@@ -119,6 +121,7 @@ _PORT_QUERIES: Final[dict[str, TextClause]] = {
 TABLES: Final[dict[str, Table]] = {
     "identity.plant": _table("identity.plant", "plant_id"),
     "identity.zone": _table("identity.zone", "plant_id"),
+    "identity.area": _table("identity.area", "plant_id"),
     "identity.node_identity": _table("identity.node_identity", "plant_id"),
     "identity.zone_node_assignment": _table("identity.zone_node_assignment", "plant_id"),
     "identity.live_view_token_issuance": _table("identity.live_view_token_issuance", "plant_id"),
@@ -216,6 +219,18 @@ def _seed_site(env: AuthzEnvironment, site: Site) -> None:
     for plant_id, zones in site.plants.items():
         zone_id = zones[0]
         node_id = uuid.uuid4()
+        # TASK-620: un área por planta (la zona sigue sin área: es solo agrupación).
+        env.execute(
+            "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name,"
+            " created_at, created_by, updated_at, updated_by)"
+            " VALUES ($1, $2, $3, $4, 'Área sintética', $5, $6, $5, $6)",
+            uuid.uuid4(),
+            organization_id,
+            plant_id,
+            f"AR-{secrets.token_hex(8).upper()}",
+            BASE_TIME,
+            user_id,
+        )
         env.execute(
             "INSERT INTO identity.node_identity (node_id, organization_id, plant_id, code, status,"
             " created_at) VALUES ($1, $2, $3, $4, 'enrolled', $5)",

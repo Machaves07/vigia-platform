@@ -753,7 +753,9 @@ async def _require_zone_area(
     """El área de una zona de ``plant_id`` (V3.10), en la transacción de la operación.
 
     Sin área: solo si la planta no tiene ningún área activa (``area_required``). Con área: tiene
-    que verse (otra organización o inexistente, ``ResourceNotFound``), ser de la misma planta
+    que verse (otra organización o inexistente, ``ResourceNotFound``), estar en una planta que el
+    contexto de la transacción cubre (si no, también ``ResourceNotFound``: una sesión de una planta
+    no averigua que existe un área de otra, BR-NUC-09), ser de la misma planta
     (``area_plant_mismatch``) y estar activa (``area_retired``). La fila queda compartida
     (``FOR SHARE``) hasta confirmar: un retiro simultáneo espera y después ve la zona.
     """
@@ -765,7 +767,9 @@ async def _require_zone_area(
     row = (await transaction.execute(_SHARE_AREA, {"area_id": area_id})).one_or_none()
     if row is None:
         raise ResourceNotFound()
-    if as_uuid(row.plant_id) != plant_id:
+    area_plant = as_uuid(row.plant_id)
+    _require_plant_in_scope(transaction.context, area_plant)
+    if area_plant != plant_id:
         raise IdentityRejected(IdentityRejection.AREA_PLANT_MISMATCH, field="/area_id")
     if row.status != AreaStatus.ACTIVE:
         raise IdentityRejected(IdentityRejection.AREA_RETIRED, field="/area_id")

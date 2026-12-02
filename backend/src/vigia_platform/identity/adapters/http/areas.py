@@ -14,7 +14,8 @@ aislamiento.
   (``zone_area_assigned`` con la anterior); un área de otra planta, ``invalid_request``; retirada,
   ``conflict``; de otra organización, ``not_found``.
 - ``PATCH /plants/{plant_id}`` y ``PATCH /zones/{zone_id}`` (``name``; el código no cambia):
-  ``plant_renamed`` y ``zone_renamed`` con el nombre anterior y el nuevo.
+  ``plant_renamed`` y ``zone_renamed`` con el nombre anterior y el nuevo. La planta responde sin
+  sus listas (``PlantSummaryView``); la zona, como en ``GET /hierarchy``.
 
 Un nombre vacío, de más de 120 o que no pasa la política de texto libre, ``invalid_request``.
 Pedir el mismo valor que ya tiene responde igual y no escribe nada.
@@ -30,10 +31,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 from vigia_platform.identity.adapters.http.hierarchy import (
     AreaView,
-    PlantView,
     ZoneView,
     area_view,
-    plant_view,
     zone_view,
 )
 from vigia_platform.identity.adapters.http.services import (
@@ -73,6 +72,19 @@ class AreaPatch(_Strict):
 
 class ZoneAreaBody(_Strict):
     area_id: uuid.UUID
+
+
+class PlantSummaryView(_Strict):
+    """La planta sin sus listas (respuesta de ``PATCH /plants/{plant_id}``): las zonas y las
+    áreas al alcance de la sesión están en ``GET /hierarchy``."""
+
+    plant_id: uuid.UUID
+    code: str
+    name: str
+    country: str
+    data_region: str
+    timezone: str
+    status: str
 
 
 class NameBody(_Strict):
@@ -162,7 +174,7 @@ def areas_router() -> APIRouter:
         request: Request,
         response: Response,
         services: Services,
-    ) -> PlantView:
+    ) -> PlantSummaryView:
         no_store(response)
         try:
             plant = await installed(services.hierarchy).rename_plant(
@@ -170,7 +182,15 @@ def areas_router() -> APIRouter:
             )
         except IdentityRejected as error:
             raise identity_error(error) from None
-        return plant_view(plant)
+        return PlantSummaryView(
+            plant_id=plant.plant_id,
+            code=plant.code,
+            name=plant.name,
+            country=plant.country,
+            data_region=plant.data_region,
+            timezone=plant.timezone,
+            status=plant.status,
+        )
 
     @router.patch(
         "/zones/{zone_id}",
