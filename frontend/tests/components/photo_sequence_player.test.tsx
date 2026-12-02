@@ -11,7 +11,11 @@
  *   «una lectura»;
  * - `m_reproduce_en_bucle` (al acabar vuelve a la primera foto): «se detiene en la 21»;
  * - `m_ignora_movimiento_reducido` (empieza reproduciendo siempre): «movimiento reducido»;
- * - `m_no_salta_sin_imagen` (la reproducción se queda en la foto sin imagen): «foto sin imagen».
+ * - `m_no_salta_sin_imagen` (la reproducción se queda en la foto sin imagen): «foto sin imagen»;
+ * - `m_secuencia_sin_permiso_pide` (la secuencia se pide sin `evidence.read`): «sin permiso»;
+ * - `m_secuencia_reintenta` (la secuencia se vuelve a pedir sola tras un 503): «503 sin reintentos»;
+ * - `m_img_src` con el reproductor (un `<img>`, una URL `blob:` o un enlace de descarga): «sin
+ *   descarga».
  *
  * «Varios tramos» comprueba además que un tramo se pide solo al llegar a él (ninguna lectura por
  * adelantado) y que volver a un tramo ya leído no lo pide otra vez.
@@ -32,7 +36,7 @@ import type { FindingDetail } from '@/ports/scr08Detail';
 import { label } from '@/texts/labels';
 import { text } from '@/texts';
 
-import { mswPath } from '../msw/handlers';
+import { apiError, mswPath } from '../msw/handlers';
 import { server } from '../msw/server';
 import { FakeClock } from '../support/fakeClock';
 import { detail as detailFixture } from './scr08/detail_support';
@@ -119,6 +123,8 @@ function serve(
   options: {
     readonly changes?: Readonly<Record<number, Partial<SequencePhoto>>>;
     readonly aggregated?: boolean;
+    /** Respuesta de la secuencia en lugar de la normal (un 503, por ejemplo). */
+    readonly failure?: () => Response | null;
   } = {},
 ): Traffic {
   const traffic: Traffic = { sequence: [], image: [] };
@@ -126,8 +132,10 @@ function serve(
     http.get(mswPath(SEQUENCE_PATH), ({ params, request }) => {
       const record = new URL(request.url).searchParams.get('record_id') ?? '';
       traffic.sequence.push({ finding: String(params.finding_state_id), record });
+      const failed = options.failure?.() ?? null;
+      if (failed !== null) return failed;
       const found = segments.find((item) => item.recordId === record);
-      if (found === undefined) return HttpResponse.json({ code: 'not_found' }, { status: 404 });
+      if (found === undefined) return apiError('not_found', 404);
       return HttpResponse.json(
         {
           record_id: record,
@@ -193,6 +201,26 @@ async function seconds(count: number): Promise<void> {
     });
     await settle();
   }
+}
+
+/** El detalle de la clasificación (SCR-09) con un solo registro: el tramo dado. */
+function classificationDetail(one: SequenceSegment): FindingDetail {
+  const base = detailFixture();
+  const [template] = base.records;
+  if (template === undefined) throw new Error('Sin registro sintético.');
+  return {
+    ...base,
+    finding_state_id: FINDING,
+    records: [
+      {
+        ...template,
+        record_id: one.recordId,
+        segment_index: 0,
+        clips: [],
+        photos: [...one.photos],
+      },
+    ],
+  };
 }
 
 function player(segments: readonly SequenceSegment[], aggregated = false) {
@@ -432,11 +460,109 @@ describe('reproductor de la secuencia', { timeout: TEST_TIMEOUT }, () => {
     ]) {
       expect(within(root).getByRole('button', { name: text(key) })).toBeDefined();
     }
+    // En pausa la posición se anuncia en una región educada (reproduciendo, en silencio).
+    fireEvent.click(playButton(root));
+    await settle();
     expect(root.querySelector('[data-part="photo_position"]')?.getAttribute('aria-live')).toBe(
       'polite',
     );
     expect(root.querySelector('[data-part="overlay"]')?.getAttribute('data-text-key')).toBe(
       'media.episode_photo.blurred_automatically',
     );
+  });
+
+  it('sin permiso: el aviso del rol y ni la secuencia ni imágenes (m_secuencia_sin_permiso_pide)', async () => {
+    const one = segment(1, 5);
+    const traffic = serve([one]);
+    const view = mount(
+      <FindingEvidence
+        detail={classificationDetail(one)}
+        zone={null}
+        timeZone={TIME_ZONE}
+        canViewClips={false}
+      />,
+    );
+    await settle();
+    expect(
+      view.container.querySelector('[data-text-key="episode_photo_panel.finding.no_permission"]')
+        ?.textContent,
+    ).toBe(text('episode_photo_panel.finding.no_permission'));
+    await seconds(3);
+    expect(traffic.sequence).toEqual([]);
+    expect(traffic.image).toEqual([]);
+    expect(view.container.querySelector('canvas')).toBeNull();
+  });
+
+  it('503 sin reintentos: la pila de UI-19 y «Volver a pedir las fotos» como gesto (m_secuencia_reintenta)', async () => {
+    let failing = true;
+    const traffic = serve([segment(1, 3)], {
+      failure: () =>
+        failing ? apiError('temporarily_unavailable', 503, { retryAfterSeconds: 2 }) : null,
+    });
+    const view = player([segment(1, 3)]);
+    const again = await screen.findByRole(
+      'button',
+      { name: text('episode_photo_panel.sequence.request_again') },
+      WAIT,
+    );
+    const codes = () =>
+      [...view.container.querySelectorAll('li[data-code]')].map((item) =>
+        item.getAttribute('data-code'),
+      );
+    expect(codes()).toEqual(['temporarily_unavailable']);
+    // Sin reintentos automáticos: 20 s del reloj y sigue habiendo una sola petición.
+    await seconds(20);
+    expect(traffic.sequence).toHaveLength(1);
+    failing = false;
+    fireEvent.click(again);
+    await ready(view);
+    expect(traffic.sequence).toHaveLength(2);
+    expect(count(view.container)).toBe(photoText(1, 3));
+  });
+
+  it('sin <img>, sin blob:, sin descarga, sin arrastre y sin menú contextual con el reproductor (m_img_src)', async () => {
+    serve([segment(1, 3)]);
+    const root = await ready(player([segment(1, 3)]));
+    expect(root.querySelectorAll('img')).toHaveLength(0);
+    expect(root.innerHTML.includes('blob:')).toBe(false);
+    expect(root.querySelectorAll('[download]')).toHaveLength(0);
+    expect(root.querySelectorAll('a')).toHaveLength(0);
+    const canvas = root.querySelector('canvas');
+    expect(canvas?.getAttribute('draggable')).toBe('false');
+    const frame = root.querySelector('[data-part="photo_frame"]');
+    if (frame === null) throw new Error('Sin el marco de la foto.');
+    expect(fireEvent.contextMenu(frame)).toBe(false);
+  });
+
+  it('la posición se anuncia en pausa y en silencio mientras se reproduce', async () => {
+    serve([segment(1, 3)]);
+    const root = await ready(player([segment(1, 3)]));
+    const live = () =>
+      root.querySelector('[data-part="photo_position"]')?.getAttribute('aria-live');
+    expect(live()).toBe('off');
+    fireEvent.click(playButton(root));
+    await settle();
+    expect(live()).toBe('polite');
+    fireEvent.click(
+      within(root).getByRole('button', { name: text('episode_photo_panel.finding.next') }),
+    );
+    expect(live()).toBe('polite');
+  });
+
+  it('un tramo que ya no está muestra su aviso y la reproducción sigue con el siguiente', async () => {
+    const segments = [segment(1, 2), segment(2, 2)];
+    // El primer tramo responde not_found: la plataforma solo conoce el segundo.
+    const traffic = serve([segments[1] ?? segment(2, 2)]);
+    const view = player(segments);
+    await screen.findByText(text('episode_photo_panel.finding.gone'), {}, WAIT);
+    act(() => {
+      clock.advance(0);
+    });
+    await ready(view);
+    expect(traffic.sequence.map((entry) => entry.record)).toEqual([recordId(1), recordId(2)]);
+    expect(view.container.querySelector('[data-part="segment_count"]')?.textContent).toBe(
+      `${text('episode_photo_panel.sequence.segment')} 2 ${of()} 2`,
+    );
+    expect(playButton(view.container).getAttribute('data-playing')).toBe('true');
   });
 });

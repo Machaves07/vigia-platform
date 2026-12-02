@@ -15,7 +15,10 @@
  * - **Paso a paso y teclado.** «Foto anterior» y «Foto siguiente» recorren todas las posiciones,
  *   también las que no tienen imagen; en el reproductor, espacio reproduce o pausa y las flechas
  *   izquierda y derecha retroceden y avanzan. La posición («Tramo t de T · Foto n de N», la hora
- *   de la foto y su papel) se anuncia en una región `aria-live` educada.
+ *   de la foto y su papel) se anuncia en una región `aria-live` educada mientras se navega o está
+ *   en pausa, y en silencio (`off`) mientras se reproduce, para no anunciar una foto por segundo.
+ * - **Tramo que ya no está.** Si la secuencia de un tramo responde `not_found`, su aviso queda en
+ *   su posición y la reproducción sigue con el siguiente tramo.
  * - **Horas.** Las de cada foto, como las entrega el servidor: en una zona unipersonal llegan
  *   agregadas a la ventana de la zona y se marcan así (BR-LAZ-06).
  */
@@ -95,8 +98,14 @@ function showable(photo: SequencePhoto): boolean {
   return photo.image_base64 !== null && !photo.integrity_failed;
 }
 
-function jpegOf(base64: string): Blob {
-  const binary = atob(base64);
+/** El JPEG de la secuencia; `null` si el base64 no se puede leer (UI-26 lo muestra como fallo). */
+function jpegOf(base64: string): Blob | null {
+  let binary: string;
+  try {
+    binary = atob(base64);
+  } catch {
+    return null;
+  }
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return new Blob([bytes], { type: JPEG });
@@ -218,9 +227,10 @@ export function PhotoSequencePlayer({
 
   // Una foto por segundo mientras se reproduce y el tramo está listo; una posición sin imagen se
   // salta en el acto (también la primera de un tramo al llegar a él).
-  const skip = current !== undefined && !showable(current);
+  // Un tramo que ya no está (not_found) también se salta en el acto: la reproducción no se detiene.
+  const skip = load.kind === 'gone' || (current !== undefined && !showable(current));
   useEffect(() => {
-    if (!playing || load.kind !== 'ready') return undefined;
+    if (!playing || (load.kind !== 'ready' && load.kind !== 'gone')) return undefined;
     const handle: TimerHandle = clock.setTimeout(
       () => {
         advanceRef.current();
@@ -256,13 +266,14 @@ export function PhotoSequencePlayer({
   );
 
   const togglePlay = useCallback(() => {
-    setPlaying((value) => {
-      if (value) return false;
-      // Reproducir desde la última foto del último tramo vuelve a empezar ese tramo.
-      if (lastSegment && photoIndex >= photos.length - 1) setPhotoIndex(0);
-      return true;
-    });
-  }, [lastSegment, photoIndex, photos.length]);
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    // Reproducir desde la última foto del último tramo vuelve a empezar ese tramo.
+    if (lastSegment && photoIndex >= photos.length - 1) setPhotoIndex(0);
+    setPlaying(true);
+  }, [playing, lastSegment, photoIndex, photos.length]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const onButton = event.target instanceof HTMLButtonElement;
@@ -282,11 +293,10 @@ export function PhotoSequencePlayer({
   const blobs = useMemo(
     () =>
       new Map(
-        photos.flatMap((photo) =>
-          photo.image_base64 === null
-            ? []
-            : [[photo.photo_id, jpegOf(photo.image_base64)] as const],
-        ),
+        photos.flatMap((photo) => {
+          const blob = photo.image_base64 === null ? null : jpegOf(photo.image_base64);
+          return blob === null ? [] : [[photo.photo_id, blob] as const];
+        }),
       ),
     [photos],
   );
@@ -416,7 +426,11 @@ export function PhotoSequencePlayer({
           {text('episode_photo_panel.finding.next')}
         </button>
       </div>
-      <p className={styles.position} aria-live="polite" data-part="photo_position">
+      <p
+        className={styles.position}
+        aria-live={playing ? 'off' : 'polite'}
+        data-part="photo_position"
+      >
         {segments.length > 1 && (
           <>
             <span data-part="segment_count">
