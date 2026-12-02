@@ -427,6 +427,61 @@ def test_two_simultaneous_areas_with_the_same_code_leave_one_row(api: Api) -> No
     assert (rejected.code, rejected.field) == (IdentityRejection.CODE_TAKEN, "/code")
 
 
+def test_a_code_taken_while_the_insert_waits_is_a_conflict_not_an_error(api: Api) -> None:
+    """La carrera sin azar: otra transacción ya insertó el código y no ha confirmado, así que la
+    comprobación previa no la ve y el alta espera en el índice único; al confirmar la otra, el
+    alta cae con la restricción ``area_code_unique`` y responde ``code_taken``, no un error."""
+    client = Client(api)
+    plant_id = uuid.UUID(client.plant())
+    code = new_code("AR")
+    admin = api.env.authz.sessions.admin
+    context = client.context()
+
+    async def race() -> IdentityRejected | None:
+        transaction = admin.transaction()
+        await transaction.start()
+        try:
+            await admin.execute(
+                "INSERT INTO identity.area (area_id, organization_id, plant_id, code, name,"
+                " created_at, created_by, updated_at, updated_by)"
+                " VALUES ($1, $2, $3, $4, 'Primera', now(), $5, now(), $5)",
+                uuid.uuid4(),
+                client.organization_id,
+                plant_id,
+                code,
+                client.admin_id,
+            )
+            second = asyncio.ensure_future(
+                api.env.hierarchy().create_area(context, plant_id, AreaSpec(code, "Segunda"))
+            )
+            # Espera a que el alta esté bloqueada en el índice único (no antes).
+            # pg_locks es en vivo (pg_stat_activity se congela dentro de la transacción).
+            waiting = 0
+            for _ in range(200):
+                waiting = await admin.fetchval(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'transactionid'"
+                )
+                if waiting:
+                    break
+                await asyncio.sleep(0.05)
+            assert waiting, "el alta no llegó a esperar en el índice único"
+        finally:
+            await transaction.commit()
+        try:
+            await second
+        except IdentityRejected as error:
+            return error
+        return None
+
+    error = api.env.run(race())
+    assert isinstance(error, IdentityRejected), error
+    assert (error.code, error.field) == (IdentityRejection.CODE_TAKEN, "/code")
+    rows = api.fetch(
+        "SELECT name FROM identity.area WHERE plant_id = $1 AND code = $2", plant_id, code
+    )
+    assert [row["name"] for row in rows] == ["Primera"]
+
+
 def test_retiring_and_assigning_at_once_never_leave_a_zone_in_a_retired_area(api: Api) -> None:
     """Retirar el área y asignarle una zona a la vez: gana uno y el otro ve su efecto (el retiro
     bloquea la fila del área; la asignación la comparte). Nunca una zona en un área retirada."""
