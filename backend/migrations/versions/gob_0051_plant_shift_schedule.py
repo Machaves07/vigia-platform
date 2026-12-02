@@ -1,7 +1,7 @@
 """Horario de turnos por planta: ``fleet.plant_shift_schedule`` (TASK-618; V3.3, V3.9).
 
 Revisión gob_0051, aditiva y solo hacia adelante (NFR-NUC-14). Orden de la torre: nuc_0048 →
-gob_0049 → laz_0050 (TASK-619) → gob_0051; hasta fusionar #359, ``down_revision`` es gob_0049.
+gob_0049 → laz_0050 (TASK-619) → gob_0051.
 
 - ``fleet.plant_shift_schedule`` (⛓ solo anexar): una fila por versión del horario de la planta
   (``version`` 1, 2…), con los turnos (``shifts``: de 1 a 6 objetos ``{code, start_local,
@@ -25,7 +25,7 @@ from __future__ import annotations
 from alembic import op
 
 revision: str = "gob_0051"
-down_revision: str | None = "gob_0049"
+down_revision: str | None = "laz_0050"
 branch_labels: None = None
 depends_on: None = None
 

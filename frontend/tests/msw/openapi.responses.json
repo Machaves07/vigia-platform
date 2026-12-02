@@ -2899,6 +2899,57 @@
       }
     },
     {
+      "operationId": "finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get",
+      "method": "get",
+      "path": "/loop/findings/{finding_state_id}/photos/sequence",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/FindingPhotoSequenceOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get",
+      "method": "get",
+      "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/TreatmentOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put",
+      "method": "put",
+      "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/TreatmentOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "request_export_accreditation_exports_post",
       "method": "post",
       "path": "/accreditation/exports",
@@ -4047,6 +4098,31 @@
         "code"
       ],
       "type": "object"
+    },
+    "AppliedTreatmentOut": {
+      "properties": {
+        "treatment": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "effective_from": {
+          "type": "string"
+        },
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "treatment",
+        "version",
+        "effective_from",
+        "record_id"
+      ]
     },
     "ApprovalOut": {
       "properties": {
@@ -9548,6 +9624,16 @@
             "$ref": "#/components/schemas/DetailNoticeOut"
           },
           "type": "array"
+        },
+        "applied_treatment": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AppliedTreatmentOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -9594,7 +9680,8 @@
         "overdue",
         "closed",
         "unclosable",
-        "suspended_by_reclassification"
+        "suspended_by_reclassification",
+        "controlled_risk"
       ]
     },
     "FindingNoticeOut": {
@@ -9753,6 +9840,30 @@
         "image_absent_reason",
         "width",
         "height"
+      ]
+    },
+    "FindingPhotoSequenceOut": {
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "time_aggregated": {
+          "type": "boolean"
+        },
+        "photos": {
+          "items": {
+            "$ref": "#/components/schemas/SequencePhotoOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "record_id",
+        "time_aggregated",
+        "photos"
       ]
     },
     "FindingPhotoStandardOut": {
@@ -11831,6 +11942,7 @@
         "reopening",
         "unclosable_state_declared",
         "unclosable_review",
+        "controlled_risk_classification",
         "other"
       ]
     },
@@ -16123,6 +16235,109 @@
       "minLength": 5,
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
     },
+    "SequencePhotoOut": {
+      "properties": {
+        "photo_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "photo_index": {
+          "type": "integer"
+        },
+        "photo_role": {
+          "type": "string"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_base64": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image_absent_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "integrity_failed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "photo_id",
+        "photo_index",
+        "photo_role",
+        "camera_id",
+        "frame_at",
+        "width",
+        "height",
+        "sha256",
+        "image_base64",
+        "image_absent_reason",
+        "integrity_failed"
+      ]
+    },
     "SessionView": {
       "properties": {
         "created_at": {
@@ -16183,6 +16398,26 @@
       "type": "object",
       "required": [
         "sessions"
+      ]
+    },
+    "SetByOut": {
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "role_in_use": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "user_id",
+        "display_name",
+        "role_in_use"
       ]
     },
     "SettingsBody": {
@@ -16946,6 +17181,13 @@
         "version",
         "title_es",
         "declared_text"
+      ]
+    },
+    "StandardTreatment": {
+      "type": "string",
+      "enum": [
+        "action_plan_required",
+        "controlled_risk"
       ]
     },
     "StandardVersionBody": {
@@ -17736,6 +17978,26 @@
               "type": "null"
             }
           ]
+        },
+        "treatment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "treatment_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -18015,6 +18277,104 @@
         "current_agreement",
         "gates",
         "pending_confirmation_for_me"
+      ]
+    },
+    "TreatmentChangeBody": {
+      "properties": {
+        "treatment": {
+          "type": "string",
+          "enum": [
+            "action_plan_required",
+            "controlled_risk"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500,
+              "minLength": 10
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "treatment"
+      ]
+    },
+    "TreatmentOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "standard_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "treatment": {
+          "$ref": "#/components/schemas/StandardTreatment"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "effective_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "set_by": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SetByOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "record_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "zone_id",
+        "standard_id",
+        "treatment",
+        "version",
+        "effective_from",
+        "set_by",
+        "reason",
+        "record_id"
       ]
     },
     "UUID": {

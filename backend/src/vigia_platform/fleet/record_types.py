@@ -225,7 +225,7 @@ class EnrollmentAttemptRejected(ContentModel):
     source_ip_hash: Sha256Hex
 
 
-ShiftCode = Annotated[StrictStr, Field(min_length=1, max_length=16, pattern=r"^[A-Z0-9-]{1,16}$")]
+ShiftCode = Annotated[StrictStr, Field(min_length=2, max_length=2, pattern=r"^T[1-6]$")]
 """Código interno de un turno (``T1``…): nunca nombra una cuadrilla (BR-LAZ-122)."""
 LocalTime = Annotated[
     StrictStr, Field(min_length=5, max_length=5, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")

@@ -14,6 +14,9 @@ fotos por este puerto. ``FindingPhotos`` lo realiza sobre ``PostgresEpisodePhoto
   bytes, solo si es ``productive``, está viva y es de uno de los registros del hallazgo
   (``record_ids`` son sus ``platform_record_id``), en la transacción del llamador (la de su
   auditoría).
+- ``record_sequence(transaction, record_id, plant_id=…, zone_id=…, record_ids=…)``
+  (TASK-621): las fotos de un registro del hallazgo con sus bytes, por ``photo_index`` y como
+  mucho ``MAX_SEQUENCE_PHOTOS``, en la transacción del llamador.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
     FindingPhoto,
     FindingPhotoKey,
     PostgresEpisodePhotoQueries,
+    SequencePhoto,
     StoredImage,
 )
 from vigia_platform.ledger.application.writer import LedgerDatabase
@@ -34,12 +38,17 @@ from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 
 __all__ = [
+    "MAX_SEQUENCE_PHOTOS",
     "FindingPhoto",
     "FindingPhotoKey",
     "FindingPhotoPort",
     "FindingPhotos",
+    "SequencePhoto",
     "StoredImage",
 ]
+
+MAX_SEQUENCE_PHOTOS = 21
+"""Fotos de un registro (tramo): la ``peak`` y 20 de ráfaga (``photo_index`` 0 a 20, A-128)."""
 
 
 class FindingPhotoPort(Protocol):
@@ -63,6 +72,16 @@ class FindingPhotoPort(Protocol):
         zone_id: uuid.UUID,
         record_ids: Sequence[uuid.UUID],
     ) -> StoredImage | None: ...
+
+    async def record_sequence(
+        self,
+        transaction: Transaction,
+        record_id: uuid.UUID,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        record_ids: Sequence[uuid.UUID],
+    ) -> tuple[SequencePhoto, ...]: ...
 
 
 @repository
@@ -115,4 +134,25 @@ class FindingPhotos:
             zone_id=zone_id,
             record_ids=tuple(record_ids),
             now=self._clock.now(),
+        )
+
+    async def record_sequence(
+        self,
+        transaction: Transaction,
+        record_id: uuid.UUID,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        record_ids: Sequence[uuid.UUID],
+    ) -> tuple[SequencePhoto, ...]:
+        if record_id not in record_ids:
+            return ()
+        return await self._queries.record_sequence(
+            transaction,
+            record_id,
+            plant_id=plant_id,
+            zone_id=zone_id,
+            record_ids=tuple(record_ids),
+            now=self._clock.now(),
+            limit=MAX_SEQUENCE_PHOTOS,
         )

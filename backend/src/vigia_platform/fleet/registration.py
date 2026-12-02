@@ -2,11 +2,11 @@
 
 ``shared.runtime.units`` declara las unidades ``catalog`` y ``fleet`` con lo que aquí se compone:
 
-- **tipos y eventos**: los 26 tipos de registro (``register_catalog_record_types`` y
+- **tipos y eventos**: los 27 tipos de registro (``register_catalog_record_types`` y
   ``register_fleet_record_types``, trece y trece) y los 15 eventos (``register_catalog_event_types``
   y ``register_fleet_event_types``, cinco y diez) de VIG-139, todos, también los que todavía no
   escribe ninguna ruta;
-- **las ocho tareas periódicas** de U-03 con sus nombres y cadencias definitivos (nota de
+- **las nueve tareas periódicas** de U-03 con sus nombres y cadencias definitivos (nota de
   cadencias de BL §2.6, NFR-GOB-12 y la nota de U-03 en ``domain-entities.md`` §4.3 de U-02; desde
   TASK-573, ``purge_episode_photos``, diaria, A-112), con las funciones ``register_*`` de cada
   módulo: ``catalog_tasks`` (``expire_walk_test_sessions``) y ``fleet_tasks`` (las otras siete).
@@ -19,7 +19,7 @@
   tarea cambió de cadencia, unidad o iteración, ``vigia-api``, ``vigia-worker`` y ``vigia-admin``
   no arrancan y la salida nombra lo que falta (``RegistrationIncomplete``).
 
-Los tres procesos registran las ocho tareas (``OutboxCatalog.synchronize`` no arranca si la base
+Los tres procesos registran las nueve tareas (``OutboxCatalog.synchronize`` no arranca si la base
 tiene una tarea que el proceso no registra), pero solo el worker las ejecuta: lo que necesita un
 depósito o una variable que el proceso no tiene (``vigia-evidence`` para ``mark_orphan_clips``;
 ``VIGIA_NODE_CA_KEY_ARN``, ``VIGIA_EDGE_BUCKET`` y ``VIGIA_NODE_TRUST_STORE_ARN`` para la lista de

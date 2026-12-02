@@ -6,8 +6,14 @@
  * «Lazos de cierre» (VIG-365, S3-05) es esta misma bandeja con los estados de lazo vivo: abierto,
  * con acción, vencido o sin alternativa segura (`LOOP_STATES`), y el filtro de estado limitado a
  * ellos. No es una regla propia: son los estados del servidor con un registro del lazo pendiente.
+ *
+ * Filtro por área (TASK-622): el área se traduce a las zonas actuales del área (`AreaFilter`) y se
+ * envía como `zone_id`; la URL lo conserva (`?area=`). Una zona elegida prevalece sobre el área. El
+ * selector de zona agrupa las zonas por su área.
  */
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { AreaFilter, ZoneOptions, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { ZoneHeader } from '@/components/TimestampWithOffset/TimestampWithOffset';
@@ -49,6 +55,9 @@ export function InboxScreen({
   const check = useFormCheck();
   const [invalidPeriod, setInvalidPeriod] = useState(false);
   const [zoneId, setZoneId] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const area = searchParams.get('area') ?? '';
+  const [areaDraft, setAreaDraft] = useState(area);
   const timeZone = filterTimeZone(context.plants, zoneId === '' ? null : zoneId);
   const base: InboxFilters = states === undefined ? {} : { lifecycle_state: [...states] };
   const [selection, setSelection] = useState<{ filters: InboxFilters; pages: number }>({
@@ -59,16 +68,25 @@ export function InboxScreen({
   const offered =
     states === undefined ? INBOX_STATES : INBOX_STATES.filter((state) => states.includes(state));
   const operation = 'GET /loop/findings';
+  // El área, por sus zonas actuales (nunca por el nombre); una zona elegida prevalece.
+  const areaZones =
+    area === '' || context.hierarchy.data === undefined ? null : zonesOfArea(context.plants, area);
+  const filters: InboxFilters =
+    selection.filters.zone_id === undefined && areaZones !== null && areaZones.length > 0
+      ? { ...selection.filters, zone_id: [...areaZones] }
+      : selection.filters;
+  const emptyArea = selection.filters.zone_id === undefined && areaZones?.length === 0;
   const query = useScreenQuery({
     key: screenKey({
       screen: 'scr08',
       operation,
       scope: context.scope,
       concession: context.concession,
-      params: { ...selection.filters, pages: selection.pages },
+      params: { ...filters, pages: selection.pages },
     }),
     policy: policyFor(operation),
-    read: ({ signal }) => readInbox(selection.filters, selection.pages, signal),
+    enabled: area === '' || (areaZones !== null && !emptyArea),
+    read: ({ signal }) => readInbox(filters, selection.pages, signal),
   });
   return (
     <main>
@@ -96,6 +114,7 @@ export function InboxScreen({
           const tier = TIERS.find((value) => value === data.get('tier'));
           const state = offered.find((value) => value === data.get('state'));
           const zone = data.get('zone');
+          const chosenArea = data.get('area');
           const from = data.get('from');
           const to = data.get('to');
           // Los días se cuentan en la hora de la planta, no en UTC (S3-11).
@@ -109,6 +128,15 @@ export function InboxScreen({
             return;
           }
           setInvalidPeriod(false);
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              if (typeof chosenArea === 'string' && chosenArea !== '') next.set('area', chosenArea);
+              else next.delete('area');
+              return next;
+            },
+            { replace: true },
+          );
           setSelection({
             pages: 1,
             filters: {
@@ -132,15 +160,10 @@ export function InboxScreen({
             }}
           >
             <option value="">{text('scr08.inbox.all')}</option>
-            {context.plants
-              .flatMap((p) => p.zones)
-              .map((z) => (
-                <option key={z.zone_id} value={z.zone_id}>
-                  {z.name}
-                </option>
-              ))}
+            <ZoneOptions plants={context.plants} />
           </select>
         </label>
+        <AreaFilter plants={context.plants} value={areaDraft} onChange={setAreaDraft} />
         {(['family', 'tier', 'state'] as const).map((kind) => (
           <label key={kind}>
             {text(`scr08.inbox.${kind}`)}
@@ -171,6 +194,7 @@ export function InboxScreen({
         <button type="submit">{text('scr08.inbox.apply')}</button>
       </form>
       {invalidPeriod && <p role="alert">{text('scr08.inbox.invalid_period')}</p>}
+      {emptyArea && <ScreenState state="empty" message={text('area_filter.empty_area')} />}
       <Result query={query}>
         {query.data !== undefined && <GatedFindingsView page={query.data} context={context} />}
         {query.data?.items.length === 0 && (

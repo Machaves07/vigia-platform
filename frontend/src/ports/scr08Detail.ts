@@ -126,11 +126,20 @@ export function detailFailure(error: Error): DetailFailure {
   return 'error';
 }
 
-/** Listas de categorías de motivo por salida (DE §1 de U-04), para `label()`. */
-const REASON_LISTS: Readonly<Record<string, string>> = {
+/** Listas de categorías de motivo de las salidas que elige una persona (DE §1 de U-04). */
+const CLASSIFIER_REASON_LISTS: Readonly<Record<string, string>> = {
   confirmed: 'reason_category_confirmed',
   authorized_operation: 'reason_category_authorized',
   false_positive: 'reason_category_false_positive',
+};
+
+/**
+ * Listas de categorías de motivo por salida, para `label()`: las de una persona y la de «Riesgo
+ * controlado» (TASK-619), que escribe el sistema con el tratamiento del estándar.
+ */
+const REASON_LISTS: Readonly<Record<string, string>> = {
+  ...CLASSIFIER_REASON_LISTS,
+  controlled_risk: 'reason_category_controlled_risk',
 };
 
 /** Nombre de la lista de categorías de motivo de una salida, o `null` si no la tiene. */
@@ -141,9 +150,12 @@ export function reasonList(outcome: string): string | null {
 /** Salidas de `classification_outcome`, en el orden de la etiqueta de U-04. */
 export const OUTCOMES: readonly string[] = Object.keys(loop.classification_outcome);
 
-/** Todas las categorías de motivo con su lista, sin repetir (filtro de etiquetas). */
+/**
+ * Todas las categorías de motivo que elige una persona, con su lista y sin repetir (filtro de
+ * etiquetas). La del sistema (`controlled_risk`) no es una etiqueta de clasificación humana.
+ */
 export const REASON_CATEGORIES: readonly { list: string; value: string }[] = Object.values(
-  REASON_LISTS,
+  CLASSIFIER_REASON_LISTS,
 ).flatMap((list) => Object.keys(loop[list as keyof typeof loop]).map((value) => ({ list, value })));
 
 export interface LabelFilters {

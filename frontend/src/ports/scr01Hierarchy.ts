@@ -16,6 +16,11 @@ export type Hierarchy = components['schemas']['HierarchyView'];
 export type Plant = components['schemas']['PlantView'];
 export type PlantBody = components['schemas']['PlantBody'];
 export type ZoneBody = components['schemas']['ZoneBody'];
+export type Zone = components['schemas']['ZoneView'];
+/** Área de una planta (TASK-620): agrupa zonas; una retirada no vuelve. */
+export type Area = components['schemas']['AreaView'];
+export type AreaBody = components['schemas']['AreaBody'];
+export type NameBody = components['schemas']['NameBody'];
 export type OrganizationSettings = components['schemas']['SettingsView'];
 export type SettingsBody = Pick<
   OrganizationSettings,
@@ -42,6 +47,38 @@ export const hierarchyPort = defineScreenPort('SCR-01', {
     kind: 'write',
     status: 'fixed',
     operationId: 'create_zone_plants__plant_id__zones_post',
+    permission: 'hierarchy.manage',
+  },
+  // TASK-622 (API de TASK-620): áreas, asignación de la zona a su área y cambio de nombre.
+  createArea: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'create_area_plants__plant_id__areas_post',
+    permission: 'hierarchy.manage',
+  },
+  updateArea: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'update_area_areas__area_id__patch',
+    permission: 'hierarchy.manage',
+  },
+  assignZoneArea: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'assign_zone_area_zones__zone_id__area_put',
+    permission: 'hierarchy.manage',
+  },
+  // Devuelve `PlantSummaryView` (sin zonas ni áreas): nunca se mezcla con la jerarquía, se relee.
+  renamePlant: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'rename_plant_plants__plant_id__patch',
+    permission: 'hierarchy.manage',
+  },
+  renameZone: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'rename_zone_zones__zone_id__patch',
     permission: 'hierarchy.manage',
   },
   settings: {
@@ -85,8 +122,39 @@ export function settingsIssues(body: SettingsBody): readonly ValidationIssue[] {
   return verdict.ok ? [] : verdict.issues;
 }
 
-export function zoneIssues(body: ZoneBody): readonly ValidationIssue[] {
+/**
+ * Las áreas de la planta. La API las da siempre desde TASK-620 (`[]` por omisión); una lectura sin
+ * el campo (una respuesta anterior o un dato generado) se lee como una planta sin áreas.
+ */
+export function areasOf(plant: Plant): readonly Area[] {
+  return (plant as { readonly areas?: readonly Area[] }).areas ?? [];
+}
+
+/** Áreas vigentes de la planta (las retiradas no vuelven ni reciben zonas). */
+export function activeAreas(plant: Plant): readonly Area[] {
+  return areasOf(plant).filter((area) => area.status === 'active');
+}
+
+/**
+ * La misma regla que la API (TASK-620): en una planta con áreas vigentes, la zona nueva lleva su
+ * área. El servidor responde `invalid_request` sin distinguir este caso, así que se exige aquí.
+ */
+export function zoneIssues(body: ZoneBody, areaRequired = false): readonly ValidationIssue[] {
   const verdict = validateBody('create_zone_plants__plant_id__zones_post', body);
+  const issues = verdict.ok ? [] : [...verdict.issues];
+  if (areaRequired && (body.area_id ?? '') === '' && !issues.some((i) => i.field === 'area_id'))
+    issues.push({ field: 'area_id', key: 'validation.required' });
+  return issues;
+}
+
+export function areaIssues(body: AreaBody): readonly ValidationIssue[] {
+  const verdict = validateBody('create_area_plants__plant_id__areas_post', body);
+  return verdict.ok ? [] : verdict.issues;
+}
+
+/** El nombre nuevo de una planta, una zona o un área (mismo `NameBody` en las tres rutas). */
+export function nameIssues(body: NameBody): readonly ValidationIssue[] {
+  const verdict = validateBody('rename_zone_zones__zone_id__patch', body);
   return verdict.ok ? [] : verdict.issues;
 }
 

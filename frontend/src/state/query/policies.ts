@@ -60,6 +60,10 @@ const POLICY_KINDS = {
   'GET /plants/{plant_id}/policy': 'reference',
   'GET /plants/{plant_id}/signatory-policy': 'reference',
   'GET /loop/plants/{plant_id}/configuration': 'reference',
+  // El horario de turnos de la planta (TASK-618): configuración que cambia rara vez.
+  'GET /plants/{plant_id}/shift-schedule': 'reference',
+  // El tratamiento por estándar (TASK-619): un parámetro de la zona, como el catálogo.
+  'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment': 'reference',
   'GET /loop/findings/{finding_state_id}/assignees': 'reference',
   'GET /loop/vocabulary': 'reference',
   'GET /loop/overdue': 'reference',
@@ -123,6 +127,10 @@ export const UNCACHED_READS: Readonly<Record<string, string>> = {
   'GET /episode-photos/{photo_id}/image':
     'imagen por fetch del transporte (X-Vigia-Concession) pintada en un canvas, una petición por ' +
     'apertura del detalle y sin reintentos (no-store, auditada en cada petición), nunca en caché',
+  'GET /loop/findings/{finding_state_id}/photos/sequence':
+    'secuencia de fotos del hallazgo (TASK-621) con las imágenes en base64, una petición por ' +
+    'apertura y sin reintentos (private, no-store, una entrada de auditoría por petición), ' +
+    'nunca en caché',
   'GET /loop/findings/{finding_state_id}/photos/{photo_id}/image':
     'imagen de la foto del hallazgo (TASK-589) por fetch pintada en un canvas (TASK-590), una ' +
     'petición por apertura o por «Ver foto» y sin reintentos (private, no-store, auditada en ' +

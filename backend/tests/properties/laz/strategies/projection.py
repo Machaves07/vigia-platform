@@ -362,7 +362,12 @@ def _options(row: FindingStateRow) -> list[str]:
         S.UNCLOSABLE: ["renew", "convert", "reopen", "reclassify"],
         S.SUSPENDED_BY_RECLASSIFICATION: ["resume"],
         S.DISCARDED: ["reclassify"],
+        # TASK-619: terminal; ninguna persona lo reclasifica (solo el análisis no cambia estado).
+        S.CONTROLLED_RISK: [],
     }[state]
+    if state is S.RECEIVED and row.subject_kind == "finding":
+        # T22 (TASK-619): el sistema lo clasifica como «Riesgo controlado» (PR-LAZ-43 lo ejerce).
+        options = [*options, "controlled_risk"]
     return [*options, "root_cause"]
 
 
@@ -371,7 +376,7 @@ def _u04_document(
 ) -> tuple[str, dict[str, Any]]:
     at = partition.now()
     subject = _subject(row)
-    outcomes = tuple(ClassificationOutcome)
+    outcomes = tuple(_REASONS)
     match option:
         case "classify" | "reclassify":
             return "classification", _classification(draw, row, draw(st.sampled_from(outcomes)), at)
@@ -381,6 +386,14 @@ def _u04_document(
             )
         case "resume":
             return "classification", _classification(draw, row, ClassificationOutcome.CONFIRMED, at)
+        case "controlled_risk":
+            return "controlled_risk_classification", {
+                **subject,
+                "outcome": "controlled_risk",
+                "reason_category": "standard_treatment",
+                "classified_by": "system",
+                "classified_at": stamp(at),
+            }
         case "review":
             outcome = draw(st.sampled_from(("review_confirmed", "review_discarded")))
             return "review_resolution", {"detection_id": str(row.subject_id), "outcome": outcome}

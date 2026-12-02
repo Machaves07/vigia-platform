@@ -19,6 +19,12 @@ eventos de U-03 (TASK-341) pasa un ``ProjectionInput`` con su ``event_id``
 
 **Orden de candados** (único para toda operación que escriba la proyección; AGENTS.md):
 
+0. el candado del tratamiento del estándar (TASK-619, ``PostgresStandardTreatmentRepository.lock``,
+   ``pg_advisory_xact_lock`` por organización, zona y estándar): **compartido** en
+   ``loop_projection`` al recibir un hallazgo nuevo (antes de escribir
+   ``controlled_risk_classification``) y en ``notification_engine``; **exclusivo** en el ``PUT``
+   del tratamiento, que después solo toma la cadena de la planta al escribir
+   ``standard_treatment_set``. Nadie lo toma después de la cadena;
 1. la cadena de la planta (la toma el disparador del expediente en el ``INSERT`` del registro);
 2. la fila ``loop_projection_checkpoint`` de la planta (``SELECT … FOR UPDATE``, creada si falta);
 3. las filas ``episode`` y ``finding_state`` del sujeto.

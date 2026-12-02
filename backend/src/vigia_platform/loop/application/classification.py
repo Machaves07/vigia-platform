@@ -90,6 +90,7 @@ from vigia_platform.ledger.free_text import (
 from vigia_platform.loop.application.locks import lock_finding
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import (
+    HUMAN_CLASSIFICATION_OUTCOMES,
     ClassificationOutcome,
     EffectOnLoop,
     FindingLifecycleState,
@@ -315,9 +316,14 @@ def _outcome(value: object) -> ClassificationOutcome:
     if not isinstance(value, str):
         raise ClassificationRequestInvalid("la salida es una cadena de la lista cerrada")
     try:
-        return ClassificationOutcome(value)
+        outcome = ClassificationOutcome(value)
     except ValueError:
         raise ClassificationRequestInvalid("salida fuera de la lista cerrada") from None
+    if outcome not in HUMAN_CLASSIFICATION_OUTCOMES:
+        # «Riesgo controlado» solo lo escribe el sistema por el tratamiento del estándar
+        # (TASK-619); la reclasificación manual queda fuera del corte.
+        raise ClassificationRequestInvalid("salida que ninguna persona elige")
+    return outcome
 
 
 def _reason(

@@ -38,7 +38,9 @@ señal ``signal_stuck`` y ``signal_unhealthy``, la columna ``fleet_alarm.signal_
 por zona y señal, que escriben ``evaluate_signal_alarms`` y leen las alarmas, TASK-629), que
 incluye ``gob_0051`` (el horario de
 turnos ``fleet.plant_shift_schedule``, que leen y escriben las rutas del horario y la tarea
-``summarize_zone_shifts``, TASK-618), que incluye ``gob_0049`` (las seis tablas
+``summarize_zone_shifts``, TASK-618), que incluye ``laz_0050`` (la tabla
+``loop.standard_treatment``, que el consumidor de la proyección lee, y ``controlled_risk`` en las
+listas del lazo, TASK-619), que incluye ``gob_0049`` (las seis tablas
 del minuto y del turno, cuyas particiones crea ``create_partitions`` con
 ``shared.vigia_create_zone_minute_month_partitions`` y que el archivado recorre, TASK-617), que
 incluye ``nuc_0048`` (la tabla

@@ -34,9 +34,9 @@ const COLUMNS = [
 export const FAMILIES = ['coexistence', 'guard_bypass', 'dwell', 'startup_transition'] as const;
 export const TIERS = ['tier_1', 'tier_2'] as const;
 /**
- * Etiquetas de estado: los nueve de `finding_lifecycle_state`. Cerrado y descartado siguen aquí
- * porque se pintan fuera de la bandeja: el histórico de lo cerrado (TASK-586) los etiqueta con
- * `findingLabel('state', …)`.
+ * Etiquetas de estado: los diez de `finding_lifecycle_state`. Cerrado, descartado y riesgo
+ * controlado (TASK-619) siguen aquí porque se pintan fuera de la bandeja: el histórico de lo
+ * cerrado (TASK-586) los etiqueta con `findingLabel('state', …)`.
  */
 const STATES = [
   'received',
@@ -48,6 +48,7 @@ const STATES = [
   'closed',
   'unclosable',
   'suspended_by_reclassification',
+  'controlled_risk',
 ] as const;
 /**
  * Opciones del filtro «Estado del lazo» (O-11, TASK-582): la bandeja es una cola de trabajo y el

@@ -15,6 +15,8 @@ const TONES: Readonly<Record<string, string>> = {
   in_review: 'neutral',
   discarded: 'neutral',
   suspended_by_reclassification: 'neutral',
+  // «Riesgo controlado» (TASK-619): sin plan ni plazo, así que el color no habla de ninguno.
+  controlled_risk: 'neutral',
   open: 'open',
   action_assigned: 'open',
   overdue: 'overdue',

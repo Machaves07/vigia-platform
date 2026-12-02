@@ -139,7 +139,7 @@ describe('SCR-08 histórico de lo cerrado (TASK-586)', { timeout: 60_000 }, () =
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(text('scr08.history.title'));
   });
 
-  it('sin categoría, lo dice; el filtro de estado ofrece solo cerrado y descartado', async () => {
+  it('sin categoría, lo dice; el filtro de estado ofrece cerrado, descartado y riesgo controlado', async () => {
     await opened(() => body([closed(1, { classification_outcome: null, reason_category: null })]));
     await waitFor(() => {
       expect(rows()).toHaveLength(1);
@@ -152,11 +152,43 @@ describe('SCR-08 histórico de lo cerrado (TASK-586)', { timeout: 60_000 }, () =
       '',
       'closed',
       'discarded',
+      'controlled_risk',
     ]);
     expect([...state.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
       text('components_structure.keyset.filter_any'),
       text('scr08.inbox.state.closed'),
       text('scr08.inbox.state.discarded'),
+      text('scr08.inbox.state.controlled_risk'),
+    ]);
+  });
+
+  it('riesgo controlado (TASK-619): su estado y el motivo del sistema, sin acción ni causa raíz', async () => {
+    await opened(() =>
+      body([
+        closed(3, {
+          lifecycle_state: 'controlled_risk',
+          classification_outcome: 'controlled_risk',
+          reason_category: 'standard_treatment',
+          has_action: false,
+          has_signed_root_cause: false,
+        }),
+      ]),
+    );
+    await waitFor(() => {
+      expect(rows()).toHaveLength(1);
+    }, WAIT);
+    const [row] = rows();
+    if (row === undefined) throw new Error('falta la fila');
+    expect(row.querySelector('[data-part="state"]')?.getAttribute('data-value')).toBe(
+      'controlled_risk',
+    );
+    expect(cell(row, 'state')).toBe(text('scr08.inbox.state.controlled_risk'));
+    expect(cell(row, 'reason')).toBe(
+      label('reason_category_controlled_risk', 'standard_treatment'),
+    );
+    expect([cell(row, 'action'), cell(row, 'root_cause')]).toEqual([
+      text('scr08.history.no'),
+      text('scr08.history.no'),
     ]);
   });
 

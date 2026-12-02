@@ -90,12 +90,15 @@ def test_pr_laz_26_the_package_holds_exactly_the_findings_of_the_scope(world: Ex
     assert manifest["unclosable_count"] == states.count(S.UNCLOSABLE.value)
     assert manifest["discarded_count"] == states.count(S.DISCARDED.value)
     assert manifest["suspended_count"] == states.count(S.SUSPENDED_BY_RECLASSIFICATION.value)
+    # «Riesgo controlado» (TASK-619) no tiene contador agregado propio en el manifiesto: va en
+    # ``state_counts`` (que el verificador cuadra estado a estado) y completa la partición.
     assert (
         manifest["open_finding_count"]
         + manifest["closed_finding_count"]
         + manifest["unclosable_count"]
         + manifest["discarded_count"]
         + manifest["suspended_count"]
+        + manifest["state_counts"][S.CONTROLLED_RISK.value]
         == manifest["finding_count"]
     )
     flagged = [finding for finding in found.values() if finding["evidence_flagged"]]

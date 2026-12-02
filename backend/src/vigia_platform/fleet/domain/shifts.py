@@ -6,7 +6,11 @@ Módulo puro: el horario, su validación y a qué turno pertenece un instante. L
 
 - Un horario tiene de 1 a 6 turnos ``{code, start_local, end_local}`` en hora local de la planta,
   al minuto. Juntos cubren las 24 h sin huecos ni solapes; cada uno dura de 1 a 16 h; los códigos
-  son únicos y de patrón técnico (``^[A-Z0-9-]{1,16}$``, el de ``fleet.zone_shift_*``).
+  son únicos y solo ``T1`` a ``T6`` (nunca un nombre de grupo, BR-LAZ-122).
+- Un horario nuevo solo rige desde un **límite** (``check_transition``): el fin de un turno del
+  vigente que sea a la vez el inicio de uno del nuevo, sin repetir un código ya empezado ese
+  día; por omisión, el próximo (``next_transition``). Así los turnos no se solapan y
+  ``shift_instances`` lo afirma (``ShiftsOverlap``).
 - Un turno que cruza la medianoche cuenta para la **fecha local en que empieza**: con el de
   Gachancipá (22:00-06:00), las 05:59 del 16-12 son del turno del 15-12.
 - ``shift_of`` da el turno de un instante con la zona horaria de la planta (``zoneinfo``); los
@@ -25,6 +29,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from itertools import pairwise
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -35,9 +40,13 @@ __all__ = [
     "Shift",
     "ShiftInstance",
     "ShiftSchedule",
+    "ShiftScheduleBoundaryInvalid",
     "ShiftScheduleInvalid",
     "ShiftScheduleVersion",
+    "ShiftsOverlap",
+    "check_transition",
     "checked_shifts",
+    "next_transition",
     "parse_local_time",
     "shift_instances",
     "shift_of",
@@ -50,7 +59,7 @@ MAX_SHIFT: Final = timedelta(hours=16)
 DAY: Final = timedelta(hours=24)
 DEFAULT_SIGNAL_STUCK_HOURS: Final = 24
 DEFAULT_SIGNAL_INVALID_PERCENT: Final = 5
-_CODE: Final = re.compile(r"[A-Z0-9-]{1,16}")
+_CODE: Final = re.compile(r"T[1-6]")
 _LOCAL_TIME: Final = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
 
 
@@ -60,6 +69,14 @@ class ShiftScheduleInvalid(ValueError):
     def __init__(self, field: str) -> None:
         super().__init__(f"horario de turnos no válido en {field}")
         self.field = field
+
+
+class ShiftScheduleBoundaryInvalid(ShiftScheduleInvalid):
+    """``effective_from`` no es un límite entre el horario vigente y el nuevo
+    (``fleet_shift_schedule_boundary``)."""
+
+    def __init__(self) -> None:
+        super().__init__("/effective_from")
 
 
 def parse_local_time(value: object, field: str) -> time:
@@ -222,8 +239,68 @@ def shift_instances(
                 if version_at(versions, start) is not version:
                     continue
                 if start < until and end > since:
-                    found[(day, shift.code)] = ShiftInstance(
-                        day, shift, start, end, version.version
-                    )
+                    key = (day, shift.code)
+                    if key in found:
+                        raise ShiftsOverlap(f"turno repetido {key}")
+                    found[key] = ShiftInstance(day, shift, start, end, version.version)
         day += timedelta(days=1)
-    return tuple(sorted(found.values(), key=lambda instance: instance.start))
+    instances = sorted(found.values(), key=lambda instance: instance.start)
+    for previous, following in pairwise(instances):
+        if following.start < previous.end:
+            raise ShiftsOverlap(f"turnos solapados {previous.shift_date} {previous.shift.code}")
+    return tuple(instances)
+
+
+class ShiftsOverlap(ValueError):
+    """Dos turnos de la ventana se solapan o repiten ``(fecha, código)``: un cambio de horario
+    que no empezó en un límite (``check_transition`` lo impide al guardarlo)."""
+
+
+def _starts(schedule: ShiftSchedule) -> set[time]:
+    return {shift.start_local for shift in schedule.shifts}
+
+
+def check_transition(
+    previous: ShiftSchedule | None, new: ShiftSchedule, effective_from: datetime, zone: ZoneInfo
+) -> None:
+    """Un horario nuevo solo rige desde un **límite**: la hora local de ``effective_from`` (al
+    minuto) es el inicio de un turno del nuevo y el fin (es decir, el inicio del siguiente) de un
+    turno del vigente; y los turnos del nuevo que empiezan ese día no repiten el código de uno
+    del vigente que ya empezó ese día. Así los turnos nunca se solapan y ``(fecha, código)`` no
+    se repite. Si no, ``ShiftScheduleBoundaryInvalid``."""
+    local = effective_from.astimezone(zone)
+    at = time(local.hour, local.minute)
+    on_minute = local.second == 0 and local.microsecond == 0
+    if not on_minute or at not in _starts(new):
+        raise ShiftScheduleBoundaryInvalid()
+    if previous is None:
+        return
+    if at not in _starts(previous):
+        raise ShiftScheduleBoundaryInvalid()
+    started = {shift.code for shift in previous.shifts if shift.start_local < at}
+    coming = {shift.code for shift in new.shifts if shift.start_local >= at}
+    if started & coming:
+        raise ShiftScheduleBoundaryInvalid()
+
+
+def next_transition(
+    previous: ShiftSchedule | None, new: ShiftSchedule, after: datetime, zone: ZoneInfo
+) -> datetime:
+    """El primer límite válido (``check_transition``) en ``after`` o después, en los tres días
+    siguientes; sin ninguno, ``ShiftScheduleBoundaryInvalid``."""
+    local = after.astimezone(zone)
+    candidates = sorted(
+        datetime.combine(local.date() + timedelta(days=offset), start, tzinfo=zone)
+        for offset in range(4)
+        for start in _starts(new)
+    )
+    for candidate in candidates:
+        instant = candidate.astimezone(UTC)
+        if instant < after:
+            continue
+        try:
+            check_transition(previous, new, instant, zone)
+        except ShiftScheduleBoundaryInvalid:
+            continue
+        return instant
+    raise ShiftScheduleBoundaryInvalid()
