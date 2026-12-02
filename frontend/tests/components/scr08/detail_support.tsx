@@ -46,6 +46,7 @@ function plant(): Plant {
     country: 'CO',
     status: 'active',
     data_region: 'co',
+    areas: [],
     zones: [{ zone_id: ZONE, plant_id: PLANT, code: 'Z-1', name: ZONE_NAME, node_id: null }],
   };
 }

@@ -102,6 +102,14 @@ class IdentityRejection(enum.StrEnum):
     """El rol exige segundo factor y no se inscribió o el código no es válido (BR-NUC-21, 32)."""
     PRIVACY_NOTICE_OUTDATED = "privacy_notice_outdated"
     """Se aceptó una versión del aviso que no es la vigente (NFR-NUC-29)."""
+    AREA_REQUIRED = "area_required"
+    """Zona nueva sin ``area_id`` en una planta con al menos un área activa (TASK-620, V3.10)."""
+    AREA_PLANT_MISMATCH = "area_plant_mismatch"
+    """El área y la zona no son de la misma planta (TASK-620)."""
+    AREA_HAS_ZONES = "area_has_zones"
+    """Un área con zonas no se retira (TASK-620)."""
+    AREA_RETIRED = "area_retired"
+    """El área está retirada: no recibe zonas ni vuelve a activa (TASK-620)."""
 
 
 _API_CODES: Final[Mapping[IdentityRejection, str]] = {
@@ -123,6 +131,10 @@ _API_CODES: Final[Mapping[IdentityRejection, str]] = {
     IdentityRejection.PASSWORD_REJECTED: "invalid_request",
     IdentityRejection.SECOND_FACTOR_REQUIRED: "second_factor_required",
     IdentityRejection.PRIVACY_NOTICE_OUTDATED: "invalid_request",
+    IdentityRejection.AREA_REQUIRED: "invalid_request",
+    IdentityRejection.AREA_PLANT_MISMATCH: "invalid_request",
+    IdentityRejection.AREA_HAS_ZONES: "conflict",
+    IdentityRejection.AREA_RETIRED: "conflict",
 }
 
 _MESSAGES: Final[Mapping[IdentityRejection, str]] = {
@@ -148,6 +160,10 @@ _MESSAGES: Final[Mapping[IdentityRejection, str]] = {
     IdentityRejection.PASSWORD_REJECTED: "La contraseña no cumple la política.",
     IdentityRejection.SECOND_FACTOR_REQUIRED: "Hay que inscribir el segundo factor.",
     IdentityRejection.PRIVACY_NOTICE_OUTDATED: "Hay que aceptar la versión vigente del aviso.",
+    IdentityRejection.AREA_REQUIRED: "La planta tiene áreas: la zona nueva necesita su área.",
+    IdentityRejection.AREA_PLANT_MISMATCH: "El área y la zona no son de la misma planta.",
+    IdentityRejection.AREA_HAS_ZONES: "El área tiene zonas asignadas.",
+    IdentityRejection.AREA_RETIRED: "El área está retirada.",
 }
 
 

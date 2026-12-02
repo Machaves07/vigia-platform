@@ -432,6 +432,91 @@
       }
     },
     {
+      "operationId": "create_area_plants__plant_id__areas_post",
+      "method": "post",
+      "path": "/plants/{plant_id}/areas",
+      "responses": {
+        "201": {
+          "application/json": {
+            "$ref": "#/components/schemas/AreaView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "update_area_areas__area_id__patch",
+      "method": "patch",
+      "path": "/areas/{area_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/AreaView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "assign_zone_area_zones__zone_id__area_put",
+      "method": "put",
+      "path": "/zones/{zone_id}/area",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZoneView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "rename_plant_plants__plant_id__patch",
+      "method": "patch",
+      "path": "/plants/{plant_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/PlantView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "rename_zone_zones__zone_id__patch",
+      "method": "patch",
+      "path": "/zones/{zone_id}",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZoneView"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "read_settings_organization_settings_get",
       "method": "get",
       "path": "/organization/settings",
@@ -3943,6 +4028,95 @@
       "required": [
         "agreement",
         "gates"
+      ]
+    },
+    "AreaBody": {
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 32,
+          "minLength": 2
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "name"
+      ]
+    },
+    "AreaPatch": {
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "active",
+                "retired"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "AreaStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "retired"
+      ]
+    },
+    "AreaView": {
+      "properties": {
+        "area_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/components/schemas/AreaStatus"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "area_id",
+        "plant_id",
+        "code",
+        "name",
+        "status"
       ]
     },
     "AssignedView": {
@@ -11848,6 +12022,20 @@
         "decided_by"
       ]
     },
+    "NameBody": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ]
+    },
     "NodeAssignmentView": {
       "properties": {
         "assignment_id": {
@@ -13534,6 +13722,13 @@
             "$ref": "#/components/schemas/ZoneView"
           },
           "type": "array"
+        },
+        "areas": {
+          "items": {
+            "$ref": "#/components/schemas/AreaView"
+          },
+          "type": "array",
+          "default": []
         }
       },
       "additionalProperties": false,
@@ -18597,6 +18792,19 @@
         "reason_es"
       ]
     },
+    "ZoneAreaBody": {
+      "properties": {
+        "area_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "area_id"
+      ]
+    },
     "ZoneBody": {
       "properties": {
         "code": {
@@ -18608,6 +18816,17 @@
           "type": "string",
           "maxLength": 120,
           "minLength": 1
+        },
+        "area_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -18892,6 +19111,17 @@
           "type": "string"
         },
         "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "area_id": {
           "anyOf": [
             {
               "type": "string",

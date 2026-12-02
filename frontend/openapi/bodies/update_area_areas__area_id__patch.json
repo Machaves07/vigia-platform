@@ -1,0 +1,26 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "update_area_areas__area_id__patch",
+  "method": "patch",
+  "path": "/areas/{area_id}",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/AreaPatch",
+    "$defs": {
+      "AreaPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [{ "type": "string", "maxLength": 120, "minLength": 1 }, { "type": "null" }]
+          },
+          "status": {
+            "anyOf": [{ "type": "string", "enum": ["active", "retired"] }, { "type": "null" }]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "query": null
+}

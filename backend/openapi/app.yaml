@@ -675,6 +675,171 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/plants/{plant_id}/areas":
+    "post":
+      "tags":
+        - "jerarquía"
+      "summary": "Crear un área de la planta"
+      "operationId": "create_area_plants__plant_id__areas_post"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AreaBody"
+      "responses":
+        "201":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/AreaView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/areas/{area_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de un área o retirarla"
+      "operationId": "update_area_areas__area_id__patch"
+      "parameters":
+        - "name": "area_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Area Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AreaPatch"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/AreaView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}/area":
+    "put":
+      "tags":
+        - "jerarquía"
+      "summary": "Asignar la zona a un área de su planta"
+      "operationId": "assign_zone_area_zones__zone_id__area_put"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ZoneAreaBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ZoneView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/plants/{plant_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de una planta"
+      "operationId": "rename_plant_plants__plant_id__patch"
+      "parameters":
+        - "name": "plant_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Plant Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/NameBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/PlantView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}":
+    "patch":
+      "tags":
+        - "jerarquía"
+      "summary": "Cambiar el nombre de una zona"
+      "operationId": "rename_zone_zones__zone_id__patch"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/NameBody"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ZoneView"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/organization/settings":
     "get":
       "tags":
@@ -6514,6 +6679,79 @@
         - "agreement"
         - "gates"
       "title": "ApprovalOut"
+    "AreaBody":
+      "properties":
+        "code":
+          "type": "string"
+          "maxLength": 32
+          "minLength": 2
+          "title": "Code"
+        "name":
+          "type": "string"
+          "maxLength": 120
+          "minLength": 1
+          "title": "Name"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "code"
+        - "name"
+      "title": "AreaBody"
+    "AreaPatch":
+      "properties":
+        "name":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 120
+              "minLength": 1
+            - "type": "null"
+          "title": "Name"
+        "status":
+          "anyOf":
+            - "type": "string"
+              "enum":
+                - "active"
+                - "retired"
+            - "type": "null"
+          "title": "Status"
+      "additionalProperties": false
+      "type": "object"
+      "title": "AreaPatch"
+      "description": "Al menos uno de los dos (si no, ``invalid_request``)."
+    "AreaStatus":
+      "type": "string"
+      "enum":
+        - "active"
+        - "retired"
+      "title": "AreaStatus"
+      "description": "Estado de un área (``identity.area.status``)."
+    "AreaView":
+      "properties":
+        "area_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Area Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "code":
+          "type": "string"
+          "title": "Code"
+        "name":
+          "type": "string"
+          "title": "Name"
+        "status":
+          "$ref": "#/components/schemas/AreaStatus"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "area_id"
+        - "plant_id"
+        - "code"
+        - "name"
+        - "status"
+      "title": "AreaView"
     "AssignedView":
       "properties":
         "assignment_id":
@@ -12955,6 +13193,18 @@
         - "record_id"
         - "decided_by"
       "title": "MountingGateOut"
+    "NameBody":
+      "properties":
+        "name":
+          "type": "string"
+          "maxLength": 120
+          "minLength": 1
+          "title": "Name"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "name"
+      "title": "NameBody"
     "NodeAssignmentView":
       "properties":
         "assignment_id":
@@ -14281,6 +14531,12 @@
             "$ref": "#/components/schemas/ZoneView"
           "type": "array"
           "title": "Zones"
+        "areas":
+          "items":
+            "$ref": "#/components/schemas/AreaView"
+          "type": "array"
+          "title": "Areas"
+          "default": []
       "additionalProperties": false
       "type": "object"
       "required":
@@ -18092,6 +18348,17 @@
       "required":
         - "reason_es"
       "title": "WindowsBody"
+    "ZoneAreaBody":
+      "properties":
+        "area_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Area Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "area_id"
+      "title": "ZoneAreaBody"
     "ZoneBody":
       "properties":
         "code":
@@ -18104,6 +18371,12 @@
           "maxLength": 120
           "minLength": 1
           "title": "Name"
+        "area_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Area Id"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -18352,6 +18625,12 @@
               "format": "uuid"
             - "type": "null"
           "title": "Node Id"
+        "area_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Area Id"
       "additionalProperties": false
       "type": "object"
       "required":

@@ -273,7 +273,7 @@ describe('SCR-01 jerarquía', { timeout: 60_000 }, () => {
           timezone: string;
           data_region: string;
         };
-        const plant = { ...body, plant_id: OTHER_PLANT, status: 'active', zones: [] };
+        const plant = { ...body, plant_id: OTHER_PLANT, status: 'active', zones: [], areas: [] };
         current = { ...current, plants: [...current.plants, plant] };
         writes.push({ operation: 'plant', body });
         return HttpResponse.json(plant, { status: 201 });

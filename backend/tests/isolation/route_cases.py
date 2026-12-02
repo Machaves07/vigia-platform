@@ -78,6 +78,8 @@ class Ids:
     sample_item: uuid.UUID = field(default_factory=uuid7)
     commitment: uuid.UUID = field(default_factory=uuid7)
     notification: uuid.UUID = field(default_factory=uuid7)
+    area: uuid.UUID = field(default_factory=uuid7)
+    """Área activa de la planta (TASK-620): la siembra ``seed_m14_resources`` (``m14_cases.py``)."""
     period: str = "2026-01"
 
     @classmethod
