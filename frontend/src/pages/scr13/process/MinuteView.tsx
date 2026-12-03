@@ -17,9 +17,10 @@ import {
   type ProcessPlant,
   type ZoneFacts,
 } from '@/ports/scr13Process';
+import { ScreenState } from '@/pages/shared/ScreenState';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import { fill, number, seconds } from './format';
+import { fill, number, seconds, validTimeZone } from './format';
 import {
   BarFigure,
   LineFigure,
@@ -390,7 +391,9 @@ export function MinuteView(scope: ScopeProps) {
   const { plants } = scope;
   const [zoneId, setZoneId] = useState('');
   const firstZone = plants.find((plant) => plant.zones.length > 0);
-  const today = formatInTimeZone(processClock().now(), firstZone?.timezone ?? 'UTC', 'yyyy-MM-dd');
+  const firstZoneTz = firstZone?.timezone;
+  const defaultZone = validTimeZone(firstZoneTz) ? firstZoneTz : 'UTC';
+  const today = formatInTimeZone(processClock().now(), defaultZone, 'yyyy-MM-dd');
   const [day, setDay] = useState(today);
   const [applied, setApplied] = useState<Applied | null>(null);
   const plant = plants.find((entry) =>
@@ -441,6 +444,8 @@ export function MinuteView(scope: ScopeProps) {
       </form>
       {applied === null || plant === undefined ? (
         <p>{text('scr13_process.minute.not_requested')}</p>
+      ) : !validTimeZone(plant.timezone) ? (
+        <ScreenState state="error" />
       ) : (
         <Results
           key={`${applied.zoneId}:${applied.day}:${String(applied.revision)}`}

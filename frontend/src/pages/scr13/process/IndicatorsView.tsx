@@ -7,7 +7,12 @@
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { useState } from 'react';
-import { AreaFilter, ZoneOptions, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
+import {
+  AreaFilter,
+  ZoneOptions,
+  zonesOfArea,
+  type AreaPlant,
+} from '@/components/AreaFilter/AreaFilter';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText, monthText } from '@/components/DateFields/parse';
 import { MetricsChart } from '@/components/MetricsChart/MetricsChart';
@@ -19,14 +24,13 @@ import {
   type IndicatorGroup,
   type IndicatorLevel,
   type Indicators,
-  type ProcessPlant,
   type Totals,
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
-import { fill, minutes, number, percent } from './format';
+import { fill, minutes, number, percent, validTimeZone } from './format';
 import type { ScopeProps } from './MinuteView';
 import { ProblemOr } from './Problem';
 import { signalCodes } from './series';
@@ -54,17 +58,16 @@ interface Applied {
   readonly revision: number;
 }
 
-/** Nombres de la jerarquía por identificador (organización, plantas, áreas y zonas). */
-function namesOf(
-  plants: readonly ProcessPlant[],
-  organizationId: string,
-  organizationName: string,
-) {
+/**
+ * Nombres de la jerarquía por identificador (organización, plantas, áreas y zonas). `areas` es
+ * opcional en la respuesta (`default: []`): una planta sin la lista no tiene áreas, no es un fallo.
+ */
+function namesOf(plants: readonly AreaPlant[], organizationId: string, organizationName: string) {
   const names = new Map<string, string>([[organizationId, organizationName]]);
   const several = plants.length > 1;
   for (const plant of plants) {
     names.set(plant.plant_id, plant.name);
-    for (const area of plant.areas)
+    for (const area of plant.areas ?? [])
       names.set(area.area_id, several ? `${plant.name} · ${area.name}` : area.name);
     for (const zone of plant.zones) names.set(zone.zone_id, zone.name);
   }
@@ -324,7 +327,9 @@ function Results({
 
 export function IndicatorsView(props: IndicatorsProps) {
   const { plants, organizationId, organizationTarget, organizationName } = props;
-  const timeZone = plants[0]?.timezone ?? 'UTC';
+  const first = plants[0]?.timezone;
+  // Solo para las fechas por defecto: el servidor cuenta los días en la hora de cada planta.
+  const timeZone = validTimeZone(first) ? first : 'UTC';
   const nowMs = processClock().now();
   const shiftDay = (days: number) =>
     formatInTimeZone(nowMs - days * 86_400_000, timeZone, 'yyyy-MM-dd');

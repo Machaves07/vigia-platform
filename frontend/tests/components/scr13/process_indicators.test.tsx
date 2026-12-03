@@ -399,6 +399,58 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     expect(pope.querySelector('[data-part="entries"]')?.textContent).toBe('4');
   });
 
+  it('una jerarquía sin la lista de áreas (opcional en la API) no tumba la pantalla', async () => {
+    const f = await fixture();
+    const tree = hierarchy(f.organizationId);
+    server.use(
+      http.get(`${API}/hierarchy`, () =>
+        HttpResponse.json({
+          ...tree,
+          // Sin `areas` ni `area_id`: los campos opcionales que un servidor puede omitir.
+          plants: tree.plants.map((plant) => ({
+            plant_id: plant.plant_id,
+            code: plant.code,
+            name: plant.name,
+            timezone: plant.timezone,
+            country: plant.country,
+            status: plant.status,
+            data_region: plant.data_region,
+            zones: plant.zones.map((zone) => ({
+              zone_id: zone.zone_id,
+              plant_id: zone.plant_id,
+              code: zone.code,
+              name: zone.name,
+              node_id: zone.node_id,
+            })),
+          })),
+        }),
+      ),
+      http.get(`${API}/indicators/shifts`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const data: Indicators = {
+          ...echo(areaIndicators('day'), query),
+          level: 'zone',
+          id: query.get('id') ?? '',
+        };
+        return HttpResponse.json(data);
+      }),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    const form = await section();
+    fireEvent.change(within(form).getByLabelText(text('scr13_process.indicators.level')), {
+      target: { value: 'zone' },
+    });
+    await within(form).findByRole('option', { name: 'Zona Azul Pope' }, WAIT);
+    fireEvent.change(within(form).getByLabelText(text('scr13_process.zone')), {
+      target: { value: POPE },
+    });
+    consult(form);
+    await table(view.container);
+    expect(view.container.querySelector('[data-part="indicators_status"]')?.textContent).toBe(
+      fill('scr13_process.indicators.status', { name: 'Zona Azul Pope', count: 1 }),
+    );
+  });
+
   it('«Turno» no se ofrece mientras el catálogo de las zonas no ha respondido', async () => {
     const f = await fixture();
     let release: () => void = () => undefined;
