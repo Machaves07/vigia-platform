@@ -296,8 +296,13 @@ DOCUMENTED_EVENTS: Final[Mapping[str, str]] = {
     "node_decommissioned": "node_id, plant_id, zone_ids, replaces_node_id?",
     "target_version_published": "node_id, target_version, result?",
     "update_result_received": "node_id, target_version, result?",
-    "fleet_alarm_raised": "node_id?, zone_id?, alarm_kind, since, alarm_id",
-    "fleet_alarm_cleared": "node_id?, zone_id?, alarm_kind, since, alarm_id, cleared_at",
+    # TASK-629 (gob_0052): las alarmas de una señal añaden signal_code? (y signal_value? al abrir).
+    "fleet_alarm_raised": (
+        "node_id?, zone_id?, alarm_kind, since, alarm_id, signal_code?, signal_value?"
+    ),
+    "fleet_alarm_cleared": (
+        "node_id?, zone_id?, alarm_kind, since, alarm_id, cleared_at, signal_code?"
+    ),
 }
 """Los 15 eventos de §2 con los campos de v1.5 (``event_id_node``, ``cleared_by_session_id``,
 ``alarm_id``, ``since`` y ``cleared_at``)."""
@@ -391,6 +396,9 @@ def test_the_closed_lists_of_the_payloads_are_the_documented_ones() -> None:
         "certificate_expiring",
         "camera_below_min_fps",
         "orphan_clips_growing",
+        # TASK-629 (V3.3, gob_0052): ampliación de M14, las dos alarmas de una señal.
+        "signal_stuck",
+        "signal_unhealthy",
     }
 
 
@@ -546,6 +554,26 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "commissioning.run",
         "A-112 (TASK-573, QF10): imagen difuminada del episodio, del mismo origen y auditada en "
         "cada petición; la interfaz no la lista",
+    ),
+    ("GET", "/plants/{plant_id}/shift-schedule"): (
+        "hierarchy.read",
+        "TASK-618 (M14, V3.3): horario de turnos de la planta, versión vigente y siguiente; "
+        "posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("PUT", "/plants/{plant_id}/shift-schedule"): (
+        "organization.settings",
+        "TASK-618 (M14, V3.3): versión nueva del horario, solo en un límite entre turnos; "
+        "posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("GET", "/zones/{zone_id}/minutes"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): minuto a minuto de la zona para la consola, posterior a "
+        "la interfaz v1.5; la interfaz no la lista",
+    ),
+    ("GET", "/indicators/shifts"): (
+        "metrics.read",
+        "V3.3 y V3.10 (TASK-630, M14): indicadores por turno, día y mes de la organización a la "
+        "zona, posterior a la interfaz v1.5; la interfaz no la lista",
     ),
 }
 
@@ -754,6 +782,16 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "fleet_threshold_invalid": "umbral del panel fuera de 1 a 2 147 483 647 (BR-GOB-79; TASK-224)",
     "fleet_assignment_range_too_long": "assignment_history con más de 366 días (PAT-GOB-REN-04; "
     "TASK-224), para cuando U-04 lo traslade a una respuesta",
+    "fleet_shift_schedule_boundary": "el horario nuevo no rige desde un límite del vigente "
+    "(TASK-618)",
+    "fleet_indicators_shifts_not_configured": "indicadores por turno en una planta sin turnos "
+    "configurados (TASK-630)",
+    "fleet_indicators_single_occupancy_shift": "indicadores por turno de una zona unipersonal: "
+    "solo día y mes (TASK-630, BR-LAZ-122)",
+    "fleet_indicators_calendar_days_too_long": "indicadores por día natural de más de 31 días "
+    "(TASK-630)",
+    "fleet_minutes_window_not_aligned": "serie de una zona unipersonal fuera de la cuadrícula "
+    "de su ventana (TASK-630, BR-LAZ-06)",
 }
 """``detail_code`` del código que la interfaz no nombra (añadidos, ninguno sustituye a otro)."""
 

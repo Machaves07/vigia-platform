@@ -179,7 +179,7 @@ async def raise_in(
     por clase y nodo). Ranura ocupada → ``AlarmAlreadyOpen``."""
     built: list[FleetAlarm] = []
     organization_id = transaction.context.organization_id
-    for new in sorted(alarms, key=lambda alarm: (str(alarm.node_id), alarm.alarm_kind.value)):
+    for new in sorted(alarms, key=_raise_order):
         alarm_id = uuid7_at(now, deps.random_bytes(10))
         publication = await deps.outbox.publish(
             transaction,
@@ -191,6 +191,8 @@ async def raise_in(
                     node_id=new.node_id,
                     zone_id=new.zone_id,
                     since=new.since,
+                    signal_code=new.signal_code,
+                    signal_value=new.signal_value,
                 ),
                 plant_id=new.plant_id,
             ),
@@ -207,10 +209,21 @@ async def raise_in(
                 cleared_at=None,
                 raised_event_id=publication.event.event_id,
                 cleared_event_id=None,
+                signal_code=new.signal_code,
             )
         )
     await deps.store.raise_alarms(transaction, built)
     return tuple(built)
+
+
+def _raise_order(alarm: NewAlarm) -> tuple[str, str, str, str]:
+    """Orden de apertura: nodo y clase (las de nodo); zona y señal desempatan las de señal."""
+    return (
+        str(alarm.node_id),
+        alarm.alarm_kind.value,
+        str(alarm.zone_id or ""),
+        alarm.signal_code or "",
+    )
 
 
 async def clear_in(
@@ -246,6 +259,7 @@ async def clear_in(
             cleared_at=now,
             raised_event_id=alarm.raised_event_id,
             cleared_event_id=event_id,
+            signal_code=alarm.signal_code,
         )
         for alarm, event_id in cleared
     )

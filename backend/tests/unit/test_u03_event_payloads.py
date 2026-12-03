@@ -4,7 +4,8 @@ Una prueba por evento: la carga lleva **exactamente** la unión de los campos de
 domain-entities §6 (manda interfaces donde difieren), con sus opcionales; generada **al tope** de
 todas sus listas, con todos los opcionales y con cada cadena en su longitud máxima, valida y mide
 como mucho ``MAX_PAYLOAD_BYTES`` (64 KB) en la forma que se guarda. Las listas cerradas son las
-del diseño (``review_reason``, ``result`` con ``failed``, las ocho ``alarm_kind``).
+del diseño (``review_reason``, ``result`` con ``failed``, las diez ``alarm_kind``: las ocho de
+nodo y las dos de señal de TASK-629).
 """
 
 from __future__ import annotations
@@ -86,10 +87,14 @@ EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     "node_decommissioned": NODE_LIFECYCLE,
     "target_version_published": ({"node_id", "target_version"}, set()),
     "update_result_received": ({"node_id", "target_version", "result"}, set()),
-    "fleet_alarm_raised": ({"alarm_id", "alarm_kind", "since"}, {"node_id", "zone_id"}),
+    # TASK-629: las alarmas de una señal llevan además signal_code (y signal_value al abrirse).
+    "fleet_alarm_raised": (
+        {"alarm_id", "alarm_kind", "since"},
+        {"node_id", "zone_id", "signal_code", "signal_value"},
+    ),
     "fleet_alarm_cleared": (
         {"alarm_id", "alarm_kind", "since", "cleared_at"},
-        {"node_id", "zone_id"},
+        {"node_id", "zone_id", "signal_code"},
     ),
 }
 """Por evento: campos obligatorios y opcionales (``?``) de la unión de interfaces §2 y §6."""
@@ -103,6 +108,9 @@ ALARM_KINDS = {
     "certificate_expiring",
     "camera_below_min_fps",
     "orphan_clips_growing",
+    # TASK-629 (gob_0052): las dos de una señal de una zona.
+    "signal_stuck",
+    "signal_unhealthy",
 }
 
 # --- la carga máxima ----------------------------------------------------------------------------
@@ -114,6 +122,7 @@ MAX_EXAMPLES: dict[str, str] = {
     "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:"
     "[0-5][0-9]\\.[0-9]{3}Z$": "2099-12-31T23:59:59.999Z",
     "^[a-z][a-z0-9_.-]{0,63}$": "m" * 64,
+    "^[A-Z0-9-]{2,32}$": "Z" * 32,
     "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})"
     "(-[0-9a-z][0-9a-z.-]{0,30})?(\\+[0-9a-z][0-9a-z.-]{0,30})?$": (
         "999999999.999999999.999999999-" + "a" * 31 + "+ab"
@@ -249,7 +258,7 @@ def test_update_result_admits_failed(result: str) -> None:
 
 @pytest.mark.parametrize("kind", sorted(ALARM_KINDS))
 @pytest.mark.parametrize("event_name", ["fleet_alarm_raised", "fleet_alarm_cleared"])
-def test_the_eight_alarm_kinds(event_name: str, kind: str) -> None:
+def test_the_ten_alarm_kinds(event_name: str, kind: str) -> None:
     _validated(*_with(event_name, alarm_kind=kind))
 
 
@@ -269,6 +278,8 @@ def test_affected_rows_are_a_list_or_all(event_name: str) -> None:
         ("detection_for_review_received", "review_reason", "sabotage"),
         ("update_result_received", "result", "partial"),
         ("fleet_alarm_raised", "alarm_kind", "zone_clear"),
+        ("fleet_alarm_raised", "signal_value", "unknown"),
+        ("fleet_alarm_raised", "signal_code", "puerta 1"),
         ("gate_state_changed", "gate", "exit"),
         ("gate_state_changed", "reason_es_present", "Motivo de la revocación"),
         ("catalog_updated", "changed_fields", ["standards", "standards", "x"]),

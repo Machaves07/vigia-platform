@@ -300,6 +300,7 @@ describe('UI-07 NavMenu: solo pantallas visibles, en orden fijo (BR-APP-01, 03)'
       ['SCR-08', '/findings/closed'],
       ['SCR-10', '/review-queue'],
       ['SCR-13', '/metrics'],
+      ['SCR-13', '/metrics/process'],
       ['SCR-15', '/notifications'],
     ]);
     // Sin ninguna clave de SCR-01, su cuenta (abierta a cualquier sesión) no da entrada al menú.

@@ -26,8 +26,8 @@ describe('relevos de los grupos de rutas', () => {
       ),
     );
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
-    // `history` (TASK-586) de SCR-08.
-    expect(expected).toHaveLength(51);
+    // `history` (TASK-586) de SCR-08, y `process` de SCR-13 (TASK-625).
+    expect(expected).toHaveLength(52);
     expect(expected.filter((file) => !files.has(file))).toEqual([]);
     const ignored = spawnSync('git', ['check-ignore', '--no-index', ...expected], {
       cwd: root,

@@ -63,13 +63,15 @@ NEW_TYPES: Final = {
     "zone_area_assigned": 1,
     "plant_renamed": 1,
     "zone_renamed": 1,
+    "plant_shift_schedule_set": 1,
     "standard_treatment_set": 1,
     "controlled_risk_classification": 1,
 }
 """Tipo → versión de los tipos que **no existían** ni en ``f64df12`` ni en ``18981b6``: nacen en
 su versión 1 al sincronizar (el nivel área y el cambio de nombre de TASK-620; el tratamiento por
-estándar y «Riesgo controlado» de TASK-619). No son subidas de versión: no van en
-``UPGRADED_TYPES`` ni en ``V1_6_UPGRADED_TYPES``, y ninguna fila persistida cambia por ellos."""
+estándar y «Riesgo controlado» de TASK-619; el horario de turnos de TASK-618). No son subidas
+de versión: no van en ``UPGRADED_TYPES`` ni en ``V1_6_UPGRADED_TYPES``, y ninguna fila persistida
+cambia por ellos."""
 
 LATER_UPGRADED_TYPES: Final = {"audit_partition_archived": 4, "late_segment_attached": 2}
 """Tipo → versión de las subidas **posteriores** a v1.6.0, que valen sobre las dos tablas

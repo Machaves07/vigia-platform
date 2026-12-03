@@ -135,6 +135,10 @@ TASK_CASES: Final[dict[str, TaskCase]] = {
     "alert_expiring_certificates": TaskCase(TaskKind.PER_ORGANIZATION),
     # TASK-573 (A-112): la purga de la foto del episodio vencida o de una zona en productive.
     "purge_episode_photos": TaskCase(TaskKind.PER_ORGANIZATION),
+    # TASK-618: el resumen por zona y turno desde los minutos.
+    "summarize_zone_shifts": TaskCase(TaskKind.PER_ORGANIZATION),
+    # TASK-629: las alarmas de señal («señal sin cambios» y salud).
+    "evaluate_signal_alarms": TaskCase(TaskKind.PER_ORGANIZATION),
     REVOCATION_LIST: TaskCase(
         TaskKind.GLOBAL, "lista global de vigia-node-ca: excepción D-7 (nota T-07)"
     ),
@@ -278,7 +282,8 @@ def test_every_registered_task_has_its_isolation_case() -> None:
         else:
             assert case.kind is TaskKind.INHERITED and case.why, task.task_name
             assert task.iteration is TaskIteration.PER_ORGANIZATION, task.task_name
-    assert len(PER_ORGANIZATION_TASKS) == 7
+    # TASK-618: summarize_zone_shifts; TASK-629: evaluate_signal_alarms.
+    assert len(PER_ORGANIZATION_TASKS) == 9
     assert sorted(n for n, c in TASK_CASES.items() if c.kind is TaskKind.GLOBAL) == sorted(
         [REVOCATION_LIST, "email_delivery_events_poll"]
     )

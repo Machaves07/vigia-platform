@@ -114,6 +114,9 @@ EXPECTED: dict[str, dict[str, str]] = {
         "certificate_expiring": "certificado por vencer",
         "camera_below_min_fps": "cámara por debajo de su tasa mínima",
         "orphan_clips_growing": "clips huérfanos en aumento",
+        # TASK-629 (gob_0052): las dos de una señal de una zona.
+        "signal_stuck": "señal sin cambios",
+        "signal_unhealthy": "señal con demasiado tiempo sin dato",
     },
     "update_result": {"applied": "aplicada", "reverted": "revertida", "failed": "fallida"},
     "upload_grant_status": {
