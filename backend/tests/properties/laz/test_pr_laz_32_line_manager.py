@@ -56,11 +56,15 @@ EXAMPLES: Final = 20
 NOTE: Final = "Señalización renovada y verificada en la ronda semanal"
 SHORT_TEXT: Final = "Texto muy corto"
 
-READ_ONLY_LOOP_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
-    {("GET", "/loop/plants/{plant_id}/configuration")}
-)
-"""Las rutas de ``/loop/*`` cuya clave está en la columna del mando de línea, por diseño: la
-lectura de la configuración de la planta con ``hierarchy.read`` (la tienen todos los roles)."""
+READ_ONLY_LOOP_ROUTES: Final[Mapping[tuple[str, str], PermissionKey]] = {
+    ("GET", "/loop/plants/{plant_id}/configuration"): PermissionKey.HIERARCHY_READ,
+    # TASK-623: la lectura del tratamiento por estándar es catálogo de la zona (SCR-04 la muestra
+    # en lectura); no lee ni toca ningún hallazgo.
+    ("GET", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"): PermissionKey.CATALOG_READ,
+}
+"""Las rutas de ``/loop/*`` cuya clave está en la columna del mando de línea, por diseño, cada una
+con su clave exacta: la lectura de la configuración de la planta con ``hierarchy.read`` (la tienen
+todos los roles) y la del tratamiento por estándar con ``catalog.read`` (TASK-623)."""
 
 FINDING_KEYS: Final = frozenset(
     {
@@ -107,13 +111,14 @@ def test_pr_laz_32_the_line_manager_has_no_key_of_any_loop_route() -> None:
     keys = _loop_route_keys(loop_routers())
     assert len(keys) >= 15  # el catálogo del lazo está montado de verdad
     assert _line_manager_routes(keys) == {}
-    # La excepción es exacta: una lectura, con la clave universal de jerarquía.
-    for route in READ_ONLY_LOOP_ROUTES:
+    # Las excepciones son exactas: lecturas, cada una con su clave, ninguna de hallazgos.
+    for route, key in READ_ONLY_LOOP_ROUTES.items():
         assert route[0] == "GET"
-        assert keys[route] == PermissionKey.HIERARCHY_READ.value
-        assert set(Role) <= {
-            role for role, column in MATRIX.items() if PermissionKey.HIERARCHY_READ in column
-        }
+        assert keys[route] == key.value
+        assert key not in FINDING_KEYS
+    assert set(Role) <= {
+        role for role, column in MATRIX.items() if PermissionKey.HIERARCHY_READ in column
+    }
     # Y ninguna clave que actúe sobre un hallazgo está en su columna (BR-LAZ-109).
     assert not FINDING_KEYS & MATRIX[Role.LINE_MANAGER]
     assert PermissionKey.COMMITMENTS_WRITE in MATRIX[Role.LINE_MANAGER]

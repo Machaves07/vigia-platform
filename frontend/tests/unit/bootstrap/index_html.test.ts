@@ -25,6 +25,7 @@ const VITE = join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 const CHECK_SCRIPT = '/src/bootstrap/check.ts';
 
 const outDir = mkdtempSync(join(tmpdir(), 'vigia-bootstrap-'));
+const sourcemapDir = mkdtempSync(join(tmpdir(), 'vigia-bootstrap-maps-'));
 let built: string;
 
 beforeAll(() => {
@@ -33,11 +34,16 @@ beforeAll(() => {
 
 afterAll(() => {
   rmSync(outDir, { recursive: true, force: true });
+  rmSync(sourcemapDir, { recursive: true, force: true });
 });
 
 /** Construye la aplicación en una carpeta temporal y devuelve su `index.html`. */
 function buildIndexHtml(): string {
-  const env: Record<string, string | undefined> = { ...process.env };
+  // Mapas en una carpeta propia: con la de por omisión, dos construcciones en paralelo se pisan.
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    VIGIA_SOURCEMAPS_DIR: sourcemapDir,
+  };
   // La orden real de `npm run build`: dentro de vitest `NODE_ENV=test` haría que Vite construyera
   // con `import.meta.env.DEV = true`.
   delete env.NODE_ENV;
