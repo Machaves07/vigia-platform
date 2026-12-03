@@ -1,7 +1,8 @@
 /**
- * O-18 (recorrido de cierre M10 de U-06): con el lazo cerrado, descartado o declarado incerrable,
- * la página de evidencia y cierre ya no ofrece los formularios. Arriba dice cómo terminó, cuándo y
- * quién firmó, y enlaza lo que sigue. Todo sale de lo que la página ya leyó (el detalle y el
+ * O-18 (recorrido de cierre M10 de U-06): con el lazo cerrado, descartado, declarado incerrable o
+ * con el hallazgo en «Riesgo controlado» (TASK-619), la página de evidencia y cierre ya no ofrece
+ * los formularios. Arriba dice cómo terminó, cuándo y quién firmó, y enlaza lo que sigue (un
+ * «Riesgo controlado» no tiene causa raíz que analizar: no se enlaza). Todo sale de lo que la página ya leyó (el detalle y el
  * expediente, o la respuesta del cierre recién firmado): ninguna lectura nueva.
  */
 import { useEffect, useRef } from 'react';
@@ -12,7 +13,7 @@ import { text } from '@/texts';
 import { closureSignature, loopAccess } from '../loopAccess';
 import styles from './Closure.module.css';
 
-type EndedState = 'closed' | 'discarded' | 'unclosable';
+type EndedState = 'closed' | 'discarded' | 'unclosable' | 'controlled_risk';
 
 export interface LoopEnding {
   readonly state: EndedState;
@@ -83,6 +84,19 @@ export function loopEnding(
     }
     case 'unclosable':
       return { state: 'unclosable', ...lastDeclaration(records), justClosed: false };
+    case 'controlled_risk': {
+      // TASK-619: lo clasificó el sistema por el tratamiento del estándar, sin plan de acción:
+      // no hay formularios que ofrecer ni una persona que lo firmara.
+      const last = [...detail.classifications]
+        .sort((a, b) => a.sequence_in_subject - b.sequence_in_subject)
+        .at(-1);
+      return {
+        state: 'controlled_risk',
+        at: last?.classified_at ?? null,
+        by: null,
+        justClosed: false,
+      };
+    }
     default:
       return null;
   }
@@ -135,7 +149,7 @@ export function LoopEnded({
         )}
       </p>
       <ul>
-        {permissions.includes('root_cause.analyze') && (
+        {permissions.includes('root_cause.analyze') && ending.state !== 'controlled_risk' && (
           <li>
             <Link to={`/findings/${findingId}/root-cause`}>
               {text('scr09.closure.ended.root_cause')}

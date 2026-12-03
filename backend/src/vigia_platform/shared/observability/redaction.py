@@ -166,6 +166,9 @@ DEFAULT_ENUMERATIONS: Final[Mapping[str, tuple[str, ...]]] = {
         "alert_expiring_certificates",
         # U-03 (TASK-573, A-112): la purga de la foto del episodio, también de 20 o más caracteres.
         "purge_episode_photos",
+        # U-03 (TASK-618 y TASK-629, M14): el resumen por turno y las alarmas de señal.
+        "summarize_zone_shifts",
+        "evaluate_signal_alarms",
         # U-04 (TASK-326): catálogo completo desde el arranque, también los nombres largos
         # que el registro dinámico rechaza por parecer material sensible.
         "evaluate_deadlines",
@@ -193,6 +196,8 @@ DEFAULT_ENUMERATIONS: Final[Mapping[str, tuple[str, ...]]] = {
         "certificate_expiring",
         "camera_below_min_fps",
         "orphan_clips_growing",
+        "signal_stuck",
+        "signal_unhealthy",
     ),
     "operation": (
         "ledger_write",

@@ -190,6 +190,10 @@ class MilestoneDetails:
     compensatory_measure: str | None = None
     review_due_at: datetime | None = None
     review_note: str | None = None
+    treatment: str | None = None
+    """El tratamiento aplicado por el sistema (``controlled_risk``, TASK-619)."""
+    treatment_version: int | None = None
+    """La versión del tratamiento del estándar que se aplicó (TASK-619)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -475,6 +479,17 @@ def _details(item: TimelineSource, shown: _Shown) -> MilestoneDetails:
                 outcome=_text(doc, "outcome"),
                 reason_category=_text(doc, "reason_category"),
                 reason_text=_text(doc, "reason_text"),
+            )
+        case "controlled_risk_classification":
+            # Lo escribe el sistema (sin firmante ni texto libre): resultado, categoría y el
+            # tratamiento aplicado con su versión (TASK-619).
+            treatment = doc.get("treatment")
+            applied: Mapping[str, Any] = treatment if isinstance(treatment, Mapping) else {}
+            return MilestoneDetails(
+                outcome=_text(doc, "outcome"),
+                reason_category=_text(doc, "reason_category"),
+                treatment=_text(applied, "treatment"),
+                treatment_version=_integer(applied.get("version")),
             )
         case "action_assigned":
             return MilestoneDetails(

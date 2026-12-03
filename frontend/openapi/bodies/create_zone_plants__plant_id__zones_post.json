@@ -11,7 +11,8 @@
       "ZoneBody": {
         "properties": {
           "code": { "type": "string", "maxLength": 32, "minLength": 2 },
-          "name": { "type": "string", "maxLength": 120, "minLength": 1 }
+          "name": { "type": "string", "maxLength": 120, "minLength": 1 },
+          "area_id": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
         },
         "additionalProperties": false,
         "type": "object",

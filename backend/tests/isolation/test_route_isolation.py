@@ -86,6 +86,7 @@ from tests.isolation.laz_cases import (
     laz_state,
 )
 from tests.isolation.laz_resources import seed_laz_resources
+from tests.isolation.m14_cases import M14_CASES, seed_m14_resources
 from tests.isolation.route_cases import Call, Case, Ids, Kind
 from tests.ledger_database import evidence_values, insert_evidence, set_organization
 from tests.live_view_support import LIVE_VIEW_URL, LiveViewEnvironment, live_view_environment
@@ -1072,17 +1073,28 @@ _U02_U03_CASES: Final[dict[tuple[str, str], Case]] = {
 }
 """Los casos de U-02 y U-03."""
 
-CASES: Final[dict[tuple[str, str], Case]] = {**_U02_U03_CASES, **dict(LAZ_CASES)}
+CASES: Final[dict[tuple[str, str], Case]] = {
+    **_U02_U03_CASES,
+    **dict(LAZ_CASES),
+    **dict(M14_CASES),
+}
 """Un caso por método y plantilla registrados (``uncovered`` lo exige). Los de U-04 viven en
 ``laz_cases.py`` (TASK-302); TASK-327 amplía el mundo y las comprobaciones compartidas, sin
-modificar los casos de U-02/U-03."""
+modificar los casos de U-02/U-03. Los de M14 viven en ``m14_cases.py`` (TASK-620), con su siembra
+en ``seed_m14_resources``: las demás tareas de M14 solo editan ese manifiesto."""
+
+STRICT_NOT_FOUND: Final = frozenset(dict(LAZ_CASES)) | frozenset(dict(M14_CASES))
+"""Rutas cuyo recurso ajeno responde exactamente ``not_found`` (U-04 y M14)."""
 
 
-def test_the_u04_cases_neither_repeat_nor_replace_a_route() -> None:
+def test_the_u04_and_m14_cases_neither_repeat_nor_replace_a_route() -> None:
     keys = [key for key, _ in LAZ_CASES]
+    m14 = [key for key, _ in M14_CASES]
     assert len(set(keys)) == len(keys)
+    assert len(set(m14)) == len(m14)
     assert not set(keys) & set(_U02_U03_CASES)
-    assert len(CASES) == len(_U02_U03_CASES) + len(keys)
+    assert not set(m14) & (set(_U02_U03_CASES) | set(keys))
+    assert len(CASES) == len(_U02_U03_CASES) + len(keys) + len(m14)
 
 
 PROVIDER_SIDE_ONLY: Final = frozenset(
@@ -1675,7 +1687,7 @@ class Isolation:
         self.catalog(site, plant_id, zone_id, user_id)
         walk_test_id, step_id = self.walk_test(site, plant_id, zone_id, node_id, user_id)
         episode_zone, episode_photo = self.episode_photo(organization_id, plant_id)
-        return seed_laz_resources(
+        laz = seed_laz_resources(
             self,
             Ids(
                 organization=organization_id,
@@ -1701,6 +1713,7 @@ class Isolation:
                 episode_photo=episode_photo,
             ),
         )
+        return seed_m14_resources(self, laz)
 
     def fleet_node(
         self, organization_id: uuid.UUID, plant_id: uuid.UUID, user_id: uuid.UUID, *, revoked: bool
@@ -2319,7 +2332,7 @@ def test_pr_nuc_01_a_known_resource_of_b_answers_exactly_like_a_missing_one(
             failures.append(f"{route}: {_comparable(foreign)} != {_comparable(missing)}")
         if foreign.status_code == 403 or _code(foreign) == "forbidden":
             failures.append(f"{route}: forbidden revela que el recurso existe")
-        if (method, path) in dict(LAZ_CASES) and _code(foreign) != "not_found":
+        if (method, path) in STRICT_NOT_FOUND and _code(foreign) != "not_found":
             failures.append(f"{route}: recurso ajeno sin not_found: {foreign.text}")
         if _mentions(foreign, b.ids, trail):
             failures.append(f"{route}: devuelve identificadores de B {_mentions(foreign, b.ids)}")

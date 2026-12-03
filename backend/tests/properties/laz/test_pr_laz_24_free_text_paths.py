@@ -66,6 +66,7 @@ IDENTITY_FIELDS: Final = (
     FreeTextField("organization", "/name", 1, 200),
     FreeTextField("plant", "/name", 1, 200),
     FreeTextField("zone", "/name", 1, 200),
+    FreeTextField("area", "/name", 1, 200),
     FreeTextField("user_account", "/display_name", 1, 200),
     FreeTextField("user_account", "/professional_license", 1, 64),
 )
@@ -89,6 +90,8 @@ NAME_PATHS: Final = frozenset(
         ("review_resolution", "/resolved_by/display_name"),
         ("root_cause_analysis", "/signer/display_name"),
         ("sample_audit_result", "/reviewed_by/display_name"),
+        # TASK-619: el administrador que fijó el tratamiento del estándar.
+        ("standard_treatment_set", "/set_by/display_name"),
         ("unclosable_review", "/reviewer/display_name"),
         ("unclosable_state_declared", "/responsible_display_name"),
         ("unclosable_state_declared", "/signer/display_name"),
@@ -97,6 +100,15 @@ NAME_PATHS: Final = frozenset(
         ("vocabulary_list_changed", "/declared_names_added[*]/value"),
         ("vocabulary_list_changed", "/declared_names_removed[*]/value"),
         ("zone_created", "/name"),
+        # TASK-620: el área y los cambios de nombre, con el nombre anterior.
+        ("area_created", "/name"),
+        ("area_renamed", "/name"),
+        ("area_renamed", "/previous_name"),
+        ("plant_renamed", "/name"),
+        ("plant_renamed", "/previous_name"),
+        ("zone_renamed", "/name"),
+        ("zone_renamed", "/previous_name"),
+        ("area", "/name"),
         ("organization", "/name"),
         ("plant", "/name"),
         ("zone", "/name"),

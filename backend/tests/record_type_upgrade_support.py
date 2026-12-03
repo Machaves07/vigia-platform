@@ -30,6 +30,8 @@ from vigia_platform.ledger.registry import PersistedRecordType
 __all__ = [
     "F64DF12_COMMIT",
     "F64DF12_FIXTURE",
+    "LATER_UPGRADED_TYPES",
+    "NEW_TYPES",
     "UPGRADED_TYPES",
     "V1_5_COMMIT",
     "V1_5_FIXTURE",
@@ -53,6 +55,32 @@ UPGRADED_TYPES: Final = {
     "detection_for_review_received": 2,
 }
 """Tipo → versión que lo escribe ahora; en ``f64df12`` los cuatro estaban en la 1."""
+
+NEW_TYPES: Final = {
+    "area_created": 1,
+    "area_renamed": 1,
+    "area_retired": 1,
+    "zone_area_assigned": 1,
+    "plant_renamed": 1,
+    "zone_renamed": 1,
+    "plant_shift_schedule_set": 1,
+    "standard_treatment_set": 1,
+    "controlled_risk_classification": 1,
+}
+"""Tipo → versión de los tipos que **no existían** ni en ``f64df12`` ni en ``18981b6``: nacen en
+su versión 1 al sincronizar (el nivel área y el cambio de nombre de TASK-620; el tratamiento por
+estándar y «Riesgo controlado» de TASK-619; el horario de turnos de TASK-618). No son subidas
+de versión: no van en ``UPGRADED_TYPES`` ni en ``V1_6_UPGRADED_TYPES``, y ninguna fila persistida
+cambia por ellos."""
+
+LATER_UPGRADED_TYPES: Final = {"audit_partition_archived": 4, "late_segment_attached": 2}
+"""Tipo → versión de las subidas **posteriores** a v1.6.0, que valen sobre las dos tablas
+(``f64df12`` y ``18981b6`` tenían los dos tipos en la 3 y en la 1): ``audit_partition_archived``
+v4 admite las particiones de las tres tablas del minuto (TASK-617, gob_0049) y
+``late_segment_attached`` v2, ``controlled_risk`` en ``episode_state_at_arrival`` (TASK-619,
+laz_0050; su versión 1 sigue con la lista congelada). Solo amplían; van aparte de
+``UPGRADED_TYPES`` y ``V1_6_UPGRADED_TYPES``, que fijan además los modelos congelados de su
+subida."""
 
 V1_5_FIXTURE: Final = F64DF12_FIXTURE.with_name("ledger_record_type_18981b6.json")
 V1_5_COMMIT: Final = "18981b64c94cb68a3b03d66b11babe9f8db0e808"

@@ -30,6 +30,10 @@
     "plant": "planta",
     "zone": "zona"
   },
+  "area_status": {
+    "active": "activa",
+    "retired": "retirada"
+  },
   "organization_kind": {
     "client": "cliente",
     "provider": "proveedora"
@@ -238,7 +242,9 @@
     "simulated_adapter_in_productive": "adaptador simulado en modo productivo",
     "certificate_expiring": "certificado por vencer",
     "camera_below_min_fps": "cámara por debajo de su tasa mínima",
-    "orphan_clips_growing": "clips huérfanos en aumento"
+    "orphan_clips_growing": "clips huérfanos en aumento",
+    "signal_stuck": "señal sin cambios",
+    "signal_unhealthy": "señal con demasiado tiempo sin dato"
   },
   "update_result": {
     "applied": "aplicada",
@@ -313,7 +319,23 @@
     "fleet_version_outside_contract_window": "La versión no está en la ventana de compatibilidad.",
     "fleet_free_text_rejected": "El texto no cumple la política de texto libre: revísalo e inténtalo de nuevo.",
     "fleet_threshold_invalid": "Cada umbral del panel es un número entero mayor o igual que 1.",
-    "fleet_assignment_range_too_long": "El periodo pedido supera los 366 días: pídalo por tramos."
+    "fleet_shift_schedule_boundary": "El horario nuevo debe empezar al terminar un turno del horario vigente.",
+    "fleet_assignment_range_too_long": "El periodo pedido supera los 366 días: pídalo por tramos.",
+    "fleet_indicators_shifts_not_configured": "La planta no tiene turnos configurados: consulte por día o por mes.",
+    "fleet_indicators_single_occupancy_shift": "En una zona de ocupación unipersonal los indicadores se consultan solo por día o por mes.",
+    "fleet_indicators_calendar_days_too_long": "Por día se consultan 31 días como mucho en una planta sin turnos: pida el resto por mes.",
+    "fleet_minutes_window_not_aligned": "En una zona de ocupación unipersonal el intervalo debe empezar y terminar en el inicio de una ventana de agregación."
+  },
+  "group_by": {
+    "shift": "Por franja horaria",
+    "day": "Por día",
+    "month": "Por mes"
+  },
+  "indicator_level": {
+    "organization": "Organización",
+    "plant": "Planta",
+    "area": "Área",
+    "zone": "Zona"
   },
   "heartbeat_notice": {
     "no_heartbeat_since": "Sin latido desde",

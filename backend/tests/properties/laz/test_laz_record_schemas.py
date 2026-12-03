@@ -151,9 +151,18 @@ DESIGN_TABLE: Final[dict[str, tuple[str, str, frozenset[str], frozenset[str]]]] 
     ),
     # Fuera de §5.1: el adjunto de cierre no recuperable del runbook 7.3, paso 4 (VIG-274).
     "closure_attachment_unrecoverable": ("plant", "/declaration_id", frozenset(), frozenset()),
+    # TASK-619: el tratamiento por estándar y la clasificación «Riesgo controlado» del sistema.
+    "standard_treatment_set": ("plant", "/change_id", frozenset({"/reason"}), frozenset()),
+    # La clave de idempotencia es el sujeto: a lo sumo una clasificación del sistema por hallazgo.
+    "controlled_risk_classification": (
+        "plant",
+        "/subject_id",
+        frozenset(),
+        frozenset(),
+    ),
 }
 """La tabla consolidada de §5.1, copiada a mano del diseño (no derivada del código), más la fila
-de ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04)."""
+de ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04) y las dos de TASK-619."""
 
 DESIGN_EVENTS: Final = frozenset(
     {
@@ -208,8 +217,8 @@ def _compiled(name: str) -> CompiledType:
 
 
 def test_the_seventeen_types_are_exactly_those_of_the_design() -> None:
-    # Los 17 de §5.1 y ``closure_attachment_unrecoverable`` (VIG-274).
-    assert len(DESIGN_TABLE) == 18
+    # Los 17 de §5.1, ``closure_attachment_unrecoverable`` (VIG-274) y los dos de TASK-619.
+    assert len(DESIGN_TABLE) == 20
     assert set(REGISTRY.record_types()) == set(DESIGN_TABLE) == U04_RECORD_TYPES
 
 
@@ -231,12 +240,13 @@ def test_each_type_matches_its_row_of_the_table(name: str) -> None:
     assert not free_text & frozenset(SNAPSHOT[name])
 
 
-def test_only_commitments_recorded_and_vocabulary_list_changed_have_a_second_version() -> None:
+def test_only_commitments_recorded_vocabulary_and_late_segment_have_a_second_version() -> None:
+    # ``late_segment_attached`` v2 (TASK-619): ``episode_state_at_arrival`` con controlled_risk.
     assert {
         compiled.record_type: compiled.schema_version
         for compiled in REGISTRY.latest()
         if compiled.schema_version != 1
-    } == {"commitments_recorded": 2, "vocabulary_list_changed": 2}
+    } == {"commitments_recorded": 2, "vocabulary_list_changed": 2, "late_segment_attached": 2}
 
 
 def test_vocabulary_list_changed_v2_adds_only_the_declared_names() -> None:
@@ -368,7 +378,7 @@ def test_the_snapshot_paths_are_only_user_snapshots_titles_files_and_terms() -> 
 
 
 def test_the_privacy_metaproperty_of_u02_holds_on_the_seventeen() -> None:
-    assert len(REGISTRY.latest()) == 18
+    assert len(REGISTRY.latest()) == 20
     assert privacy_violations(REGISTRY.latest()) == []
 
 

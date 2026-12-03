@@ -132,6 +132,8 @@ const ALIASES = new Map([
   ['grant_body_scope_level', 'scope_level'],
   // TASK-583: los tres roles de A-126 en AssigneeOut son valores de la lista de roles.
   ['assignee_out_roles_items', 'role'],
+  // TASK-619: el tratamiento del cuerpo del PUT es la lista `standard_treatment` del lazo.
+  ['treatment_change_body_treatment', 'standard_treatment'],
 ]);
 
 /** @param {Enumeration[]} enumerations @param {Labels} labels @returns {string[]} */

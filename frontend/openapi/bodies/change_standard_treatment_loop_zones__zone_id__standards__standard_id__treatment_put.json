@@ -1,0 +1,25 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put",
+  "method": "put",
+  "path": "/loop/zones/{zone_id}/standards/{standard_id}/treatment",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/TreatmentChangeBody",
+    "$defs": {
+      "TreatmentChangeBody": {
+        "properties": {
+          "treatment": { "type": "string", "enum": ["action_plan_required", "controlled_risk"] },
+          "reason": {
+            "anyOf": [{ "type": "string", "maxLength": 500, "minLength": 10 }, { "type": "null" }]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["treatment"]
+      }
+    }
+  },
+  "query": null
+}

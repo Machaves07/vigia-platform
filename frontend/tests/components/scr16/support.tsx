@@ -31,6 +31,7 @@ function plants(): Plant[] {
       country: 'CO',
       status: 'active',
       data_region: 'co',
+      areas: [],
       zones: [
         { zone_id: ZONE, plant_id: PLANT, code: 'Z-16', name: 'Zona sintética', node_id: null },
       ],

@@ -20,6 +20,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     Double,
     Integer,
     LargeBinary,
@@ -47,6 +48,7 @@ __all__ = [
     "OBSERVABILITY_ORPHAN_CLOSE",
     "OPEN_FLEET_ALARM",
     "PLANT_FLEET_THRESHOLDS",
+    "PLANT_SHIFT_SCHEDULE",
     "REVOCATION_LIST_DIRTY",
     "REVOCATION_LIST_PUBLICATION",
     "REVOCATION_LIST_STATE",
@@ -54,7 +56,13 @@ __all__ = [
     "TARGET_VERSION_PUBLICATION",
     "UPDATE_RESULT",
     "VERIFICATION_CLIP",
+    "ZONE_MINUTE",
+    "ZONE_MINUTE_CONDITION",
+    "ZONE_MINUTE_SIGNAL",
     "ZONE_NODE_STATE",
+    "ZONE_SHIFT_CONDITION",
+    "ZONE_SHIFT_SIGNAL",
+    "ZONE_SHIFT_SUMMARY",
 ]
 
 SCHEMA: Final = "fleet"
@@ -267,8 +275,10 @@ FLEET_ALARM: Final = Table(
     _instant("cleared_at", nullable=True),
     _uuid("raised_event_id"),
     _uuid("cleared_event_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
 )
-"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``."""
+"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``.
+``signal_code`` (gob_0052, TASK-629): solo en las alarmas de una señal."""
 
 OPEN_FLEET_ALARM: Final = Table(
     "open_fleet_alarm",
@@ -276,11 +286,15 @@ OPEN_FLEET_ALARM: Final = Table(
     _uuid("organization_id", primary_key=True),
     _uuid("plant_id"),
     Column("alarm_kind", Text, primary_key=True),
-    _uuid("node_id", primary_key=True),
+    _uuid("node_id"),
     _uuid("alarm_id", nullable=True),
     _instant("raised_at", nullable=True),
+    _uuid("zone_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
+    Column("slot_key", Text, primary_key=True),
 )
-"""La ranura de la alarma abierta por (clase, nodo); solo la escriben los disparadores."""
+"""La ranura de la alarma abierta por (clase, nodo), o por (clase, zona, señal) en las alarmas de
+señal (gob_0052, TASK-629: ``slot_key`` es generada); solo la escriben los disparadores."""
 
 FLEET_ALARM_EVALUATION: Final = Table(
     "fleet_alarm_evaluation",
@@ -441,3 +455,142 @@ y vencimiento; la purga es de TASK-573. Desde ``gob_0045`` (TASK-588, A-128) gua
 del hallazgo (``zone_mode = productive``, con ``record_id``, ``photo_index`` y ``photo_role``; sin
 vencimiento si ``expires_at`` es nulo). Desde ``gob_0046`` (TASK-593, A-129) guarda los valores de
 proceso del tramo (``process_context``, nulo sin bloque)."""
+
+
+# --- Minuto y resumen por turno (gob_0049, TASK-617; V3.9, V3.10) ------------------------------
+
+
+def _place(*, node: bool) -> tuple[Column[Any], ...]:
+    """Organización, planta, área (la de la zona cuando se guardó la fila, anulable) y zona; en
+    el minuto, también el nodo."""
+    columns = (*_scope(), _uuid("area_id", nullable=True), _uuid("zone_id"))
+    return (*columns, _uuid("node_id")) if node else columns
+
+
+def _minute_key() -> tuple[Column[Any], ...]:
+    """``row_id`` (clave de paginación del archivado) y ``minute`` (partición): la clave
+    primaria. La clave única de negocio es ``(zone_id, node_id, minute)`` (más la señal o la
+    condición)."""
+    return _uuid("row_id", primary_key=True), _instant("minute", primary_key=True)
+
+
+ZONE_MINUTE: Final = Table(
+    "zone_minute",
+    METADATA,
+    *_place(node=True),
+    *_minute_key(),
+    _instant("received_at"),
+    _integer("catalog_version"),
+    _integer("running_ms"),
+    _integer("presence_ms"),
+    _integer("presence_running_ms"),
+    _integer("entries"),
+    _jsonb("values"),
+    _uuid("heartbeat_id"),
+)
+"""Minuto de la zona por nodo ⛓, particionado por mes de ``minute``; 13 meses en línea."""
+
+ZONE_MINUTE_SIGNAL: Final = Table(
+    "zone_minute_signal",
+    METADATA,
+    *_place(node=True),
+    *_minute_key(),
+    _instant("received_at"),
+    _uuid("signal_id"),
+    _text("signal_code"),
+    _text("value_at_close"),
+    _integer("asserted_ms"),
+    _integer("invalid_ms"),
+    _integer("changes"),
+    _integer("asserted_running_ms"),
+    _integer("deasserts_while_running"),
+)
+"""Una señal del minuto ⛓ (formato estrecho)."""
+
+ZONE_MINUTE_CONDITION: Final = Table(
+    "zone_minute_condition",
+    METADATA,
+    *_place(node=True),
+    *_minute_key(),
+    _instant("received_at"),
+    _uuid("standard_id"),
+    _integer("standard_version"),
+    _integer("true_ms"),
+    _integer("entries"),
+)
+"""Una condición (estándar y versión) del minuto ⛓ (formato estrecho)."""
+
+
+def _shift_key() -> tuple[Column[Any], ...]:
+    """``(zone_id, shift_date, shift_code)``: la clave del turno (``shift_date`` es la fecha local
+    en que empieza y la columna de partición)."""
+    return (
+        _uuid("organization_id"),
+        _uuid("plant_id"),
+        _uuid("area_id", nullable=True),
+        _uuid("zone_id", primary_key=True),
+        Column("shift_date", Date, primary_key=True, nullable=False),
+        Column("shift_code", Text, primary_key=True, nullable=False),
+    )
+
+
+ZONE_SHIFT_SUMMARY: Final = Table(
+    "zone_shift_summary",
+    METADATA,
+    *_shift_key(),
+    _instant("shift_start"),
+    _instant("shift_end"),
+    _integer("schedule_version"),
+    _integer("minutes_expected"),
+    _integer("minutes_received"),
+    Column("running_ms", BigInteger, nullable=False),
+    Column("presence_ms", BigInteger, nullable=False),
+    Column("presence_running_ms", BigInteger, nullable=False),
+    Column("entries", BigInteger, nullable=False),
+    _instant("computed_at"),
+)
+"""Resumen del turno de la zona, particionado por mes de ``shift_date``; lo recalcula TASK-618."""
+
+ZONE_SHIFT_SIGNAL: Final = Table(
+    "zone_shift_signal",
+    METADATA,
+    *_shift_key(),
+    _uuid("signal_id", primary_key=True),
+    _text("signal_code"),
+    Column("asserted_ms", BigInteger, nullable=False),
+    Column("invalid_ms", BigInteger, nullable=False),
+    Column("changes", BigInteger, nullable=False),
+    Column("asserted_running_ms", BigInteger, nullable=False),
+    Column("deasserts_while_running", BigInteger, nullable=False),
+    _instant("computed_at"),
+)
+"""Totales de una señal en el turno."""
+
+ZONE_SHIFT_CONDITION: Final = Table(
+    "zone_shift_condition",
+    METADATA,
+    *_shift_key(),
+    _uuid("standard_id", primary_key=True),
+    Column("standard_version", Integer, primary_key=True, nullable=False),
+    Column("true_ms", BigInteger, nullable=False),
+    Column("entries", BigInteger, nullable=False),
+    _instant("computed_at"),
+)
+"""Totales de una condición en el turno."""
+
+
+PLANT_SHIFT_SCHEDULE: Final = Table(
+    "plant_shift_schedule",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("plant_id", primary_key=True),
+    Column("version", Integer, primary_key=True, nullable=False),
+    _jsonb("shifts"),
+    _integer("signal_stuck_hours"),
+    _integer("signal_invalid_percent"),
+    _instant("effective_from"),
+    _uuid("set_by"),
+    _text("reason_es"),
+    _instant("created_at"),
+)
+"""Versiones del horario de turnos de la planta ⛓ (``gob_0051``, TASK-618)."""

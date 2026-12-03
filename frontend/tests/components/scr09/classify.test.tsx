@@ -147,6 +147,23 @@ describe('SCR-09 clasificación', { timeout: 40_000 }, () => {
     ).toHaveLength(1);
   });
 
+  it('TASK-619: «Riesgo controlado» no es una salida que elija una persona', async () => {
+    loopServer([], 'received');
+    await renderScreen('classify', {
+      permissions: ['findings.read', 'findings.classify', 'actions.manage', 'hierarchy.read'],
+    });
+    await load();
+    expect(
+      screen.queryByRole('radio', { name: label('classification_outcome', 'controlled_risk') }),
+    ).toBeNull();
+    expect(
+      screen
+        .getAllByRole('radio')
+        .filter((radio) => radio.getAttribute('name') === 'outcome')
+        .map((radio) => radio.getAttribute('value')),
+    ).toEqual(['confirmed', 'authorized_operation', 'false_positive']);
+  });
+
   it('VIG-365 (S3-20): tras clasificar, recibo con «Ir al lazo» y ningún formulario abierto', async () => {
     const { bodies } = loopServer([], 'received');
     const { container } = await renderScreen('classify', {

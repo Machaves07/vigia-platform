@@ -8,12 +8,14 @@
     "overdue": "vencido",
     "closed": "cerrado con acción y evidencia",
     "unclosable": "SIN ALTERNATIVA SEGURA DISPONIBLE",
-    "suspended_by_reclassification": "lazo suspendido por reclasificación"
+    "suspended_by_reclassification": "lazo suspendido por reclasificación",
+    "controlled_risk": "riesgo controlado, sin plan"
   },
   "classification_outcome": {
     "confirmed": "confirmado",
     "authorized_operation": "operación autorizada",
-    "false_positive": "falso positivo"
+    "false_positive": "falso positivo",
+    "controlled_risk": "riesgo controlado"
   },
   "review_resolution_outcome": {
     "review_confirmed": "confirmado en revisión",
@@ -40,6 +42,13 @@
     "invalid_signal": "señal no válida en el instante",
     "zone_boundary_error": "error de límite de zona",
     "other_false_positive": "otro falso positivo"
+  },
+  "reason_category_controlled_risk": {
+    "standard_treatment": "tratamiento del estándar: riesgo controlado, sin plan"
+  },
+  "standard_treatment": {
+    "action_plan_required": "requiere plan de acción",
+    "controlled_risk": "riesgo controlado, sin plan"
   },
   "action_type": {
     "engineering": "acción de ingeniería",
@@ -179,6 +188,7 @@
     "reopening": "reapertura",
     "unclosable_state_declared": "declaración SIN ALTERNATIVA SEGURA DISPONIBLE",
     "unclosable_review": "revisión de la declaración",
+    "controlled_risk_classification": "riesgo controlado por el tratamiento del estándar",
     "other": "otro registro del expediente"
   },
   "export_state": {

@@ -42,7 +42,7 @@ from vigia_platform.accreditation.registration import ACCREDITATION_LABELS
 from vigia_platform.catalog.detail_codes import CATALOG_DETAIL_CODE_LABEL_BINDINGS
 from vigia_platform.catalog.domain.enums import CATALOG_LABEL_BINDINGS
 from vigia_platform.fleet.detail_codes import FLEET_DETAIL_CODE_LABEL_BINDINGS
-from vigia_platform.fleet.domain.enums import FLEET_LABEL_BINDINGS
+from vigia_platform.fleet.domain.enums import FLEET_LABEL_BINDINGS, INDICATOR_LABEL_BINDINGS
 from vigia_platform.fleet.domain.fleet_warnings import INVENTORY_LABEL_BINDINGS
 from vigia_platform.ledger.application.writer import LedgerRejection, LedgerRejectionCode
 from vigia_platform.ledger.free_text import FreeTextHint
@@ -502,6 +502,7 @@ def test_a_failing_route_rolls_back_and_releases_its_connection(error: BaseExcep
 DESIGN_ENUMERATIONS = {
     "role",
     "scope_level",
+    "area_status",  # TASK-620: el estado del área (identity)
     "organization_kind",
     "organization_status",
     "account_status",
@@ -534,6 +535,7 @@ U03_ENUMERATIONS = {
     *CATALOG_DETAIL_CODE_LABEL_BINDINGS,
     *FLEET_DETAIL_CODE_LABEL_BINDINGS,
     *INVENTORY_LABEL_BINDINGS,
+    *INDICATOR_LABEL_BINDINGS,
 }
 """Las 21 de U-03 (domain-entities §4 de U-03), sus ``detail_code`` (pendiente nº 33) y el rótulo
 del inventario ``heartbeat_notice`` (BR-GOB-75, VIG-159)."""

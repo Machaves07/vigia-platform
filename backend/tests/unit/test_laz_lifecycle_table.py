@@ -35,6 +35,7 @@ from vigia_platform.loop.domain.lifecycle import (
     FORBIDDEN_TRANSITIONS,
     TRANSITIONS,
     Accepted,
+    ApplyControlledRisk,
     AssignAction,
     AttachLateSegment,
     Classify,
@@ -193,11 +194,19 @@ DOC_41: Final = {
         ("late_segment_attached",),
         ("late_segment_attached",),
     ),
+    # TASK-619: el sistema clasifica un hallazgo nuevo como «Riesgo controlado» (terminal).
+    "T22": (
+        {S.RECEIVED},
+        S.CONTROLLED_RISK,
+        (),
+        ("controlled_risk_classification",),
+        (),
+    ),
 }
 
 
-def test_the_table_is_the_21_rows_of_section_4_1() -> None:
-    assert sorted(TRANSITIONS) == [f"T{n:02d}" for n in range(1, 22)]
+def test_the_table_is_the_21_rows_of_section_4_1_and_t22() -> None:
+    assert sorted(TRANSITIONS) == [f"T{n:02d}" for n in range(1, 23)]
     for transition_id, (origins, destination, keys, records, events) in DOC_41.items():
         row = TRANSITIONS[transition_id]
         assert row.transition_id == transition_id
@@ -237,6 +246,7 @@ COMMANDS: Final[dict[str, lifecycle.Command]] = {
     "receive_finding": ReceiveFinding(),
     "receive_detection": ReceiveDetection(),
     "late_segment": AttachLateSegment(),
+    "controlled_risk": ApplyControlledRisk(),
     "classify_confirmed_reinforced": Classify(CONFIRMED, True, AT),
     "classify_confirmed_plain": Classify(CONFIRMED, False, AT),
     "classify_authorized_reinforced": Classify(AUTHORIZED, True, AT),
@@ -300,6 +310,7 @@ ACCEPTED: dict[tuple[S | None, str], tuple[str, S]] = {
     **{(S.CLOSED, label): ("T19", S.CLOSED) for label in ALL_CLASSIFY_REINFORCED},
     **{(S.UNCLOSABLE, label): ("T20", S.UNCLOSABLE) for label in ALL_CLASSIFY_REINFORCED},
     **{(state, "late_segment"): ("T21", state) for state in S},
+    (S.RECEIVED, "controlled_risk"): ("T22", S.CONTROLLED_RISK),
 }
 """§4.1 expandida por variante de comando."""
 
@@ -440,7 +451,7 @@ def test_section_4_2_has_its_16_rows() -> None:
 
 def test_f01_f11_no_command_deletes_archives_hides_or_edits() -> None:
     names = [command.__name__.lower() for command in _command_types()]
-    assert len(names) == 11
+    assert len(names) == 12  # T22 (TASK-619): ApplyControlledRisk
     assert not [name for name in names if any(word in name for word in FORBIDDEN_WORDS)]
 
 

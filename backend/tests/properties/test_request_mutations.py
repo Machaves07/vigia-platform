@@ -108,6 +108,12 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "review_deadline_business_days": 7,
         "reason": "Ajuste acordado en el comité de seguridad",
     },
+    # TASK-619: ``reason`` es opcional a nivel de esquema (sin motivo es
+    # ``loop_configuration_change_reason_required``, no un cuerpo mal formado).
+    ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"): {
+        "treatment": "controlled_risk",
+        "reason": "Peligro controlado acordado en el comité de seguridad",
+    },
     ("POST", "/loop/findings/{finding_state_id}/classifications"): {
         "outcome": "confirmed",
         "reason_category": "real_coexistence",
@@ -219,6 +225,7 @@ def _url(path: str, user_id: str | None = None) -> str:
     return (
         path.replace("{user_id}", user_id or str(uuid.uuid4()))
         .replace("{zone_id}", str(uuid.uuid4()))
+        .replace("{standard_id}", str(uuid.uuid4()))
         .replace("{action_id}", str(uuid.uuid4()))
         .replace("{plant_id}", str(uuid.uuid4()))
         .replace("{finding_state_id}", str(uuid.uuid4()))
@@ -388,6 +395,8 @@ ACCEPTED_STATUS: dict[tuple[str, str], int] = {
     ("POST", "/loop/unclosable/{declaration_id}/reviews"): 404,
     ("POST", "/accreditation/exports"): 404,
     ("POST", "/loop/review-queue/{detection_id}/resolution"): 404,
+    # TASK-619 (``TreatmentDouble``): ningún estándar sintético está declarado en la zona.
+    ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"): 404,
 }
 
 
@@ -490,6 +499,11 @@ def _mutated(
         elif "{declaration_id}" in path:
             bad = data.draw(st.sampled_from(["no-es-uuid", "1234", "zzzzzzzz-zzzz-zzzz-zzzz-zzzz"]))
             url = _url(path.replace("{declaration_id}", bad))
+        elif "{standard_id}" in path:
+            # TASK-619: la zona y el estándar del tratamiento; cualquiera de los dos mal formado.
+            bad = data.draw(st.sampled_from(["no-es-uuid", "1234", "zzzzzzzz-zzzz-zzzz-zzzz-zzzz"]))
+            name = data.draw(st.sampled_from(["{zone_id}", "{standard_id}"]))
+            url = _url(path.replace(name, bad))
         elif "plant_id" in body:
             body["plant_id"] = data.draw(st.sampled_from(["no-es-uuid", "", "0" * 31]))
         else:

@@ -1,0 +1,319 @@
+/**
+ * TASK-625 · minuto a minuto (V3.3; BR-CTR-52, BR-LAZ-06): con MSW y un día sintético, la
+ * velocidad, las franjas de P1 y del jumbo y la presencia por condición se dibujan; un hueco de 20
+ * minutos se ve como hueco (mutación `m_hueco_como_cero`). Comprobaciones por `data-part` y por
+ * clave de texto, nunca por subcadena.
+ */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { axe } from 'vitest-axe';
+import { descriptor } from '@/pages/scr13/descriptor';
+import Page from '@/pages/scr13/process';
+import { fill } from '@/pages/scr13/process/format';
+import { CLOSED_GRACE_MS, gaps, localDay, requestRange, slots } from '@/pages/scr13/process/series';
+import { text } from '@/texts';
+import { apiError } from '../../msw/handlers';
+import { server } from '../../msw/server';
+import {
+  API,
+  DAY_START,
+  POPE,
+  READ,
+  STANDARD,
+  TZ,
+  WAIT,
+  catalogVersion,
+  fixture,
+  minuteSeries,
+} from './process_support';
+
+const MINUTE = 60_000;
+
+async function consultMinutes(zoneId = POPE) {
+  const heading = await screen.findByRole(
+    'heading',
+    { name: text('scr13_process.minute.title') },
+    WAIT,
+  );
+  const form = heading.parentElement;
+  if (form === null) throw new Error('Falta la sección.');
+  await within(form).findByRole('option', { name: 'Zona Azul Pope' }, WAIT);
+  fireEvent.change(within(form).getByLabelText(text('scr13_process.zone')), {
+    target: { value: zoneId },
+  });
+  fireEvent.click(within(form).getByRole('button', { name: text('scr13_process.minute.consult') }));
+  return form;
+}
+
+function strip(container: HTMLElement, title: string) {
+  const found = [...container.querySelectorAll<HTMLElement>('[data-part="strip"]')].find(
+    (figure) => figure.dataset.signal === title,
+  );
+  if (found === undefined) throw new Error(`Sin franja ${title}`);
+  return [...found.querySelectorAll<HTMLElement>('li')].map((li) => ({
+    state: li.dataset.state,
+    from: Number(li.dataset.from),
+    to: Number(li.dataset.to),
+  }));
+}
+
+describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
+  it('la ruta exige metrics.read y está en el menú de métricas', () => {
+    const group = descriptor.route_groups.find((entry) => entry.id === 'process');
+    expect(group?.paths).toEqual(['/metrics/process']);
+    expect(group?.required_permissions).toEqual(['metrics.read']);
+    expect(group?.menu?.title_text).toBe('navigation.menu.process');
+  });
+
+  it('dibuja velocidad, franjas y presencia por condición; el hueco de 20 min es hueco y pasa axe', async () => {
+    const f = await fixture();
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    const status = await screen.findByRole('status', {}, WAIT);
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="minute_status"]')).not.toBeNull();
+    }, WAIT);
+    expect(view.container.querySelector('[data-part="minute_status"]')?.textContent).toBe(
+      fill('scr13_process.minute.status', {
+        zone: 'Zona Azul Pope',
+        day: '01/12/2026',
+        received: 100,
+        expected: 120,
+      }),
+    );
+    expect(status).toBeDefined();
+    // Se pidió el día local completo de la planta, sin alinear (zona con varias personas).
+    const asked = f.requests.find((url) => url.pathname === `/zones/${POPE}/minutes`);
+    expect(asked?.searchParams.get('from')).toBe('2026-12-01T05:00:00.000Z');
+    expect(asked?.searchParams.get('to')).toBe('2026-12-02T05:00:00.000Z');
+    // Datos parciales con su aviso.
+    expect(view.container.querySelector('[data-part="partial"]')?.textContent).toBe(
+      fill('scr13_process.minute.partial', { received: 100, expected: 120 }),
+    );
+    // El hueco: uno solo, de 20 minutos, de 00:50 a 01:10.
+    const holes = [...view.container.querySelectorAll<HTMLElement>('[data-part="gap"]')];
+    expect(holes.map((hole) => hole.textContent)).toEqual([
+      fill('scr13_process.minute.gap', { from: '00:50', to: '01:10', minutes: 20 }),
+    ]);
+    // Franjas: la marcha primero y luego las de rol guard (P1 y jumbo), después el resto.
+    const titles = [...view.container.querySelectorAll<HTMLElement>('[data-part="strip"]')].map(
+      (figure) => figure.dataset.signal,
+    );
+    expect(titles).toEqual([
+      text('scr13_process.minute.running'),
+      'DOOR-P1',
+      'JUMBO-IN-POSITION',
+      'CRANE-AT-REST',
+    ]);
+    const at = (minute: number) => DAY_START + minute * MINUTE;
+    expect(strip(view.container, 'DOOR-P1')).toEqual([
+      { state: 'deasserted', from: at(0), to: at(30) },
+      { state: 'asserted', from: at(30), to: at(50) },
+      { state: 'no_data', from: at(50), to: at(70) },
+      { state: 'asserted', from: at(70), to: at(120) },
+      { state: 'future', from: at(120), to: at(1440) },
+    ]);
+    expect(strip(view.container, 'JUMBO-IN-POSITION').map((s) => s.state)).toEqual([
+      'asserted',
+      'no_data',
+      'asserted',
+      'future',
+    ]);
+    // Cada tramo se lee por su texto, no solo por su trama.
+    const segment = view.container.querySelector<HTMLElement>(
+      '[data-signal="DOOR-P1"] li[data-state="no_data"]',
+    );
+    expect(segment?.textContent).toBe(
+      fill('scr13_process.minute.segment', {
+        from: '00:50',
+        to: '01:10',
+        state: text('scr13_process.state.no_data'),
+      }),
+    );
+    // Velocidad: la línea se corta en el hueco (dos tramos), nunca cae a cero.
+    const lines = [...view.container.querySelectorAll<HTMLElement>('[data-part="line"]')];
+    expect(lines.map((figure) => figure.querySelector('figcaption')?.textContent)).toEqual([
+      'JUMBO-METERS',
+      'SPEED',
+    ]);
+    for (const figure of lines) {
+      const d = figure.querySelector('.recharts-line-curve')?.getAttribute('d') ?? '';
+      expect(d.match(/M/g)?.length, figure.textContent).toBe(2);
+    }
+    expect(view.container.querySelector('[data-part="threshold"]')?.textContent).toBe(
+      fill('scr13_process.minute.threshold', { value: 100, unit: 'm_min' }),
+    );
+    // Presencia total, en marcha y por condición (con el nombre del catálogo).
+    const bars = [...view.container.querySelectorAll<HTMLElement>('[data-part="bars"]')].map(
+      (figure) => figure.querySelector('figcaption')?.textContent,
+    );
+    expect(bars).toEqual([
+      text('scr13_process.minute.presence'),
+      text('scr13_process.minute.presence_running'),
+      fill('scr13_process.minute.condition', { name: 'Persona con la puerta de acceso cerrada' }),
+    ]);
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('la tabla equivalente marca los 20 minutos sin dato como «sin dato», nunca como 0', async () => {
+    const f = await fixture();
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    const toggle = await screen.findByRole(
+      'button',
+      { name: text('scr13_process.minute.show_table') },
+      WAIT,
+    );
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    const table = view.container.querySelector<HTMLElement>('[data-part="minute_table"]');
+    if (table === null) throw new Error('Sin tabla');
+    const rows = [...table.querySelectorAll<HTMLElement>('tbody tr')];
+    expect(rows).toHaveLength(120);
+    const empty = rows.filter((row) => row.dataset.state === 'no_data');
+    expect(empty).toHaveLength(20);
+    expect(empty[0]?.querySelector('th')?.textContent).toBe('00:50');
+    expect(empty[0]?.querySelector('td')?.textContent).toBe(text('scr13_process.minute.no_data'));
+    expect(await axe(table)).toHaveNoViolations();
+  });
+
+  it('m_hueco_como_cero: la cuadrícula deja el hueco en null y lo cuenta como hueco', () => {
+    const series = minuteSeries(POPE);
+    const range = localDay('2026-12-01', TZ);
+    const list = slots(series, range, DAY_START + 120 * MINUTE);
+    expect(list).toHaveLength(1440);
+    const missing = list.filter((slot) => slot.point === null && !slot.future);
+    expect(missing).toHaveLength(20);
+    expect(gaps(list, 1)).toEqual([
+      { fromMs: DAY_START + 50 * MINUTE, toMs: DAY_START + 70 * MINUTE, minutes: 20 },
+    ]);
+  });
+
+  it('zona unipersonal: pide el rango alineado a su ventana y lo explica', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/zones/:zone_id/catalog`, ({ params }) =>
+        HttpResponse.json(catalogVersion(String(params.zone_id), { single: true, window: 480 })),
+      ),
+      http.get(`${API}/zones/:zone_id/minutes`, ({ params }) =>
+        HttpResponse.json({
+          ...minuteSeries(String(params.zone_id), []),
+          single_occupancy: true,
+          aggregation_minutes: 480,
+          minutes_received: 0,
+        }),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="single_occupancy"]')).not.toBeNull();
+    }, WAIT);
+    const asked = f.requests.find((url) => url.pathname === `/zones/${POPE}/minutes`);
+    // La cuadrícula de 8 h cuenta desde 1970-01-01T00:00Z: 00:00Z del 01-12 a 00:00Z del 02-12.
+    expect(asked?.searchParams.get('from')).toBe('2026-12-01T00:00:00.000Z');
+    expect(asked?.searchParams.get('to')).toBe('2026-12-02T00:00:00.000Z');
+    expect(view.container.querySelector('[data-part="single_occupancy"]')?.textContent).toBe(
+      fill('scr13_process.minute.single', { minutes: 480 }),
+    );
+    expect(view.container.querySelector('[data-part="aligned"]')?.textContent).toBe(
+      fill('scr13_process.minute.aligned', { from: '30/11/2026 19:00', to: '01/12/2026 19:00' }),
+    );
+    // Son las 02:00 locales: ninguna ventana cerró aún (con su hora de margen), y no son huecos.
+    expect(view.container.querySelectorAll('[data-part="gap"]')).toHaveLength(0);
+    expect(
+      within(
+        view.container.querySelector<HTMLElement>('[data-part="gaps"]') ?? view.container,
+      ).getByText(text('scr13_process.minute.no_gaps'), { exact: true }),
+    ).toBeDefined();
+  });
+
+  it('el rango alineado nunca pasa de 24 h y no cambia un día ya alineado', () => {
+    const day = localDay('2026-12-01', TZ);
+    expect(requestRange(day, null)).toEqual(day);
+    expect(requestRange(day, 60)).toEqual(day);
+    const eight = requestRange(day, 480);
+    expect(eight.toMs - eight.fromMs).toBeLessThanOrEqual(24 * 60 * MINUTE);
+    const odd = requestRange(day, 45);
+    expect(odd.fromMs % (45 * MINUTE)).toBe(0);
+    expect(odd.toMs % (45 * MINUTE)).toBe(0);
+    expect(odd.toMs - odd.fromMs).toBeLessThanOrEqual(24 * 60 * MINUTE);
+  });
+
+  it('sin catalog.read no lee el catálogo y explica el 400 de ventana no alineada', async () => {
+    const f = await fixture(['metrics.read']);
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, () =>
+        apiError('invalid_request', 400, { detailCode: 'fleet_minutes_window_not_aligned' }),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    const alert = await screen.findByRole('alert', {}, WAIT);
+    expect(alert.dataset.problem).toBe('window_not_aligned');
+    expect(alert.textContent).toBe(text('scr13_process.problem.window_not_aligned'));
+    expect(f.requests.some((url) => url.pathname.endsWith('/catalog'))).toBe(false);
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('más de 24 h: el límite se explica en lenguaje llano', async () => {
+    const f = await fixture(READ);
+    server.use(http.get(`${API}/zones/:zone_id/minutes`, () => apiError('period_too_long', 400)));
+    render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    const alert = await screen.findByRole('alert', {}, WAIT);
+    expect(alert.textContent).toBe(text('scr13_process.problem.period_too_long_minutes'));
+  });
+
+  it('una serie de otra zona no se pinta', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, () => HttpResponse.json(minuteSeries(STANDARD))),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await screen.findByRole('alert', {}, WAIT);
+    expect(view.container.querySelector('[data-part="strip"]')).toBeNull();
+  });
+  it('zona unipersonal: una ventana cerrada hace 30 min aún no es hueco; cerrada hace 65 min, sí', () => {
+    expect(CLOSED_GRACE_MS).toBe(60 * MINUTE);
+    const series = {
+      ...minuteSeries(POPE, []),
+      single_occupancy: true,
+      aggregation_minutes: 60,
+      minutes_received: 0,
+    };
+    const range = { fromMs: DAY_START, toMs: DAY_START + 120 * MINUTE };
+    const closed = DAY_START + 60 * MINUTE;
+    const early = slots(series, range, closed + 30 * MINUTE);
+    expect(early.map((slot) => slot.future)).toEqual([true, true]);
+    expect(gaps(early, 60)).toEqual([]);
+    const late = slots(series, range, closed + 65 * MINUTE);
+    expect(late.map((slot) => slot.future)).toEqual([false, true]);
+    expect(gaps(late, 60)).toEqual([{ fromMs: DAY_START, toMs: closed, minutes: 60 }]);
+  });
+
+  it('un ancho de ventana no positivo no se recorre: la cuadrícula falla y el rango es el día', () => {
+    const range = localDay('2026-12-01', TZ);
+    for (const width of [0, -15, Number.NaN]) {
+      expect(() =>
+        slots({ ...minuteSeries(POPE), aggregation_minutes: width }, range, DAY_START),
+      ).toThrow(Error);
+      expect(requestRange(range, width)).toEqual(range);
+    }
+  });
+
+  it('una serie con ventana 0 no se pinta: estado de error, sin franjas', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, ({ params }) =>
+        HttpResponse.json({ ...minuteSeries(String(params.zone_id)), aggregation_minutes: 0 }),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await screen.findByRole('alert', {}, WAIT);
+    expect(view.container.querySelector('[data-part="strip"]')).toBeNull();
+  });
+});
