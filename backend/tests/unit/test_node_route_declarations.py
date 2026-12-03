@@ -76,7 +76,8 @@ def test_node_route_is_the_eleven_routes_of_the_skeleton() -> None:
 
 def test_the_body_limits_are_those_of_br_ctr_12_and_the_note_of_nfr_gob_33() -> None:
     assert NodeRoute.FINDING.max_body_bytes == NodeRoute.DETECTION_REVIEW.max_body_bytes == 262_144
-    assert NodeRoute.HEARTBEAT.max_body_bytes == 65_536
+    # v1.7.0: el latido con ``process_minutes`` (≤ 20 entradas) sube a 256 KB.
+    assert NodeRoute.HEARTBEAT.max_body_bytes == 262_144
     assert NodeRoute.OBSERVABILITY_EVENT.max_body_bytes == 65_536
     assert NodeRoute.UPDATE_RESULT.max_body_bytes == 65_536
     assert NodeRoute.CLIP_UPLOAD.max_body_bytes == NodeRoute.ENROLLMENT.max_body_bytes == 16_384

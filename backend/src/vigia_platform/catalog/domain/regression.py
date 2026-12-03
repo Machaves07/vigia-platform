@@ -23,6 +23,11 @@ retiro de un estándar                                           ``all`` (nota d
 la primera versión de la zona                                   ninguna: aún no hay acta
 =============================================================  ==============================
 
+Desde v1.7.0 (TASK-616): cambiar solo el umbral analógico (``analog_threshold``) o el antirrebote
+(``hold_ms``) de una señal es un cambio de ``signals`` y marca la matriz completa, como cambiar la
+señal; cambiar solo una ``guard_conditions`` de un estándar es cambiar su predicado. Las variables
+de proceso (``process_context``) siguen sin marcar (A-129 Q7).
+
 El encuadre no es campo del catálogo: lo marca el instalador al recapturar la línea base
 (``framing_recaptured``, nota U03-H-14) y un cambio de ``model_version`` lo marca el latido
 (``model_version_change``); los dos con la matriz completa.
@@ -175,13 +180,29 @@ class WalkTestRegression:
 # --- Cálculo -----------------------------------------------------------------------------------
 
 
+def _guard_conditions(predicate: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Las condiciones sobre señales concretas (v1.2.0; hasta 2 desde v1.7.0), sin orden."""
+    return tuple(
+        sorted(
+            (str(condition["signal_id"]), str(condition["value"]))
+            for condition in predicate.get("guard_conditions", ())
+        )
+    )
+
+
 def _predicate_key(standard: Mapping[str, Any]) -> tuple[Any, ...]:
     predicate = standard["predicate"]
-    return canonical_conditions(predicate), int(predicate["min_duration_ms"])
+    return (
+        canonical_conditions(predicate),
+        _guard_conditions(predicate),
+        int(predicate["min_duration_ms"]),
+    )
 
 
 def predicate_changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
-    """¿Cambió el predicado del estándar? (condiciones sin orden y duración mínima)."""
+    """¿Cambió el predicado del estándar? (condiciones sin orden, las ``guard_conditions`` sobre
+    señales concretas y la duración mínima; TASK-616: cambiar solo una condición de señal también
+    es cambiar el predicado y marca las filas del estándar)."""
     return _predicate_key(before) != _predicate_key(after)
 
 

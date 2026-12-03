@@ -4017,7 +4017,7 @@ export interface components {
     Code: string;
     /**
      * CoexistencePredicate
-     * @description Plantilla `coexistence`: `all_of` es exactamente presencia y energía afirmada, en cualquier orden; `min_duration_ms = 0`; desde v1.2.0, `guard_conditions` opcional exige además una señal `guard` concreta afirmada o no afirmada (por ejemplo, uso indebido con el jumbo en posición o fuera de ella).
+     * @description Plantilla `coexistence`: `all_of` es exactamente presencia y energía afirmada, en cualquier orden; `min_duration_ms = 0`; desde v1.2.0, `guard_conditions` opcional exige además una señal `guard` concreta afirmada o no afirmada (por ejemplo, uso indebido con el jumbo en posición o fuera de ella) y, desde v1.7.0, hasta dos sobre señales distintas (por ejemplo, persona y marcha con P1 abierta y el jumbo fuera).
      */
     CoexistencePredicate: {
       /** All Of */
@@ -4758,7 +4758,7 @@ export interface components {
     };
     /**
      * DeclaredStandard
-     * @description Estándar de seguridad tal como la planta lo declaró (domain-entities.md §3.2). Viaja dentro de `ZoneCatalog.standards`. Cada cambio de texto, predicado o parámetro produce una versión nueva; una versión emitida nunca se edita. `declared_text` es el único texto libre del contrato escrito por la planta. El predicado sigue la gramática booleana cerrada de §3.2.1 y su forma depende de `family`: el esquema empareja cada familia con su plantilla (`oneOf`), así que un predicado con la forma de otra familia es inválido. La gramática no puede expresar, por construcción, ausencia de personas ni negación de presencia (P2), disyunciones, comparaciones o conteos de personas, velocidades, tiempos de ciclo ni ninguna magnitud de productividad (P7).
+     * @description Estándar de seguridad tal como la planta lo declaró (domain-entities.md §3.2). Viaja dentro de `ZoneCatalog.standards`. Cada cambio de texto, predicado o parámetro produce una versión nueva; una versión emitida nunca se edita. `declared_text` es el único texto libre del contrato escrito por la planta. El predicado sigue la gramática booleana cerrada de §3.2.1 y su forma depende de `family`: el esquema empareja cada familia con su plantilla (`oneOf`), así que un predicado con la forma de otra familia es inválido. Regla que verifica el modelo (regla (8) del catálogo, v1.7.0): en `predicate.guard_conditions`, cada `signal_id` una sola vez. La gramática no puede expresar, por construcción, ausencia de personas ni negación de presencia (P2), disyunciones, comparaciones o conteos de personas, velocidades, tiempos de ciclo ni ninguna magnitud de productividad (P7).
      */
     DeclaredStandard: {
       standard_id: components['schemas']['UUID'];
@@ -6027,9 +6027,13 @@ export interface components {
        */
       value: 'asserted';
     };
+    /** GuardBypassForms */
+    GuardBypassForms:
+      | components['schemas']['GuardBypassPredicate']
+      | components['schemas']['GuardBypassSignalPredicate'];
     /**
      * GuardBypassPredicate
-     * @description Plantilla `guard_bypass`: `all_of` contiene presencia y resguardo afirmado (declarado cerrado con persona dentro) y, opcionalmente, energía afirmada; en cualquier orden y sin repetir; `min_duration_ms = 0`.
+     * @description Plantilla `guard_bypass`, forma de v1.1.0: `all_of` contiene presencia y resguardo afirmado (el rol `guard` agregado, declarado cerrado con persona dentro) y, opcionalmente, energía afirmada; en cualquier orden y sin repetir; `min_duration_ms = 0`. No admite `guard_conditions`: la forma sobre señales concretas es `GuardBypassSignalPredicate` (v1.7.0).
      */
     GuardBypassPredicate: {
       /** All Of */
@@ -6040,6 +6044,30 @@ export interface components {
       )[];
       /** Min Duration Ms */
       min_duration_ms: number;
+    };
+    /**
+     * GuardBypassSignalPredicate
+     * @description Plantilla `guard_bypass`, forma sobre señales concretas (v1.7.0): persona dentro con una o dos señales `guard` concretas en su nivel afirmado (declaradas cerradas), por ejemplo «persona y P1 cerrada» (condición 3 de la salida a productivo de Pope). `all_of` es exactamente presencia; `guard_conditions` es obligatorio, de 1 a 2 `GuardSignalAsserted` (todas con `value = asserted`, cada `signal_id` una sola vez, regla (8)); `min_duration_ms = 0`. A diferencia de la forma de v1.1.0, no mira el rol `guard` agregado (BR-BOR-13): las demás señales `guard` de la zona no la afectan. Si una señal citada es inválida o `no_data`, la condición es desconocida y el predicado `undeterminable` (BR-BOR-29). Es la única plantilla con `all_of` de un solo elemento, así que es disjunta de las demás. La variante con la máquina en marcha se expresa como `coexistence` con esas `guard_conditions`.
+     */
+    GuardBypassSignalPredicate: {
+      /** All Of */
+      all_of: components['schemas']['PresenceCondition'][];
+      /** Min Duration Ms */
+      min_duration_ms: number;
+      /** Guard Conditions */
+      guard_conditions: components['schemas']['GuardSignalAsserted'][];
+    };
+    /**
+     * GuardSignalAsserted
+     * @description `GuardSignalCondition` con `value = asserted` (v1.7.0): esa señal `guard` concreta en su nivel afirmado (declarada cerrada). Es la única que admite la forma de `guard_bypass` sobre señales concretas.
+     */
+    GuardSignalAsserted: {
+      signal_id: components['schemas']['UUID'];
+      /**
+       * condition_signal_value
+       * @constant
+       */
+      value: 'asserted';
     };
     /**
      * GuardSignalCondition
@@ -7684,7 +7712,7 @@ export interface components {
     /** Predicate */
     Predicate:
       | components['schemas']['CoexistencePredicate']
-      | components['schemas']['GuardBypassPredicate']
+      | components['schemas']['GuardBypassForms']
       | components['schemas']['DwellPredicate']
       | components['schemas']['StartupTransitionPredicate'];
     /**
@@ -8795,8 +8823,18 @@ export interface components {
       pending: components['schemas']['ScheduleVersionOut'] | null;
     };
     /**
+     * SignalAnalogThreshold
+     * @description Umbral analógico de una señal (v1.7.0): escala lineal 4-20 mA de su `source`, unidad de ingeniería y valor por encima del cual la señal está afirmada. La escala se repite en el catálogo firmado para que la condición no dependa de un valor oculto en la configuración del nodo; el cableado (puerto, esclavo) sigue en el nodo.
+     */
+    SignalAnalogThreshold: {
+      scale: components['schemas']['ProcessScale'];
+      unit: components['schemas']['ProcessUnit'];
+      /** Asserted Above */
+      asserted_above: number;
+    };
+    /**
      * SignalDeclaration
-     * @description Señal declarada de la zona. El nodo convierte el nivel físico leído en `asserted` o `deasserted` comparándolo con `asserted_level`. Desde v1.2.0, `no_data: true` declara una señal sin dato (sin cableado o sin canal útil todavía): el nodo no la lee y la trata siempre como `valid = false`, `value = unknown` (BR-BOR-12).
+     * @description Señal declarada de la zona. El nodo convierte el nivel físico leído en `asserted` o `deasserted` comparándolo con `asserted_level`. Desde v1.2.0, `no_data: true` declara una señal sin dato (sin cableado o sin canal útil todavía): el nodo no la lee y la trata siempre como `valid = false`, `value = unknown` (BR-BOR-12). Desde v1.7.0, `analog_threshold` deriva la señal de una lectura 4-20 mA (por ejemplo, la marcha a más de 100 m/min) y `hold_ms` fija su antirrebote (por ejemplo, 3 000 ms del jumbo); los dos son parte del catálogo firmado que el administrador ve y firma. Reglas que verifica el modelo: (9) con `analog_threshold`, `asserted_level = high`, la escala no es plana y `asserted_above` queda estrictamente entre `scale.at_4_ma` y `scale.at_20_ma`; (10) una señal `no_data` no lleva `analog_threshold` ni `hold_ms`.
      */
     SignalDeclaration: {
       signal_id: components['schemas']['UUID'];
@@ -8806,6 +8844,9 @@ export interface components {
       source: components['schemas']['SignalSource'];
       /** No Data */
       no_data?: true | null;
+      analog_threshold?: components['schemas']['SignalAnalogThreshold'] | null;
+      /** Hold Ms */
+      hold_ms?: number | null;
       /** Description Es */
       description_es: string;
     };
@@ -9061,7 +9102,7 @@ export interface components {
     };
     /**
      * StartupTransitionPredicate
-     * @description Plantilla `startup_transition`: `all_of` contiene presencia y mando de arranque afirmado y, opcionalmente, energía no afirmada (arranque desde reposo); en cualquier orden y sin repetir; `min_duration_ms` entre 0 y 60 000; desde v1.2.0, `guard_conditions` opcional exige además una señal `guard` concreta afirmada o no afirmada (por ejemplo, arranque con el jumbo en posición).
+     * @description Plantilla `startup_transition`: `all_of` contiene presencia y mando de arranque afirmado y, opcionalmente, energía no afirmada (arranque desde reposo); en cualquier orden y sin repetir; `min_duration_ms` entre 0 y 60 000; desde v1.2.0, `guard_conditions` opcional exige además una señal `guard` concreta afirmada o no afirmada (por ejemplo, arranque con el jumbo en posición) y, desde v1.7.0, hasta dos sobre señales distintas.
      */
     StartupTransitionPredicate: {
       /** All Of */
@@ -10116,7 +10157,7 @@ export interface components {
     };
     /**
      * ZoneCatalog
-     * @description Catálogo de una zona: cámaras, cobertura mínima, señales, estándares declarados y parámetros de detección (domain-entities.md §3.1). Siempre viaja firmado, como `SignedEnvelope<ZoneCatalog>` (`#/$defs/SignedZoneCatalog`), con una clave de propósito `catalog`. `version` es monótona por zona y cualquier cambio la incrementa. Reglas entre campos que JSON Schema 2020-12 no expresa y que verifican los modelos (VIG-29), la plataforma al publicar y la suite de conformidad: (1) `thresholds.review < thresholds.publication`; (2) `minimum_coverage.required_count ≤ len(cameras)`; (3) `minimum_coverage.required_count ≥ len(minimum_coverage.required_camera_ids)` (pendiente nº 34, entrada A-03 de la adenda); (4) toda cámara de `required_camera_ids` está en `cameras`; (5) `camera_id` y `code` únicos en `cameras`, `signal_id` y `code` únicos en `signals`, y un solo `standard_id` por catálogo en `standards` (una sola versión vigente); (6) desde v1.2.0, todo `signal_id` de `guard_conditions` en los predicados de `standards` es una señal de `signals` con rol `guard` (entrada A-77 de la adenda); (7) desde v1.6.0, en `process_context.variables`, `variable_id` y `code` únicos, toda `signal_id` de una variable `binary` es una señal de `signals` y en una `analog` `scale.at_4_ma ≠ scale.at_20_ma` (entrada A-129 de la adenda). Un catálogo que viole (2) a (4) no es satisfacible: U-03 lo rechaza con `unsatisfiable_coverage` y los generadores del kit nunca lo producen.
+     * @description Catálogo de una zona: cámaras, cobertura mínima, señales, estándares declarados y parámetros de detección (domain-entities.md §3.1). Siempre viaja firmado, como `SignedEnvelope<ZoneCatalog>` (`#/$defs/SignedZoneCatalog`), con una clave de propósito `catalog`. `version` es monótona por zona y cualquier cambio la incrementa. Reglas entre campos que JSON Schema 2020-12 no expresa y que verifican los modelos (VIG-29), la plataforma al publicar y la suite de conformidad: (1) `thresholds.review < thresholds.publication`; (2) `minimum_coverage.required_count ≤ len(cameras)`; (3) `minimum_coverage.required_count ≥ len(minimum_coverage.required_camera_ids)` (pendiente nº 34, entrada A-03 de la adenda); (4) toda cámara de `required_camera_ids` está en `cameras`; (5) `camera_id` y `code` únicos en `cameras`, `signal_id` y `code` únicos en `signals`, y un solo `standard_id` por catálogo en `standards` (una sola versión vigente); (6) desde v1.2.0, todo `signal_id` de `guard_conditions` en los predicados de `standards` es una señal de `signals` con rol `guard` (entrada A-77 de la adenda); (7) desde v1.6.0, en `process_context.variables`, `variable_id` y `code` únicos, toda `signal_id` de una variable `binary` es una señal de `signals` y en una `analog` `scale.at_4_ma ≠ scale.at_20_ma` (entrada A-129 de la adenda); (8) desde v1.7.0, en los `guard_conditions` de cada estándar, cada `signal_id` una sola vez; (9) desde v1.7.0, una señal con `analog_threshold` tiene `asserted_level = high`, escala no plana y `asserted_above` estrictamente entre `scale.at_4_ma` y `scale.at_20_ma`; (10) desde v1.7.0, una señal `no_data` no lleva `analog_threshold` ni `hold_ms`. Un catálogo que viole (2) a (4) no es satisfacible: U-03 lo rechaza con `unsatisfiable_coverage` y los generadores del kit nunca lo producen.
      */
     vigia_contracts__models__zone_catalog__Payload: {
       zone_id: components['schemas']['UUID'];

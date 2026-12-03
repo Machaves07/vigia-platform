@@ -160,7 +160,7 @@ def test_g05_each_record_type_has_its_own_body_limit(gob: GobPlatform) -> None:
         NodeRoute.FINDING: 262_144,
         NodeRoute.DETECTION_REVIEW: 262_144,
         NodeRoute.OBSERVABILITY_EVENT: 65_536,
-        NodeRoute.HEARTBEAT: 65_536,
+        NodeRoute.HEARTBEAT: 262_144,
         NodeRoute.UPDATE_RESULT: 65_536,
         NodeRoute.EPISODE_PHOTO: 307_200,
         NodeRoute.ENROLLMENT: 16_384,

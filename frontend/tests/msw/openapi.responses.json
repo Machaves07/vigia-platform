@@ -6110,7 +6110,7 @@
                 "$ref": "#/components/schemas/GuardSignalCondition"
               },
               "type": "array",
-              "maxItems": 1,
+              "maxItems": 2,
               "minItems": 1
             },
             {
@@ -10419,6 +10419,16 @@
         "value"
       ]
     },
+    "GuardBypassForms": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/GuardBypassPredicate"
+        },
+        {
+          "$ref": "#/components/schemas/GuardBypassSignalPredicate"
+        }
+      ]
+    },
     "GuardBypassPredicate": {
       "properties": {
         "all_of": {
@@ -10450,6 +10460,55 @@
       "required": [
         "all_of",
         "min_duration_ms"
+      ]
+    },
+    "GuardBypassSignalPredicate": {
+      "properties": {
+        "all_of": {
+          "items": {
+            "$ref": "#/components/schemas/PresenceCondition"
+          },
+          "type": "array",
+          "maxItems": 1,
+          "minItems": 1
+        },
+        "min_duration_ms": {
+          "type": "integer",
+          "maximum": 0,
+          "minimum": 0
+        },
+        "guard_conditions": {
+          "items": {
+            "$ref": "#/components/schemas/GuardSignalAsserted"
+          },
+          "type": "array",
+          "maxItems": 2,
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "all_of",
+        "min_duration_ms",
+        "guard_conditions"
+      ]
+    },
+    "GuardSignalAsserted": {
+      "properties": {
+        "signal_id": {
+          "$ref": "#/components/schemas/UUID"
+        },
+        "value": {
+          "type": "string",
+          "const": "asserted"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_id",
+        "value"
       ]
     },
     "GuardSignalCondition": {
@@ -14301,7 +14360,7 @@
           "$ref": "#/components/schemas/CoexistencePredicate"
         },
         {
-          "$ref": "#/components/schemas/GuardBypassPredicate"
+          "$ref": "#/components/schemas/GuardBypassForms"
         },
         {
           "$ref": "#/components/schemas/DwellPredicate"
@@ -16995,6 +17054,28 @@
         "pending"
       ]
     },
+    "SignalAnalogThreshold": {
+      "properties": {
+        "scale": {
+          "$ref": "#/components/schemas/ProcessScale"
+        },
+        "unit": {
+          "$ref": "#/components/schemas/ProcessUnit"
+        },
+        "asserted_above": {
+          "type": "number",
+          "maximum": 1000000000000,
+          "minimum": -1000000000000
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "scale",
+        "unit",
+        "asserted_above"
+      ]
+    },
     "SignalDeclaration": {
       "properties": {
         "signal_id": {
@@ -17017,6 +17098,28 @@
             {
               "type": "boolean",
               "const": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "analog_threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SignalAnalogThreshold"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 60000,
+              "minimum": 0
             },
             {
               "type": "null"
@@ -17642,7 +17745,7 @@
                 "$ref": "#/components/schemas/GuardSignalCondition"
               },
               "type": "array",
-              "maxItems": 1,
+              "maxItems": 2,
               "minItems": 1
             },
             {
