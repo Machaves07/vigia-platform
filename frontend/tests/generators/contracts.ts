@@ -1,5 +1,5 @@
 /**
- * Esquemas del contrato (`@vigia/contracts` v1.1.0) para los generadores de dominio (LC-APP-24).
+ * Esquemas del contrato (`@vigia/contracts` v1.7.0) para los generadores de dominio (LC-APP-24).
  *
  * El paquete npm no publica `schemas/*.schema.json`: solo los validadores compilados por Ajv en
  * modo autónomo (`dist/validators/compiled.js`), que llevan dentro, como constantes JSON, cada
@@ -10,7 +10,7 @@
  *   público mientras `vigia-contracts` es privado;
  * - rehace `enumerations.schema.json` desde `labelsEs` (una lista por enumeración, con los mismos
  *   valores: lo comprueba `domain.test.ts`);
- * - reescribe las catorce definiciones de `common.schema.json`, formatos y formas que ya publican
+ * - reescribe las veinte definiciones de `common.schema.json`, formatos y formas que ya publican
  *   `app.yaml` y `tests/fixtures/synthetic/contracts/findings.json`; `domain.test.ts` comprueba
  *   que cada una es idéntica a una constante del paquete, así que no pueden divergir.
  *
@@ -30,7 +30,7 @@ const SEMVER_PATTERN =
   '^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)' +
   '(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$';
 
-/** Las definiciones de `common.schema.json` v1.1.0, sin anotaciones. */
+/** Las definiciones de `common.schema.json` v1.7.0, sin anotaciones. */
 export const COMMON_DEFS: Readonly<Record<string, unknown>> = {
   Timestamp: {
     type: 'string',
@@ -132,6 +132,108 @@ export const COMMON_DEFS: Readonly<Record<string, unknown>> = {
     if: { required: ['segment_index'], properties: { segment_index: { const: 0 } } },
     then: { not: { required: ['previous_segment_record_id'] } },
     else: { required: ['previous_segment_record_id'] },
+  },
+  // v1.6.0 (A-129): valores de proceso del tramo (TASK-628 adopta v1.7.0 en la consola).
+  ProcessOffsetMs: { type: 'integer', minimum: -120000, maximum: 3600000 },
+  ProcessAtEvent: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['valid', 'offset_ms'],
+    properties: {
+      value: {
+        anyOf: [
+          { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+          { $ref: 'enumerations.schema.json#/$defs/signal_value' },
+        ],
+      },
+      valid: { type: 'boolean' },
+      offset_ms: { $ref: '#/$defs/ProcessOffsetMs' },
+    },
+  },
+  ProcessSample: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['offset_ms'],
+    properties: {
+      offset_ms: { $ref: '#/$defs/ProcessOffsetMs' },
+      value: { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+    },
+  },
+  ProcessChange: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['offset_ms', 'value'],
+    properties: {
+      offset_ms: { $ref: '#/$defs/ProcessOffsetMs' },
+      value: { $ref: 'enumerations.schema.json#/$defs/signal_value' },
+    },
+  },
+  ProcessVariableReading: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['variable_id', 'kind', 'at_event'],
+    properties: {
+      variable_id: { $ref: '#/$defs/UUID' },
+      kind: { $ref: 'enumerations.schema.json#/$defs/process_variable_kind' },
+      at_event: { $ref: '#/$defs/ProcessAtEvent' },
+      min: { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+      max: { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+      last: { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+      samples: {
+        type: 'array',
+        minItems: 0,
+        maxItems: 20,
+        items: { $ref: '#/$defs/ProcessSample' },
+      },
+      changes: {
+        type: 'array',
+        minItems: 0,
+        maxItems: 12,
+        items: { $ref: '#/$defs/ProcessChange' },
+      },
+      truncated: { type: 'boolean' },
+    },
+    if: { required: ['kind'], properties: { kind: { const: 'analog' } } },
+    then: {
+      required: ['samples'],
+      properties: {
+        at_event: {
+          properties: {
+            value: { type: 'number', minimum: -1000000000000, maximum: 1000000000000 },
+          },
+        },
+        changes: false,
+        truncated: false,
+      },
+    },
+    else: {
+      required: ['changes', 'truncated'],
+      properties: {
+        at_event: {
+          required: ['value'],
+          properties: { value: { $ref: 'enumerations.schema.json#/$defs/signal_value' } },
+        },
+        min: false,
+        max: false,
+        last: false,
+        samples: false,
+      },
+    },
+  },
+  ProcessContextReading: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['from_offset_ms', 'to_offset_ms', 'variables'],
+    properties: {
+      from_offset_ms: { type: 'integer', minimum: -120000, maximum: 0 },
+      to_offset_ms: { type: 'integer', minimum: 0, maximum: 3600000 },
+      variables: {
+        type: 'array',
+        minItems: 0,
+        maxItems: 12,
+        items: { $ref: '#/$defs/ProcessVariableReading' },
+      },
+    },
   },
 };
 

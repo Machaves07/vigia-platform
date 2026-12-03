@@ -81,7 +81,7 @@ const ALLOWED_LICENSES = new Set([
   '0BSD',
 ]);
 const CONTRACTS = '@vigia/contracts';
-const CONTRACTS_URL = 'git+ssh://git@github.com/Machaves07/vigia-contracts.git#v1.1.0';
+const CONTRACTS_URL = 'git+ssh://git@github.com/Machaves07/vigia-contracts.git#v1.7.0';
 
 interface Row {
   readonly name: string;
@@ -170,7 +170,7 @@ describe('DEPENDENCIES.md frente a package.json', () => {
       if (row.name === CONTRACTS) {
         expect(row.license).toBe('Propietaria (U-01)');
         expect(installed.license).toBe('SEE LICENSE IN LICENSE');
-        expect(installed.version).toBe('1.1.0');
+        expect(installed.version).toBe('1.7.0');
         continue;
       }
       expect(ALLOWED_LICENSES.has(row.license), `${row.name}: ${row.license}`).toBe(true);

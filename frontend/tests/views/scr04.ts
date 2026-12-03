@@ -39,6 +39,11 @@ const allowedFields = [
   'clip_window',
   'pre_seconds',
   'post_seconds',
+  // TASK-628: la línea del predicado nombra las señales de sus condiciones por su código (dato
+  // de configuración de la zona, nunca de una persona).
+  'guard_conditions',
+  'signals',
+  'code',
 ];
 const comparisonVersion = readView('vigia_contracts__models__zone_catalog__Payload').map(
   (catalog) => ({

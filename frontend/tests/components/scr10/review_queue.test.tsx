@@ -486,7 +486,11 @@ describe('SCR-10 cola de revisión', { timeout: 40_000 }, () => {
       let urls = 0;
       const { principal, cache } = await mount(['findings.read', 'evidence.read']);
       await loaded();
-      const detection = required(fc.sample(detectionForReview(), 1)[0]);
+      // Desde v1.6.0 (A-128) el clip de la cámara es opcional; esta prueba reproduce uno.
+      const withClip = detectionForReview().filter(
+        (candidate) => (candidate.cameras[0]?.clips.length ?? 0) > 0,
+      );
+      const detection = required(fc.sample(withClip, 1)[0]);
       const data: DetectionForReview = {
         ...detection,
         node_time: {

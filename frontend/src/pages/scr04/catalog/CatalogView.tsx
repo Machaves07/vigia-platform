@@ -8,6 +8,7 @@ import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampW
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { predicateLine } from './conditions';
 
 export function CatalogView({
   catalog,
@@ -65,6 +66,8 @@ export function CatalogView({
             <dd>{text('scr04.catalog.tier_policy_signal')}</dd>
             <dt>{text('scr04.catalog.version')}</dt>
             <dd>{standard.version}</dd>
+            <dt>{text('scr04.catalog.predicate')}</dt>
+            <dd data-part="predicate_line">{predicateLine(standard.predicate, catalog.signals)}</dd>
             <dt>{text('scr04.catalog.duration')}</dt>
             <dd>{standard.predicate.min_duration_ms}</dd>
             <dt>{text('scr04.catalog.effective_from')}</dt>

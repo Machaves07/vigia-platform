@@ -55,5 +55,21 @@
   "scr04.catalog.key_id": "Identificador de clave",
   "scr04.catalog.signature": "Firma",
   "scr04.catalog.payload_canonical_sha256": "Hash de la carga firmada",
-  "scr04.catalog.signed_at": "Fecha de firma"
+  "scr04.catalog.signed_at": "Fecha de firma",
+  "scr04.catalog.conditions": "Condiciones sobre una señal concreta",
+  "scr04.catalog.conditions_help": "Hasta dos señales de resguardo de la zona, cada una una sola vez.",
+  "scr04.catalog.condition": "Condición",
+  "scr04.catalog.condition_signal": "Señal de resguardo",
+  "scr04.catalog.condition_value": "Estado de la señal",
+  "scr04.catalog.condition_asserted": "afirmada (cerrada)",
+  "scr04.catalog.condition_deasserted": "no afirmada (abierta)",
+  "scr04.catalog.condition_add": "Añadir condición",
+  "scr04.catalog.condition_remove": "Retirar condición",
+  "scr04.catalog.condition_choose_signal": "Seleccione una señal de resguardo de la zona.",
+  "scr04.catalog.condition_repeated": "La misma señal no puede repetirse en las condiciones.",
+  "scr04.catalog.condition_not_guard": "La señal ya no es de resguardo en el catálogo de la zona.",
+  "scr04.catalog.signal_bypass": "Persona dentro con resguardos concretos cerrados (sin energía)",
+  "scr04.catalog.signal_bypass_help": "Una o dos señales de resguardo afirmadas: persona dentro con esa puerta cerrada.",
+  "scr04.catalog.no_guard_signals": "La zona no declara señales de resguardo: declárelas en los parámetros de la zona.",
+  "scr04.catalog.condition_unknown_signal": "Señal no declarada en esta versión"
 }
