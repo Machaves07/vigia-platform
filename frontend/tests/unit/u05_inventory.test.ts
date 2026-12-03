@@ -50,7 +50,6 @@ const NODES = 'ruta del nodo (mTLS, contrato de U-01): la consume el nodo de U-0
 const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pantalla la expone';
 const SHIFTS =
   'horario de turnos de la planta (TASK-618): lo consume la consola de turnos en TASK-625';
-const TREATMENT = 'tratamiento por estándar (TASK-619): lo consume SCR-04 en TASK-623';
 
 /**
  * Operaciones de `app.yaml` que ninguna pantalla consume, con su motivo. Cualquier cambio (una
@@ -76,8 +75,6 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
   'GET /plants/{plant_id}/shift-schedule': SHIFTS,
   'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
-  'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
-  'PUT /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
 };
 
 function files(dir: string): string[] {

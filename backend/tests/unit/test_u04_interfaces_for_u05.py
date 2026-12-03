@@ -510,15 +510,16 @@ PLAN_ROUTES: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
     # (método, ruta): (clave de permiso, diferencia). Rutas de U-04 que no son de ninguna de las
     # 41 operaciones de §6: las añade el plan de salida a productivo, con su propia clave.
     ("GET", _TREATMENT): (
-        "catalog.manage",
+        "catalog.read",
         Difference(
             design="ninguna operación de §6 lee el tratamiento de un estándar",
-            code="GET …/zones/{zone_id}/standards/{standard_id}/treatment, catalog.manage, zona",
+            code="GET …/zones/{zone_id}/standards/{standard_id}/treatment, catalog.read, zona",
             reason=_TREATMENT_REASON,
             note=(
                 "**Tratamiento del estándar** (SCR-04): U-04 sirve "
                 "`GET /loop/zones/{zone_id}/standards/{standard_id}/treatment` "
-                "(`catalog.manage`, zona), que devuelve el tratamiento vigente "
+                "(`catalog.read`, zona, como las demás lecturas del catálogo; TASK-623), que "
+                "devuelve el tratamiento vigente "
                 "(`action_plan_required` o `controlled_risk`), su versión, desde cuándo rige y "
                 "quién lo fijó; sin ninguna versión, `action_plan_required` con versión 0."
             ),

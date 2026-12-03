@@ -9,6 +9,7 @@ import { ScreenState } from '@/pages/shared/ScreenState';
 import { CatalogView } from './CatalogView';
 import { Changes } from './Changes';
 import { StandardForm } from './StandardForm';
+import { TreatmentField } from './TreatmentField';
 import { Versions } from './Versions';
 import { Refresh, Result, useCatalogQuery } from './shared';
 import styles from './catalog.module.css';
@@ -28,6 +29,7 @@ function ZoneCatalog({
 }) {
   const { principal } = useUiSession();
   const canManage = principal?.effective_permissions.includes('catalog.manage') === true;
+  const canRead = principal?.effective_permissions.includes('catalog.read') === true;
   const [form, setForm] = useState<'declare' | Standard | null>(declare ? 'declare' : null);
   const query = useCatalogQuery('GET /zones/{zone_id}/catalog', zoneId, async (signal) => {
     const version = await catalogPort.current.read({ path: { zone_id: zoneId } }, signal);
@@ -67,6 +69,20 @@ function ZoneCatalog({
             timeZone={timeZone}
             organizationId={principal?.organization.organization_id ?? ''}
             concessionOrganizationId={concessionOrganizationId}
+            {...(overview
+              ? {}
+              : {
+                  treatment: (standard: Standard) => (
+                    <TreatmentField
+                      zoneId={zoneId}
+                      standardId={standard.standard_id}
+                      timeZone={timeZone}
+                      canRead={canRead}
+                      canManage={canManage}
+                      underConcession={concessionOrganizationId !== null}
+                    />
+                  ),
+                })}
           />
         )}
       </Result>

@@ -86,7 +86,12 @@ describe('dist/ sin MSW (PAT-APP-MAN-02)', () => {
       const outDir = temporary('vigia-dist-');
       // La orden de `npm run build` en otro proceso: dentro de vitest `NODE_ENV=test` haría que
       // Vite construyera con `import.meta.env.DEV = true`.
-      const env: Record<string, string | undefined> = { ...process.env, VITE_API_MODE: mode };
+      // Mapas en una carpeta propia: con la de por omisión, dos construcciones en paralelo se pisan.
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        VITE_API_MODE: mode,
+        VIGIA_SOURCEMAPS_DIR: temporary('vigia-maps-'),
+      };
       delete env.NODE_ENV;
       const result = spawnSync(
         process.execPath,

@@ -164,6 +164,60 @@ describe('SCR-09 clasificación', { timeout: 40_000 }, () => {
     ).toEqual(['confirmed', 'authorized_operation', 'false_positive']);
   });
 
+  it('TASK-623: un «Riesgo controlado» se abre en lectura, dice quién lo clasificó y por qué no se clasifica', async () => {
+    const RECORD = '0190a1b2-7777-7000-8000-0000000000c1';
+    server.use(
+      http.get(`http://localhost/loop/findings/${FINDING}`, () =>
+        HttpResponse.json(
+          detail({
+            lifecycle_state: 'controlled_risk',
+            classification_outcome: 'controlled_risk',
+            classification_count: 0,
+            classifications: [],
+            applied_treatment: {
+              treatment: 'controlled_risk',
+              version: 3,
+              effective_from: INSTANT,
+              record_id: RECORD,
+            },
+          }),
+        ),
+      ),
+      http.get(`http://localhost/loop/findings/${FINDING}/classifications`, () =>
+        HttpResponse.json(history([])),
+      ),
+    );
+    const { container } = await renderScreen('classify');
+    const note = await waitFor(() => {
+      const found = document.querySelector('[data-part="controlled_risk_classification"]');
+      if (found === null) throw new Error('sin la clasificación del sistema');
+      return found;
+    }, WAIT);
+    expect(note.getAttribute('role')).toBe('note');
+    expect(note.querySelector('[data-part="classified_by_system"]')?.textContent).toBe(
+      `${text('scr09.classify.controlled_risk.by_system')} (${text('scr09.classify.controlled_risk.treatment')} v3 ${text('scr09.classify.controlled_risk.of_standard')})`,
+    );
+    expect(
+      note.querySelector('[data-part="applied_treatment_version"]')?.getAttribute('data-value'),
+    ).toBe('3');
+    expect(
+      note.querySelector('[data-part="controlled_risk_why"]')?.getAttribute('data-text-key'),
+    ).toBe('scr09.classify.controlled_risk.why');
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: text('scr09.classify.history') })).not.toBeNull();
+    }, WAIT);
+    // Sin clasificar ni reclasificar: ningún formulario, ninguna salida, ningún botón.
+    expect(screen.queryByRole('form', { name: text('scr09.classify.form') })).toBeNull();
+    expect(screen.queryAllByRole('radio')).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: text('scr09.classify.open_reclassification') }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: text('scr09.classify.submit') })).toBeNull();
+    // La clasificación del sistema no es «aún no tiene clasificaciones».
+    expect(screen.queryByText(text('scr09.classify.history_empty'))).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('VIG-365 (S3-20): tras clasificar, recibo con «Ir al lazo» y ningún formulario abierto', async () => {
     const { bodies } = loopServer([], 'received');
     const { container } = await renderScreen('classify', {

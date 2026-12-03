@@ -485,6 +485,28 @@ describe('SCR-08 bandeja', { timeout: 40_000 }, () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('TASK-623: una fila «Riesgo controlado» lleva su chip, nunca «Descartado», y no es un estado pendiente', async () => {
+    const { Wrapper, cache } = await fixture({ path: '/findings' });
+    const items = [{ ...finding(1), lifecycle_state: 'controlled_risk' as const }];
+    server.use(
+      http.get('http://localhost/loop/findings', () => HttpResponse.json(page(items))),
+      http.get('http://localhost/zones/:id/gates', () => HttpResponse.json(gate())),
+    );
+    const { container } = render(<Inbox />, { wrapper: Wrapper });
+    await screen.findByRole('columnheader', { name: text('finding_journey.navigation') }, WAIT);
+    await waitFor(() => {
+      expect(cache.client.isFetching()).toBe(0);
+    }, WAIT);
+    const chips = [...container.querySelectorAll('tbody [data-part="status_chip"]')];
+    expect(chips.map((chip) => [chip.getAttribute('data-state'), chip.textContent])).toEqual([
+      ['controlled_risk', text('status_chip.controlled_risk')],
+    ]);
+    expect(chips.map((chip) => chip.textContent)).not.toContain(text('status_chip.discarded'));
+    // La bandeja es la cola de lo pendiente: su filtro nunca ofrece «Riesgo controlado».
+    expect(FIXTURES.inbox_states).not.toContain('controlled_risk');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('O-11: el filtro de estado ofrece, por igualdad y en orden, inbox_states; ninguna opción da 400', async () => {
     const { Wrapper, cache } = await fixture({ path: '/findings' });
     const inbox = FIXTURES.inbox_states;

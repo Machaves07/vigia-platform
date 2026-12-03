@@ -272,6 +272,52 @@ describe('SCR-08 detalle del hallazgo', { timeout: 60_000 }, () => {
     );
   });
 
+  it('TASK-623: un «Riesgo controlado» lleva su etiqueta y el paso del sistema con el tratamiento; nunca «Descartado»', async () => {
+    const env = await fixture();
+    const value = {
+      ...detail(),
+      lifecycle_state: 'controlled_risk',
+      classification_outcome: 'controlled_risk',
+      classification_count: 0,
+      applied_treatment: {
+        treatment: 'controlled_risk',
+        version: 2,
+        effective_from: '2025-12-01T00:00:00.000Z',
+        record_id: '0190a1b2-4444-7000-8000-0000000000c2',
+      },
+    };
+    env.responses.detail = () => HttpResponse.json(value);
+    env.responses.history = () => HttpResponse.json(history([]));
+    const { container } = await opened(env);
+    // El chip y el resumen: la etiqueta propia, nunca la de descartado.
+    const chip = document.querySelector('[data-part="status_chip"]');
+    expect(chip?.getAttribute('data-state')).toBe('controlled_risk');
+    expect(chip?.textContent).toBe(text('status_chip.controlled_risk'));
+    expect(chip?.textContent).not.toBe(text('status_chip.discarded'));
+    const summary = screen.getByRole('region', { name: text('scr08.detail.summary') });
+    expect(
+      within(summary).getByText(text('scr08.detail.state')).nextElementSibling?.textContent,
+    ).toBe(label('finding_lifecycle_state', 'controlled_risk'));
+    expect(within(summary).queryByText(label('finding_lifecycle_state', 'discarded'))).toBeNull();
+    // El paso de clasificación: actor «sistema» y el tratamiento aplicado con su versión.
+    const step = document.querySelector('[data-part="system_classification"]');
+    expect(step?.querySelector('[data-part="system_outcome"]')?.textContent).toBe(
+      label('classification_outcome', 'controlled_risk'),
+    );
+    expect(step?.querySelector('[data-part="system_actor"]')?.textContent).toBe(
+      text('scr08.detail.system_actor'),
+    );
+    expect(step?.querySelector('[data-part="applied_treatment"]')?.textContent).toBe(
+      label('standard_treatment', 'controlled_risk'),
+    );
+    expect(step?.querySelector('[data-part="applied_treatment_version"]')?.textContent).toBe(
+      `${text('scr08.detail.treatment_version')} 2`,
+    );
+    expect(step?.querySelector('time')).not.toBeNull();
+    expect(screen.queryByText(text('scr08.detail.history_empty'))).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('aviso «acuerdo revocado desde <fecha>» y versión posterior del estándar', async () => {
     const env = await fixture();
     env.responses.detail = () => {

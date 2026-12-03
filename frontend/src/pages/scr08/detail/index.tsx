@@ -293,6 +293,7 @@ export default function Page() {
               reviewResolutions={history.data.review_resolutions}
               timeAggregated={history.data.time_aggregated}
               timeZone={timeZone}
+              applied={data?.applied_treatment ?? null}
             />
           )}
         </div>

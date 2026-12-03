@@ -8,7 +8,8 @@ lo cerrado (TASK-586) y ``SUP-U05-02`` también la imagen de la foto del hallazg
 (TASK-589) y su secuencia (TASK-621). Por ello hay 48 rutas y 48 casos de aislamiento de las
 41 operaciones; el plan de salida a productivo añade el tratamiento por estándar
 (``LAZ_PLAN_OPERATION_CASES``, TASK-619: GET y PUT con ``catalog.manage``), así que son 50
-rutas y 50 casos. Esta metapropiedad mantiene ambas fronteras sincronizadas: una ruta nueva,
+rutas y 50 casos (desde TASK-623 el GET del tratamiento pide ``catalog.read``). Esta
+metapropiedad mantiene ambas fronteras sincronizadas: una ruta nueva,
 una operación sin caso, una ruta pública o una clave de instalador del proveedor rompe la
 prueba antes de llegar a producción.
 """
@@ -20,7 +21,12 @@ from typing import Final
 
 import pytest
 
-from tests.isolation.laz_cases import LAZ_CASES, LAZ_OPERATION_CASES, LAZ_PLAN_OPERATION_CASES
+from tests.isolation.laz_cases import (
+    LAZ_CASES,
+    LAZ_DENIED_UNDER_CONCESSION,
+    LAZ_OPERATION_CASES,
+    LAZ_PLAN_OPERATION_CASES,
+)
 from tests.isolation.route_cases import Kind
 from vigia_platform.identity.authz.matrix import permissions_of
 from vigia_platform.shared.api.app import build_openapi_app
@@ -67,10 +73,15 @@ U04_PERMISSIONS: Final = frozenset(
 # LC §6.10 añade hierarchy.read para SUP-U05-38 a las 16 claves del lazo. La nota del
 # ticket conserva el recuento anterior; solo esta operación puede reutilizar la decimoséptima.
 HIERARCHY_ROUTE: Final = ("GET", "/loop/plants/{plant_id}/configuration")
-# TASK-619: el tratamiento por estándar es catálogo de la zona; solo sus dos rutas usan
-# ``catalog.manage`` (solo el administrador, nunca el instalador).
+# TASK-619: el tratamiento por estándar es catálogo de la zona; el cambio usa ``catalog.manage``
+# (solo el administrador, nunca el instalador). TASK-623: la lectura usa ``catalog.read``, que la
+# columna del instalador sí tiene, así que el servicio la deniega bajo concesión como la
+# configuración del lazo (``LAZ_DENIED_UNDER_CONCESSION``).
+PLAN_READ_ROUTE: Final = ("GET", "/loop/zones/{zone_id}/standards/{standard_id}/treatment")
 PLAN_PERMISSIONS: Final = {
-    key: "catalog.manage" for keys in LAZ_PLAN_OPERATION_CASES.values() for key in keys
+    key: "catalog.read" if key == PLAN_READ_ROUTE else "catalog.manage"
+    for keys in LAZ_PLAN_OPERATION_CASES.values()
+    for key in keys
 }
 ALL_OPERATION_CASES: Final[Mapping[str, Collection[RouteKey]]] = {
     **LAZ_OPERATION_CASES,
@@ -140,7 +151,10 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
         # Las cinco claves propias de U-04 no están en la columna del instalador. Dos claves
         # heredadas sí aparecen en ella, pero sus servicios las cierran bajo concesión (BR-LAZ-142).
         if declaration.permission in INSTALLER_PERMISSIONS:
-            assert declaration.permission in DENIED_REUSED_PERMISSIONS, key
+            assert declaration.permission in DENIED_REUSED_PERMISSIONS or key == PLAN_READ_ROUTE, (
+                key
+            )
+            assert key in LAZ_DENIED_UNDER_CONCESSION, key
         assert case_by_key[key].kind in (Kind.RESOURCE, Kind.OWN), key
         assert case_by_key[key].call is not None, key
     assert not U04_NEW_PERMISSIONS & INSTALLER_PERMISSIONS

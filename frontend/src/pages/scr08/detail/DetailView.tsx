@@ -682,20 +682,74 @@ function Records({
   );
 }
 
+type AppliedTreatment = NonNullable<FindingDetail['applied_treatment']>;
+
+/**
+ * El paso de clasificación de un «Riesgo controlado» (TASK-623): lo dio el sistema, no una
+ * persona, con el tratamiento del estándar y la versión que cita su registro (`applied_treatment`
+ * del detalle). Nunca se presenta como «Descartado».
+ */
+function SystemClassification({
+  applied,
+  timeZone,
+  timeAggregated,
+}: {
+  readonly applied: AppliedTreatment;
+  readonly timeZone: string;
+  readonly timeAggregated: boolean;
+}) {
+  return (
+    <div data-part="system_classification">
+      <p>
+        <strong data-part="system_outcome">
+          {label('classification_outcome', 'controlled_risk')}
+        </strong>
+      </p>
+      <dl>
+        <Field name={text('scr08.detail.classified_by')}>
+          <span data-part="system_actor">{text('scr08.detail.system_actor')}</span>
+        </Field>
+        <Field name={text('scr08.detail.applied_treatment')}>
+          <span data-part="applied_treatment" data-value={applied.treatment}>
+            {hasLabel('standard_treatment', applied.treatment)
+              ? label('standard_treatment', applied.treatment)
+              : text('common.unknown')}
+          </span>
+          {' · '}
+          <span data-part="applied_treatment_version" data-value={String(applied.version)}>
+            {text('scr08.detail.treatment_version')} {applied.version}
+          </span>
+        </Field>
+        <Field name={text('scr08.detail.treatment_since')}>
+          <Instant
+            instant={applied.effective_from}
+            timeZone={timeZone}
+            aggregated={timeAggregated}
+          />
+        </Field>
+      </dl>
+    </div>
+  );
+}
+
 /**
  * Historial completo de clasificaciones (SUP-U05-04): ninguna se edita ni se borra (P4). Si el
  * hallazgo pasó por la cola, su resolución va antes, distinguida de las clasificaciones (VIG-359).
+ * En un «Riesgo controlado», el paso del sistema va primero (TASK-623).
  */
 export function History({
   classifications,
   reviewResolutions,
   timeAggregated,
   timeZone,
+  applied = null,
 }: {
   readonly classifications: readonly ClassificationItem[];
   readonly reviewResolutions: readonly ReviewResolutionItem[];
   readonly timeAggregated: boolean;
   readonly timeZone: string;
+  /** El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619), si lo hay. */
+  readonly applied?: AppliedTreatment | null;
 }) {
   return (
     <section aria-label={text('scr08.detail.history')}>
@@ -705,8 +759,15 @@ export function History({
         timeAggregated={timeAggregated}
         timeZone={timeZone}
       />
+      {applied !== null && (
+        <SystemClassification
+          applied={applied}
+          timeZone={timeZone}
+          timeAggregated={timeAggregated}
+        />
+      )}
       {classifications.length === 0 ? (
-        <p>{text('scr08.detail.history_empty')}</p>
+        applied === null && <p>{text('scr08.detail.history_empty')}</p>
       ) : (
         <ol>
           {classifications.map((item) => (

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach } from 'vitest';
 import { createTransport, createPortConnection, installTransport } from '@/ports/base';
-import type { Catalog, CatalogDetail, CatalogVersion } from '@/ports/scr04Catalog';
+import type { Catalog, CatalogDetail, CatalogVersion, Treatment } from '@/ports/scr04Catalog';
 import { createScreenQueryCache, ScreenQueryProvider } from '@/state/query';
 import { createSessionStore, SessionProvider } from '@/state/session';
 import { text } from '@/texts';
@@ -58,6 +58,23 @@ export function payload(version = 1): Catalog {
     clip_window: { pre_seconds: 5, post_seconds: 5 },
     episode: { grouping_window_ms: 3000, max_segment_ms: 900000 },
     commissioning_watermark: true,
+  };
+}
+/**
+ * Tratamiento del estándar (TASK-619/623). Sin versión, el de por defecto: «Requiere plan de
+ * acción», versión 0, sin autor ni vigencia.
+ */
+export function treatment(changes: Partial<Treatment> = {}): Treatment {
+  return {
+    zone_id: ZONE,
+    standard_id: STANDARD,
+    treatment: 'action_plan_required',
+    version: 0,
+    effective_from: null,
+    set_by: null,
+    reason: null,
+    record_id: null,
+    ...changes,
   };
 }
 export function version(number = 1): CatalogVersion {
@@ -201,6 +218,9 @@ export async function fixture(
         admissions: [{ family: 'dwell', result: 'admitted' }],
         next_after: null,
       }),
+    ),
+    http.get(`http://localhost/loop/zones/${ZONE}/standards/:standard/treatment`, () =>
+      HttpResponse.json(treatment()),
     ),
   );
   disposers.push(() => {
