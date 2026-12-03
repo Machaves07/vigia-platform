@@ -10057,7 +10057,9 @@
         "simulated_adapter_in_productive",
         "certificate_expiring",
         "camera_below_min_fps",
-        "orphan_clips_growing"
+        "orphan_clips_growing",
+        "signal_stuck",
+        "signal_unhealthy"
       ]
     },
     "FleetAlarmPage": {
@@ -10118,6 +10120,16 @@
           "type": "string"
         },
         "cleared_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signal_code": {
           "anyOf": [
             {
               "type": "string"

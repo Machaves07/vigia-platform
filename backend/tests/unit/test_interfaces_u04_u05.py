@@ -296,8 +296,13 @@ DOCUMENTED_EVENTS: Final[Mapping[str, str]] = {
     "node_decommissioned": "node_id, plant_id, zone_ids, replaces_node_id?",
     "target_version_published": "node_id, target_version, result?",
     "update_result_received": "node_id, target_version, result?",
-    "fleet_alarm_raised": "node_id?, zone_id?, alarm_kind, since, alarm_id",
-    "fleet_alarm_cleared": "node_id?, zone_id?, alarm_kind, since, alarm_id, cleared_at",
+    # TASK-629 (gob_0052): las alarmas de una señal añaden signal_code? (y signal_value? al abrir).
+    "fleet_alarm_raised": (
+        "node_id?, zone_id?, alarm_kind, since, alarm_id, signal_code?, signal_value?"
+    ),
+    "fleet_alarm_cleared": (
+        "node_id?, zone_id?, alarm_kind, since, alarm_id, cleared_at, signal_code?"
+    ),
 }
 """Los 15 eventos de §2 con los campos de v1.5 (``event_id_node``, ``cleared_by_session_id``,
 ``alarm_id``, ``since`` y ``cleared_at``)."""
@@ -391,6 +396,9 @@ def test_the_closed_lists_of_the_payloads_are_the_documented_ones() -> None:
         "certificate_expiring",
         "camera_below_min_fps",
         "orphan_clips_growing",
+        # TASK-629 (V3.3, gob_0052): ampliación de M14, las dos alarmas de una señal.
+        "signal_stuck",
+        "signal_unhealthy",
     }
 
 

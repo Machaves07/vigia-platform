@@ -58,7 +58,8 @@ class CredentialStatus(enum.StrEnum):
 
 
 class FleetAlarmKind(enum.StrEnum):
-    """Las ocho clases de alarma de flota (manda sobre las listas de cinco y de siete)."""
+    """Las clases de alarma de flota: las ocho de nodo (manda sobre las listas de cinco y de
+    siete) y, desde TASK-629 (gob_0052), las dos de una señal de una zona."""
 
     NODE_MUTE = "node_mute"
     QUEUE_OVER_THRESHOLD = "queue_over_threshold"
@@ -68,6 +69,8 @@ class FleetAlarmKind(enum.StrEnum):
     CERTIFICATE_EXPIRING = "certificate_expiring"
     CAMERA_BELOW_MIN_FPS = "camera_below_min_fps"
     ORPHAN_CLIPS_GROWING = "orphan_clips_growing"
+    SIGNAL_STUCK = "signal_stuck"
+    SIGNAL_UNHEALTHY = "signal_unhealthy"
 
 
 class UpdateResult(enum.StrEnum):

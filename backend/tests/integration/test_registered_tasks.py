@@ -116,6 +116,8 @@ U03_TASKS: Final[dict[str, tuple[ScheduleKind, int, TaskIteration]]] = {
     "purge_episode_photos": (ScheduleKind.DAILY, 4 * 3600, TaskIteration.PER_ORGANIZATION),
     # TASK-618 (V3.9): el resumen por zona y turno, cada 15 min.
     "summarize_zone_shifts": (ScheduleKind.EVERY, 15 * _MINUTE, TaskIteration.PER_ORGANIZATION),
+    # TASK-629 (V3.3): «señal sin cambios» y salud de la señal, cada 15 min.
+    "evaluate_signal_alarms": (ScheduleKind.EVERY, 15 * _MINUTE, TaskIteration.PER_ORGANIZATION),
 }
 """Las nueve tareas de U-03 (siete de TASK-227, la purga de TASK-573 y el resumen por turno de
 TASK-618): horario, intervalo (cada N s) o desfase (diaria, a las HH UTC) e iteración."""
@@ -136,8 +138,8 @@ U04_CADENCES: Final = {
 }
 """Cadencias independientes del código de las tareas; reconstruir no es periódica (U04-H-14)."""
 
-TASK_COUNT: Final = 11 + 9 + 10
-"""Las once de U-02, las nueve de U-03 (TASK-227, 573 y 618) y las del manifiesto de U-04
+TASK_COUNT: Final = 11 + 10 + 10
+"""Las once de U-02, las diez de U-03 (TASK-227, 573, 618 y 629) y las del manifiesto de U-04
 (TASK-302)."""
 
 
@@ -289,7 +291,7 @@ def test_exactly_eleven_plus_eight_tasks_with_their_cadence_unit_and_iteration(
 ) -> None:
     catalog = u02_catalog(environment)
     every = {task.task_name: task for task in catalog.periodic_tasks.tasks()}
-    assert len(U03_TASKS) == 9
+    assert len(U03_TASKS) == 10
     assert "purge_episode_photos" in every
     assert len(U04_TASKS) == 10
     assert {name: schedule for name, (schedule, _) in U04_TASKS.items()} == U04_CADENCES

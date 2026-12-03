@@ -78,6 +78,10 @@ from vigia_platform.fleet.application.shift_summary import (
     ShiftSummarizer,
     register_summarize_zone_shifts,
 )
+from vigia_platform.fleet.application.signal_alarms import (
+    SignalAlarmEvaluator,
+    register_evaluate_signal_alarms,
+)
 from vigia_platform.fleet.domain.revocation_list import (
     PublishedRevocationList,
     RevocationListPlan,
@@ -186,9 +190,12 @@ U03_TASKS: Final[Mapping[str, tuple[Schedule, TaskIteration]]] = {
     "purge_episode_photos": (Schedule.daily(hour=4), _EACH_ORGANIZATION),
     # TASK-618 (V3.9): el resumen por zona y turno desde los minutos.
     "summarize_zone_shifts": (Schedule.every(900), _EACH_ORGANIZATION),
+    # TASK-629 (V3.3): «señal sin cambios» y salud de la señal.
+    "evaluate_signal_alarms": (Schedule.every(900), _EACH_ORGANIZATION),
 }
-"""Las nueve tareas de U-03 (las siete de TASK-227 y la purga de la foto del episodio de TASK-573,
-y el resumen por turno de TASK-618): nombre → (cadencia, iteración); todas con ``unit = U-03``."""
+"""Las diez tareas de U-03 (las siete de TASK-227, la purga de la foto del episodio de TASK-573, el
+resumen por turno de TASK-618 y las alarmas de señal de TASK-629): nombre → (cadencia,
+iteración); todas con ``unit = U-03``."""
 
 
 def missing_u03_registrations(
@@ -255,6 +262,7 @@ def fleet_tasks(registry: PeriodicTaskRegistry, services: UnitServices) -> None:
         ),
     )
     register_summarize_zone_shifts(registry, ShiftSummarizer(clock=services.clock))
+    register_evaluate_signal_alarms(registry, SignalAlarmEvaluator(alarms))
     edge = _EdgeOnFirstUse(services)
     register_regenerate_revocation_list(
         registry,

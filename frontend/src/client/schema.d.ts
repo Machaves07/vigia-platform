@@ -5838,7 +5838,8 @@ export interface components {
     };
     /**
      * FleetAlarmKind
-     * @description Las ocho clases de alarma de flota (manda sobre las listas de cinco y de siete).
+     * @description Las clases de alarma de flota: las ocho de nodo (manda sobre las listas de cinco y de
+     *     siete) y, desde TASK-629 (gob_0052), las dos de una señal de una zona.
      * @enum {string}
      */
     FleetAlarmKind:
@@ -5849,7 +5850,9 @@ export interface components {
       | 'simulated_adapter_in_productive'
       | 'certificate_expiring'
       | 'camera_below_min_fps'
-      | 'orphan_clips_growing';
+      | 'orphan_clips_growing'
+      | 'signal_stuck'
+      | 'signal_unhealthy';
     /** FleetAlarmPage */
     FleetAlarmPage: {
       /** Alarms */
@@ -5884,6 +5887,8 @@ export interface components {
       raised_at: string;
       /** Cleared At */
       cleared_at: string | null;
+      /** Signal Code */
+      signal_code?: string | null;
     };
     /** FleetThresholdsBody */
     FleetThresholdsBody: {

@@ -57,6 +57,8 @@
   "scr07.alarm_warning.certificate_expiring": "Certificado próximo a vencer",
   "scr07.alarm_warning.camera_below_min_fps": "Cámara por debajo de la tasa mínima",
   "scr07.alarm_warning.orphan_clips_growing": "Aumento sostenido de clips huérfanos",
+  "scr07.alarm_warning.signal_stuck": "Señal sin cambios: posible sensor o cable en falla",
+  "scr07.alarm_warning.signal_unhealthy": "Señal con demasiado tiempo sin dato en el turno",
   "scr07.raised": "Activada",
   "scr07.cleared": "Finalizada",
   "scr07.active": "Activa",

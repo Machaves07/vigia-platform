@@ -275,8 +275,10 @@ FLEET_ALARM: Final = Table(
     _instant("cleared_at", nullable=True),
     _uuid("raised_event_id"),
     _uuid("cleared_event_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
 )
-"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``."""
+"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``.
+``signal_code`` (gob_0052, TASK-629): solo en las alarmas de una señal."""
 
 OPEN_FLEET_ALARM: Final = Table(
     "open_fleet_alarm",
@@ -284,11 +286,15 @@ OPEN_FLEET_ALARM: Final = Table(
     _uuid("organization_id", primary_key=True),
     _uuid("plant_id"),
     Column("alarm_kind", Text, primary_key=True),
-    _uuid("node_id", primary_key=True),
+    _uuid("node_id"),
     _uuid("alarm_id", nullable=True),
     _instant("raised_at", nullable=True),
+    _uuid("zone_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
+    Column("slot_key", Text, primary_key=True),
 )
-"""La ranura de la alarma abierta por (clase, nodo); solo la escriben los disparadores."""
+"""La ranura de la alarma abierta por (clase, nodo), o por (clase, zona, señal) en las alarmas de
+señal (gob_0052, TASK-629: ``slot_key`` es generada); solo la escriben los disparadores."""
 
 FLEET_ALARM_EVALUATION: Final = Table(
     "fleet_alarm_evaluation",

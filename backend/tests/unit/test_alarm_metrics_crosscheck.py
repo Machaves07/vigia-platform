@@ -260,12 +260,13 @@ def test_the_u03_tasks_have_their_stale_alarm_at_three_cadences() -> None:
     """Prueba cruzada contra el catálogo real del worker (``U03_TASKS``, VIG-163 y TASK-573)."""
     ages: Mapping[str, int] = TABLE["PERIODIC_TASK_MAX_AGE_SECONDS"]
     pending: Mapping[str, str] = TABLE["PENDING_UNIT_TASKS"]
-    assert len(U03_TASKS) == 9  # TASK-618: summarize_zone_shifts, cada 15 min
+    assert len(U03_TASKS) == 10  # TASK-618 y TASK-629: dos de 15 min
     assert ages["purge_episode_photos"] == 72 * 3600  # diaria, como las otras dos diarias
     assert task_problems(ages, pending) == []
     assert set(TABLE["FLEET_PERIODIC_TASKS"]) == set(U03_TASKS)
     assert not set(pending) & set(U03_TASKS)
     assert ages["summarize_zone_shifts"] == 45 * 60  # tres cadencias de 15 min
+    assert ages["evaluate_signal_alarms"] == 45 * 60  # TASK-629, también cada 15 min
     assert {ages[name] for name in U03_TASKS} == {180, 45 * 60, 3 * 3600, 72 * 3600}
 
 
