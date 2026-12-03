@@ -90,6 +90,7 @@ export const DECLARED_ROUTES: readonly string[] = [
   '/login/second-factor',
   '/metrics',
   '/metrics/weekly',
+  '/metrics/process',
   '/notifications',
   '/notifications/preferences',
   '/plants/:plant_id/admissions',

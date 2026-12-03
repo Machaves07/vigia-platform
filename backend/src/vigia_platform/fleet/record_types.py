@@ -1,6 +1,7 @@
 """Tipos de registro de la flota y la ingesta (domain-entities.md de U-03, §5).
 
-Trece de los veintiséis tipos de U-03; los otros trece (catálogo, compuertas y comisionamiento)
+Catorce de los veintisiete tipos de U-03 (``plant_shift_schedule_set`` es de TASK-618); los
+otros trece (catálogo, compuertas y comisionamiento)
 están en ``catalog.record_types``. Todos los escribe U-03, en la cadena de **planta** y en su
 versión 1 (``ingest_rejected`` también en la 2 desde VIG-457, con el ``record_kind`` del contrato
 v1.5.0; su 1 queda congelada en ``record_types_frozen``; ``finding_received`` y
@@ -224,6 +225,36 @@ class EnrollmentAttemptRejected(ContentModel):
     source_ip_hash: Sha256Hex
 
 
+ShiftCode = Annotated[StrictStr, Field(min_length=2, max_length=2, pattern=r"^T[1-6]$")]
+"""Código interno de un turno (``T1``…): nunca nombra una cuadrilla (BR-LAZ-122)."""
+LocalTime = Annotated[
+    StrictStr, Field(min_length=5, max_length=5, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+]
+"""Hora local ``HH:MM`` de la planta."""
+
+
+class ShiftEntry(ContentModel):
+    """Una franja horaria del horario: código interno, inicio y fin en hora local."""
+
+    code: ShiftCode
+    start_local: LocalTime
+    end_local: LocalTime
+
+
+class PlantShiftScheduleSet(ContentModel):
+    """Versión nueva del horario de turnos de la planta (TASK-618), con quién, por qué y desde
+    cuándo rige; ``reason_es`` es texto libre declarado."""
+
+    plant_id: UUID
+    version: Annotated[int, Field(strict=True, ge=1, le=2**31 - 1)]
+    shifts: Annotated[tuple[ShiftEntry, ...], Field(min_length=1, max_length=6)]
+    signal_stuck_hours: Annotated[int, Field(strict=True, ge=1, le=168)]
+    signal_invalid_percent: Annotated[int, Field(strict=True, ge=1, le=100)]
+    effective_from: Timestamp
+    set_by: UUID
+    reason_es: ReasonEs
+
+
 class IngestRejected(ContentModel):
     """Rechazo permanente de la ingesta: identificadores y código, nunca el contenido."""
 
@@ -335,6 +366,8 @@ FLEET_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     _fleet("enrollment_attempt_rejected", EnrollmentAttemptRejected, source_key_path="/attempt_id"),
     _fleet("ingest_rejected", IngestRejectedV1),
     _fleet("ingest_rejected", IngestRejected, schema_version=2),
+    # TASK-618: el horario de turnos de la planta, en su cadena.
+    _fleet("plant_shift_schedule_set", PlantShiftScheduleSet, free_text_paths=("/reason_es",)),
 )
 """Los trece tipos de la flota y la ingesta, en versión 1 (domain-entities §5), y la versión 2 de
 ``ingest_rejected`` (VIG-457: ``record_kind`` del contrato v1.5.0, con ``episode_photo``; la 1,

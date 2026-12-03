@@ -203,7 +203,8 @@ def test_the_three_processes_compose_and_list_u04_besides_u02_and_u03(tmp_path: 
     for compiled in record_type_registry(units).latest():
         by_unit.setdefault(compiled.writer_unit, set()).add(compiled.record_type)
     assert by_unit[ActorUnit.U04] == U04_RECORD_TYPES
-    assert len(by_unit[ActorUnit.U02]) == 14 and len(by_unit[ActorUnit.U03]) == 26
+    # U-02: 14 del registro inicial y 6 del nivel área de TASK-620.
+    assert len(by_unit[ActorUnit.U02]) == 20 and len(by_unit[ActorUnit.U03]) == 27
     vocabulary = record_type_registry(units).get("vocabulary_list_changed")
     assert vocabulary.chain_level is ChainLevel.ORGANIZATION
     published = {

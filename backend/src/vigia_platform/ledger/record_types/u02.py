@@ -1,9 +1,11 @@
 """Tipos de registro propios de U-02 (domain-entities §3.3, registro inicial).
 
-Catorce tipos, todos escritos solo por U-02 y en su versión 1. El contenido solo lleva
+Veinte tipos, todos escritos solo por U-02 y en su versión 1 (los catorce del registro inicial y
+los seis del nivel área y del cambio de nombre de TASK-620). El contenido solo lleva
 identificadores, códigos, listas cerradas, marcas y hashes; el único texto libre son los
-nombres de organización, planta y zona, la zona horaria de la planta y el motivo de una
-concesión, declarados en ``free_text_paths`` (BR-NUC-51). Ninguno tiene clave de
+nombres de organización, planta, área y zona (también el anterior de un cambio de nombre), la
+zona horaria de la planta y el motivo de una concesión, declarados en ``free_text_paths``
+(BR-NUC-51). Ninguno tiene clave de
 idempotencia ni rutas de evidencia ni regla de etiqueta. Los tipos de U-03 y U-04 los
 registran esas unidades.
 """
@@ -21,7 +23,7 @@ from vigia_platform.shared.context import ActorUnit
 __all__ = ["U02_RECORD_TYPES"]
 
 Name = Annotated[StrictStr, Field(min_length=1, max_length=120)]
-"""Nombre de organización, planta o zona: texto libre ≤ 120 (domain-entities §2)."""
+"""Nombre de organización, planta, área o zona: texto libre ≤ 120 (domain-entities §2)."""
 
 ReasonEs = Annotated[StrictStr, Field(min_length=10, max_length=500)]
 """Motivo de la retirada de una zona: texto libre de 10 a 500 `[estimación propia]`, como el
@@ -90,6 +92,19 @@ FleetPartition = Annotated[
 ]
 """``fleet.<tabla>_AAAA_MM`` de las tres tablas de volumen de ``fleet`` (gob_0018, TASK-203):
 de 25 (``fleet_alarm``) a 32 (``enrollment_attempt``) caracteres."""
+MinutePartition = Annotated[
+    StrictStr,
+    Field(
+        min_length=25,
+        max_length=35,
+        pattern=(
+            r"^fleet\.(zone_minute|zone_minute_signal|zone_minute_condition)"
+            r"_[0-9]{4}_(0[1-9]|1[0-2])$"
+        ),
+    ),
+]
+"""``fleet.<tabla>_AAAA_MM`` de las tres tablas del minuto (gob_0049, TASK-617): de 25
+(``zone_minute``) a 35 (``zone_minute_condition``) caracteres."""
 MonthPeriod = Annotated[
     StrictStr, Field(min_length=7, max_length=7, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 ]
@@ -142,6 +157,64 @@ class ZoneCreated(ContentModel):
     code: Code
     name: Name
     created_by: UUID
+
+
+class AreaCreated(ContentModel):
+    """Área nueva de una planta (TASK-620, V3.10), en la cadena de la planta."""
+
+    area_id: UUID
+    plant_id: UUID
+    code: Code
+    name: Name
+    created_by: UUID
+
+
+class AreaRenamed(ContentModel):
+    """Cambio de nombre de un área: el anterior y el nuevo; el código no cambia (TASK-620)."""
+
+    area_id: UUID
+    plant_id: UUID
+    previous_name: Name
+    name: Name
+    renamed_by: UUID
+
+
+class AreaRetired(ContentModel):
+    """Retiro de un área sin zonas (TASK-620): deja de admitir zonas y de exigirlas."""
+
+    area_id: UUID
+    plant_id: UUID
+    retired_by: UUID
+
+
+class ZoneAreaAssigned(ContentModel):
+    """La zona pasa a un área de su planta, con la anterior (nula si no tenía; TASK-620). También
+    la escribe el alta de una zona con área, después de ``zone_created``."""
+
+    zone_id: UUID
+    plant_id: UUID
+    previous_area_id: UUID | None
+    area_id: UUID
+    assigned_by: UUID
+
+
+class PlantRenamed(ContentModel):
+    """Cambio de nombre de una planta: el anterior y el nuevo; el código no cambia (TASK-620)."""
+
+    plant_id: UUID
+    previous_name: Name
+    name: Name
+    renamed_by: UUID
+
+
+class ZoneRenamed(ContentModel):
+    """Cambio de nombre de una zona: el anterior y el nuevo; el código no cambia (TASK-620)."""
+
+    zone_id: UUID
+    plant_id: UUID
+    previous_name: Name
+    name: Name
+    renamed_by: UUID
 
 
 class NodeDeclared(ContentModel):
@@ -290,6 +363,20 @@ class AuditPartitionArchivedV3(ContentModel):
     archive_version_id_hex: ObjectVersionHex | None = None
 
 
+class AuditPartitionArchivedV4(ContentModel):
+    """Versión 4 (TASK-617): ``partition_name`` admite además las particiones de las tres tablas
+    del minuto (gob_0049; 13 meses en línea), con una alternativa más (``MinutePartition``) y las
+    dos de la versión 3 sin tocar. Solo amplía la versión 3 (BR-NUC-52)."""
+
+    partition_name: AuditPartition | FleetPartition | MinutePartition
+    period: MonthPeriod
+    archive_object_key: ObjectKey
+    archive_sha256: Sha256Hex
+    entry_count: Count64
+    archived_at: Timestamp
+    archive_version_id_hex: ObjectVersionHex | None = None
+
+
 def _u02(
     record_type: str,
     chain_level: ChainLevel,
@@ -319,6 +406,12 @@ U02_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     _u02("organization_created", _ORG, OrganizationCreated, free_text_paths=("/name",)),
     _u02("plant_created", _PLANT, PlantCreated, free_text_paths=("/name", "/timezone")),
     _u02("zone_created", _PLANT, ZoneCreated, free_text_paths=("/name",)),
+    _u02("area_created", _PLANT, AreaCreated, free_text_paths=("/name",)),
+    _u02("area_renamed", _PLANT, AreaRenamed, free_text_paths=("/previous_name", "/name")),
+    _u02("area_retired", _PLANT, AreaRetired),
+    _u02("zone_area_assigned", _PLANT, ZoneAreaAssigned),
+    _u02("plant_renamed", _PLANT, PlantRenamed, free_text_paths=("/previous_name", "/name")),
+    _u02("zone_renamed", _PLANT, ZoneRenamed, free_text_paths=("/previous_name", "/name")),
     _u02("node_declared", _PLANT, NodeDeclared),
     _u02("node_zone_assigned", _PLANT, NodeZoneAssigned),
     _u02("node_zone_unassigned", _PLANT, NodeZoneUnassigned),
@@ -364,7 +457,10 @@ U02_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     _u02("audit_partition_archived", _ORG, AuditPartitionArchived),
     _u02("audit_partition_archived", _ORG, AuditPartitionArchivedV2, schema_version=2),
     _u02("audit_partition_archived", _ORG, AuditPartitionArchivedV3, schema_version=3),
+    _u02("audit_partition_archived", _ORG, AuditPartitionArchivedV4, schema_version=4),
 )
-"""Los catorce tipos de U-02, cada uno con todas sus versiones en orden: todos en la 1,
+"""Los veinte tipos de U-02, cada uno con todas sus versiones en orden: todos en la 1,
 ``audit_partition_archived`` también en la 2 (TASK-203) y en la 3 (VIG-255,
-``archive_version_id_hex``) y ``node_zone_unassigned`` también en la 2 (TASK-218, ``reason_es``)."""
+``archive_version_id_hex``) y en la 4 (TASK-617, las particiones del minuto) y
+``node_zone_unassigned`` también en la 2 (TASK-218, ``reason_es``).
+Los seis del nivel área y del cambio de nombre de planta y zona son de TASK-620."""

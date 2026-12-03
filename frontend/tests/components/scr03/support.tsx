@@ -68,6 +68,7 @@ export async function integrityFixture(path = '/integrity', realRouter = false) 
       country: 'CO',
       status: 'active',
       data_region: 'co',
+      areas: [],
       zones: [ZONE, OTHER_ZONE].map((id, index) => ({
         zone_id: id,
         plant_id: PLANT,

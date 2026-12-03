@@ -32,8 +32,20 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 47
-"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0047``
+MINIMUM_SCHEMA_VERSION: Final = 52
+"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0052`` (las alarmas de
+señal ``signal_stuck`` y ``signal_unhealthy``, la columna ``fleet_alarm.signal_code`` y la ranura
+por zona y señal, que escriben ``evaluate_signal_alarms`` y leen las alarmas, TASK-629), que
+incluye ``gob_0051`` (el horario de
+turnos ``fleet.plant_shift_schedule``, que leen y escriben las rutas del horario y la tarea
+``summarize_zone_shifts``, TASK-618), que incluye ``laz_0050`` (la tabla
+``loop.standard_treatment``, que el consumidor de la proyección lee, y ``controlled_risk`` en las
+listas del lazo, TASK-619), que incluye ``gob_0049`` (las seis tablas
+del minuto y del turno, cuyas particiones crea ``create_partitions`` con
+``shared.vigia_create_zone_minute_month_partitions`` y que el archivado recorre, TASK-617), que
+incluye ``nuc_0048`` (la tabla
+``identity.area`` y la columna ``identity.zone.area_id``, que ``GET /hierarchy`` lee y las
+rutas de áreas escriben, TASK-620), que incluye ``gob_0047``
 (``process_context`` en ``catalog.zone_catalog_version.changed_fields``, que la publicación de las
 variables de proceso escribe, TASK-594), que incluye ``gob_0046`` (la columna
 ``process_context`` de ``fleet.episode_photo``, que la ingesta de la foto escribe, TASK-593), que

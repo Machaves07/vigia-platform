@@ -5,9 +5,12 @@ preferencias, ``SUP-U05-16`` lee además el análisis en curso para retomarlo (V
 ``SUP-U05-07`` lista los responsables posibles de la acción (TASK-583), ``SUP-U05-02`` lee
 también la ficha de vida del mismo hallazgo (TASK-585) y ``SUP-U05-01`` también el histórico de
 lo cerrado (TASK-586) y ``SUP-U05-02`` también la imagen de la foto del hallazgo
-(TASK-589). Por ello hay 47 rutas y 47 casos de aislamiento. Esta metapropiedad
-mantiene ambas fronteras sincronizadas: una ruta nueva, una operación sin caso, una ruta pública
-o una clave de instalador del proveedor rompe la prueba antes de llegar a producción.
+(TASK-589) y su secuencia (TASK-621). Por ello hay 48 rutas y 48 casos de aislamiento de las
+41 operaciones; el plan de salida a productivo añade el tratamiento por estándar
+(``LAZ_PLAN_OPERATION_CASES``, TASK-619: GET y PUT con ``catalog.manage``), así que son 50
+rutas y 50 casos. Esta metapropiedad mantiene ambas fronteras sincronizadas: una ruta nueva,
+una operación sin caso, una ruta pública o una clave de instalador del proveedor rompe la
+prueba antes de llegar a producción.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from typing import Final
 
 import pytest
 
-from tests.isolation.laz_cases import LAZ_CASES, LAZ_OPERATION_CASES
+from tests.isolation.laz_cases import LAZ_CASES, LAZ_OPERATION_CASES, LAZ_PLAN_OPERATION_CASES
 from tests.isolation.route_cases import Kind
 from vigia_platform.identity.authz.matrix import permissions_of
 from vigia_platform.shared.api.app import build_openapi_app
@@ -64,6 +67,15 @@ U04_PERMISSIONS: Final = frozenset(
 # LC §6.10 añade hierarchy.read para SUP-U05-38 a las 16 claves del lazo. La nota del
 # ticket conserva el recuento anterior; solo esta operación puede reutilizar la decimoséptima.
 HIERARCHY_ROUTE: Final = ("GET", "/loop/plants/{plant_id}/configuration")
+# TASK-619: el tratamiento por estándar es catálogo de la zona; solo sus dos rutas usan
+# ``catalog.manage`` (solo el administrador, nunca el instalador).
+PLAN_PERMISSIONS: Final = {
+    key: "catalog.manage" for keys in LAZ_PLAN_OPERATION_CASES.values() for key in keys
+}
+ALL_OPERATION_CASES: Final[Mapping[str, Collection[RouteKey]]] = {
+    **LAZ_OPERATION_CASES,
+    **LAZ_PLAN_OPERATION_CASES,
+}
 
 
 def u04_routes() -> dict[RouteKey, DeclaredRoute]:
@@ -78,7 +90,7 @@ def u04_routes() -> dict[RouteKey, DeclaredRoute]:
 
 
 def operation_case_keys(
-    operations: Mapping[str, Collection[RouteKey]] = LAZ_OPERATION_CASES,
+    operations: Mapping[str, Collection[RouteKey]] = ALL_OPERATION_CASES,
 ) -> set[RouteKey]:
     """Las rutas cubiertas por el catálogo de operaciones, sin contar dos veces preferencias."""
     return {key for keys in operations.values() for key in keys}
@@ -86,7 +98,7 @@ def operation_case_keys(
 
 def uncovered_operation_cases(
     routes: Collection[RouteKey],
-    operations: Mapping[str, Collection[RouteKey]] = LAZ_OPERATION_CASES,
+    operations: Mapping[str, Collection[RouteKey]] = ALL_OPERATION_CASES,
 ) -> list[str]:
     """Rutas de U-04 que no tienen una operación con caso de aislamiento."""
     missing = set(routes) - operation_case_keys(operations)
@@ -99,13 +111,16 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
 
     assert set(LAZ_OPERATION_CASES) == EXPECTED_OPERATIONS
     assert len(LAZ_OPERATION_CASES) == 41
+    assert not set(LAZ_PLAN_OPERATION_CASES) & EXPECTED_OPERATIONS
+    assert not operation_case_keys(LAZ_OPERATION_CASES) & set(PLAN_PERMISSIONS)
     assert set(routes) == operation_case_keys()
     assert set(case_by_key) == set(routes)
     # SUP-U05-35 tiene GET y PUT; SUP-U05-16, POST y la lectura del análisis en curso (VIG-363);
     # SUP-U05-07, POST y la lista de responsables posibles (TASK-583).
     # SUP-U05-02, el detalle y la ficha de vida del hallazgo (TASK-585); SUP-U05-01, la bandeja y
-    # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589).
-    assert len(case_by_key) == 47
+    # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589) y su
+    # secuencia (TASK-621). Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619).
+    assert len(case_by_key) == 50
     assert uncovered_operation_cases(routes) == []
     # La barrera CSRF por cada ruta (incluidos cuerpos y verbos) se ejecuta en PR-NUC-53:
     # tests/properties/test_csrf_barrier.py, no mediante pertenencia a una constante global.
@@ -114,8 +129,10 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
     for key, route in routes.items():
         (declaration,) = route.declarations
         assert declaration.permission is not None, key
-        assert declaration.permission in U04_PERMISSIONS or (
-            key == HIERARCHY_ROUTE and declaration.permission == "hierarchy.read"
+        assert (
+            declaration.permission in U04_PERMISSIONS
+            or (key == HIERARCHY_ROUTE and declaration.permission == "hierarchy.read")
+            or declaration.permission == PLAN_PERMISSIONS.get(key)
         ), key
         assert declaration.unauthenticated is None, key
         assert declaration.session is None, key
@@ -131,7 +148,7 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
 
 def test_pr_laz_62_names_a_route_when_its_operation_loses_the_case() -> None:
     routes = u04_routes()
-    without = dict(LAZ_OPERATION_CASES)
+    without = dict(ALL_OPERATION_CASES)
     removed = without.pop("SUP-U05-41")
 
     expected = [f"{method} {path}" for method, path in sorted(removed)]

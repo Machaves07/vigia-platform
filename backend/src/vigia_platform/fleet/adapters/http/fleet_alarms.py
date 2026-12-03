@@ -59,6 +59,9 @@ class FleetAlarmView(_Strict):
     raised_at: str
     cleared_at: str | None
     """``null`` mientras la alarma sigue activa."""
+    signal_code: str | None = None
+    """El código técnico de la señal en ``signal_stuck`` y ``signal_unhealthy`` (TASK-629, con
+    ``zone_id``); ``null`` en las alarmas de nodo."""
 
 
 class FleetAlarmPage(_Strict):
@@ -76,6 +79,7 @@ def alarm_view(alarm: FleetAlarm) -> FleetAlarmView:
         zone_id=alarm.zone_id,
         raised_at=format_timestamp(alarm.raised_at),
         cleared_at=None if alarm.cleared_at is None else format_timestamp(alarm.cleared_at),
+        signal_code=alarm.signal_code,
     )
 
 

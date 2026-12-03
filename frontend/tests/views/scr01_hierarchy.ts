@@ -24,6 +24,9 @@ export default {
       'zone_id',
       'node_id',
       'nodes',
+      // TASK-622: el árbol planta → área → zona muestra el área (código y nombre) de cada zona.
+      'areas',
+      'area_id',
     ],
   },
 } satisfies Record<string, ViewRegistration>;

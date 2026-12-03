@@ -479,3 +479,67 @@ def test_two_simultaneous_photo_ids_in_the_same_index_leave_one_row_and_one_reje
     (row,) = _rows(stack, site)
     winner = next(r for r in responses if r.status_code == 200)
     assert str(row["platform_record_id"]) == _receipt(winner).platform_record_id
+
+
+# --- La secuencia completa (TASK-621) -------------------------------------------------------------
+
+
+_SHUFFLED: Final = (13, 0, 20, 7, 2, 19, 5, 11, 1, 16, 9, 4, 18, 14, 3, 10, 6, 17, 8, 15, 12)
+
+
+def _sequence(
+    stack: PhotoStack, site: IngestSite, record_id: uuid.UUID, episode: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Las 21 fotos de un registro (la peak y 20 de ráfaga), con el episodio de la peak."""
+    peak = _productive(stack, site, record_id=record_id, episode=episode)
+    bursts = [
+        _productive(stack, site, record_id=record_id, index=index, episode=peak["episode"])
+        for index in range(1, 21)
+    ]
+    return [peak, *bursts]
+
+
+def test_the_21_photos_of_a_record_are_accepted_and_index_21_is_schema_invalid(
+    stack: PhotoStack,
+) -> None:
+    site = _site(stack)
+    record_id = uuid7(stack.ingest.authz.sessions.clock)
+    documents = _sequence(stack, site, record_id, None)
+    by_index = {document["photo_index"]: document for document in documents}
+    for index in _SHUFFLED:  # llegan en desorden: el índice, no la llegada, ordena
+        assert _receipt(stack.post(site, by_index[index])).status.value == "accepted"
+    rows = _rows(stack, site)
+    assert [(row["record_id"], row["photo_index"]) for row in rows] == [
+        (record_id, index) for index in range(21)
+    ]
+    # La 22.ª: el contrato acaba en el índice 20 (A-128).
+    extra = {
+        **_productive(stack, site, record_id=record_id, index=20, episode=by_index[0]["episode"])
+    }
+    extra["photo_index"] = 21
+    response = stack.post(site, extra)
+    assert _rejection(response) == (422, "schema_invalid", "photo_index"), response.text
+    assert len(_rows(stack, site)) == 21
+
+
+def test_two_records_of_the_same_segment_keep_their_own_sequences(stack: PhotoStack) -> None:
+    """TASK-627: un registro por estándar cierto del mismo tramo, cada uno con su episodio y su
+    secuencia: el índice único por (zona, episodio, tramo, índice) no los hace chocar."""
+    site = _site(stack)
+    clock = stack.ingest.authz.sessions.clock
+    first, second = uuid7(clock), uuid7(clock)
+    one = _sequence(stack, site, first, None)
+    other_episode = {**one[0]["episode"], "episode_id": str(uuid7(clock))}
+    two = _sequence(stack, site, second, other_episode)
+    assert one[0]["episode"]["segment_index"] == two[0]["episode"]["segment_index"]
+    for document in (*one, *two):
+        assert _receipt(stack.post(site, document)).status.value == "accepted"
+    rows = _rows(stack, site)
+    assert len(rows) == 42
+    for record_id in (first, second):
+        assert sorted(r["photo_index"] for r in rows if r["record_id"] == record_id) == list(
+            range(21)
+        )
+    assert {r["episode_id"] for r in rows if r["record_id"] == first} != {
+        r["episode_id"] for r in rows if r["record_id"] == second
+    }

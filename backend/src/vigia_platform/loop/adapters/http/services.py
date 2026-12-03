@@ -25,6 +25,9 @@ from vigia_platform.ledger.application.evidence_read import (
 )
 from vigia_platform.ledger.application.reader import LectorExpediente
 from vigia_platform.loop.adapters.postgres.review_queue_repository import ReviewQueueRepository
+from vigia_platform.loop.adapters.postgres.treatment_repository import (
+    PostgresStandardTreatmentRepository,
+)
 from vigia_platform.loop.application.actions import ActionService
 from vigia_platform.loop.application.assignees import AssigneeService
 from vigia_platform.loop.application.classification import ClassificationService
@@ -39,6 +42,7 @@ from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
 from vigia_platform.loop.application.timeline import FindingTimelineService
+from vigia_platform.loop.application.treatment import StandardTreatmentService
 from vigia_platform.loop.application.unclosable import UnclosableService
 from vigia_platform.loop.assistant.service import AssistantService
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
@@ -117,6 +121,8 @@ class LoopHttp:
     """``GET /loop/closed-findings``: el histórico de lo cerrado (TASK-586)."""
     finding_photos: FindingPhotoReader | None = None
     """``GET /loop/findings/{finding_state_id}/photos/{photo_id}/image`` (A-128, TASK-589)."""
+    treatment: StandardTreatmentService | None = None
+    """``GET`` y ``PUT /loop/zones/{zone_id}/standards/{standard_id}/treatment`` (TASK-619)."""
 
 
 def installed[T](service: T | None) -> T:
@@ -320,6 +326,15 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
         timeline=build_timeline(services, detail),
         history=ClosedFindingsService(database=services.database, authorizer=services.authorizer),
         finding_photos=build_finding_photos(services, detail),
+        treatment=StandardTreatmentService(
+            repository=PostgresStandardTreatmentRepository(),
+            database=services.database,
+            writer=services.writer,
+            authorizer=services.authorizer,
+            catalog=catalog_query_ports(services.database).catalog,
+            free_text=services.free_text,
+            clock=services.clock,
+        ),
     )
 
 

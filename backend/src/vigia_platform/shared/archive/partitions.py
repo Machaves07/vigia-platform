@@ -8,7 +8,10 @@ volumen de ``fleet`` (``heartbeat_history`` por ``received_at``, ``enrollment_at
 ``loop`` (``finding_state`` por ``occurred_at_bucket``, ``classification`` por ``classified_at`` y
 ``review_resolution`` por ``resolved_at``; laz_0029, NFR-LAZ-07) y las tres de ``notifications``
 (``notification`` por ``created_at``, ``notification_delivery`` por ``notification_created_at`` y
-``email_message`` por ``queued_at``; laz_0030), cada una con una partición por defecto que
+``email_message`` por ``queued_at``; laz_0030) y las seis del minuto y del turno de ``fleet``
+(``zone_minute``, ``zone_minute_signal`` y ``zone_minute_condition`` por ``minute``;
+``zone_shift_summary``, ``zone_shift_signal`` y ``zone_shift_condition`` por ``shift_date``;
+gob_0049, TASK-617), cada una con una partición por defecto que
 recibe cualquier fila fuera de rango sin rechazarla. La migración dejó el mes en curso y los
 tres siguientes; esta tarea, **semanal** (lunes a las 01:00 UTC) y con arrendamiento, mantiene
 siempre creados el mes en curso y los ``PARTITION_MONTHS_AHEAD`` siguientes según el reloj
@@ -18,7 +21,8 @@ defecto dispara la alarma (señal de que la tarea falló).
 La creación la hacen ``shared.vigia_create_month_partitions`` (nuc_0016) y, para ``fleet``,
 ``loop`` y ``notifications``, ``shared.vigia_create_fleet_month_partitions`` (gob_0018),
 ``shared.vigia_create_loop_month_partitions`` (laz_0029) y
-``shared.vigia_create_notifications_month_partitions`` (laz_0030; las anteriores no cambian, para
+``shared.vigia_create_notifications_month_partitions`` (laz_0030) y
+``shared.vigia_create_zone_minute_month_partitions`` (gob_0049; las anteriores no cambian, para
 que la imagen N-1 siga funcionando contra el esquema N), con el mismo candado; son **idempotentes**:
 un mes que ya tiene partición no se toca, así que ejecutar la tarea dos veces no falla ni duplica
 nada. Si la partición por defecto ya tiene filas de un mes, ese mes no se puede crear (PostgreSQL
@@ -109,15 +113,19 @@ _CREATE: Final = text(
     " FROM shared.vigia_create_loop_month_partitions(:first_month, :last_month)"
     " UNION ALL SELECT parent, partition, month, created, blocked"
     " FROM shared.vigia_create_notifications_month_partitions(:first_month, :last_month)"
+    " UNION ALL SELECT parent, partition, month, created, blocked"
+    " FROM shared.vigia_create_zone_minute_month_partitions(:first_month, :last_month)"
 )
 _DEFAULT_ROWS: Final = text(
     "SELECT parent, row_count FROM shared.vigia_default_partition_rows()"
     " UNION ALL SELECT parent, row_count FROM shared.vigia_fleet_default_partition_rows()"
     " UNION ALL SELECT parent, row_count FROM shared.vigia_loop_default_partition_rows()"
     " UNION ALL SELECT parent, row_count FROM shared.vigia_notifications_default_partition_rows()"
+    " UNION ALL SELECT parent, row_count FROM shared.vigia_zone_minute_default_partition_rows()"
 )
 """Las funciones de nuc_0016 (tablas de U-02), las de ``fleet`` de gob_0018, las de ``loop`` de
-laz_0029 y las de ``notifications`` de laz_0030, en una sentencia. Las anteriores siguen
+laz_0029, las de ``notifications`` de laz_0030 y las del minuto y del turno de gob_0049, en una
+sentencia. Las anteriores siguen
 devolviendo solo sus tablas: la imagen N-1 las lee sin cambios."""
 
 
@@ -137,6 +145,12 @@ class PartitionedTable(enum.StrEnum):
     NOTIFICATION = "notifications.notification"
     NOTIFICATION_DELIVERY = "notifications.notification_delivery"
     EMAIL_MESSAGE = "notifications.email_message"
+    ZONE_MINUTE = "fleet.zone_minute"
+    ZONE_MINUTE_SIGNAL = "fleet.zone_minute_signal"
+    ZONE_MINUTE_CONDITION = "fleet.zone_minute_condition"
+    ZONE_SHIFT_SUMMARY = "fleet.zone_shift_summary"
+    ZONE_SHIFT_SIGNAL = "fleet.zone_shift_signal"
+    ZONE_SHIFT_CONDITION = "fleet.zone_shift_condition"
 
     @property
     def metric_label(self) -> str:
@@ -146,10 +160,13 @@ class PartitionedTable(enum.StrEnum):
 
 _METRIC_LABELS: Final[dict[PartitionedTable, str]] = {
     PartitionedTable.NOTIFICATION_DELIVERY: "notifications.delivery",
+    PartitionedTable.ZONE_MINUTE_CONDITION: "fleet.minute_condition",
+    PartitionedTable.ZONE_SHIFT_CONDITION: "fleet.shift_condition",
 }
 """Etiquetas que no son el nombre de la tabla: la redacción toma por un token cualquier tira de 20
-o más caracteres sin punto (``notification_delivery`` tiene 21) y rechazaría el registro entero de
-la lista cerrada, con lo que todas las tablas saldrían como ``other``."""
+o más caracteres sin punto (``notification_delivery`` tiene 21, ``zone_minute_condition`` 21 y
+``zone_shift_condition`` 20) y rechazaría el registro entero de la lista cerrada, con lo que todas
+las tablas saldrían como ``other``."""
 
 
 @dataclass(frozen=True, slots=True)

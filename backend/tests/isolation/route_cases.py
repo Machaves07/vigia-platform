@@ -65,6 +65,8 @@ class Ids:
     episode_photo: uuid.UUID = field(default_factory=uuid7)
     """Foto del episodio con imagen sintética en ``episode_zone`` (TASK-573, A-112)."""
     finding: uuid.UUID = field(default_factory=uuid7)
+    standard: uuid.UUID = field(default_factory=uuid7)
+    """Estándar declarado en la zona que cita el hallazgo (el tratamiento, TASK-619)."""
     finding_photo: uuid.UUID = field(default_factory=uuid7)
     """Foto ``productive`` del tramo del hallazgo, con imagen sintética (TASK-589, A-128)."""
     detection: uuid.UUID = field(default_factory=uuid7)
@@ -78,6 +80,8 @@ class Ids:
     sample_item: uuid.UUID = field(default_factory=uuid7)
     commitment: uuid.UUID = field(default_factory=uuid7)
     notification: uuid.UUID = field(default_factory=uuid7)
+    area: uuid.UUID = field(default_factory=uuid7)
+    """Área activa de la planta (TASK-620): la siembra ``seed_m14_resources`` (``m14_cases.py``)."""
     period: str = "2026-01"
 
     @classmethod

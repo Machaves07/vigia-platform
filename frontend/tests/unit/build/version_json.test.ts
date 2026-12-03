@@ -203,7 +203,7 @@ describe('vite.config.ts', () => {
     const config = await resolved({ VITE_APP_VERSION: SHA, VITE_CONTRACT_TAG: 'v99.0.0' });
     expect(config.define).toEqual({
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(SHA),
-      'import.meta.env.VITE_CONTRACT_TAG': '"v1.1.0"',
+      'import.meta.env.VITE_CONTRACT_TAG': '"v1.7.0"',
     });
     expect(config.build?.sourcemap).toBe('hidden');
     const names = (config.plugins ?? [])
@@ -218,7 +218,7 @@ describe('vite.config.ts', () => {
     const config = await resolved({ VITE_APP_VERSION: '' });
     expect(config.define).toEqual({
       'import.meta.env.VITE_APP_VERSION': '"dev"',
-      'import.meta.env.VITE_CONTRACT_TAG': '"v1.1.0"',
+      'import.meta.env.VITE_CONTRACT_TAG': '"v1.7.0"',
     });
   });
 });
@@ -306,7 +306,7 @@ describe('salida de npm run build', () => {
     const raw = readFileSync(join(output.outDir, 'version.json'), 'utf8');
     expect(JSON.parse(raw)).toEqual({
       app_version: SHA,
-      contract_tag: 'v1.1.0',
+      contract_tag: 'v1.7.0',
       built_at: EPOCH_ISO,
     });
   });

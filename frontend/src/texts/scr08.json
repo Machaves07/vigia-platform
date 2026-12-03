@@ -53,6 +53,7 @@
   "scr08.inbox.state.closed": "Cerrado",
   "scr08.inbox.state.unclosable": "Incerrable",
   "scr08.inbox.state.suspended_by_reclassification": "Suspendido por reclasificación",
+  "scr08.inbox.state.controlled_risk": "Riesgo controlado",
   "scr08.inbox.notice.coverage_unavailable": "Cobertura no disponible",
   "scr08.inbox.notice.not_observed": "No se observó la zona",
   "scr08.inbox.notice.no_node_assigned": "Sin nodo asignado",

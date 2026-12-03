@@ -1,5 +1,5 @@
 /** Campos locales: avisos anclados sin descartar lo escrito ni reintentar mutaciones. */
-import { useId } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { FieldNotice, NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import { isAnchored } from '@/components/NoticeStack/notice';
 import { hierarchyClock, hierarchyNotice, type ValidationIssue } from '@/ports/scr01Hierarchy';
@@ -79,5 +79,35 @@ export function AdminMutationResult({
         ))}
       {error !== null && notice === null && <p role="alert">{text('screen_state.error')}</p>}
     </div>
+  );
+}
+
+/** Lo que cambió en una operación de la jerarquía (TASK-622): «Zona renombrada: “A” → “B”». */
+export interface Acknowledgement {
+  /** Clave del acuse («Zona renombrada»). */
+  readonly textKey: string;
+  readonly before?: string;
+  readonly after: string;
+}
+
+const AcknowledgementContext = createContext<(ack: Acknowledgement) => void>(() => undefined);
+
+/** Anuncia el acuse en la región de la página (sobrevive a que el árbol mueva o retire el elemento). */
+export function useAcknowledge(): (ack: Acknowledgement) => void {
+  return useContext(AcknowledgementContext);
+}
+
+/** La región de acuses (`role="status"`, educada) y su proveedor para los formularios de la página. */
+export function AcknowledgementRegion({ children }: { readonly children: ReactNode }) {
+  const [ack, setAck] = useState<Acknowledgement | null>(null);
+  return (
+    <AcknowledgementContext.Provider value={setAck}>
+      <p role="status" data-part="acknowledgement" data-text-key={ack?.textKey}>
+        {ack === null
+          ? null
+          : `${text(ack.textKey)}: ${ack.before === undefined ? '' : `“${ack.before}” → `}“${ack.after}”`}
+      </p>
+      {children}
+    </AcknowledgementContext.Provider>
   );
 }

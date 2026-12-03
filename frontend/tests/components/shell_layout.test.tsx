@@ -86,6 +86,7 @@ describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
           ['navigation.menu.coverage', '/zones/:zone_id/coverage'],
           ['navigation.menu.monthly', '/zones/monthly'],
           ['navigation.menu.metrics', '/metrics'],
+          ['navigation.menu.process', '/metrics/process'],
           ['navigation.menu.weekly', '/metrics/weekly'],
         ],
       ],
@@ -117,6 +118,7 @@ describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
     expect(first?.items.map((item) => [itemLabel(item, navigation.home), item.path])).toEqual([
       ['navigation.menu.home', '/metrics/weekly'],
       ['navigation.menu.metrics', '/metrics'],
+      ['navigation.menu.process', '/metrics/process'],
       ['navigation.menu.monthly', '/zones/monthly'],
     ]);
   });

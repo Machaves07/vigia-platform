@@ -1,9 +1,10 @@
 """El histórico de lo cerrado (TASK-586; O-11; ``loop.application.history``).
 
-``GET /loop/closed-findings`` (``findings.read``, zona): los hallazgos ``closed`` y ``discarded``
-del alcance, aparte de la bandeja, desde la proyección y **sin auditoría de consulta**
-(BR-LAZ-09). Los **únicos** filtros son los de BR-LAZ-02: ``zone_id`` (repetible, hasta 50),
-``family``, ``tier``, ``lifecycle_state`` (repetible, ``closed`` o ``discarded``), ``from`` y
+``GET /loop/closed-findings`` (``findings.read``, zona): los hallazgos ``closed``, ``discarded``
+y ``controlled_risk`` (TASK-619) del alcance, aparte de la bandeja, desde la proyección y **sin
+auditoría de consulta** (BR-LAZ-09). Los **únicos** filtros son los de BR-LAZ-02: ``zone_id``
+(repetible, hasta 50), ``family``, ``tier``, ``lifecycle_state`` (repetible, ``closed``,
+``discarded`` o ``controlled_risk``), ``from`` y
 ``to`` (periodo ``[from, to)`` sobre la marca que se muestra), más ``cursor`` y ``limit`` (1 a
 200, 50 por defecto). La más reciente primero. Responde ``{items, partitions, next_cursor}``:
 

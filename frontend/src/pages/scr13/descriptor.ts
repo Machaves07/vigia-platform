@@ -2,7 +2,8 @@
  * SCR-13 · Métricas, exposición y resumen del gerente (U-04), VIG-316. Grupos: `metrics` y
  * `weekly` (resumen semanal, inicio del gerente de planta). Claves de §6: `executive_summary.read`,
  * `metrics.read` y `exposure.read`. Cada grupo tiene su entrada en el menú con el nombre de su
- * página (VIG-363): el resumen del gerente deja de ser solo una dirección.
+ * página (VIG-363): el resumen del gerente deja de ser solo una dirección. `process` (TASK-625): el
+ * minuto a minuto de una zona y los indicadores por turno, día y mes (`metrics.read`).
  */
 import type { ScreenDescriptor } from '@/app/descriptor';
 
@@ -29,12 +30,21 @@ export const descriptor: ScreenDescriptor = {
       menu: { title_text: 'navigation.menu.weekly' },
       load: () => import('./weekly'),
     },
+    {
+      id: 'process',
+      paths: ['/metrics/process'],
+      access: 'permission',
+      required_permissions: ['metrics.read'],
+      menu: { title_text: 'navigation.menu.process' },
+      load: () => import('./process'),
+    },
   ],
   sections: [
     { id: 'metrics', group: 'metrics', required_permissions: ['metrics.read'] },
     { id: 'exposure', group: 'metrics', required_permissions: ['exposure.read'] },
     { id: 'overdue', group: 'weekly', required_permissions: ['executive_summary.read'] },
     { id: 'weekly_metrics', group: 'weekly', required_permissions: ['metrics.read'] },
+    { id: 'process', group: 'process', required_permissions: ['metrics.read'] },
   ],
   expected_roles: ['plant_manager'],
   backend_unit: 'U-04',

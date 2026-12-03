@@ -183,7 +183,7 @@ def _asgi(
     ("route", "size"),
     [
         (NodeRoute.FINDING, 257 * 1024),
-        (NodeRoute.HEARTBEAT, 65 * 1024),
+        (NodeRoute.HEARTBEAT, 257 * 1024),  # v1.7.0: el latido admite 256 KB
         (NodeRoute.CREDENTIAL_ROTATION, 17 * 1024),
         (NodeRoute.ENROLLMENT, 17 * 1024),
         (NodeRoute.CLIP_CONFIRMATION, 1),

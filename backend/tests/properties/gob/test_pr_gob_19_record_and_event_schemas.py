@@ -100,9 +100,10 @@ U03_RECORD_TYPES = frozenset(
         "enrollment_code_issued",
         "enrollment_attempt_rejected",
         "ingest_rejected",
+        "plant_shift_schedule_set",  # TASK-618
     }
 )
-"""Los 26 tipos de ``domain-entities.md`` §5."""
+"""Los 26 tipos de ``domain-entities.md`` §5 y el horario de turnos de TASK-618."""
 
 U03_EVENTS = frozenset(
     {
@@ -133,7 +134,7 @@ _SETTINGS = settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.fi
 
 def test_exactly_the_26_types_and_the_15_events_are_declared() -> None:
     assert set(REGISTRY.record_types()) == U03_RECORD_TYPES
-    assert len(U03_RECORD_TYPES) == 26
+    assert len(U03_RECORD_TYPES) == 27  # TASK-618: plant_shift_schedule_set
     assert set(EVENTS.event_names()) == U03_EVENTS
     assert len(U03_EVENTS) == 15
 

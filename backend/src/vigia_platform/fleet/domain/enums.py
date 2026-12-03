@@ -18,10 +18,13 @@ from typing import Final
 
 __all__ = [
     "FLEET_LABEL_BINDINGS",
+    "INDICATOR_LABEL_BINDINGS",
     "CredentialStatus",
     "EnrollmentAttemptResult",
     "EnrollmentCodeStatus",
     "FleetAlarmKind",
+    "GroupBy",
+    "IndicatorLevel",
     "UpdateResult",
     "UploadGrantStatus",
     "register_fleet_label_bindings",
@@ -55,7 +58,8 @@ class CredentialStatus(enum.StrEnum):
 
 
 class FleetAlarmKind(enum.StrEnum):
-    """Las ocho clases de alarma de flota (manda sobre las listas de cinco y de siete)."""
+    """Las clases de alarma de flota: las ocho de nodo (manda sobre las listas de cinco y de
+    siete) y, desde TASK-629 (gob_0052), las dos de una señal de una zona."""
 
     NODE_MUTE = "node_mute"
     QUEUE_OVER_THRESHOLD = "queue_over_threshold"
@@ -65,6 +69,8 @@ class FleetAlarmKind(enum.StrEnum):
     CERTIFICATE_EXPIRING = "certificate_expiring"
     CAMERA_BELOW_MIN_FPS = "camera_below_min_fps"
     ORPHAN_CLIPS_GROWING = "orphan_clips_growing"
+    SIGNAL_STUCK = "signal_stuck"
+    SIGNAL_UNHEALTHY = "signal_unhealthy"
 
 
 class UpdateResult(enum.StrEnum):
@@ -84,6 +90,24 @@ class UploadGrantStatus(enum.StrEnum):
     ORPHAN = "orphan"
 
 
+class IndicatorLevel(enum.StrEnum):
+    """Nivel de la agregación de los indicadores (TASK-630, V3.10)."""
+
+    ORGANIZATION = "organization"
+    PLANT = "plant"
+    AREA = "area"
+    ZONE = "zone"
+
+
+class GroupBy(enum.StrEnum):
+    """Agrupación de los indicadores en el tiempo (TASK-630): turno (como franja horaria,
+    nunca como grupo, BR-LAZ-122), día (``shift_date``) o mes."""
+
+    SHIFT = "shift"
+    DAY = "day"
+    MONTH = "month"
+
+
 FLEET_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "enrollment_code_status": EnrollmentCodeStatus,
     "enrollment_attempt_result": EnrollmentAttemptResult,
@@ -93,6 +117,13 @@ FLEET_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "upload_grant_status": UploadGrantStatus,
 }
 """Enumeración de ``labels.platform.es.json`` → lista cerrada del código (NFR-GOB-67)."""
+
+INDICATOR_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
+    "group_by": GroupBy,
+    "indicator_level": IndicatorLevel,
+}
+"""Etiquetas de los indicadores (TASK-630) en ``labels.platform.es.json``: fuera de las 21 del
+diseño de U-03, como las del inventario; el arranque falla si falta una."""
 
 
 def register_fleet_label_bindings(bindings: MutableMapping[str, type[enum.Enum]]) -> None:

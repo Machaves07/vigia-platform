@@ -127,12 +127,20 @@ export function FindingEvidence({
     record.clips.map((clip) => ({ clip, segment: record.segment_index })),
   );
   const standard = detail.standard;
-  const anchor = [...detail.records].sort(bySegment)[0];
+  const ordered = [...detail.records].sort(bySegment);
+  const anchor = ordered[0];
   return (
     <>
       <FindingPhoto
         findingStateId={detail.finding_state_id}
+        recordId={anchor?.record_id ?? ''}
         photos={anchor?.photos ?? []}
+        // Un episodio de varios tramos se reproduce del primero al último (TASK-624).
+        episode={ordered.map((record) => ({
+          recordId: record.record_id,
+          segment: record.segment_index === null ? null : record.segment_index + 1,
+          photos: record.photos,
+        }))}
         segment={
           anchor === undefined || anchor.segment_index === null ? null : anchor.segment_index + 1
         }

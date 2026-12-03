@@ -13,7 +13,7 @@ import { FakeClock } from '../../support/fakeClock';
 
 it('el modo mock permite escribir tras /me y el arranque con el transporte por omisión', async () => {
   expect(import.meta.env.VITE_APP_VERSION).toBe('dev');
-  expect(import.meta.env.VITE_CONTRACT_TAG).toBe('v1.1.0');
+  expect(import.meta.env.VITE_CONTRACT_TAG).toBe('v1.7.0');
   const network = vi
     .spyOn(globalThis, 'fetch')
     .mockRejectedValue(new Error('El modo mock no debe salir a la red.'));
