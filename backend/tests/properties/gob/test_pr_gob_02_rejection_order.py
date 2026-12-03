@@ -13,7 +13,8 @@ porque el kit fijado no trae ``mutate_submission`` ni ``violation_combinations``
 4. esquema: un campo no declarado;
 5. idempotencia: un registro aceptado con la misma clave y otro contenido;
 6. clips: un clip citado sin objeto (solo si el registro cita alguno);
-7. catálogo: un estándar que ningún catálogo vigente cita, o un registro más antiguo que la
+7. catálogo: un estándar que ningún catálogo vigente cita (otra versión del mismo estándar,
+   siempre dentro del rango del contrato: ``uncited_version``), o un registro más antiguo que la
    retención (``timestamp_out_of_window``; el único del paso 7 en los eventos);
 8. compuerta: el uso nunca aprobado (solo hallazgos y detecciones).
 
@@ -30,8 +31,9 @@ import copy
 import datetime as dt
 import json
 import uuid
-from typing import Any
+from typing import Any, Final
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from vigia_contracts.conformance.generators import (
@@ -41,6 +43,7 @@ from vigia_contracts.conformance.generators import (
     zone_catalog,
 )
 from vigia_contracts.models.api import parse_rejection_response
+from vigia_contracts.models.common import StandardReference
 
 from tests.ingest_support import IngestWorld, ingest_world, place
 from tests.node_api_support import VERSION
@@ -58,6 +61,11 @@ HOUR = dt.timedelta(hours=1)
 DAY = dt.timedelta(days=1)
 YEAR = dt.timedelta(days=365)
 _MAJOR, _MINOR = (int(part) for part in VERSION.split("-")[0].split("+")[0].split(".")[:2])
+
+STANDARD_VERSION_MAX: Final[int] = StandardReference.model_json_schema()["properties"]["version"][
+    "maximum"
+]
+"""El máximo de ``standard.version`` en el contrato (2 147 483 647)."""
 
 CERTIFICATE_FLAVOURS = ("revoked", "foreign_zone", "other_zone", "not_at_instant", "organization")
 BODY_FLAVOURS = frozenset(CERTIFICATE_FLAVOURS) - {"revoked"}
@@ -130,7 +138,7 @@ def _apply(
     if IngestStep.CATALOG in violated:
         if scenario["catalog_flavour"] == "standard":
             standard = dict(document["standard"])
-            standard["version"] = standard["version"] + 1000
+            standard["version"] = uncited_version(standard["version"])
             document["standard"] = standard
         else:
             started = world.now - 100 * DAY
@@ -172,6 +180,17 @@ def _apply(
         limit = {True: 262_144, False: 65_536}[kind.gated]
         body = body + b" " * (limit - len(body) + scenario["padding"])
     return headers, body
+
+
+def uncited_version(version: int) -> int:
+    """Otra versión del mismo estándar, que el catálogo no cita y que el esquema sí admite.
+
+    Rompe el paso 7 sin romper el 4. ``version + 1000`` a secas pasaba del máximo del contrato con
+    una versión del catálogo cercana a él, y entonces el rechazo correcto es ``schema_invalid`` en
+    ``standard.version`` (paso 4), no en ``standard`` (paso 7): regresión de la semilla 3567127964
+    del nightly sobre b5c60144 (``test_the_uncited_version_stays_inside_the_contract``).
+    """
+    return version + 1000 if version <= STANDARD_VERSION_MAX - 1000 else version - 1000
 
 
 def expected_step(violated: frozenset[IngestStep], flavour: str) -> IngestStep | None:
@@ -244,3 +263,28 @@ def test_pr_gob_02_the_code_is_the_one_of_the_lowest_violated_step(
         assert entry["filters"] == {"record_kind": kind.record_kind.value, "code": code.value}
         assert entry["plant_id"] == world.a.plant_id
         assert entry["zone_id"] != world.foreign_zone
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        1,
+        2,
+        STANDARD_VERSION_MAX - 1000,
+        STANDARD_VERSION_MAX - 999,
+        2_147_482_648,
+        STANDARD_VERSION_MAX,
+    ],
+)
+def test_the_uncited_version_stays_inside_the_contract(version: int) -> None:
+    """El estándar mutado del paso 7 cumple el esquema y no es la versión que cita el catálogo.
+
+    2 147 482 648 es la versión del caso que falló en el nightly (más 1 000 daba 2 147 483 648).
+    """
+    uncited = uncited_version(version)
+    assert uncited != version
+    assert 1 <= uncited <= STANDARD_VERSION_MAX
+    reference = StandardReference.model_validate(
+        {"standard_id": "fcbd04c3-4021-4ef7-8ca5-a5a19e4d6e3c", "version": uncited}
+    )
+    assert reference.version == uncited
