@@ -20,6 +20,11 @@ de U-01; PAT-GOB-REN-03) y el contexto de nodo de A-51. ``accept``:
    - la ficha de flota del nodo (``FOR UPDATE``): ``revoked`` se lee aquí (BR-GOB-66);
    - ``NodeInventory`` (``last_heartbeat_at`` nunca retrocede), ``CameraInventory``,
      ``ZoneNodeState`` con ``coverage_ok`` (BR-GOB-97) y el ``INSERT`` en ``HeartbeatHistory``;
+   - desde v1.7.0, el bloque ``process_minutes`` a ``fleet.zone_minute``, ``zone_minute_signal``
+     y ``zone_minute_condition`` (``ZoneMinuteIngest``, TASK-631; V3.9): un minuto que no cuadra
+     se descarta y se cuenta, nunca rechaza el latido (BR-CTR-52); un fallo al escribirlo revierte
+     la transacción entera; un nodo revocado o dado de baja no guarda ninguno (``node_revoked``,
+     BR-GOB-66). ``payload_summary`` solo guarda cuántos minutos traía;
    - ``live_view_local_url`` (nº 31) a ``NodeFleetRecord`` y a U-02 por
      ``IdentityCommandPort.update_node`` con la misma transacción, sin cambiar el estado, solo si
      cambió (su ausencia la deja nula);
@@ -98,8 +103,19 @@ from vigia_platform.fleet.adapters.postgres.node_catalog_store import (
     ZoneSnapshot,
 )
 from vigia_platform.fleet.adapters.postgres.node_fleet_store import PostgresNodeFleetStore
+from vigia_platform.fleet.adapters.postgres.zone_minute_ingest_store import (
+    PostgresZoneMinuteIngestStore,
+)
+from vigia_platform.fleet.adapters.postgres.zone_minute_store import PostgresZoneMinuteStore
 from vigia_platform.fleet.application.common import FleetWriteFailed
 from vigia_platform.fleet.application.node_declaration import COMMUNICATION_RECORD_TYPE
+from vigia_platform.fleet.application.zone_minute_ingest import (
+    MinuteDropReason,
+    MinuteTally,
+    ZoneMinuteIngest,
+    ZoneMinuteWriter,
+)
+from vigia_platform.fleet.domain.clock_tolerance import clock_tolerance
 from vigia_platform.fleet.domain.communication_state import mute_after_seconds
 from vigia_platform.fleet.domain.heartbeat import (
     GATE_RENEWAL_MARGIN,
@@ -237,6 +253,11 @@ class HeartbeatDependencies:
     history: PostgresHeartbeatHistoryStore = field(default_factory=PostgresHeartbeatHistoryStore)
     catalog: PostgresNodeCatalogStore = field(default_factory=PostgresNodeCatalogStore)
     metrics: PlatformMetrics | None = None
+    zone_minutes: ZoneMinuteWriter | None = None
+    """La inserción del minuto (TASK-617); ``None``: ``PostgresZoneMinuteStore`` con ``clock``."""
+    minute_reads: PostgresZoneMinuteIngestStore = field(
+        default_factory=PostgresZoneMinuteIngestStore
+    )
 
     def platform_metrics(self) -> PlatformMetrics:
         return self.metrics if self.metrics is not None else get_metrics()
@@ -270,6 +291,8 @@ class _Outcome:
     duplicate: bool
     projection: HeartbeatProjection | None
     previous: PreviousInventory | None
+    minutes: MinuteTally = field(default_factory=MinuteTally)
+    """Los minutos del bloque ``process_minutes`` guardados y descartados (TASK-631)."""
 
 
 # --- Servicio ------------------------------------------------------------------------------------
@@ -288,6 +311,11 @@ class HeartbeatService:
 
     def __init__(self, deps: HeartbeatDependencies) -> None:
         self._deps = deps
+        writer = deps.zone_minutes
+        self._minutes = ZoneMinuteIngest(
+            writer=writer if writer is not None else PostgresZoneMinuteStore(clock=deps.clock),
+            reads=deps.minute_reads,
+        )
 
     def __repr__(self) -> str:
         return "HeartbeatService()"
@@ -386,6 +414,22 @@ class HeartbeatService:
         await deps.history.append(
             transaction, plant_id=node.plant_id, node_id=node_id, row=projection.history
         )
+        # El minuto del latido (v1.7.0), en la misma transacción que la historia (TASK-631). Un
+        # nodo revocado o dado de baja (leído aquí, con la ficha bloqueada) no deja datos de
+        # proceso (BR-GOB-66, G-1): sus minutos se cuentan como ``node_revoked``.
+        process_minutes = heartbeat.process_minutes or ()
+        if retired:
+            minutes = MinuteTally.dropped_all(MinuteDropReason.NODE_REVOKED, len(process_minutes))
+        else:
+            minutes = await self._minutes.ingest(
+                transaction,
+                plant_id=node.plant_id,
+                node_id=node_id,
+                heartbeat_id=projection.history.heartbeat_id,
+                received_at=projection.history.received_at,
+                tolerance=clock_tolerance(heartbeat.node_clock.offset_ms),
+                minutes=process_minutes,
+            )
         if not retired:
             await self._live_view_url(transaction, node, fleet, heartbeat.live_view_local_url)
         if projection.model_changed and node.zone_ids:
@@ -405,6 +449,7 @@ class HeartbeatService:
             duplicate=False,
             projection=projection,
             previous=previous,
+            minutes=minutes,
         )
 
     def _project(
@@ -588,6 +633,11 @@ class HeartbeatService:
             metrics.fleet_heartbeats_total.add(1, {**attributes, "result": HeartbeatResult.IGNORED})
             return
         metrics.fleet_heartbeats_total.add(1, {**attributes, "result": HeartbeatResult.ACCEPTED})
+        # El minuto del latido (TASK-631): sin nodo, zona ni valores (NFR-GOB-13, 25).
+        if outcome.minutes.ingested:
+            metrics.zone_minutes_ingested_total.add(outcome.minutes.ingested)
+        for reason, count in sorted(outcome.minutes.dropped.items()):
+            metrics.zone_minutes_dropped_total.add(count, {"reason": reason})
         previous = outcome.previous
         if previous is not None and previous.last_heartbeat_at is not None:
             gap = outcome.projection.history.received_at - previous.last_heartbeat_at

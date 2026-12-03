@@ -437,10 +437,12 @@ class HeartbeatStack:
         *,
         version: int = 1,
         required: int | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> None:
         """Versión ``version`` vigente del catálogo de la zona, con un sobre guardado (sintético:
-        la ruta lo sirve sin mirarlo)."""
-        payload = {
+        la ruta lo sirve sin mirarlo); ``extra`` añade claves al ``payload`` (``signals``,
+        ``standards`` o ``process_context``, que lee la ingesta del minuto de TASK-631)."""
+        payload: dict[str, Any] = {
             "zone_id": str(zone),
             "catalog_version": version,
             "cameras": [
@@ -452,6 +454,7 @@ class HeartbeatStack:
                 "required_camera_ids": [str(cameras[0])],
             },
         }
+        payload.update(extra or {})
         envelope = {
             "payload": payload,
             "payload_canonical_sha256": hashlib.sha256(

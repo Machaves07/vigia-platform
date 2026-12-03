@@ -202,7 +202,7 @@ def payload_summary(heartbeat: Heartbeat, assigned_zones: frozenset[uuid.UUID]) 
         summary_queue["circuit_state"] = queue.circuit_state.value
     if queue.lost_episodes is not None:
         summary_queue["lost_episodes"] = queue.lost_episodes
-    return {
+    summary: dict[str, Any] = {
         "cameras": {
             "total": len(cameras),
             "connected": sum(1 for camera in cameras if camera.connected),
@@ -226,6 +226,11 @@ def payload_summary(heartbeat: Heartbeat, assigned_zones: frozenset[uuid.UUID]) 
         "live_view_accesses": len(heartbeat.live_view_accesses or ()),
         "live_view_local_url": heartbeat.live_view_local_url is not None,
     }
+    if heartbeat.process_minutes is not None:
+        # v1.7.0 (TASK-631): solo cuántos minutos traía; el bloque va a las tablas del minuto y
+        # ``heartbeat_history`` no crece con él. Un latido de 1.6.x no lleva la clave.
+        summary["process_minutes"] = len(heartbeat.process_minutes)
+    return summary
 
 
 def project(

@@ -134,6 +134,9 @@ class MetricName(enum.StrEnum):
     FLEET_NODE_REACHABLE = "fleet_node_reachable"
     FLEET_NODE_QUEUE_PENDING = "fleet_node_queue_pending"
     FLEET_NODE_CLOCK_OFFSET_MS = "fleet_node_clock_offset_ms"
+    # Minuto del latido (U-06, TASK-631, V3.9): guardados y descartados por motivo, sin nodo ni zona
+    ZONE_MINUTES_INGESTED_TOTAL = "zone_minutes_ingested_total"
+    ZONE_MINUTES_DROPPED_TOTAL = "zone_minutes_dropped_total"
     # Alarmas abiertas por clase (U-03, VIG-187, NFR-GOB-58): alimenta los paneles «Alarmas
     # abiertas por clase» y «Certificados por vencer» del tablero de flota.
     FLEET_ALARMS_OPEN = "fleet_alarms_open"
@@ -336,6 +339,14 @@ CATALOG: Final[tuple[MetricSpec, ...]] = (
     _spec(_N.FLEET_NODE_CLOCK_OFFSET_MS, _G, "ms",
           "Desviación del reloj del nodo respecto de su fuente de tiempo.", "NFR-GOB-55",
           "node_id"),
+    # Minuto del latido (TASK-631, V3.9; BR-CTR-52): minutos de ``process_minutes`` guardados y
+    # descartados sin rechazar el latido, por motivo de una lista cerrada
+    # (``fleet.application.zone_minute_ingest.MinuteDropReason``); nunca nodo, zona ni valores
+    # (NFR-GOB-13, 25).
+    _spec(_N.ZONE_MINUTES_INGESTED_TOTAL, _C, "{minute}",
+          "Minutos de zona del latido guardados.", "V3.9"),
+    _spec(_N.ZONE_MINUTES_DROPPED_TOTAL, _C, "{minute}",
+          "Minutos de zona del latido descartados por motivo.", "V3.9", "reason"),
     # Alarmas abiertas por clase (VIG-187, NFR-GOB-58): un medidor por clase y organización del
     # tablero de flota, sin nodo (NFR-GOB-13). ``organization_id`` evita que una organización pise
     # a otra (las tareas recorren una transacción por organización); el panel «Certificados por
@@ -557,6 +568,8 @@ class PlatformMetrics:
         self.fleet_node_reachable = gauge(_N.FLEET_NODE_REACHABLE)
         self.fleet_node_queue_pending = gauge(_N.FLEET_NODE_QUEUE_PENDING)
         self.fleet_node_clock_offset_ms = gauge(_N.FLEET_NODE_CLOCK_OFFSET_MS)
+        self.zone_minutes_ingested_total = counter(_N.ZONE_MINUTES_INGESTED_TOTAL)
+        self.zone_minutes_dropped_total = counter(_N.ZONE_MINUTES_DROPPED_TOTAL)
         self.fleet_alarms_open = gauge(_N.FLEET_ALARMS_OPEN)
         self.walk_test_sessions_open = gauge(_N.WALK_TEST_SESSIONS_OPEN)
         self.walk_test_sessions_incomplete = gauge(_N.WALK_TEST_SESSIONS_INCOMPLETE)
