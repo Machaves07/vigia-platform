@@ -272,6 +272,7 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
 | Latido mudo | SCR-07 detalle/alarma, DNS y puerto de nodes., certificado vigente, reloj, red/Tailscale, `vigia-nodo status`; mudo = cinco intervalos. No generar código a ciegas. |
 | `simulated_adapter_in_productive` | SCR-07 alarma del nodo; SCR-05 compuerta de uso y modo; `status` y configuración del adaptador. Volver a commissioning por el procedimiento autorizado, no mentir sobre señales ni activar uso con simulación. |
 | `orphan_clips_growing` | SCR-07 alarmas/cola, `status`, almacén y confirmaciones; buscar interrupción entre PUT, confirmación y referencia. No borrar registros para silenciarla. |
+| `signal_stuck` / `signal_unhealthy` (TASK-629) | SCR-07 alarmas (zona y código de señal). `signal_stuck`: la señal no cambió en `signal_stuck_hours` (24 h por defecto) mientras la máquina paró y arrancó; revisar cable cortado o puenteado con mantenimiento. `signal_unhealthy`: más de `signal_invalid_percent` (5 % por defecto) del último turno sin dato. Los umbrales se cambian en el horario de la planta (`PUT /plants/{plant_id}/shift-schedule`), nunca por la base. Se cierran solas. |
 | 503 `temporarily_unavailable` en clip-uploads; humo 3 / `clip_storage_unpublished` | Limitación conocida de compose.integration.yml: almacén sin HTTPS público para el nodo. VIG-407 / TASK-562, decisión del dueño; sin bucle de reintentos ni aprobación de SCR-06. |
 | Semilla Pope incompleta, `PUT` de documento a `localstack` no alcanzable | Mismo aislamiento del almacén: URL interna de documentos no alcanzable desde el PC. Parar el recorrido Pope y revisar publicación con el dueño; no fingir montaje aprobado. |
 | `enrollment_code_used` / `enrollment_code_invalid` | SCR-07 intentos y estado; distinguir código usado, sustituido, vencido y nodo ya enrolled. Emitir otro solo por re-alta autorizada. |
@@ -289,6 +290,12 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
   `v1.5.0` no arranca sobre la base migrada (registro de tipos en v2/v2/v3: `finding_received`,
   `detection_for_review_received` y `catalog_version_published`): volver atrás exige restaurar la
   copia de la base **además** de la imagen.
+- **Vuelta atrás (TASK-629):** desde gob_0052, `fleet.fleet_alarm` puede tener alarmas
+  `signal_stuck` y `signal_unhealthy`. Una imagen anterior a TASK-629 no conoce esas clases y
+  falla al leerlas (`evaluate_fleet_alarms`, `detect_mute_nodes`, las métricas de alarmas
+  abiertas y `GET /fleet/alarms`): volver atrás exige restaurar la copia de la base **además** de
+  la imagen. Desde TASK-629 las lecturas filtran por las clases que la imagen conoce, así que las
+  imágenes posteriores sí toleran clases nuevas.
 - **Rechazos esperables:** `zone_gate_not_approved` si la compuerta **de uso** no estaba aprobada en
   `node_time.started_at` (la de montaje no cuenta); `schema_invalid` en `photo_index` si el nodo
   repite un índice del tramo con otro `photo_id` (error del nodo, permanente). Los dos dejan

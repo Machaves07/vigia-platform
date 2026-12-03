@@ -10,7 +10,9 @@ de ``domain-entities.md`` §6 (nota T-08: manda interfaces):
 - ``update_result_received.result`` admite ``failed``; ``target_version_published`` no lleva
   resultado (el ``result?`` de la fila compartida de interfaces es del segundo evento).
 - ``fleet_alarm_raised`` y ``fleet_alarm_cleared`` llevan ``alarm_id`` y ``since``; el segundo,
-  además, ``cleared_at``. Se publican por transición, nunca por evaluación (respuesta 16).
+  además, ``cleared_at``. Se publican por transición, nunca por evaluación (respuesta 16). Las
+  alarmas de una señal (TASK-629) llevan también ``zone_id`` y ``signal_code``, y
+  ``signal_stuck`` al abrirse, ``signal_value``.
 
 Solo identificadores, listas cerradas, enteros y marcas, hasta 64 KB (BR-NUC-75): la versión de
 software es ``ReleaseVersion`` (``SemVer`` en minúsculas), porque el ``SemVer`` del contrato
@@ -22,7 +24,7 @@ from __future__ import annotations
 from typing import Annotated, Final, Literal
 
 from pydantic import Field, StrictInt
-from vigia_contracts.models.common import UUID, Timestamp
+from vigia_contracts.models.common import UUID, Code, Timestamp
 from vigia_contracts.models.enumerations import (
     EvidenceTier,
     ObservabilityEventPhase,
@@ -106,6 +108,10 @@ class FleetAlarmRaised(PayloadModel):
     node_id: UUID | None = None
     zone_id: UUID | None = None
     since: Timestamp
+    signal_code: Code | None = None
+    """Las alarmas de una señal (TASK-629): el código técnico de la señal en el catálogo."""
+    signal_value: Literal["asserted", "deasserted"] | None = None
+    """``signal_stuck``: el valor en que la señal está pegada."""
 
 
 class FleetAlarmCleared(PayloadModel):
@@ -115,6 +121,8 @@ class FleetAlarmCleared(PayloadModel):
     zone_id: UUID | None = None
     since: Timestamp
     cleared_at: Timestamp
+    signal_code: Code | None = None
+    """Las alarmas de una señal (TASK-629): el código técnico de la señal en el catálogo."""
 
 
 FLEET_EVENT_TYPES: Final[tuple[EventType, ...]] = tuple(

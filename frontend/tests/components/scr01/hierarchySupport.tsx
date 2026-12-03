@@ -115,7 +115,14 @@ afterEach(() => {
 
 export async function renderAdmin(
   element: ReactNode,
-  options: { readonly dataRegion?: string | null; readonly routes?: boolean } = {},
+  options: {
+    readonly dataRegion?: string | null;
+    readonly routes?: boolean;
+    /** Permisos de la sesión (por omisión, los del administrador). */
+    readonly permissions?: readonly string[];
+    /** Lo que devuelve `GET /hierarchy` en cada lectura (por omisión, `hierarchy()`). */
+    readonly hierarchy?: () => Hierarchy;
+  } = {},
 ) {
   vi.stubEnv(
     'VITE_PLANT_DATA_REGION',
@@ -134,7 +141,9 @@ export async function renderAdmin(
   const me = meResponse({
     idleExpiresAt: clock.now() + 1_800_000,
     absoluteExpiresAt: clock.now() + 28_800_000,
-    permissions: ['hierarchy.read', 'hierarchy.manage', 'organization.settings'],
+    permissions: [
+      ...(options.permissions ?? ['hierarchy.read', 'hierarchy.manage', 'organization.settings']),
+    ],
   });
   const session = createSessionStore({
     clock,
@@ -148,7 +157,9 @@ export async function renderAdmin(
   await session.load();
   installTransport(createTransport({ clock, connection, origin: 'http://localhost' }));
   server.use(
-    http.get('http://localhost/hierarchy', () => HttpResponse.json(hierarchy())),
+    http.get('http://localhost/hierarchy', () =>
+      HttpResponse.json((options.hierarchy ?? hierarchy)()),
+    ),
     http.get('http://localhost/organization/settings', () => HttpResponse.json(settings())),
     http.get('http://localhost/loop/plants/:plantId/configuration', ({ params }) =>
       HttpResponse.json(configuration(String(params.plantId))),

@@ -48,6 +48,7 @@ __all__ = [
     "OBSERVABILITY_ORPHAN_CLOSE",
     "OPEN_FLEET_ALARM",
     "PLANT_FLEET_THRESHOLDS",
+    "PLANT_SHIFT_SCHEDULE",
     "REVOCATION_LIST_DIRTY",
     "REVOCATION_LIST_PUBLICATION",
     "REVOCATION_LIST_STATE",
@@ -274,8 +275,10 @@ FLEET_ALARM: Final = Table(
     _instant("cleared_at", nullable=True),
     _uuid("raised_event_id"),
     _uuid("cleared_event_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
 )
-"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``."""
+"""§3.9 ``FleetAlarm`` ⛓, particionada por mes de ``raised_at``; cierre ``cleared_at``.
+``signal_code`` (gob_0052, TASK-629): solo en las alarmas de una señal."""
 
 OPEN_FLEET_ALARM: Final = Table(
     "open_fleet_alarm",
@@ -283,11 +286,15 @@ OPEN_FLEET_ALARM: Final = Table(
     _uuid("organization_id", primary_key=True),
     _uuid("plant_id"),
     Column("alarm_kind", Text, primary_key=True),
-    _uuid("node_id", primary_key=True),
+    _uuid("node_id"),
     _uuid("alarm_id", nullable=True),
     _instant("raised_at", nullable=True),
+    _uuid("zone_id", nullable=True),
+    Column("signal_code", Text, nullable=True),
+    Column("slot_key", Text, primary_key=True),
 )
-"""La ranura de la alarma abierta por (clase, nodo); solo la escriben los disparadores."""
+"""La ranura de la alarma abierta por (clase, nodo), o por (clase, zona, señal) en las alarmas de
+señal (gob_0052, TASK-629: ``slot_key`` es generada); solo la escriben los disparadores."""
 
 FLEET_ALARM_EVALUATION: Final = Table(
     "fleet_alarm_evaluation",
@@ -570,3 +577,20 @@ ZONE_SHIFT_CONDITION: Final = Table(
     _instant("computed_at"),
 )
 """Totales de una condición en el turno."""
+
+
+PLANT_SHIFT_SCHEDULE: Final = Table(
+    "plant_shift_schedule",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("plant_id", primary_key=True),
+    Column("version", Integer, primary_key=True, nullable=False),
+    _jsonb("shifts"),
+    _integer("signal_stuck_hours"),
+    _integer("signal_invalid_percent"),
+    _instant("effective_from"),
+    _uuid("set_by"),
+    _text("reason_es"),
+    _instant("created_at"),
+)
+"""Versiones del horario de turnos de la planta ⛓ (``gob_0051``, TASK-618)."""

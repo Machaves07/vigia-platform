@@ -72,6 +72,9 @@ describe('acceso por estado contra la tabla del servidor (BR-APP-43)', () => {
   );
 
   it('cubre exactamente los estados de finding_lifecycle_state', () => {
+    // Diez desde TASK-619: el décimo es «Riesgo controlado».
+    expect(lifecycle.states).toHaveLength(10);
+    expect(lifecycle.states).toContain('controlled_risk');
     expect(Object.keys(FINDING_ACCESS).sort()).toEqual([...lifecycle.states].sort());
   });
 
@@ -99,6 +102,10 @@ describe('acceso por estado contra la tabla del servidor (BR-APP-43)', () => {
     expect(statesWith('loop')).toEqual(
       new Set(lifecycle.states.filter((state) => !arrival.has(state))),
     );
+    // «Riesgo controlado» (TASK-619) sale de la llegada (T22): su expediente se consulta en el
+    // lazo, en solo lectura, y nada lo reclasifica.
+    expect(arrival.has('controlled_risk')).toBe(false);
+    expect(findingAccess('controlled_risk')).toEqual(['loop']);
   });
 
   it('suspende el lazo la reclasificación desde sus estados de origen (T15, BR-LAZ-24)', () => {
@@ -166,6 +173,10 @@ describe('FindingActions', () => {
         [text('finding_journey.reclassify'), `/findings/${FINDING}/classify`],
       ],
     })),
+    {
+      state: 'controlled_risk',
+      expected: [[text('finding_journey.loop'), `/findings/${FINDING}/loop`]],
+    },
   ])('$state ofrece sus accesos y solo esos', async ({ state, expected }) => {
     const { container } = renderActions(state, { detectionId: DETECTION });
     expect(links()).toEqual(expected);

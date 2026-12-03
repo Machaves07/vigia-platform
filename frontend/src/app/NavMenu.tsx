@@ -114,7 +114,7 @@ export const MENU_PROFILES: Readonly<Partial<Record<Role, readonly SectionSpec[]
     {
       id: 'plant',
       title_text: 'navigation.menu.group.plant',
-      slots: ['SCR-03:coverage', 'SCR-12:*', 'SCR-13:metrics', 'SCR-13:weekly'],
+      slots: ['SCR-03:coverage', 'SCR-12:*', 'SCR-13:metrics', 'SCR-13:process', 'SCR-13:weekly'],
     },
     {
       id: 'record',
@@ -126,7 +126,7 @@ export const MENU_PROFILES: Readonly<Partial<Record<Role, readonly SectionSpec[]
     {
       id: 'summary',
       title_text: 'navigation.menu.group.summary',
-      slots: ['SCR-13:weekly', 'SCR-13:metrics', 'SCR-12:*'],
+      slots: ['SCR-13:weekly', 'SCR-13:metrics', 'SCR-13:process', 'SCR-12:*'],
     },
     {
       id: 'tracking',

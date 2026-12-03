@@ -104,8 +104,8 @@ ACTIVE: Final = (
     "suspended_by_reclassification",
 )
 """Los siete estados activos, escritos aquí de forma literal (oráculo, no la constante)."""
-CLOSED: Final = ("closed", "discarded")
-"""Los dos estados del histórico, escritos aquí de forma literal."""
+CLOSED: Final = ("closed", "discarded", "controlled_risk")
+"""Los estados del histórico, escritos aquí de forma literal (``controlled_risk``: TASK-619)."""
 
 
 def _columns(state: str) -> dict[str, Any]:
@@ -116,7 +116,9 @@ def _columns(state: str) -> dict[str, Any]:
             "classification_count": 0,
             "current_classification_outcome": None,
         }
-    outcome = "false_positive" if state == "discarded" else "confirmed"
+    outcome = {"discarded": "false_positive", "controlled_risk": "controlled_risk"}.get(
+        state, "confirmed"
+    )
     columns: dict[str, Any] = {
         "lifecycle_state": state,
         "classification_count": 1,
@@ -127,8 +129,8 @@ def _columns(state: str) -> dict[str, Any]:
     return columns
 
 
-def _load_migration() -> Any:
-    path = BACKEND / "migrations" / "versions" / "laz_0044_closed_findings_index.py"
+def _load_migration(name: str = "laz_0044_closed_findings_index.py") -> Any:
+    path = BACKEND / "migrations" / "versions" / name
     spec = importlib.util.spec_from_file_location(f"{path.stem}_under_test", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -175,11 +177,12 @@ class HistoryStack:
         return int(row["n"])
 
     def expected(self, zone_ids: list[uuid.UUID]) -> list[str]:
-        """El oráculo: las filas cerradas o descartadas con compuerta aprobada de esas zonas, en
-        orden de clave descendente (leídas como superusuario)."""
+        """El oráculo: las filas cerradas, descartadas o de riesgo controlado (TASK-619) con
+        compuerta aprobada de esas zonas, en orden de clave descendente (leídas como
+        superusuario)."""
         rows = self.inbox.fetch(
             "SELECT finding_state_id FROM loop.finding_state WHERE zone_id = ANY($1::uuid[])"
-            " AND lifecycle_state IN ('closed', 'discarded')"
+            " AND lifecycle_state IN ('closed', 'discarded', 'controlled_risk')"
             " AND zone_gate_status_at_event = 'approved'"
             " ORDER BY occurred_at_bucket DESC, finding_state_id DESC",
             zone_ids,
@@ -294,7 +297,7 @@ def test_only_closed_and_discarded_in_key_order_one_by_one_to_the_end(
     finding = stack.inbox.finding(organization)
     _nine_states(stack, finding, organization.zone_id)
     expected = stack.expected([organization.zone_id])
-    assert len(expected) == 4
+    assert len(expected) == 6
     seen = stack.ids(who, {"limit": "1"})
     assert seen == expected
     assert len(seen) == len(set(seen))
@@ -305,11 +308,19 @@ def test_only_closed_and_discarded_in_key_order_one_by_one_to_the_end(
             organization.zone_id,
         )
     }
-    assert sorted(states[item] for item in seen) == ["closed", "closed", "discarded", "discarded"]
-    # El estado filtra dentro de los dos: closed solo da los cerrados, discarded los descartados.
-    assert {states[i] for i in stack.ids(who, {"lifecycle_state": "closed"})} == {"closed"}
-    assert {states[i] for i in stack.ids(who, {"lifecycle_state": "discarded"})} == {"discarded"}
-    assert stack.ids(who, {"lifecycle_state": ["closed", "discarded"]}) == expected
+    assert sorted(states[item] for item in seen) == [
+        "closed",
+        "closed",
+        "controlled_risk",
+        "controlled_risk",
+        "discarded",
+        "discarded",
+    ]
+    # El estado filtra dentro de los tres: cada uno solo da los suyos (``controlled_risk`` con
+    # su estado propio, nunca como descartado: TASK-619).
+    for state in CLOSED:
+        assert {states[i] for i in stack.ids(who, {"lifecycle_state": state})} == {state}
+    assert stack.ids(who, {"lifecycle_state": list(CLOSED)}) == expected
     # La bandeja, con las mismas filas, no da ninguna de ellas (cola de trabajo aparte).
     assert not set(seen) & set(stack.inbox.ids(who))
 
@@ -827,7 +838,10 @@ def test_the_migration_creates_the_index_on_every_partition_and_only_goes_forwar
 ) -> None:
     migration = _load_migration()
     assert migration.revision == "laz_0044" and migration.down_revision == "gob_0043"
-    assert tuple(state.value for state in CLOSED_STATES) == migration.CLOSED_STATES == CLOSED
+    assert CLOSED[:2] == migration.CLOSED_STATES
+    # laz_0050 (TASK-619) rehace el índice con ``controlled_risk``: es el que queda en la base.
+    widened = _load_migration("laz_0050_standard_treatment.py")
+    assert tuple(state.value for state in CLOSED_STATES) == widened.CLOSED_STATES == CLOSED
     (parent,) = stack.inbox.fetch(
         "SELECT indexdef, obj_description('loop.finding_state_closed'::regclass, 'pg_class')"
         " AS comment FROM pg_indexes WHERE schemaname = 'loop'"
@@ -836,10 +850,11 @@ def test_the_migration_creates_the_index_on_every_partition_and_only_goes_forwar
     assert parent["indexdef"].endswith(
         "(organization_id, plant_id, zone_id, lifecycle_state, occurred_at_bucket DESC,"
         " finding_state_id) WHERE (lifecycle_state = ANY (ARRAY['closed'::text,"
-        " 'discarded'::text]))"
+        " 'discarded'::text, 'controlled_risk'::text]))"
     ), parent["indexdef"]
     assert parent["comment"] == (
-        "Histórico de lo cerrado: closed y discarded, en orden de cubo (TASK-586, PAT-LAZ-ESC-03)"
+        "Histórico de lo cerrado: closed, discarded y controlled_risk, en orden de cubo (TASK-586,"
+        " TASK-619, PAT-LAZ-ESC-03)"
     )
     leaves = stack.inbox.fetch(
         "SELECT relid::regclass::text AS relid FROM pg_partition_tree('loop.finding_state')"

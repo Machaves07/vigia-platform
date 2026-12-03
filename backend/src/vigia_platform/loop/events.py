@@ -23,13 +23,13 @@ from vigia_contracts.models.enumerations import PredicateFamily
 from vigia_platform.loop.domain.enums import (
     ActionType,
     CauseCategory,
-    ClassificationOutcome,
     EscalationLevel,
     FindingLifecycleState,
     ReviewReminderPhase,
     SubjectKind,
     UnclosableReviewOutcome,
 )
+from vigia_platform.loop.record_types_frozen_v1_6 import ClassificationOutcome
 from vigia_platform.shared.context import ActorUnit
 from vigia_platform.shared.outbox.registries import EventType, EventTypeRegistry, PayloadModel
 

@@ -413,6 +413,29 @@ describe(
       expect(offered()).toEqual({ evidence: false, close: false });
     });
 
+    it('riesgo controlado (TASK-619): cuándo lo clasificó el sistema, sin firma, «Reabrir» ni formularios', async () => {
+      const shown = lifecycle('controlled_risk');
+      const [first] = shown.classifications;
+      if (first === undefined) throw new Error('Falta la clasificación sintética.');
+      await renderClosure('closure', {
+        detail: {
+          ...shown,
+          classifications: [{ ...first, sequence_in_subject: 1, classified_at: INSTANT }],
+        },
+        // Aun con permiso de causa raíz no se enlaza: no hay plan ni causa que analizar.
+        permissions: [...PERMISSIONS, 'root_cause.analyze'],
+      });
+      await load();
+      await waitFor(() => {
+        expect(ending()).toEqual({
+          summary: `${text('scr09.closure.ended.controlled_risk')} ${ON} ${stamp()}`,
+          at: INSTANT,
+          links: [[text('scr09.closure.ended.timeline'), `/findings/${FINDING}/timeline`]],
+        });
+      }, WAIT);
+      expect(offered()).toEqual({ evidence: false, close: false });
+    });
+
     it('incerrable: la declaración firmada y «Reabrir», sin formularios', async () => {
       await renderClosure('closure', {
         detail: lifecycle('unclosable'),

@@ -143,6 +143,7 @@ describe('menú por rol con la tabla real (BR-APP-01, 04)', () => {
     ).toEqual([
       ['navigation.menu.metrics', '/metrics'],
       ['navigation.menu.weekly', '/metrics/weekly'],
+      ['navigation.menu.process', '/metrics/process'],
     ]);
   });
 });
@@ -344,7 +345,7 @@ describe('menú agrupado por rol con la tabla real (VIG-365)', () => {
       ],
       [
         'navigation.menu.group.plant',
-        ['SCR-03:coverage', 'SCR-12:entry', 'SCR-13:metrics', 'SCR-13:weekly'],
+        ['SCR-03:coverage', 'SCR-12:entry', 'SCR-13:metrics', 'SCR-13:process', 'SCR-13:weekly'],
       ],
       ['navigation.menu.group.record', ['SCR-03:integrity', 'SCR-14:exports', 'SCR-16:entry']],
       [

@@ -186,7 +186,7 @@ async def _schema_version(migrated: MigratedDatabase, record_id: uuid.UUID) -> i
 def f64df12_registry() -> RecordTypeRegistry:
     """El registro de ``f64df12`` desde el código actual: cada tipo hasta la versión de la tabla
     (la 1 de los dos tipos cambiados, la congelada). Los tipos que ``f64df12`` no tenía
-    (``NEW_TYPES``, TASK-620) no están en su registro."""
+    (``NEW_TYPES``, TASK-619 y TASK-620) no están en su registro."""
     persisted = f64df12_rows()
     registry = RecordTypeRegistry()
     for compiled in record_type_registry(registered_units()).all_versions():
@@ -315,7 +315,7 @@ def test_the_current_code_starts_on_it_and_only_raises_the_changed_types(
         if name in before and row.schema_version != before[name].schema_version
     }
     assert raised == UPGRADED_TYPES | LATER_UPGRADED_TYPES
-    # Los tipos nuevos (TASK-620) nacen en su versión 1: no son subidas de versión.
+    # Los tipos nuevos (TASK-619 y TASK-620) nacen en su versión 1: no son subidas de versión.
     added = {name: row.schema_version for name, row in after.items() if name not in before}
     assert added == NEW_TYPES
     for name, row in after.items():

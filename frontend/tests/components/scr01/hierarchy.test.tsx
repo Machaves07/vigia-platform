@@ -30,7 +30,7 @@ describe('SCR-01 jerarquía', { timeout: 60_000 }, () => {
   it('RV-03 rechaza la filtración de campos inyectados en el componente de producción', () => {
     assertNoPersonData(views.hierarchy);
   });
-  it('declara las siete operaciones fixed con sus permisos reales', () => {
+  it('declara las doce operaciones fixed con sus permisos reales', () => {
     expect(
       hierarchyPort.operations.map(({ name, status, permission, kind }) => ({
         name,
@@ -42,6 +42,11 @@ describe('SCR-01 jerarquía', { timeout: 60_000 }, () => {
       { name: 'hierarchy', status: 'fixed', permission: 'session', kind: 'read' },
       { name: 'createPlant', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
       { name: 'createZone', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
+      { name: 'createArea', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
+      { name: 'updateArea', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
+      { name: 'assignZoneArea', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
+      { name: 'renamePlant', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
+      { name: 'renameZone', status: 'fixed', permission: 'hierarchy.manage', kind: 'write' },
       { name: 'settings', status: 'fixed', permission: 'organization.settings', kind: 'read' },
       { name: 'saveSettings', status: 'fixed', permission: 'organization.settings', kind: 'write' },
       { name: 'configuration', status: 'fixed', permission: 'hierarchy.read', kind: 'read' },

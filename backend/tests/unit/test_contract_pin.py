@@ -12,7 +12,7 @@ trabajo «backend (lint, tipos y pruebas sin integración)» de ``ci.yml``, sin 
 
 ``TAG_COMMIT`` es el commit al que apunta la etiqueta (ligera) en el remoto, leído con
 ``git ls-remote https://github.com/Machaves07/vigia-contracts refs/tags/v1.7.0*``
-(TASK-616: el commit ``c493769`` de ``main``, al que debe apuntar la etiqueta; antes ``v1.6.0``
+(TASK-616: ``fd7b515``; antes ``v1.6.0``
 por A-128 y A-129, TASK-593, ``363c804``, ``v1.5.0`` por A-112, TASK-572,
 ``v1.4.0`` por A-77 y A-112, TASK-571, y ``v1.1.0`` por A-63).
 Si una etiqueta nueva se adopta, se cambian aquí la etiqueta y su commit a la vez.
@@ -39,7 +39,7 @@ LOCK: Final = BACKEND / "uv.lock"
 
 PACKAGE: Final = "vigia-contracts"
 TAG: Final = "v1.7.0"
-TAG_COMMIT: Final = "c4937692fe6c765fd9c3b40f898aca21a686609a"
+TAG_COMMIT: Final = "fd7b51515e64707d230d4f3bc0f8caf16948f647"
 VERSION: Final = "1.7.0"
 REPOSITORY: Final = "ssh://git@github.com/Machaves07/vigia-contracts.git"
 SUBDIRECTORY: Final = "generated/python"

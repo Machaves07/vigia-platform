@@ -20,6 +20,10 @@
  * un lazo cerrado, solo la reapertura. Lo demás (reclasificar con la acción en curso, reabrir un
  * incerrable) sigue en «Clasificación del hallazgo» y en el lazo. El servidor decide al registrar:
  * ninguna escritura se deshabilita aquí.
+ *
+ * `controlled_risk` (TASK-619): el sistema lo clasifica por el tratamiento del estándar (T22) y la
+ * tabla no tiene ninguna transición que salga de él (la reclasificación manual queda fuera del
+ * corte): sin plan de acción, sin aviso ni plazo, así que no hay siguiente paso.
  */
 export type StepAccess =
   | 'classify'
@@ -48,6 +52,7 @@ export const NEXT_STEP: Readonly<Record<string, NextStep>> = {
   closed: { primary: 'reopening', secondary: [] },
   suspended_by_reclassification: { primary: 'reclassify', secondary: [] },
   discarded: { primary: null, secondary: ['reclassify'] },
+  controlled_risk: { primary: null, secondary: [] },
 };
 
 const NONE: NextStep = { primary: null, secondary: [] };

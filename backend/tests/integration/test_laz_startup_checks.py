@@ -1,8 +1,8 @@
 """TASK-326: retirada exhaustiva del catálogo de U-04 en las tres raíces reales.
 
-18 tipos (17 de §5.1 y el de VIG-274), 25 eventos de dominio (+3 internos), 6 consumidores, 10
-periódicas (9 del diseño + el sondeo de correo), 2 validadores y el puerto. Reconstruir sigue a
-demanda (U04-H-14).
+20 tipos (17 de §5.1, el de VIG-274 y los dos de TASK-619), 25 eventos de dominio (+3
+internos), 6 consumidores, 10 periódicas (9 del diseño + el sondeo de correo), 2 validadores y el
+puerto. Reconstruir sigue a demanda (U04-H-14).
 """
 
 from __future__ import annotations
@@ -73,8 +73,10 @@ def test_exact_counts_and_real_registrations(tmp_path: Path) -> None:
                 U04_FREE_TEXT_VALIDATORS,
             ),
         )
-    ) == (18, 25, 6, 10, 2)  # 17 de §5.1 y closure_attachment_unrecoverable (VIG-274)
-    assert len(MISSING) == 62
+    ) == (20, 25, 6, 10, 2)
+    # 17 de §5.1, closure_attachment_unrecoverable (VIG-274), standard_treatment_set y
+    # controlled_risk_classification (TASK-619).
+    assert len(MISSING) == 64
     assert {
         "assistant_requested",
         "export_requested",

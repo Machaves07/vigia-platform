@@ -32,6 +32,7 @@ from vigia_platform.fleet.domain.alarm_hysteresis import (
 from vigia_platform.fleet.domain.enums import FleetAlarmKind
 from vigia_platform.fleet.domain.fleet_alarm import (
     EVALUATED_KINDS,
+    SIGNAL_KINDS,
     STATELESS_EVALUATED_KINDS,
     FleetAlarm,
     cleared_payload,
@@ -76,10 +77,12 @@ def test_the_kinds_partition_as_the_design_says() -> None:
     } == CONFIRMED_KINDS
     assert CONFIRMED_KINDS | {ORPHAN} == STATEFUL_KINDS
     assert EVALUATED_KINDS == STATEFUL_KINDS | STATELESS_EVALUATED_KINDS
-    assert set(FleetAlarmKind) - EVALUATED_KINDS == {
+    # Las dos de señal (TASK-629) las decide evaluate_signal_alarms, sin histéresis.
+    assert set(FleetAlarmKind) - EVALUATED_KINDS - SIGNAL_KINDS == {
         FleetAlarmKind.NODE_MUTE,
         FleetAlarmKind.CERTIFICATE_EXPIRING,
     }
+    assert not SIGNAL_KINDS & (EVALUATED_KINDS | STATEFUL_KINDS)
     assert REQUIRED_CONSECUTIVE == 2
     for kind in FleetAlarmKind:
         assert required_evaluations(kind) == (2 if kind in CONFIRMED_KINDS else 1)

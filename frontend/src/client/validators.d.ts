@@ -18,6 +18,7 @@ export type BodyOperationId =
   | 'cameras_zones__zone_id__cameras_put'
   | 'change_configuration_loop_plants__plant_id__configuration_put'
   | 'change_password_auth_password_post'
+  | 'change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put'
   | 'change_vocabulary_loop_vocabulary_changes_post'
   | 'classify_loop_findings__finding_state_id__classifications_post'
   | 'close_loop_findings__finding_state_id__closure_post'
@@ -65,6 +66,7 @@ export type BodyOperationId =
   | 'revoke_node_nodes__node_id__revocation_post'
   | 'scope_record_zones__zone_id__gates_mounting_scope_record_post'
   | 'second_factor_auth_second_factor_post'
+  | 'set_shift_schedule_plants__plant_id__shift_schedule_put'
   | 'sign_policy_plants__plant_id__policy_post'
   | 'signals_zones__zone_id__signals_put'
   | 'signature_loop_root_cause_analyses__analysis_id__signature_post'
@@ -109,8 +111,10 @@ export type QueryOperationId =
   | 'list_review_queue_loop_review_queue_get'
   | 'list_users_users_get'
   | 'metrics_accreditation_metrics_get'
+  | 'shift_indicators_indicators_shifts_get'
   | 'status_at_zones__zone_id__coverage_at_get'
-  | 'timeline_zones__zone_id__coverage_get';
+  | 'timeline_zones__zone_id__coverage_get'
+  | 'zone_minutes_zones__zone_id__minutes_get';
 
 export declare const bodies: Readonly<Record<BodyOperationId, CompiledValidator>>;
 export declare const queries: Readonly<Record<QueryOperationId, CompiledValidator>>;

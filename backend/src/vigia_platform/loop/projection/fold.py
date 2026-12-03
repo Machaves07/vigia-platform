@@ -29,7 +29,8 @@ minutos; ``evidence_flagged``, ``assignee_inactive``, ``zone_agreement_revoked``
 hábiles de la planta) y ``age_days`` (depende de «hoy») no se derivan aquí: nulo y 0.
 
 **Tramo tardío** (BR-LAZ-15 y 155, T21): un tramo de un episodio ya visible que llega cuando el
-hallazgo ya no está ``received``, cuando el episodio ya se había cerrado o que rellena un hueco se
+hallazgo ya no está ``received`` (ni ``controlled_risk``, que el sistema decide al recibirlo,
+TASK-619), cuando el episodio ya se había cerrado o que rellena un hueco se
 adjunta al episodio (duración, clips, tier máximo, tramos faltantes) **sin crear elemento ni
 reabrir**; ``Step.late_segment`` es el contenido del registro ``late_segment_attached`` que la
 vía de eventos debe escribir (TASK-341). Aplicar luego ese registro es T21: no cambia el estado.
@@ -58,6 +59,7 @@ from vigia_platform.loop.domain.enums import (
 )
 from vigia_platform.loop.domain.lifecycle import (
     Accepted,
+    ApplyControlledRisk,
     AssignAction,
     AttachLateSegment,
     Classify,
@@ -131,9 +133,12 @@ U04_RECORD_TYPES: Final = frozenset(
         "loop_configuration_changed",
         "late_segment_attached",
         "closure_attachment_unrecoverable",
+        "standard_treatment_set",
+        "controlled_risk_classification",
     }
 )
-"""Los diecisiete tipos de U-04 (§5.1) y ``closure_attachment_unrecoverable`` (VIG-274). Los que
+"""Los diecisiete tipos de U-04 (§5.1), ``closure_attachment_unrecoverable`` (VIG-274) y los dos
+del tratamiento por estándar (TASK-619). Los que
 no cambian ``Episode`` ni ``FindingState`` (acreditación, vocabulario, configuración, entradas de
 evidencia y adjuntos declarados no recuperables) solo avanzan el control."""
 
@@ -150,6 +155,8 @@ _NO_SUBJECT_EFFECT: Final = frozenset(
         "loop_configuration_changed",
         # El hallazgo y su cierre no se alteran (P4, P5; runbook 7.3, paso 4).
         "closure_attachment_unrecoverable",
+        # El tratamiento vale para hallazgos nuevos: no altera ninguno ya recibido (TASK-619).
+        "standard_treatment_set",
     }
 )
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -524,10 +531,18 @@ def _extend_episode(episode: EpisodeRow, item: ProjectionInput) -> EpisodeRow:
     )
 
 
+_ARRIVAL_STATES: Final = frozenset({S.RECEIVED, S.CONTROLLED_RISK})
+"""Estados en los que el tramo siguiente de un episodio abierto no es tardío: ``received`` y
+``controlled_risk`` (TASK-619, T22). «Riesgo controlado» lo decide el sistema **al recibir** el
+primer tramo, sin que nadie lo haya mirado: el resto del mismo episodio, en orden y con el
+episodio abierto, es la continuación de lo recibido, no un aviso de tramo tardío."""
+
+
 def _is_late(episode: EpisodeRow, finding: FindingStateRow, index: int) -> bool:
-    """Tardío: el hallazgo ya no está ``received``, el episodio ya se cerró o rellena un hueco."""
+    """Tardío: el hallazgo ya no está como al recibirlo (``received`` o ``controlled_risk``), el
+    episodio ya se cerró o rellena un hueco."""
     return (
-        finding.state is not S.RECEIVED
+        finding.state not in _ARRIVAL_STATES
         or not episode.continues_open
         or index < max(episode.present_indexes)
     )
@@ -650,6 +665,23 @@ def _classification(finding: FindingStateRow, item: ProjectionInput) -> tuple[Fi
         changes["overdue_since"] = finding.overdue_since or finding.due_at
         changes["overdue_days"] = _days_between(finding.due_at, at)
     return _moved(finding, accepted, **changes), transition_id
+
+
+def _controlled_risk(
+    finding: FindingStateRow, item: ProjectionInput
+) -> tuple[FindingStateRow, str]:
+    """T22 (TASK-619): el sistema clasifica el hallazgo como «Riesgo controlado», terminal."""
+    document = item.document
+    at = _instant(document["classified_at"])
+    accepted = _expect(item, _snapshot(finding), ApplyControlledRisk())
+    changes: dict[str, Any] = {
+        "current_classification_outcome": ClassificationOutcome.CONTROLLED_RISK.value,
+        "current_reason_category": str(document["reason_category"]),
+        "classification_count": finding.classification_count + 1,
+        "first_classified_at": finding.first_classified_at or at,
+        "last_classified_at": at,
+    }
+    return _moved(finding, accepted, **changes), accepted.transition.transition_id
 
 
 def _action_assigned(
@@ -814,6 +846,8 @@ def _subject_step(
         case "late_segment_attached":
             accepted = _expect(item, _snapshot(finding), AttachLateSegment())
             return finding, accepted.transition.transition_id
+        case "controlled_risk_classification":
+            return _controlled_risk(finding, item)
     raise ProjectionInconsistent(
         item.record_id, f"tipo sin efecto sobre el sujeto: {item.record_type}"
     )

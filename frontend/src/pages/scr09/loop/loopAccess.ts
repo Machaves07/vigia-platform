@@ -12,6 +12,9 @@
  *
  * Las clasificaciones (T03, T04 y T15 a T20) no son registros del lazo: se ofrecen en el detalle y
  * en «Clasificación del hallazgo», con su aviso de reclasificación (VIG-359).
+ *
+ * `controlled_risk` (TASK-619) no admite ningún registro del lazo: es «Riesgo controlado» sin plan
+ * de acción, y de él solo sale el anexo de un tramo tardío (T21), que escribe el nodo.
  */
 export type LoopAccess = 'action' | 'closure' | 'unclosable' | 'unclosable_review' | 'reopening';
 
@@ -25,6 +28,7 @@ export const LOOP_ACCESS: Readonly<Record<string, readonly LoopAccess[]>> = {
   suspended_by_reclassification: [],
   closed: ['reopening'],
   unclosable: ['unclosable_review', 'reopening'],
+  controlled_risk: [],
 };
 
 /**

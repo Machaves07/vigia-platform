@@ -1716,7 +1716,7 @@ wheels = [
 [[package]]
 name = "vigia-contracts"
 version = "1.7.0"
-source = { git = "ssh://git@github.com/Machaves07/vigia-contracts.git?subdirectory=generated%2Fpython&rev=c4937692fe6c765fd9c3b40f898aca21a686609a#c4937692fe6c765fd9c3b40f898aca21a686609a" }
+source = { git = "ssh://git@github.com/Machaves07/vigia-contracts.git?subdirectory=generated%2Fpython&rev=v1.7.0#fd7b51515e64707d230d4f3bc0f8caf16948f647" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
@@ -1813,7 +1813,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2,<2.1" },
     { name = "tzdata", specifier = ">=2025.2" },
     { name = "uvicorn", specifier = ">=0.30" },
-    { name = "vigia-contracts", git = "ssh://git@github.com/Machaves07/vigia-contracts.git?subdirectory=generated%2Fpython&rev=c4937692fe6c765fd9c3b40f898aca21a686609a" },
+    { name = "vigia-contracts", git = "ssh://git@github.com/Machaves07/vigia-contracts.git?subdirectory=generated%2Fpython&rev=v1.7.0" },
     { name = "weasyprint", specifier = ">=66" },
 ]
 

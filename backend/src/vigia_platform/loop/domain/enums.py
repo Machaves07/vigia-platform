@@ -28,6 +28,7 @@ from typing import Final
 
 __all__ = [
     "ACCREDITATION_LABEL_BINDINGS",
+    "HUMAN_CLASSIFICATION_OUTCOMES",
     "LOOP_LABEL_BINDINGS",
     "NOTIFICATIONS_LABEL_BINDINGS",
     "ActionType",
@@ -66,10 +67,12 @@ __all__ = [
     "PackageForm",
     "ReasonCategoryAuthorized",
     "ReasonCategoryConfirmed",
+    "ReasonCategoryControlledRisk",
     "ReasonCategoryFalsePositive",
     "ReviewResolutionOutcome",
     "RootCauseAnalysisState",
     "SampleAuditOutcome",
+    "StandardTreatment",
     "SubjectKind",
     "TextValidationVerdict",
     "UnclosableReviewOutcome",
@@ -94,6 +97,9 @@ class FindingLifecycleState(enum.StrEnum):
     CLOSED = "closed"
     UNCLOSABLE = "unclosable"
     SUSPENDED_BY_RECLASSIFICATION = "suspended_by_reclassification"
+    CONTROLLED_RISK = "controlled_risk"
+    """Terminal (TASK-619): el sistema lo clasificó como «Riesgo controlado» por el tratamiento
+    de su estándar; sin lazo, sin plan y sin plazo. No es ``discarded`` (O-61)."""
 
 
 class ClassificationOutcome(enum.StrEnum):
@@ -102,6 +108,34 @@ class ClassificationOutcome(enum.StrEnum):
     CONFIRMED = "confirmed"
     AUTHORIZED_OPERATION = "authorized_operation"
     FALSE_POSITIVE = "false_positive"
+    CONTROLLED_RISK = "controlled_risk"
+    """Solo la escribe el sistema (``controlled_risk_classification``, TASK-619); una persona no
+    puede elegirla (la clasificación manual la rechaza)."""
+
+
+HUMAN_CLASSIFICATION_OUTCOMES: Final = frozenset(
+    {
+        ClassificationOutcome.CONFIRMED,
+        ClassificationOutcome.AUTHORIZED_OPERATION,
+        ClassificationOutcome.FALSE_POSITIVE,
+    }
+)
+"""Las salidas que puede elegir una persona al clasificar (H-21); ``controlled_risk`` no."""
+
+
+class StandardTreatment(enum.StrEnum):
+    """``standard_treatment`` (TASK-619): qué hace la organización con los hallazgos **nuevos**
+    de un estándar. Sin ninguna versión, ``action_plan_required``."""
+
+    ACTION_PLAN_REQUIRED = "action_plan_required"
+    CONTROLLED_RISK = "controlled_risk"
+
+
+class ReasonCategoryControlledRisk(enum.StrEnum):
+    """``reason_category_controlled_risk`` (TASK-619): el único motivo de un «Riesgo controlado»,
+    el tratamiento vigente del estándar."""
+
+    STANDARD_TREATMENT = "standard_treatment"
 
 
 class ReviewResolutionOutcome(enum.StrEnum):
@@ -521,6 +555,8 @@ class MilestoneKind(enum.StrEnum):
     REOPENING = "reopening"
     UNCLOSABLE_STATE_DECLARED = "unclosable_state_declared"
     UNCLOSABLE_REVIEW = "unclosable_review"
+    CONTROLLED_RISK_CLASSIFICATION = "controlled_risk_classification"
+    """«Riesgo controlado» aplicado por el sistema con la versión del tratamiento (TASK-619)."""
     OTHER = "other"
 
 
@@ -531,6 +567,8 @@ LOOP_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "reason_category_confirmed": ReasonCategoryConfirmed,
     "reason_category_authorized": ReasonCategoryAuthorized,
     "reason_category_false_positive": ReasonCategoryFalsePositive,
+    "reason_category_controlled_risk": ReasonCategoryControlledRisk,
+    "standard_treatment": StandardTreatment,
     "action_type": ActionType,
     "cause_category": CauseCategory,
     "root_cause_analysis_state": RootCauseAnalysisState,

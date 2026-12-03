@@ -180,6 +180,9 @@ def test_confirmed_kinds_raise_on_the_second_evaluation_and_clear_on_the_second_
         "node_id": str(node),
         "zone_id": None,
         "since": _stamp(first),
+        # TASK-629: los opcionales de las alarmas de señal, nulos en las de nodo.
+        "signal_code": None,
+        "signal_value": None,
     }
     # Sostenida: ningún raise más.
     for _ in range(3):
@@ -205,6 +208,7 @@ def test_confirmed_kinds_raise_on_the_second_evaluation_and_clear_on_the_second_
         "zone_id": None,
         "since": _stamp(first_good),
         "cleared_at": _stamp(alarms.now()),
+        "signal_code": None,
     }
     assert alarms.rows.slots(node) == set()
 
@@ -557,6 +561,9 @@ def test_the_open_alarms_metric_reflects_raised_not_cleared_by_class(alarms: Ala
         "certificate_expiring": 1,
         "camera_below_min_fps": 0,
         "orphan_clips_growing": 1,
+        # TASK-629: las dos de señal, publicadas a cero.
+        "signal_stuck": 0,
+        "signal_unhealthy": 0,
     }
     # Cerrada una de las dos version_retiring (clase sin histéresis): queda una.
     alarms.cycle()
@@ -610,7 +617,7 @@ def test_the_open_alarm_counts_query_filters_by_organization_without_rls(alarms:
         rows = as_superuser(
             alarms.stack,
             fleet_alarm_store._OPEN_ALARM_COUNTS,
-            {"organization_id": world.organization},
+            {"organization_id": world.organization, "kinds": list(fleet_alarm_store.KNOWN_KINDS)},
         )
         counts[world.organization] = {str(row["alarm_kind"]): int(row["open"]) for row in rows}
     assert counts[alarms.world.organization]["version_retiring"] == 1
@@ -754,7 +761,10 @@ def test_the_task_statements_filter_by_organization_even_without_rls(alarms: Ala
             {"now": now, "clips_since": now - DAY, "after": None, "limit": 1000},
         ),
         "evaluations": (fleet_alarm_store._LOCK_EVALUATIONS, {"node_ids": everyone}),
-        "open": (fleet_alarm_store._OPEN_ALARMS, {"node_ids": everyone}),
+        "open": (
+            fleet_alarm_store._OPEN_ALARMS,
+            {"node_ids": everyone, "kinds": list(fleet_alarm_store.NODE_KINDS)},
+        ),
         "mute": (
             fleet_alarm_store._MUTE_CANDIDATES,
             {
@@ -784,6 +794,7 @@ def test_the_task_statements_filter_by_organization_even_without_rls(alarms: Ala
                 "after_raised_at": None,
                 "after_alarm_id": None,
                 "limit": 1000,
+                "kinds": list(fleet_alarm_store.KNOWN_KINDS),
             },
         ),
     }
@@ -882,7 +893,9 @@ def test_the_console_lists_active_and_recent_alarms_with_filters_and_cursor(
         "zone_id",
         "raised_at",
         "cleared_at",
+        "signal_code",  # TASK-629: nulo en las alarmas de nodo
     }
+    assert all(item["signal_code"] is None for item in listed)
     assert _listed(alarms, admin, {"limit": "1"}) == listed
     active = _listed(alarms, admin, {"status": "active"})
     assert sorted(item["alarm_kind"] for item in active) == [

@@ -63,6 +63,9 @@ afterEach(() => {
 
 describe('registros del lazo por estado contra la tabla del servidor (BR-APP-43)', () => {
   it('cubre exactamente los estados de finding_lifecycle_state', () => {
+    // Diez desde TASK-619: «Riesgo controlado» no admite ningún registro del lazo.
+    expect(lifecycle.states).toHaveLength(10);
+    expect(loopAccess('controlled_risk')).toEqual([]);
     expect(Object.keys(LOOP_ACCESS).sort()).toEqual([...lifecycle.states].sort());
   });
 

@@ -1691,6 +1691,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/plants/{plant_id}/shift-schedule': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Horario de turnos de la planta (franjas horarias) */
+    get: operations['shift_schedule_plants__plant_id__shift_schedule_get'];
+    /** Fija una versión nueva del horario de turnos de la planta, con motivo */
+    put: operations['set_shift_schedule_plants__plant_id__shift_schedule_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/zones/{zone_id}/minutes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Minuto a minuto de la zona (24 h como mucho, con los huecos explícitos) */
+    get: operations['zone_minutes_zones__zone_id__minutes_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/indicators/shifts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Indicadores por turno, día o mes de la organización, una planta, un área o zona */
+    get: operations['shift_indicators_indicators_shifts_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/nodes/clip-uploads': {
     parameters: {
       query?: never;
@@ -2349,6 +2401,24 @@ export interface paths {
     /** Secuencia de fotos de un registro del hallazgo (una petición, una auditoría) */
     get: operations['finding_photo_sequence_loop_findings__finding_state_id__photos_sequence_get'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/loop/zones/{zone_id}/standards/{standard_id}/treatment': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tratamiento vigente de un estándar de la zona */
+    get: operations['standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get'];
+    /** Cambia el tratamiento de un estándar de la zona con motivo (hallazgos nuevos) */
+    put: operations['change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put'];
     post?: never;
     delete?: never;
     options?: never;
@@ -3023,6 +3093,23 @@ export interface components {
        * @default null
        */
       suggestion: string | null;
+    };
+    /**
+     * AppliedTreatmentOut
+     * @description El tratamiento que clasificó el hallazgo como «Riesgo controlado» (TASK-619).
+     */
+    AppliedTreatmentOut: {
+      /** Treatment */
+      treatment: string;
+      /** Version */
+      version: number;
+      /** Effective From */
+      effective_from: string;
+      /**
+       * Record Id
+       * Format: uuid
+       */
+      record_id: string;
     };
     /** ApprovalOut */
     ApprovalOut: {
@@ -4211,6 +4298,20 @@ export interface components {
     ConcessionsView: {
       /** Concessions */
       concessions: components['schemas']['ConcessionView'][];
+    };
+    /** ConditionIndicatorOut */
+    ConditionIndicatorOut: {
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      /** True Ms */
+      true_ms: number;
+      /** Controlled True Ms */
+      controlled_true_ms: number;
+      /** Entries */
+      entries: number;
     };
     /**
      * ConditionSignalValue
@@ -5589,6 +5690,7 @@ export interface components {
       analyses: components['schemas']['vigia_platform__loop__adapters__http__findings_routes__AnalysisOut'][];
       /** Notices */
       notices: components['schemas']['DetailNoticeOut'][];
+      applied_treatment?: components['schemas']['AppliedTreatmentOut'] | null;
     };
     /**
      * FindingLifecycleState
@@ -5606,7 +5708,8 @@ export interface components {
       | 'overdue'
       | 'closed'
       | 'unclosable'
-      | 'suspended_by_reclassification';
+      | 'suspended_by_reclassification'
+      | 'controlled_risk';
     /** FindingNoticeOut */
     FindingNoticeOut: {
       code: components['schemas']['InboxFindingNotice'];
@@ -5735,7 +5838,8 @@ export interface components {
     };
     /**
      * FleetAlarmKind
-     * @description Las ocho clases de alarma de flota (manda sobre las listas de cinco y de siete).
+     * @description Las clases de alarma de flota: las ocho de nodo (manda sobre las listas de cinco y de
+     *     siete) y, desde TASK-629 (gob_0052), las dos de una señal de una zona.
      * @enum {string}
      */
     FleetAlarmKind:
@@ -5746,7 +5850,9 @@ export interface components {
       | 'simulated_adapter_in_productive'
       | 'certificate_expiring'
       | 'camera_below_min_fps'
-      | 'orphan_clips_growing';
+      | 'orphan_clips_growing'
+      | 'signal_stuck'
+      | 'signal_unhealthy';
     /** FleetAlarmPage */
     FleetAlarmPage: {
       /** Alarms */
@@ -5781,6 +5887,8 @@ export interface components {
       raised_at: string;
       /** Cleared At */
       cleared_at: string | null;
+      /** Signal Code */
+      signal_code?: string | null;
     };
     /** FleetThresholdsBody */
     FleetThresholdsBody: {
@@ -5896,6 +6004,13 @@ export interface components {
       /** Duration Hours */
       duration_hours?: number | null;
     };
+    /**
+     * GroupBy
+     * @description Agrupación de los indicadores en el tiempo (TASK-630): turno (como franja horaria,
+     *     nunca como grupo, BR-LAZ-122), día (``shift_date``) o mes.
+     * @enum {string}
+     */
+    GroupBy: 'shift' | 'day' | 'month';
     /**
      * GuardAsserted
      * @description Condición `{signal_role: guard, value: asserted}`: resguardo en su nivel afirmado (declarado cerrado).
@@ -6138,6 +6253,40 @@ export interface components {
      * @enum {string}
      */
     InboxZoneNotice: 'coverage_unavailable' | 'not_observed' | 'no_node_assigned';
+    /** IndicatorGroupOut */
+    IndicatorGroupOut: {
+      /** Period */
+      period: string;
+      /** Shift Label */
+      shift_label: string | null;
+      totals: components['schemas']['TotalsOut'];
+      /** Parts */
+      parts: components['schemas']['PartOut'][];
+    };
+    /**
+     * IndicatorLevel
+     * @description Nivel de la agregación de los indicadores (TASK-630, V3.10).
+     * @enum {string}
+     */
+    IndicatorLevel: 'organization' | 'plant' | 'area' | 'zone';
+    /** IndicatorsOut */
+    IndicatorsOut: {
+      level: components['schemas']['IndicatorLevel'];
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      group_by: components['schemas']['GroupBy'];
+      /** First Day */
+      first_day: string;
+      /** Last Day */
+      last_day: string;
+      /** Day Basis */
+      day_basis: string;
+      /** Groups */
+      groups: components['schemas']['IndicatorGroupOut'][];
+    };
     /** InstallerMeasurementsBody */
     InstallerMeasurementsBody: {
       /** Beacon Latency Ms P95 */
@@ -6653,6 +6802,7 @@ export interface components {
       | 'reopening'
       | 'unclosable_state_declared'
       | 'unclosable_review'
+      | 'controlled_risk_classification'
       | 'other';
     /**
      * MinimumCoverage
@@ -6672,6 +6822,82 @@ export interface components {
       required_camera_ids: string[];
       /** Reason Es */
       reason_es: string;
+    };
+    /** MinuteConditionOut */
+    MinuteConditionOut: {
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      /** Standard Version */
+      standard_version: number | null;
+      /** True Ms */
+      true_ms: number;
+      /** Entries */
+      entries: number;
+    };
+    /** MinutePointOut */
+    MinutePointOut: {
+      /** Minute */
+      minute: string;
+      /** Width Minutes */
+      width_minutes: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Node Id */
+      node_id: string | null;
+      /** Running Ms */
+      running_ms: number;
+      /** Presence Ms */
+      presence_ms: number;
+      /** Presence Running Ms */
+      presence_running_ms: number;
+      /** Entries */
+      entries: number;
+      /** Values */
+      values: {
+        [key: string]: number;
+      };
+      /** Signals */
+      signals: components['schemas']['MinuteSignalOut'][];
+      /** Conditions */
+      conditions: components['schemas']['MinuteConditionOut'][];
+    };
+    /** MinuteSeriesOut */
+    MinuteSeriesOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Single Occupancy */
+      single_occupancy: boolean;
+      /** Aggregation Minutes */
+      aggregation_minutes: number;
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Points */
+      points: components['schemas']['MinutePointOut'][];
+    };
+    /** MinuteSignalOut */
+    MinuteSignalOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Value At Close */
+      value_at_close: string | null;
+      /** Asserted Ms */
+      asserted_ms: number;
+      /** Invalid Ms */
+      invalid_ms: number;
+      /** Changes */
+      changes: number;
+      /** Asserted Running Ms */
+      asserted_running_ms: number;
+      /** Deasserts While Running */
+      deasserts_while_running: number;
     };
     /** MonthlyPackageDownloadOut */
     MonthlyPackageDownloadOut: {
@@ -7262,6 +7488,16 @@ export interface components {
      * @enum {string}
      */
     PackageForm: 'with_clips' | 'without_clips';
+    /** PartOut */
+    PartOut: {
+      level: components['schemas']['IndicatorLevel'];
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      totals: components['schemas']['TotalsOut'];
+    };
     /** PartitionOut */
     PartitionOut: {
       /**
@@ -8357,6 +8593,28 @@ export interface components {
       /** Review Completed */
       review_completed: boolean;
     };
+    /** ScheduleVersionOut */
+    ScheduleVersionOut: {
+      /** Version */
+      version: number;
+      /** Shifts */
+      shifts: components['schemas']['ShiftOut'][];
+      /** Signal Stuck Hours */
+      signal_stuck_hours: number;
+      /** Signal Invalid Percent */
+      signal_invalid_percent: number;
+      /** Effective From */
+      effective_from: string;
+      /**
+       * Set By
+       * Format: uuid
+       */
+      set_by: string;
+      /** Reason Es */
+      reason_es: string;
+      /** Created At */
+      created_at: string;
+    };
     /**
      * ScopeLevel
      * @enum {string}
@@ -8468,6 +8726,18 @@ export interface components {
       /** Sessions */
       sessions: components['schemas']['SessionView'][];
     };
+    /** SetByOut */
+    SetByOut: {
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Role In Use */
+      role_in_use: string;
+    };
     /** SettingsBody */
     SettingsBody: {
       /** Name */
@@ -8499,6 +8769,59 @@ export interface components {
     };
     /** Sha256Hex */
     Sha256Hex: string;
+    /** ShiftBody */
+    ShiftBody: {
+      /** Code */
+      code: string;
+      /** Start Local */
+      start_local: string;
+      /** End Local */
+      end_local: string;
+    };
+    /** ShiftOut */
+    ShiftOut: {
+      /** Code */
+      code: string;
+      /** Start Local */
+      start_local: string;
+      /** End Local */
+      end_local: string;
+      /** Label */
+      label: string;
+    };
+    /** ShiftScheduleBody */
+    ShiftScheduleBody: {
+      /** Shifts */
+      shifts: components['schemas']['ShiftBody'][];
+      /**
+       * Signal Stuck Hours
+       * @default 24
+       */
+      signal_stuck_hours: number;
+      /**
+       * Signal Invalid Percent
+       * @default 5
+       */
+      signal_invalid_percent: number;
+      /** Effective From */
+      effective_from?: string | null;
+      /** Reason Es */
+      reason_es: string;
+    };
+    /** ShiftScheduleView */
+    ShiftScheduleView: {
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Timezone */
+      timezone: string;
+      /** Configured */
+      configured: boolean;
+      current: components['schemas']['ScheduleVersionOut'] | null;
+      pending: components['schemas']['ScheduleVersionOut'] | null;
+    };
     /**
      * SignalAnalogThreshold
      * @description Umbral analógico de una señal (v1.7.0): escala lineal 4-20 mA de su `source`, unidad de ingeniería y valor por encima del cual la señal está afirmada. La escala se repite en el catálogo firmado para que la condición no dependa de un valor oculto en la configuración del nodo; el cableado (puerto, esclavo) sigue en el nodo.
@@ -8526,6 +8849,19 @@ export interface components {
       hold_ms?: number | null;
       /** Description Es */
       description_es: string;
+    };
+    /** SignalIndicatorOut */
+    SignalIndicatorOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Running Ms */
+      running_ms: number;
+      /** Asserted Running Ms */
+      asserted_running_ms: number;
+      /** Availability */
+      availability: number | null;
+      /** Deasserts While Running */
+      deasserts_while_running: number;
     };
     /**
      * SignalLevel
@@ -8735,6 +9071,13 @@ export interface components {
       /** Declared Text */
       declared_text: string;
     };
+    /**
+     * StandardTreatment
+     * @description ``standard_treatment`` (TASK-619): qué hace la organización con los hallazgos **nuevos**
+     *     de un estándar. Sin ninguna versión, ``action_plan_required``.
+     * @enum {string}
+     */
+    StandardTreatment: 'action_plan_required' | 'controlled_risk';
     /** StandardVersionBody */
     StandardVersionBody: {
       changes: components['schemas']['StandardChanges'];
@@ -9047,6 +9390,10 @@ export interface components {
       review_due_at: string | null;
       /** Review Note */
       review_note: string | null;
+      /** Treatment */
+      treatment?: string | null;
+      /** Treatment Version */
+      treatment_version?: number | null;
     };
     /** TimelineMilestoneOut */
     TimelineMilestoneOut: {
@@ -9089,6 +9436,23 @@ export interface components {
     };
     /** Timestamp */
     Timestamp: string;
+    /** TotalsOut */
+    TotalsOut: {
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Controlled Exposure Ms */
+      controlled_exposure_ms: number;
+      /** Signals */
+      signals: components['schemas']['SignalIndicatorOut'][];
+      /** Conditions */
+      conditions: components['schemas']['ConditionIndicatorOut'][];
+    };
     /** TrancheOut */
     TrancheOut: {
       /** Median Ms */
@@ -9116,6 +9480,42 @@ export interface components {
       gates: components['schemas']['GatesOut'];
       /** Pending Confirmation For Me */
       pending_confirmation_for_me: string | null;
+    };
+    /**
+     * TreatmentChangeBody
+     * @description El tratamiento nuevo y el motivo.
+     */
+    TreatmentChangeBody: {
+      /**
+       * Treatment
+       * @enum {string}
+       */
+      treatment: 'action_plan_required' | 'controlled_risk';
+      /** Reason */
+      reason?: string | null;
+    };
+    /** TreatmentOut */
+    TreatmentOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      treatment: components['schemas']['StandardTreatment'];
+      /** Version */
+      version: number;
+      /** Effective From */
+      effective_from: string | null;
+      set_by: components['schemas']['SetByOut'] | null;
+      /** Reason */
+      reason: string | null;
+      /** Record Id */
+      record_id: string | null;
     };
     /** UUID */
     UUID: string;
@@ -13421,6 +13821,141 @@ export interface operations {
       };
     };
   };
+  shift_schedule_plants__plant_id__shift_schedule_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShiftScheduleView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  set_shift_schedule_plants__plant_id__shift_schedule_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShiftScheduleBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShiftScheduleView'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  zone_minutes_zones__zone_id__minutes_get: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MinuteSeriesOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  shift_indicators_indicators_shifts_get: {
+    parameters: {
+      query: {
+        level: components['schemas']['IndicatorLevel'];
+        id: string;
+        group_by: components['schemas']['GroupBy'];
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IndicatorsOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   post_clip_upload: {
     parameters: {
       query?: never;
@@ -15468,6 +16003,74 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingPhotoSequenceOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        standard_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TreatmentOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        standard_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TreatmentChangeBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TreatmentOut'];
         };
       };
       /** @description Error genérico (ApiError) */

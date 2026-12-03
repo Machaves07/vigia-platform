@@ -1,0 +1,483 @@
+"""Lectura del minuto a minuto de una zona y de los indicadores por turno, día y mes (TASK-630;
+V3.3, V3.9 y V3.10; BR-LAZ-06 y 122).
+
+Las dos operaciones exigen ``metrics.read`` (en la matriz, coordinador SST y gerente de planta),
+con el alcance de zona de las métricas (SCR-13). Son lecturas de datos de máquina agregados: no
+escriben en el expediente ni en la auditoría (una denegación sí deja su ``authorization_denied``).
+Ningún paso lee la hora del sistema: ``Clock`` inyectado.
+
+**Serie por minuto** (``minutes``, ``GET /zones/{zone_id}/minutes``):
+
+1. ``[start, end)`` de como mucho 24 h (si no, ``SeriesPeriodTooLong``; vacío o al revés,
+   ``IndicatorsRequestInvalid``);
+2. la zona en la organización del contexto (seguridad a nivel de fila) y ``metrics.read`` sobre
+   ella; si no, ``authorization_denied`` y ``ResourceNotFound`` (``not_found``, nunca
+   ``forbidden``, BR-NUC-09), también para una zona inexistente o de otra organización;
+3. los minutos recibidos, uno por minuto y nodo; los que faltan **no** se rellenan (huecos
+   explícitos): ``minutes_received`` frente a ``minutes_expected`` (los minutos que empiezan en el
+   intervalo y antes de ahora);
+4. en una zona **unipersonal** (``CatalogQueryPort.single_occupancy``), la serie se entrega sumada
+   en ventanas del ancho de la zona (BR-LAZ-06): ``start`` y ``end`` tienen que ser inicios de
+   ventana (si no, ``SeriesNotAligned``: con un intervalo libre, restar dos peticiones daría
+   cualquier minuto) y una ventana que no terminó al menos ``CLOSED_GRACE`` antes de ahora no se
+   devuelve. Si el puerto no
+   responde, se agrega con ``FALLBACK_WINDOW_MINUTES``: agregar de más es reversible, exponer de
+   menos no (PAT-LAZ-MAN-05).
+
+**Indicadores** (``indicators``, ``GET /indicators/shifts``): ``level`` (organización, planta,
+área o zona) e ``id``, ``[first_day, last_day]`` en días locales (366 como mucho) y ``group_by``:
+
+1. el nivel en la organización del contexto; ``organization`` solo con la propia. Una zona exige
+   ``metrics.read`` sobre ella; los demás niveles, sobre **alguna** de sus zonas, y solo cuentan
+   las zonas que la sesión puede leer (un coordinador de una zona que pide su área ve solo esa
+   zona). Sin ninguna, ``not_found`` auditado;
+2. con ``group_by = shift``, en una zona unipersonal (o cuya marca no se puede leer)
+   ``ShiftsHiddenForSingleOccupancy`` (400 con ``fleet_indicators_single_occupancy_shift``): solo
+   día y mes (Q3 del dueño, 02-12; BR-LAZ-122). Si entre las zonas pedidas hay una unipersonal,
+   tampoco sale ningún día ni mes que no terminara al menos ``CLOSED_GRACE`` antes de ahora
+   (``indicators.closed_rows``, BR-LAZ-06); las demás zonas no cambian;
+3. con turnos configurados en la planta (un horario que rige antes del fin del periodo), las
+   filas de ``fleet.zone_shift_summary`` por ``shift_date``; sin turnos, el **día natural** en
+   la hora de la planta desde los minutos, con una fila por zona legible y día aunque no llegara
+   ningún minuto (``minutes_received = 0``), ``group_by = day`` de 31 días como mucho
+   (``CalendarDaysTooLong``) y ``group_by = shift`` es ``ShiftsNotConfigured`` (400 con
+   ``fleet_indicators_shifts_not_configured``). En el camino de turnos, un turno sin minutos
+   no tiene fila (el resumen de TASK-618 no la escribe);
+4. la agregación y los cocientes, en ``fleet.application.indicators``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Final, NoReturn, Protocol
+
+from vigia_platform.catalog.domain.ports import (
+    PortLimitExceeded,
+    PortQueryInvalid,
+    SingleOccupancy,
+)
+from vigia_platform.fleet.adapters.postgres.zone_minute_queries import (
+    PlantPlace,
+    ZoneMinuteQueries,
+    ZonePlace,
+    ZoneRow,
+)
+from vigia_platform.fleet.application.indicators import (
+    GroupBy,
+    IndicatorGroup,
+    IndicatorLevel,
+    MinutePoint,
+    PeriodRow,
+    Treatments,
+    aggregate,
+    aligned,
+    bucketed,
+    closed_rows,
+    expected_minutes,
+    select,
+)
+from vigia_platform.identity.authz.authorize import Resource, ResourceNotFound, decide
+from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.ledger.application.writer import LedgerDatabase
+from vigia_platform.shared.clock import Clock
+from vigia_platform.shared.context import ScopeContext, repository
+from vigia_platform.shared.db import ReadRows
+
+__all__ = [
+    "CLOSED_GRACE",
+    "FALLBACK_WINDOW_MINUTES",
+    "MAX_CALENDAR_DAYS",
+    "MAX_DAYS",
+    "MAX_SERIES",
+    "CalendarDaysTooLong",
+    "IndicatorReport",
+    "IndicatorsRequestInvalid",
+    "MinuteSeries",
+    "SeriesNotAligned",
+    "SeriesPeriodTooLong",
+    "ShiftsHiddenForSingleOccupancy",
+    "ShiftsNotConfigured",
+    "ZoneIndicators",
+]
+
+MAX_SERIES: Final = timedelta(hours=24)
+"""La serie por minuto, de un día como mucho."""
+MAX_DAYS: Final = 366
+"""Los indicadores, de un año como mucho."""
+MAX_CALENDAR_DAYS: Final = 31
+"""Por día natural (planta sin turnos, sumado desde los minutos), un mes como mucho."""
+CLOSED_GRACE: Final = timedelta(hours=1)
+"""Margen de gracia de una zona unipersonal (BR-LAZ-06): un periodo (ventana, turno, día o mes)
+se sirve solo si terminó al menos esto antes de ahora, para que los datos que llegan tarde no lo
+cambien después de servido (la diferencia daría lo ocurrido en ese rato)."""
+FALLBACK_WINDOW_MINUTES: Final = 60
+"""Ventana con la que se agrega si la marca unipersonal no se puede leer (fallo cerrado)."""
+OCCUPANCY_BATCH: Final = 50
+"""Zonas por consulta de ``single_occupancy_many`` (su tope)."""
+_KEY: Final = PermissionKey.METRICS_READ
+_AREA_KIND: Final = "area"
+
+
+class IndicatorsRequestInvalid(ValueError):
+    """Intervalo vacío o al revés: ``invalid_request``."""
+
+
+class SeriesPeriodTooLong(ValueError):
+    """Más de 24 h de serie o más de 366 días de indicadores: ``period_too_long``."""
+
+
+class SeriesNotAligned(ValueError):
+    """Serie de una zona unipersonal con ``from`` o ``to`` fuera de la cuadrícula de su ventana."""
+
+
+class CalendarDaysTooLong(ValueError):
+    """``group_by = day`` por día natural de más de ``MAX_CALENDAR_DAYS`` días."""
+
+
+class ShiftsNotConfigured(Exception):
+    """``group_by = shift`` en una planta sin turnos configurados."""
+
+
+class ShiftsHiddenForSingleOccupancy(Exception):
+    """``group_by = shift`` sobre una zona unipersonal: solo día y mes (BR-LAZ-122, Q3)."""
+
+
+class IndicatorsAuthorizer(Protocol):
+    """``identity.authz.authorize.Authorizer``."""
+
+    @property
+    def provider_organization_id(self) -> uuid.UUID: ...
+
+    async def authorize(
+        self, context: ScopeContext, key: PermissionKey | str, resource: Resource
+    ) -> ScopeContext: ...
+
+    async def deny(
+        self, context: ScopeContext, key: PermissionKey | str, resource: Resource
+    ) -> NoReturn: ...
+
+
+class OccupancyCatalog(Protocol):
+    """Lo que la lectura usa de ``CatalogQueryPort`` (U-03)."""
+
+    async def single_occupancy(
+        self, context: ScopeContext, zone_id: uuid.UUID, at: datetime | None = None
+    ) -> SingleOccupancy: ...
+
+    async def single_occupancy_many(
+        self, context: ScopeContext, zone_ids: Sequence[uuid.UUID], at: datetime | None = None
+    ) -> tuple[SingleOccupancy, ...]: ...
+
+
+_PORT_DOWN: Final = (ResourceNotFound, PortQueryInvalid, PortLimitExceeded, LookupError)
+"""Lo que hace que la marca unipersonal no se pueda leer: se agrega por defecto."""
+
+
+@dataclass(frozen=True, slots=True)
+class MinuteSeries:
+    zone_id: uuid.UUID
+    single_occupancy: bool
+    aggregation_minutes: int
+    """1, o el ancho de la ventana en una zona unipersonal."""
+    minutes_expected: int
+    minutes_received: int
+    points: tuple[MinutePoint, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IndicatorReport:
+    level: IndicatorLevel
+    target_id: uuid.UUID
+    group_by: GroupBy
+    first_day: date
+    last_day: date
+    day_basis: str
+    """``shift`` (días por ``shift_date``), ``calendar`` (días naturales) o ``mixed``."""
+    groups: tuple[IndicatorGroup, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Scope:
+    plants: tuple[PlantPlace, ...]
+    zones: tuple[ZoneRow, ...]
+    """Las zonas del nivel: las candidatas a leer."""
+    resource: Resource
+
+
+@repository
+class ZoneIndicators:
+    """``GET /zones/{zone_id}/minutes`` y ``GET /indicators/shifts``."""
+
+    def __init__(
+        self,
+        *,
+        database: LedgerDatabase,
+        authorizer: IndicatorsAuthorizer,
+        catalog: OccupancyCatalog,
+        clock: Clock,
+    ) -> None:
+        self._database = database
+        self._authorizer = authorizer
+        self._catalog = catalog
+        self._clock = clock
+
+    def __repr__(self) -> str:
+        return "ZoneIndicators()"
+
+    # --- Serie por minuto ------------------------------------------------------------------------
+
+    async def minutes(
+        self, context: ScopeContext, zone_id: uuid.UUID, start: datetime, end: datetime
+    ) -> MinuteSeries:
+        """Los minutos recibidos de la zona en ``[start, end)`` (ver el módulo)."""
+        if end <= start:
+            raise IndicatorsRequestInvalid("to debe ser posterior a from")
+        if end - start > MAX_SERIES:
+            raise SeriesPeriodTooLong("la serie por minuto es de 24 h como mucho")
+        queries = ZoneMinuteQueries(context.organization_id)
+
+        async def place_of(rows: ReadRows) -> ZonePlace | None:
+            return await queries.zone(rows, zone_id)
+
+        place = await self._database.read_many(context, place_of)
+        if place is None:
+            # Inexistente o de otra organización: la misma respuesta, auditada.
+            await self._authorizer.deny(
+                context, _KEY, Resource(context.organization_id, "zone", zone_id)
+            )
+        authorized = await self._authorizer.authorize(
+            context, _KEY, Resource.zone(context.organization_id, place.plant_id, zone_id)
+        )
+        single, window = await self._occupancy(authorized, zone_id)
+        if single and not (aligned(start, window) and aligned(end, window)):
+            # BR-LAZ-06: con un intervalo libre, restar dos peticiones daría cualquier minuto.
+            raise SeriesNotAligned("from y to deben ser inicios de la ventana de la zona")
+
+        async def read(rows: ReadRows) -> tuple[MinutePoint, ...]:
+            return await queries.minutes(rows, zone_id, start, end)
+
+        points = await self._database.read_many(authorized, read)
+        now = self._clock.now()
+        if single:
+            points = bucketed(points, window, now - CLOSED_GRACE)
+            received = sum(point.minutes_received for point in points)
+        else:
+            received = len({point.minute for point in points})
+        return MinuteSeries(
+            zone_id=zone_id,
+            single_occupancy=single,
+            aggregation_minutes=window if single else 1,
+            minutes_expected=expected_minutes(start, end, now),
+            minutes_received=received,
+            points=points,
+        )
+
+    async def _occupancy(self, context: ScopeContext, zone_id: uuid.UUID) -> tuple[bool, int]:
+        """La marca unipersonal y la ventana; sin respuesta, unipersonal con la de reserva."""
+        try:
+            answer = await self._catalog.single_occupancy(context, zone_id)
+        except _PORT_DOWN:
+            return True, FALLBACK_WINDOW_MINUTES
+        return answer.single_occupancy, answer.aggregation_window_minutes
+
+    async def _single_zones(
+        self, context: ScopeContext, zone_ids: Iterable[uuid.UUID]
+    ) -> frozenset[uuid.UUID]:
+        """Las zonas unipersonales, o cuya marca no se puede leer, de ``zone_ids``."""
+        ordered = sorted(set(zone_ids), key=str)
+        single: set[uuid.UUID] = set()
+        for index in range(0, len(ordered), OCCUPANCY_BATCH):
+            batch = ordered[index : index + OCCUPANCY_BATCH]
+            try:
+                answers = await self._catalog.single_occupancy_many(context, batch)
+            except _PORT_DOWN:
+                for zone_id in batch:
+                    if (await self._occupancy(context, zone_id))[0]:
+                        single.add(zone_id)
+                continue
+            single.update(answer.zone_id for answer in answers if answer.single_occupancy)
+        return frozenset(single)
+
+    # --- Indicadores -----------------------------------------------------------------------------
+
+    async def indicators(
+        self,
+        context: ScopeContext,
+        *,
+        level: IndicatorLevel,
+        target_id: uuid.UUID,
+        group_by: GroupBy,
+        first_day: date,
+        last_day: date,
+    ) -> IndicatorReport:
+        """Los indicadores de ``target_id`` en ``level`` por ``group_by`` (ver el módulo)."""
+        if last_day < first_day:
+            raise IndicatorsRequestInvalid("to debe ser igual o posterior a from")
+        if (last_day - first_day).days + 1 > MAX_DAYS:
+            raise SeriesPeriodTooLong("los indicadores son de 366 días como mucho")
+        organization_id = context.organization_id
+        queries = ZoneMinuteQueries(organization_id)
+        scope = await self._scope(context, queries, level, target_id)
+        readable = await self._readable(context, level, scope)
+        if (
+            group_by is GroupBy.SHIFT
+            and level is IndicatorLevel.ZONE
+            and await self._single_zones(context, (target_id,))
+        ):
+            raise ShiftsHiddenForSingleOccupancy()
+        zones = frozenset(zone.zone_id for zone in readable)
+        timezones = {
+            plant.plant_id: plant.timezone
+            for plant in scope.plants
+            if any(plant.plant_id == zone.plant_id for zone in readable)
+        }
+        days = (last_day - first_day).days + 1
+        zone_filter = target_id if level is IndicatorLevel.ZONE else None
+        now = self._clock.now()
+
+        async def read(rows: ReadRows) -> tuple[frozenset[uuid.UUID], tuple[PeriodRow, ...]]:
+            with_shifts = await queries.shift_plants(rows, timezones, last_day)
+            if group_by is GroupBy.SHIFT and with_shifts != frozenset(timezones):
+                raise ShiftsNotConfigured()
+            calendar = {plant: tz for plant, tz in timezones.items() if plant not in with_shifts}
+            if group_by is GroupBy.DAY and calendar and days > MAX_CALENDAR_DAYS:
+                raise CalendarDaysTooLong("por día natural, 31 días como mucho")
+            found = (
+                *await queries.shift_rows(
+                    rows,
+                    {plant: tz for plant, tz in timezones.items() if plant in with_shifts},
+                    first_day,
+                    last_day,
+                    zone_filter,
+                ),
+                *await queries.calendar_rows(
+                    rows,
+                    calendar,
+                    first_day,
+                    last_day,
+                    now,
+                    readable,
+                    zone_filter,
+                ),
+            )
+            return with_shifts, select(
+                (row for row in found if row.zone_id in zones), level, target_id
+            )
+
+        with_shifts, selected = await self._database.read_many(context, read)
+        single = await self._single_zones(context, (row.zone_id for row in selected))
+        if single and group_by is GroupBy.SHIFT:
+            raise ShiftsHiddenForSingleOccupancy()
+        if single:
+            # BR-LAZ-06: con una zona unipersonal dentro, ningún periodo en curso ni recién
+            # cerrado (restar dos peticiones daría lo ocurrido minuto a minuto).
+            selected = closed_rows(selected, group_by, timezones, now - CLOSED_GRACE)
+
+        async def treatments_of(rows: ReadRows) -> Treatments:
+            return Treatments(await queries.treatments(rows, (row.zone_id for row in selected)))
+
+        treatments = await self._database.read_many(context, treatments_of)
+        return IndicatorReport(
+            level=level,
+            target_id=target_id,
+            group_by=group_by,
+            first_day=first_day,
+            last_day=last_day,
+            day_basis=_day_basis(with_shifts, frozenset(timezones)),
+            groups=aggregate(
+                selected,
+                level=level,
+                target_id=target_id,
+                group_by=group_by,
+                treatments=treatments,
+            ),
+        )
+
+    async def _scope(
+        self,
+        context: ScopeContext,
+        queries: ZoneMinuteQueries,
+        level: IndicatorLevel,
+        target_id: uuid.UUID,
+    ) -> _Scope:
+        """El nivel pedido en la organización del contexto; si no existe, ``ResourceNotFound``."""
+        organization_id = context.organization_id
+
+        async def resolve(rows: ReadRows) -> _Scope | None:
+            if level is IndicatorLevel.ORGANIZATION:
+                if target_id != organization_id:
+                    return None
+                return _Scope(
+                    await queries.plants(rows),
+                    await queries.zones(rows),
+                    Resource.organization(organization_id),
+                )
+            if level is IndicatorLevel.ZONE:
+                found = await queries.zones(rows, zone_id=target_id)
+                if not found:
+                    return None
+                zone = found[0]
+                return _Scope(
+                    await queries.plants(rows, zone.plant_id),
+                    found,
+                    Resource.zone(organization_id, zone.plant_id, zone.zone_id),
+                )
+            plant_id = target_id
+            if level is IndicatorLevel.AREA:
+                area_plant = await queries.area(rows, target_id)
+                if area_plant is None:
+                    return None
+                plant_id = area_plant
+            plants = await queries.plants(rows, plant_id)
+            if not plants:
+                return None
+            resource = (
+                Resource.plant(organization_id, plant_id)
+                if level is IndicatorLevel.PLANT
+                else Resource(organization_id, _AREA_KIND, target_id, plant_id=plant_id)
+            )
+            return _Scope(plants, await queries.zones(rows, plant_id), resource)
+
+        scope = await self._database.read_many(context, resolve)
+        if scope is None:
+            # Inexistente o de otra organización: la misma respuesta, auditada.
+            resource = (
+                Resource.organization(target_id)
+                if level is IndicatorLevel.ORGANIZATION
+                else Resource(organization_id, level.value, target_id)
+            )
+            await self._authorizer.deny(context, _KEY, resource)
+        return scope
+
+    async def _readable(
+        self, context: ScopeContext, level: IndicatorLevel, scope: _Scope
+    ) -> tuple[ZoneRow, ...]:
+        """Las zonas del nivel que la sesión puede leer; sin ninguna, ``not_found`` auditado."""
+        if level is IndicatorLevel.ZONE:
+            await self._authorizer.authorize(context, _KEY, scope.resource)
+            return scope.zones
+        provider = self._authorizer.provider_organization_id
+        readable = tuple(
+            zone
+            for zone in scope.zones
+            if decide(
+                context,
+                _KEY,
+                Resource.zone(context.organization_id, zone.plant_id, zone.zone_id),
+                provider_organization_id=provider,
+            ).granted
+        )
+        if not readable:
+            await self._authorizer.deny(context, _KEY, scope.resource)
+        return readable
+
+
+def _day_basis(with_shifts: frozenset[uuid.UUID], plants: frozenset[uuid.UUID]) -> str:
+    if with_shifts == plants:
+        return "shift"
+    if not with_shifts:
+        return "calendar"
+    return "mixed"

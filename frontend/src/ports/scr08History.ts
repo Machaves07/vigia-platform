@@ -16,8 +16,12 @@ export type HistoryFilters = Omit<
   'cursor' | 'limit'
 >;
 
-/** Los dos estados del histórico (los únicos que admite el servidor en `lifecycle_state`). */
-export const HISTORY_STATES = ['closed', 'discarded'] as const;
+/**
+ * Los tres estados del histórico (los únicos que admite el servidor en `lifecycle_state`,
+ * `CLOSED_STATES` del lazo): desde laz_0050 también «Riesgo controlado» (TASK-619), que no es
+ * pendiente pero sí se ve en la lista.
+ */
+export const HISTORY_STATES = ['closed', 'discarded', 'controlled_risk'] as const;
 
 export const historyPort = defineScreenPort('SCR-08', {
   closed: {
