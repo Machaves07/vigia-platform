@@ -57,6 +57,7 @@ from vigia_platform.fleet.adapters.postgres.zone_minute_store import (
 )
 from vigia_platform.fleet.domain.heartbeat import parse_instant
 from vigia_platform.fleet.domain.ingest_order import assigned_at
+from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability import redaction
 
@@ -190,6 +191,7 @@ def _resolve(
     )
 
 
+@repository
 class ZoneMinuteIngest:
     """La separación del bloque ``process_minutes`` en la transacción del latido."""
 

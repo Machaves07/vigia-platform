@@ -30,8 +30,9 @@ from vigia_contracts.conformance import generators as g
 from vigia_contracts.conformance.checks import PlatformUrl
 from vigia_contracts.conformance.checks._core import derive_seed, draw_seeded
 from vigia_contracts.conformance.checks._data import fresh_heartbeat
-from vigia_contracts.conformance.checks._platform import PlatformSession
+from vigia_contracts.conformance.checks._platform import PlatformSession, Reply
 from vigia_contracts.conformance.cli import load_provision
+from vigia_contracts.models import api
 
 from tests.conformance.conftest import PlatformTarget, conformance_seed
 from tests.conformance.platform_target import ENROLLMENT_PATH, INGEST_PATH
@@ -97,6 +98,12 @@ def _stored(platform_target: PlatformTarget, node_id: str, table: str) -> list[A
     return rows
 
 
+def _acknowledge(reply: Reply) -> None:
+    """El latido se acepta con un ``HeartbeatAck`` del contrato (no con un ``Receipt``)."""
+    assert reply.status == 200, reply.outcome_es()
+    api.parse_response_heartbeat(reply.content)
+
+
 def test_kit_minutes_are_stored_once_in_the_three_tables(
     session: PlatformSession, platform_target: PlatformTarget
 ) -> None:
@@ -109,7 +116,7 @@ def test_kit_minutes_are_stored_once_in_the_three_tables(
         (row["zone_id"], row["minute"]) for row in _stored(platform_target, node_id, "zone_minute")
     }
     reply = session.heartbeat(document)
-    assert reply.accepted, reply.outcome_es()
+    _acknowledge(reply)
     rows = _stored(platform_target, node_id, "zone_minute")
     mine = {
         (row["zone_id"], row["minute"]): row
@@ -140,9 +147,9 @@ def test_kit_minutes_are_stored_once_in_the_three_tables(
         for table in ("zone_minute", "zone_minute_signal", "zone_minute_condition")
     }
     again = session.heartbeat(document)
-    assert again.accepted, again.outcome_es()
+    _acknowledge(again)
     resent = json.loads(json.dumps(document))
     resent["heartbeat_id"] = session.fresh_uuid7()
     other = session.heartbeat(resent)
-    assert other.accepted, other.outcome_es()
+    _acknowledge(other)
     assert {table: len(_stored(platform_target, node_id, table)) for table in counts} == counts
