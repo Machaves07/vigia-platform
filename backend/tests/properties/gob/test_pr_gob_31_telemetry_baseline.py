@@ -94,17 +94,38 @@ class Injection:
     path: str
 
 
-HEX_DIGEST_KINDS: Final = frozenset({"hardware_fingerprint", "presigned_url"})
-"""Valores sensibles que son 64 hexadecimales (la huella y la firma de la URL)."""
+SHAPE_COINCIDENCES: Final[Mapping[str, frozenset[str]]] = {
+    "hardware_fingerprint": frozenset({"TechnicalId"}),
+    "presigned_url": frozenset({"TechnicalId"}),
+    "enrollment_code": frozenset({"Code"}),
+}
+"""Las únicas coincidencias de forma admitidas: clase de valor sensible → tipo del contrato.
+
+- 64 hexadecimales (la huella y la firma de la URL) que empiecen por letra son un ``TechnicalId``
+  (``^[a-z][a-z0-9_.-]{0,63}$``): nada los distingue de un ``model_version`` legítimo.
+- Un código de alta (12 caracteres de ``ABCDEFGHJKLMNPQRSTUVWXYZ23456789``, BR-CTR-45) es siempre un
+  ``Code`` (``^[A-Z0-9-]{2,32}$``): nada lo distingue del ``signal_code`` legítimo de una alarma de
+  una señal (TASK-629, gob_0052), p. ej. ``GUARDAPUERTA``. Estrechar el campo rechazaría códigos
+  de señal válidos del catálogo firmado.
+
+En los dos casos la barrera es la ruta, no la carga (PR-GOB-31 sobre el código de cada ruta):
+ninguna ruta pone una huella en ``model_version``, y el ``signal_code`` sale solo del catálogo
+vigente (``PostgresSignalAlarmStore.catalog_signals``; lo comprueba
+``tests/integration/test_signal_alarms_task.py``), mientras que el código de alta nunca se guarda ni
+se registra en claro.
+``test_the_shape_coincidences_are_exactly_these_fields`` fija qué campos tienen esos tipos: uno
+nuevo obliga a revisar su ruta antes de ampliar esta tabla.
+"""
+
+SHAPE_TYPES: Final[frozenset[str]] = frozenset(
+    t for types in SHAPE_COINCIDENCES.values() for t in types
+)
 
 
-def has_field_shape(event_name: str, path: str, value: str) -> bool:
-    """``value`` cumple ya la forma cerrada del campo (su patrón o su lista de valores).
+def field_shape(event_name: str, path: str, value: str) -> str | None:
+    """El tipo cerrado del campo cuya forma (patrón o lista de valores) ya cumple ``value``.
 
-    Es el límite de toda regla de esquema: un identificador técnico (``TechnicalId`` del
-    contrato, ``^[a-z][a-z0-9_.-]{0,63}$``) admite 64 hexadecimales que empiecen por letra, y
-    nada distingue esa huella de un ``model_version`` legítimo. Ahí la barrera es que ninguna ruta
-    ponga una huella en ese campo (PR-GOB-31 sobre el código de cada ruta), no la carga.
+    ``None`` si ``value`` no la cumple: entonces la validación de la bandeja tiene que rechazarlo.
     """
     compiled = EVENTS.get(event_name)
     assert compiled is not None
@@ -113,11 +134,15 @@ def has_field_shape(event_name: str, path: str, value: str) -> bool:
         if node.path != path or node.schema.get("type") != "string":
             continue
         pattern = node.schema.get("pattern")
-        if isinstance(pattern, str) and re.fullmatch(pattern, value):
-            return True
-        if value in node.schema.get("enum", ()):
-            return True
-    return False
+        matches = isinstance(pattern, str) and re.fullmatch(pattern, value) is not None
+        if matches or value in node.schema.get("enum", ()):
+            return str(node.schema.get("title", pattern))
+    return None
+
+
+def has_field_shape(event_name: str, path: str, value: str) -> bool:
+    """``value`` cumple ya la forma cerrada del campo (el límite de toda regla de esquema)."""
+    return field_shape(event_name, path, value) is not None
 
 
 @st.composite
@@ -278,8 +303,9 @@ def test_every_string_field_of_every_event_refuses_every_sensitive_value(
 ) -> None:
     """La carga de un evento nunca admite un valor sensible, en ningún campo de cadena.
 
-    Salvo cuando el valor ya tiene la forma cerrada del campo (``has_field_shape``): eso solo le
-    pasa a un hexadecimal de 64 en un ``TechnicalId``, y la prueba lo comprueba.
+    Salvo cuando el valor ya tiene la forma cerrada del campo (``field_shape``): eso solo le pasa
+    a una coincidencia declarada en ``SHAPE_COINCIDENCES`` (un hexadecimal de 64 en un
+    ``TechnicalId``, un código de alta en un ``Code``), y la prueba lo comprueba.
     """
     kind, values = data.draw(sensitive_values())
     path = data.draw(st.sampled_from(string_paths(compiled.payload_schema)))
@@ -288,8 +314,9 @@ def test_every_string_field_of_every_event_refuses_every_sensitive_value(
     with TelemetryCapture() as capture:
         capture.publish(compiled.event_name, payload)
         for value in values:
-            if has_field_shape(compiled.event_name, path, value):
-                assert kind in HEX_DIGEST_KINDS, (kind, path)
+            shape = field_shape(compiled.event_name, path, value)
+            if shape is not None:
+                assert shape in SHAPE_COINCIDENCES.get(kind, frozenset()), (kind, path, shape)
                 continue
             document = json.loads(json.dumps(payload))
             if _set_path(document, path, value):
@@ -306,6 +333,42 @@ def test_a_hex_digest_has_the_shape_of_a_technical_id() -> None:
     assert not has_field_shape("regression_cleared", "/model_version", "0" * 64)
     assert not has_field_shape("regression_cleared", "/zone_id", fingerprint)
     assert not has_field_shape("node_enrolled", "/node_id", fingerprint)
+
+
+def test_an_enrollment_code_has_the_shape_of_a_signal_code() -> None:
+    """El límite de la regla, a la vista: regresión de la semilla 3567127964 del nightly.
+
+    ``signal_code`` (TASK-629, gob_0052) es un ``Code`` y todo código de alta cumple su patrón; en
+    cualquier otro campo de cadena de las alarmas de flota la bandeja lo rechaza.
+    """
+    code = "222222222222"
+    for event in ("fleet_alarm_raised", "fleet_alarm_cleared"):
+        assert field_shape(event, "/signal_code", code) == "Code"
+        for path in ("/alarm_id", "/zone_id", "/node_id", "/since", "/alarm_kind"):
+            assert field_shape(event, path, code) is None
+    assert field_shape("regression_cleared", "/model_version", code) is None
+    assert field_shape("fleet_alarm_raised", "/signal_code", "a" + "0" * 63) is None
+
+
+def test_the_shape_coincidences_are_exactly_these_fields() -> None:
+    """Qué campos de los eventos de U-03 tienen un tipo de ``SHAPE_COINCIDENCES``.
+
+    Un campo nuevo de tipo ``Code`` o ``TechnicalId`` en un evento hace fallar esta prueba: antes de
+    añadirlo aquí hay que comprobar que su ruta solo lo toma del catálogo o del registro del nodo,
+    nunca de un valor sensible.
+    """
+    typed = {
+        (compiled.event_name, node.path, node.schema.get("title"))
+        for compiled in EVENT_TYPES
+        for node in field_nodes(compiled.payload_schema)[0]
+        if node.schema.get("type") == "string" and node.schema.get("title") in SHAPE_TYPES
+    }
+    assert typed == {
+        ("fleet_alarm_raised", "/signal_code", "Code"),
+        ("fleet_alarm_cleared", "/signal_code", "Code"),
+        ("regression_marked", "/model_version", "TechnicalId"),
+        ("regression_cleared", "/model_version", "TechnicalId"),
+    }
 
 
 def test_the_harness_sees_what_is_legitimately_emitted() -> None:
