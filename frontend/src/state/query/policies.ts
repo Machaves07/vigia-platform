@@ -86,10 +86,6 @@ const POLICY_KINDS = {
   'GET /accreditation/exposure': 'reference',
   'GET /accreditation/adoption': 'reference',
   'GET /accreditation/metrics': 'reference',
-  // Minuto a minuto e indicadores por turno, día y mes (TASK-630): datos de máquina agregados,
-  // sin auditoría; como las métricas, 5 min.
-  'GET /zones/{zone_id}/minutes': 'reference',
-  'GET /indicators/shifts': 'reference',
   'GET /.well-known/vigia-checkpoint-keys': 'reference',
   'GET /.well-known/vigia-verifier': 'reference',
 
@@ -111,6 +107,9 @@ const POLICY_KINDS = {
   'GET /accreditation/exports/{export_id}': 'audited',
   'GET /accreditation/monthly-packages': 'audited',
   'GET /accreditation/monthly-packages/{package_id}/sample': 'audited',
+  // Minuto a minuto e indicadores (TASK-630, TASK-625): `no-store`, frescura 0 y solo a demanda.
+  'GET /zones/{zone_id}/minutes': 'audited',
+  'GET /indicators/shifts': 'audited',
   // Episodios de la sombra (TASK-573, A-112): bajo concesión cada página deja su `fleet_read`.
   'GET /zones/{zone_id}/episode-photos': 'audited',
 } as const satisfies Record<string, FreshnessKind>;

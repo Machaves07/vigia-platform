@@ -51,8 +51,6 @@ const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pa
 const SHIFTS =
   'horario de turnos de la planta (TASK-618): lo consume la consola de turnos en TASK-625';
 const TREATMENT = 'tratamiento por estándar (TASK-619): lo consume SCR-04 en TASK-623';
-const INDICATORS =
-  'minuto a minuto e indicadores por turno, día y mes (TASK-630): los consume la consola en TASK-625';
 
 /**
  * Operaciones de `app.yaml` que ninguna pantalla consume, con su motivo. Cualquier cambio (una
@@ -80,8 +78,6 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
   'GET /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
   'PUT /loop/zones/{zone_id}/standards/{standard_id}/treatment': TREATMENT,
-  'GET /zones/{zone_id}/minutes': INDICATORS,
-  'GET /indicators/shifts': INDICATORS,
 };
 
 function files(dir: string): string[] {
@@ -149,8 +145,8 @@ describe('hito U-05: pantallas', () => {
       ),
     );
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
-    // `history` (TASK-586) de SCR-08.
-    expect(groups).toHaveLength(51);
+    // `history` (TASK-586) de SCR-08, y `process` de SCR-13 (TASK-625).
+    expect(groups).toHaveLength(52);
     const relays = groups.filter((file) => {
       const source = read(file);
       return /\bRelayPage\b/.test(source) || /\brelevo de VIG-290\b/.test(source);
