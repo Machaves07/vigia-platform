@@ -4774,6 +4774,7 @@
       "tags":
         - "lazo"
       "summary": "Añade una entrada de evidencia (descripción estructurada y adjuntos verificados)"
+      "description": "Rechazos con `detail_code` (400 `invalid_request` salvo que se diga): `loop_performed_at_in_future` (la fecha de ejecución es posterior a la entrada), `loop_evidence_entries_limit_reached` (la acción ya tiene sus 20 entradas), `loop_blocked_vocabulary_term`, `loop_person_attribution_detected`, los de los adjuntos (`loop_attachment_*`) y `loop_transition_not_allowed` (409 `conflict`). Un 400 sin `detail_code` es solo el del esquema estricto."
       "operationId": "add_evidence_loop_actions__action_id__evidence_post"
       "parameters":
         - "name": "action_id"

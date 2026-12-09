@@ -3,10 +3,17 @@
  * formulario se vacía y un acuse dice qué, cuándo y qué cargo, con el foco y el siguiente paso; un
  * envío igual al último de la misma acción pide confirmación antes de salir, porque el expediente
  * no se borra (O-17).
+ *
+ * La fecha de ejecución no puede ser posterior a ahora en la planta (O-65): el campo lo avisa en
+ * vivo y no se envía; si el servidor la rechaza igual (`loop_performed_at_in_future`, p. ej. con
+ * el reloj del equipo atrasado), el aviso se ancla al campo de la fecha, nunca a «revise el
+ * texto».
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { DateTimeInput } from '@/components/DateFields/DateFields';
-import { useEffect, useRef, useState } from 'react';
+import { FieldError } from '@/components/DateFields/FieldError';
+import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   DirectUploadField,
   type UploadFailure,
@@ -22,6 +29,7 @@ import {
 import { textFields } from '@/components/ReasonField/TextNotice';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import {
+  closureClock,
   closureNotice,
   closurePort,
   recordContent,
@@ -41,6 +49,15 @@ import styles from './Closure.module.css';
  * rutas del corpus `u05-fixtures.json` (`free_text.routes`). El servidor decide.
  */
 export const LONG_TEXT = { minLength: 20, maxLength: 2000 };
+
+const FUTURE_KEY = 'scr09.closure.performed_at_future';
+/** El rechazo del servidor de una fecha de ejecución posterior a la entrada (O-65). */
+const FUTURE_CODE = 'loop_performed_at_in_future';
+
+/** La fecha de ejecución es posterior a ahora (en la planta, por el reloj de la consola). */
+function inFuture(instant: string | null): boolean {
+  return instant !== null && Date.parse(instant) > closureClock().now();
+}
 
 /** Una evidencia de una acción, con lo que la hace igual a otra (O-17). */
 interface EvidenceEntry {
@@ -150,6 +167,7 @@ export function Evidence({
   const [receipt, setReceipt] = useState<EvidenceEntry | null>(null);
   const [repeat, setRepeat] = useState<EvidenceEntry | null>(null);
   const receiptRef = useRef<HTMLDivElement>(null);
+  const dateId = useId();
   useEffect(() => {
     if (receipt !== null) receiptRef.current?.focus();
   }, [receipt]);
@@ -169,8 +187,19 @@ export function Evidence({
     loop_attachment_too_large: 'attachments',
     loop_attachment_type_not_allowed: 'attachments',
     ...textFields({ description, verification_note: verification }),
+    [FUTURE_CODE]: 'performed_at',
   });
-  const anchored = notice?.field === 'description' || notice?.field === 'verification_note';
+  const anchored =
+    notice?.field === 'description' ||
+    notice?.field === 'verification_note' ||
+    notice?.field === 'performed_at';
+  const future = inFuture(executionInstant(performed, timeZone));
+  const dateNotice = !future && notice?.field === 'performed_at' ? notice : null;
+  const dateDescription = future
+    ? `${dateId}-future`
+    : dateNotice === null
+      ? undefined
+      : `${dateId}-notice`;
   const uploadFailure = (failure: UploadFailure) => {
     setUploading(false);
     if (failure.kind === 'store') setDegraded(true);
@@ -185,6 +214,7 @@ export function Evidence({
     if (
       action === '' ||
       instant === null ||
+      inFuture(instant) ||
       role.trim() === '' ||
       role.length > 64 ||
       reasonIssueKey(description, limits.description, { loopText: true }) !== null ||
@@ -289,8 +319,23 @@ export function Evidence({
       />
       <label>
         {text('scr09.closure.performed_at')}
-        <DateTimeInput name="performed_at" value={performed} onChange={setPerformed} required />
+        <DateTimeInput
+          name="performed_at"
+          value={performed}
+          onChange={(value) => {
+            setPerformed(value);
+            // El rechazo del servidor era de la fecha anterior: deja de valer al cambiarla.
+            if (notice?.field === 'performed_at') mutation.reset();
+          }}
+          required
+          aria-invalid={dateDescription !== undefined}
+          aria-describedby={dateDescription}
+        />
       </label>
+      {future && <FieldError id={`${dateId}-future`} textKey={FUTURE_KEY} />}
+      {dateNotice !== null && (
+        <FieldNotice id={`${dateId}-notice`} notice={dateNotice} textKey={FUTURE_KEY} />
+      )}
       <label>
         {text('scr09.closure.performed_by_role')}
         <input

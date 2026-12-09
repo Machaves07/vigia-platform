@@ -837,6 +837,15 @@ DOCUMENTED_DETAIL_CODES: Final[Mapping[str, str]] = {
 }
 """Los 44 de ``loop_error_code``: los 43 de la tabla de §1.2 más el de la nota de NFR-LAZ-19."""
 
+DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
+    "loop_performed_at_in_future": "O-65: performed_at bien formada pero posterior a la entrada; "
+    "antes era invalid_request sin código y la consola lo mostraba como un problema del texto",
+    "loop_evidence_entries_limit_reached": "O-65: la acción ya tiene sus 20 entradas de "
+    "evidencia (DE §2.5); antes era invalid_request sin código",
+}
+"""``detail_code`` que el diseño no nombra (añadidos, 400 ``invalid_request``; ninguno sustituye a
+otro)."""
+
 PREFIX_BY_ENUM: Final[Mapping[type[enum.StrEnum], str]] = {
     LoopDetailCode: "loop_",
     AccreditationDetailCode: "accreditation_",
@@ -844,21 +853,23 @@ PREFIX_BY_ENUM: Final[Mapping[type[enum.StrEnum], str]] = {
 }
 
 
-def test_the_detail_codes_are_exactly_the_44_documented_with_their_prefix() -> None:
+def test_the_detail_codes_are_the_44_documented_plus_the_listed_additions() -> None:
     assert len(DOCUMENTED_DETAIL_CODES) == 44
     documented = {f"{module}_{name}" for name, module in DOCUMENTED_DETAIL_CODES.items()}
     codes = {code.value for code in U04_DETAIL_CODES}
-    assert len(U04_DETAIL_CODES) == 44
+    assert len(U04_DETAIL_CODES) == 44 + len(DETAIL_CODE_ADDITIONS)
     assert sorted(documented - codes) == []
-    assert sorted(codes - documented) == []
-    assert {design_name(code) for code in U04_DETAIL_CODES} == set(DOCUMENTED_DETAIL_CODES)
+    assert sorted(codes - documented) == sorted(DETAIL_CODE_ADDITIONS)
+    assert {design_name(code) for code in U04_DETAIL_CODES} - {
+        design_name(LoopDetailCode(code)) for code in DETAIL_CODE_ADDITIONS
+    } == set(DOCUMENTED_DETAIL_CODES)
 
 
 def test_every_code_has_the_prefix_of_its_module() -> None:
     for enum_type, prefix in PREFIX_BY_ENUM.items():
         for code in enum_type:
             assert code.value.startswith(prefix), code
-    assert sum(len(enum_type) for enum_type in PREFIX_BY_ENUM) == 44
+    assert sum(len(enum_type) for enum_type in PREFIX_BY_ENUM) == 44 + len(DETAIL_CODE_ADDITIONS)
 
 
 # --- §6.2 y A-68 Estados ---------------------------------------------------------------------
@@ -915,7 +926,7 @@ def test_metric_not_computable_is_not_an_error() -> None:
     assert {design_name(code) for code in NOT_AN_ERROR} == {NOT_AN_ERROR_DOCUMENTED}
     assert NOT_AN_ERROR_DOCUMENTED not in _by_design_name()
     assert set(HTTP_STATUS_BY_DETAIL_CODE) == set(U04_DETAIL_CODES) - NOT_AN_ERROR
-    assert len(HTTP_STATUS_BY_DETAIL_CODE) == 43
+    assert len(HTTP_STATUS_BY_DETAIL_CODE) == 43 + len(DETAIL_CODE_ADDITIONS)
 
 
 def test_the_409_are_exactly_the_six_of_the_design() -> None:
@@ -938,7 +949,7 @@ def test_the_503_are_the_five_dependencies_and_temporarily_unavailable_is_a_u02_
 def test_every_other_code_is_400_invalid_request_and_nothing_is_422() -> None:
     """A-68: el resto (la fila 422 de §6.2) viaja como 400 ``invalid_request``."""
     rest = set(_by_design_name()) - set(DOCUMENTED_CONFLICTS) - set(DOCUMENTED_UNAVAILABLE)
-    assert len(rest) == 44 - 1 - 6 - 5
+    assert len(rest) == 44 - 1 - 6 - 5 + len(DETAIL_CODE_ADDITIONS)
     for name in rest:
         assert _by_design_name()[name] == (ApiErrorCode.INVALID_REQUEST, 400), name
     assert {status for _, status in HTTP_STATUS_BY_DETAIL_CODE.values()} == {400, 409, 503}

@@ -13,7 +13,9 @@
 Rechazos de negocio, como ``invalid_request`` con su ``detail_code`` (400, A-68):
 ``loop_action_type_not_allowed``, ``loop_action_on_person_forbidden``,
 ``loop_deadline_out_of_range``, ``loop_blocked_vocabulary_term``,
-``loop_person_attribution_detected`` y los de los adjuntos (``loop_attachment_*``);
+``loop_person_attribution_detected``, los de los adjuntos (``loop_attachment_*``) y, en la
+evidencia, ``loop_performed_at_in_future`` (una ``performed_at`` bien formada pero posterior a la
+entrada) y ``loop_evidence_entries_limit_reached`` (la acción ya tiene sus 20 entradas; O-65);
 ``loop_transition_not_allowed`` viaja como ``conflict`` (409). Un cuerpo que no tiene la forma del
 esquema (sin descripción estructurada, campos de más, textos fuera de sus límites, una marca que
 no es la del contrato) es ``invalid_request`` sin ``detail_code``. Un hallazgo, una acción o un
@@ -95,6 +97,16 @@ _EVIDENCE_CODES: Final = (
     LoopDetailCode.ATTACHMENT_TOO_LARGE.value,
     LoopDetailCode.ATTACHMENT_HASH_MISMATCH.value,
     LoopDetailCode.ATTACHMENT_DECLARATION_MISSING.value,
+    LoopDetailCode.PERFORMED_AT_IN_FUTURE.value,
+    LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED.value,
+)
+_EVIDENCE_DESCRIPTION: Final = (
+    "Rechazos con `detail_code` (400 `invalid_request` salvo que se diga): "
+    "`loop_performed_at_in_future` (la fecha de ejecución es posterior a la entrada), "
+    "`loop_evidence_entries_limit_reached` (la acción ya tiene sus 20 entradas), "
+    "`loop_blocked_vocabulary_term`, `loop_person_attribution_detected`, los de los adjuntos "
+    "(`loop_attachment_*`) y `loop_transition_not_allowed` (409 `conflict`). Un 400 sin "
+    "`detail_code` es solo el del esquema estricto."
 )
 
 Services = Annotated[LoopHttp, Depends(loop_http)]
@@ -282,6 +294,7 @@ def actions_router() -> APIRouter:
         status_code=201,
         dependencies=[requires(_MANAGE, detail_codes=_EVIDENCE_CODES), Depends(exact_query())],
         summary="Añade una entrada de evidencia (descripción estructurada y adjuntos verificados)",
+        description=_EVIDENCE_DESCRIPTION,
     )
     async def add_evidence(
         action_id: uuid.UUID,

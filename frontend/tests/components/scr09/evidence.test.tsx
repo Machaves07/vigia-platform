@@ -206,4 +206,85 @@ describe('SCR-09 evidencia', { timeout: 40_000 }, () => {
       }).value,
     ).toBe(DESCRIPTION);
   });
+
+  // O-65: el reloj de prueba marca 2026-10-24 21:00 en Bogotá (START).
+  it('una fecha de ejecución posterior a ahora se avisa junto al campo y no se envía', async () => {
+    await renderClosure();
+    const user = await load();
+    let posts = 0;
+    server.use(
+      http.post(`http://localhost/loop/actions/${ACTION}/evidence`, () => {
+        posts++;
+        return apiError('internal_error', 500);
+      }),
+    );
+    await fill(user);
+    const field = screen.getByLabelText(text('scr09.closure.performed_at'));
+    expect(screen.queryByText(text('scr09.closure.performed_at_future'))).toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBe('false');
+    // Un minuto después de ahora en la planta ya es futuro.
+    changeDateTime(field, '2026-10-24T21:01');
+    const warning = await screen.findByText(text('scr09.closure.performed_at_future'), {}, WAIT);
+    const error = warning.closest('[data-part="field_error"]');
+    expect(error?.getAttribute('data-text-key')).toBe('scr09.closure.performed_at_future');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(error?.id);
+    await user.click(screen.getByRole('button', { name: text('scr09.closure.submit_evidence') }));
+    expect(posts).toBe(0);
+    expect(screen.queryByText(text('components_forms.reason.review'))).toBeNull();
+    // Ahora mismo sí vale: el aviso desaparece.
+    changeDateTime(field, '2026-10-24T21:00');
+    await waitFor(() => {
+      expect(screen.queryByText(text('scr09.closure.performed_at_future'))).toBeNull();
+    }, WAIT);
+    expect(field.getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it('el rechazo loop_performed_at_in_future se ancla a la fecha, nunca a «revise el texto»', async () => {
+    await renderClosure();
+    const user = await load();
+    server.use(
+      http.post(`http://localhost/loop/actions/${ACTION}/evidence`, () =>
+        apiError('invalid_request', 400, { detailCode: 'loop_performed_at_in_future' }),
+      ),
+    );
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: text('scr09.closure.submit_evidence') }));
+    const message = await screen.findByText(text('scr09.closure.performed_at_future'), {}, WAIT);
+    const notice = message.closest('[role="alert"]');
+    expect(notice?.getAttribute('data-text-key')).toBe('scr09.closure.performed_at_future');
+    const field = screen.getByLabelText(text('scr09.closure.performed_at'));
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(notice?.id);
+    expect(screen.queryByText(text('components_forms.reason.review'))).toBeNull();
+    const description = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: reasonName('scr09.closure.description'),
+    });
+    expect(description.getAttribute('aria-invalid')).not.toBe('true');
+    expect(description.value).toBe(DESCRIPTION);
+    // Al corregir la fecha, el rechazo anterior deja de mostrarse.
+    changeDateTime(field, '2026-10-24T09:00');
+    await waitFor(() => {
+      expect(screen.queryByText(text('scr09.closure.performed_at_future'))).toBeNull();
+    }, WAIT);
+  });
+
+  it('el tope de evidencias de la acción dice su motivo y no culpa al texto', async () => {
+    await renderClosure();
+    const user = await load();
+    server.use(
+      http.post(`http://localhost/loop/actions/${ACTION}/evidence`, () =>
+        apiError('invalid_request', 400, { detailCode: 'loop_evidence_entries_limit_reached' }),
+      ),
+    );
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: text('scr09.closure.submit_evidence') }));
+    await screen.findByText(
+      'La acción ya tiene el máximo de evidencias que admite (20).',
+      {},
+      WAIT,
+    );
+    expect(screen.queryByText(text('components_forms.reason.review'))).toBeNull();
+    expect(screen.queryByText(text('scr09.closure.performed_at_future'))).toBeNull();
+  });
 });

@@ -11,6 +11,7 @@
   "scr09.closure.description": "Descripción estructurada de lo ejecutado",
   "scr09.closure.verification": "Nota de verificación",
   "scr09.closure.performed_at": "Fecha y hora de ejecución en la planta",
+  "scr09.closure.performed_at_future": "La fecha de ejecución no puede ser posterior a ahora.",
   "scr09.closure.performed_by_role": "Cargo responsable de la ejecución",
   "scr09.closure.attachments": "Adjuntos de la evidencia",
   "scr09.closure.attachment_limit": "Hasta cinco adjuntos por entrada: JPEG, PNG o PDF, de hasta 10 MB cada uno.",

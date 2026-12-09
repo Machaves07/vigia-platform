@@ -21,6 +21,7 @@ import pytest
 
 from vigia_platform.accreditation.detail_codes import AccreditationDetailCode
 from vigia_platform.loop.detail_codes import (
+    ADDED_AFTER_DESIGN,
     HTTP_STATUS_BY_DETAIL_CODE,
     NOT_AN_ERROR,
     U04_DETAIL_CODES,
@@ -90,6 +91,9 @@ DESIGN_CODES: Final = frozenset(
 )
 """``loop_error_code``: copiado a mano de DE §1.2 y de su segunda nota fechada."""
 
+ADDITIONS: Final = frozenset({"performed_at_in_future", "evidence_entries_limit_reached"})
+"""Añadidos después del diseño (O-65): la evidencia de la acción, 400 ``invalid_request``."""
+
 CONFLICTS: Final = frozenset(
     {
         "transition_not_allowed",
@@ -127,11 +131,13 @@ _LABEL_ENUMERATION: Final[dict[type[U04DetailCode], str]] = {
 }
 
 
-def test_the_44_codes_are_exactly_those_of_the_design() -> None:
+def test_the_codes_are_those_of_the_design_plus_the_two_of_o65() -> None:
     assert len(DESIGN_CODES) == 44
-    assert len(U04_DETAIL_CODES) == 44
-    assert {design_name(code) for code in U04_DETAIL_CODES} == DESIGN_CODES
-    assert len({code.value for code in U04_DETAIL_CODES}) == 44
+    assert len(U04_DETAIL_CODES) == 46
+    assert {design_name(code) for code in U04_DETAIL_CODES} == DESIGN_CODES | ADDITIONS
+    assert {design_name(code) for code in ADDED_AFTER_DESIGN} == ADDITIONS
+    assert not DESIGN_CODES & ADDITIONS
+    assert len({code.value for code in U04_DETAIL_CODES}) == 46
 
 
 @pytest.mark.parametrize("code", U04_DETAIL_CODES, ids=lambda code: code.value)
@@ -143,9 +149,9 @@ def test_each_code_has_its_module_prefix_and_snake_case(code: U04DetailCode) -> 
     assert len(code.value) <= MAX_DETAIL_CODE_CHARS
 
 
-def test_the_module_split_is_33_10_1() -> None:
+def test_the_module_split_is_35_10_1() -> None:
     assert (len(LoopDetailCode), len(AccreditationDetailCode), len(NotificationsDetailCode)) == (
-        33,
+        35,
         10,
         1,
     )
@@ -178,7 +184,7 @@ def test_each_code_has_its_message_es(code: U04DetailCode) -> None:
 def test_the_status_map_covers_every_code_but_metric_not_computable() -> None:
     assert {design_name(code) for code in NOT_AN_ERROR} == {"metric_not_computable"}
     assert set(HTTP_STATUS_BY_DETAIL_CODE) == set(U04_DETAIL_CODES) - NOT_AN_ERROR
-    assert len(HTTP_STATUS_BY_DETAIL_CODE) == 43
+    assert len(HTTP_STATUS_BY_DETAIL_CODE) == 45
 
 
 def test_the_status_map_applies_a_68_exactly() -> None:
@@ -190,7 +196,7 @@ def test_the_status_map_applies_a_68_exactly() -> None:
         by_status.setdefault(status, set()).add(design_name(code))
     assert by_status[409] == CONFLICTS
     assert by_status[503] == DEPENDENCIES_DOWN
-    assert by_status[400] == DESIGN_CODES - CONFLICTS - DEPENDENCIES_DOWN - {
+    assert by_status[400] == (DESIGN_CODES | ADDITIONS) - CONFLICTS - DEPENDENCIES_DOWN - {
         "metric_not_computable"
     }
     assert set(by_status) == {400, 409, 503}
