@@ -306,7 +306,9 @@
     "catalog_no_observability_events_in_window": "El nodo no reportó eventos de observabilidad en la ventana de la prueba.",
     "catalog_steps_still_open": "Hay pasos sin cerrar.",
     "catalog_latency_not_measured": "La latencia no se midió con al menos 100 repeticiones.",
-    "catalog_walk_test_incomplete": "Sesión incompleta por inactividad: reábrala con motivo."
+    "catalog_walk_test_incomplete": "Sesión incompleta por inactividad: reábrala con motivo.",
+    "catalog_camera_stream_reference_invalid": "La referencia de conexión de una cámara no es válida: minúsculas, números, punto, guion o guion bajo, empezando por una letra y sin usuario ni contraseña.",
+    "catalog_camera_stream_reference_repeated": "Dos cámaras de la zona tienen la misma referencia de conexión: cada cámara necesita la suya."
   },
   "fleet_detail_code": {
     "fleet_node_not_declared": "El nodo no está declarado.",

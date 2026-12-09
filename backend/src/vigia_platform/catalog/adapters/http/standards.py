@@ -38,6 +38,7 @@ from vigia_platform.catalog.adapters.http.catalog import (
     published,
 )
 from vigia_platform.catalog.adapters.http.parameters import (
+    CAMERA_DETAIL_CODES,
     MAX_SIGNALS,
     CameraBody,
     ClipWindowBody,
@@ -72,6 +73,7 @@ _NEW_DETAIL_CODES: Final = (
     CatalogDetailCode.FREE_TEXT_REJECTED.value,
     CatalogDetailCode.ZONE_WITHOUT_CAMERAS.value,
     CatalogDetailCode.UNSATISFIABLE_COVERAGE.value,
+    *CAMERA_DETAIL_CODES,
 )
 _VERSION_DETAIL_CODES: Final = (
     CatalogDetailCode.FAMILY_NOT_ADMITTED.value,

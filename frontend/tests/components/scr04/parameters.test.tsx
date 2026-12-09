@@ -6,6 +6,7 @@ import Page from '@/pages/scr04/parameters';
 import { ParameterView } from '@/pages/scr04/parameters/ParameterView';
 import {
   bodyIssues,
+  type Catalog,
   parametersPort,
   screenLabel,
   parameterReasonLimits,
@@ -202,8 +203,8 @@ describe('SCR-04 parámetros', { timeout: 60_000 }, () => {
       },
     ]);
   });
-  it('declara las doce operaciones fixed y sin ocultar escrituras por reglas locales', () => {
-    expect(parametersPort.operations).toHaveLength(12);
+  it('declara las trece operaciones fixed y sin ocultar escrituras por reglas locales', () => {
+    expect(parametersPort.operations).toHaveLength(13);
     expect(
       parametersPort.operations.every(
         (operation) => operation.status === 'fixed' && operation.api_operation_id !== null,
@@ -295,6 +296,149 @@ describe('SCR-04 parámetros', { timeout: 60_000 }, () => {
       screen.getByText(screenLabel('catalog_detail_code', 'catalog_unsatisfiable_coverage')),
     ).toBeTruthy();
   });
+  it('O-70: la lectura de referencias exige el mismo permiso que la escritura de cámaras', () => {
+    const byId = (id: string) =>
+      parametersPort.operations.find((operation) => operation.api_operation_id === id);
+    expect(byId('camera_references_zones__zone_id__cameras_get')?.permission).toBe(
+      byId('cameras_zones__zone_id__cameras_put')?.permission,
+    );
+    expect(byId('camera_references_zones__zone_id__cameras_get')?.permission).toBe(
+      'catalog.manage',
+    );
+  });
+
+  it('O-70: prellena la referencia guardada y la reenvía al cambiar solo los fps', async () => {
+    const OTHER = '0190a1b2-2222-7000-8000-000000000102';
+    const current: Catalog = {
+      ...catalog(),
+      catalog: {
+        ...catalog().catalog,
+        cameras: [
+          { camera_id: CAMERA, code: 'CAM-101', role_in_zone: 'primary', declared_min_fps: 12 },
+          { camera_id: OTHER, code: 'CAM-102', role_in_zone: 'redundant', declared_min_fps: 12 },
+        ],
+      },
+    };
+    await renderPage(<Page />, undefined, current, {
+      zone_id: ZONE,
+      cameras: [
+        { camera_id: OTHER, stream_reference: 'cam102' },
+        { camera_id: CAMERA, stream_reference: 'cam101' },
+      ],
+    });
+    await screen.findByRole('form', { name: text('scr04.parameters.title') }, WAIT);
+    change('parameter', 'cameras', 'combobox');
+    const references = screen.getAllByRole<HTMLInputElement>('textbox', {
+      name: text('scr04.parameters.stream_reference'),
+    });
+    expect(references.map((input) => input.value)).toEqual(['cam101', 'cam102']);
+    const calls: unknown[] = [];
+    server.use(
+      http.put('http://localhost/zones/:zone/cameras', async ({ request }) => {
+        calls.push(await request.json());
+        return HttpResponse.json(catalog(2));
+      }),
+    );
+    const fps = screen.getAllByRole<HTMLInputElement>('spinbutton', {
+      name: text('scr04.parameters.declared_min_fps'),
+    });
+    fireEvent.change(fps[1] as HTMLElement, { target: { value: '8' } });
+    reason();
+    submit();
+    await screen.findByText(`${text('scr04.parameters.version')} 2`, {}, WAIT);
+    expect(calls).toEqual([
+      {
+        cameras: [
+          {
+            camera_id: CAMERA,
+            code: 'CAM-101',
+            role_in_zone: 'primary',
+            declared_min_fps: 12,
+            stream_reference: 'cam101',
+          },
+          {
+            camera_id: OTHER,
+            code: 'CAM-102',
+            role_in_zone: 'redundant',
+            declared_min_fps: 8,
+            stream_reference: 'cam102',
+          },
+        ],
+        reason_es: REASON,
+      },
+    ]);
+  });
+
+  it('O-70: una referencia repetida o vacía se marca en su cámara y no se envía', async () => {
+    await ready();
+    change('parameter', 'cameras', 'combobox');
+    let writes = 0;
+    server.use(
+      http.put('http://localhost/zones/:zone/cameras', () => {
+        writes += 1;
+        return HttpResponse.json(catalog(2));
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: text('scr04.parameters.add_camera') }));
+    const references = () =>
+      screen.getAllByRole<HTMLInputElement>('textbox', {
+        name: text('scr04.parameters.stream_reference'),
+      });
+    fireEvent.change(references()[0] as HTMLElement, { target: { value: 'cam100' } });
+    fireEvent.change(references()[1] as HTMLElement, { target: { value: 'cam100' } });
+    const repeated = `${text('scr04.parameters.stream_reference_repeated')} 2.`;
+    const message = await screen.findByText(repeated, {}, WAIT);
+    const second = references()[1] as HTMLElement;
+    expect(second.getAttribute('aria-invalid')).toBe('true');
+    expect(second.getAttribute('aria-describedby')).toBe(
+      message.closest('[data-part="field_error"]')?.id,
+    );
+    expect(references()[0]?.getAttribute('aria-invalid')).toBeNull();
+    reason();
+    submit();
+    await screen.findByText(text('scr04.parameters.camera_fix_fields'), {}, WAIT);
+    expect(writes).toBe(0);
+    // Vacía: se marca al intentar guardar, sin «La petición no es válida».
+    fireEvent.change(second, { target: { value: '' } });
+    submit();
+    await screen.findByText(text('scr04.parameters.stream_reference_invalid'), {}, WAIT);
+    expect(writes).toBe(0);
+    fireEvent.change(references()[1] as HTMLElement, { target: { value: 'cam101' } });
+    expect(screen.queryByText(repeated)).toBeNull();
+    expect(screen.queryByText(text('scr04.parameters.stream_reference_invalid'))).toBeNull();
+  });
+
+  it('O-70: sin la lectura de referencias el formulario sale y pide escribirlas', async () => {
+    await renderPage(<Page />, undefined, catalog(), null);
+    await screen.findByRole('form', { name: text('scr04.parameters.title') }, WAIT);
+    expect(screen.getByText(text('scr04.parameters.stream_references_unavailable'))).toBeTruthy();
+  });
+
+  it('O-70: el rechazo del servidor sin cámara que lo explique dice su motivo, no el genérico', async () => {
+    await ready();
+    change('parameter', 'cameras', 'combobox');
+    server.use(
+      http.put('http://localhost/zones/:zone/cameras', () =>
+        errorResponse('catalog_camera_stream_reference_repeated'),
+      ),
+    );
+    change('camera_id', CAMERA, 'textbox');
+    change('code', 'CAM-SINT', 'textbox');
+    change('stream_reference', 'camara-sintetica', 'textbox');
+    reason();
+    submit();
+    await screen.findByText(
+      screenLabel('catalog_detail_code', 'catalog_camera_stream_reference_repeated'),
+      {},
+      WAIT,
+    );
+    expect(
+      screen
+        .getByRole('textbox', { name: text('scr04.parameters.stream_reference') })
+        .getAttribute('aria-invalid'),
+    ).toBeNull();
+  });
+
   it('un motivo no válido impide el envío de cualquier parámetro', async () => {
     await ready();
     let writes = 0;

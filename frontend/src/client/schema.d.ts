@@ -1016,7 +1016,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Referencias de conexión guardadas de las cámaras de la zona (para editarlas) */
+    get: operations['camera_references_zones__zone_id__cameras_get'];
     /** Cámaras de la zona: versión nueva del catálogo y regresión pendiente */
     put: operations['cameras_zones__zone_id__cameras_put'];
     post?: never;
@@ -3421,6 +3422,29 @@ export interface components {
       measured_fps: number | null;
       /** Declared Min Fps */
       declared_min_fps: number | null;
+    };
+    /** CameraReferenceOut */
+    CameraReferenceOut: {
+      /**
+       * Camera Id
+       * Format: uuid
+       */
+      camera_id: string;
+      /** Stream Reference */
+      stream_reference: string;
+    };
+    /**
+     * CameraReferencesOut
+     * @description Las referencias de conexión guardadas de las cámaras de la zona (``zone_camera``).
+     */
+    CameraReferencesOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Cameras */
+      cameras: components['schemas']['CameraReferenceOut'][];
     };
     /**
      * CameraRoleInZone
@@ -12383,6 +12407,37 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CatalogVersionOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  camera_references_zones__zone_id__cameras_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CameraReferencesOut'];
         };
       };
       /** @description Error genérico (ApiError) */

@@ -801,6 +801,10 @@ _U02_U03_CASES: Final[dict[tuple[str, str], Case]] = {
             json={"cameras": [_camera_body(i.label)], "reason_es": REASON},
         ),
     ),
+    # O-70: la referencia guardada de cada cámara, con el mismo permiso que su escritura.
+    ("GET", "/zones/{zone_id}/cameras"): Case(
+        Kind.RESOURCE, lambda i: Call("GET", f"/zones/{i.zone}/cameras")
+    ),
     ("PUT", "/zones/{zone_id}/minimum-coverage"): Case(
         Kind.RESOURCE,
         lambda i: Call(
