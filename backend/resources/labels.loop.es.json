@@ -295,7 +295,9 @@
     "loop_attachment_too_large": "El adjunto supera el tamaño máximo admitido.",
     "loop_attachment_hash_mismatch": "El adjunto almacenado no coincide con el que se declaró: vuelva a subirlo.",
     "loop_attachment_declaration_missing": "Falta la declaración de que el adjunto no contiene ninguna persona identificable.",
-    "loop_attachment_metadata_not_allowed": "La imagen trae coordenadas de posición en sus metadatos: vuelva a subirla sin ellas."
+    "loop_attachment_metadata_not_allowed": "La imagen trae coordenadas de posición en sus metadatos: vuelva a subirla sin ellas.",
+    "loop_performed_at_in_future": "La fecha de ejecución no puede ser posterior a ahora.",
+    "loop_evidence_entries_limit_reached": "La acción ya tiene el máximo de evidencias que admite (20)."
   },
   "accreditation_detail_code": {
     "accreditation_export_scope_too_large": "La exportación excede el tope de periodo, de zonas o de tamaño; divídala por zona o por mes.",

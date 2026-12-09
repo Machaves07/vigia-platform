@@ -50,7 +50,6 @@ from vigia_platform.loop.adapters.attachments.rules import AttachmentRejected
 from vigia_platform.loop.adapters.attachments.verify import AttachmentClaim
 from vigia_platform.loop.application.actions import (
     ActionRejected,
-    ActionRequestInvalid,
     ActionService,
     AssignmentRequest,
     AssignmentResult,
@@ -509,8 +508,13 @@ def test_performed_at_after_the_entry_is_rejected(
     before = stack.untouched(finding)
     future = format_timestamp(stack.now() + timedelta(hours=1))
     response = stack.add_evidence(coordinator, action_id, stack.evidence_body(performed_at=future))
-    assert _error(response) == _INVALID
+    # Con su nombre (O-65): la consola lo ancla al campo de la fecha, no a «revise el texto».
+    assert _error(response) == (400, "invalid_request", "loop_performed_at_in_future")
     assert stack.untouched(finding) == before
+    # El mismo instante de la entrada sí vale (no es posterior).
+    now = format_timestamp(stack.now())
+    accepted = stack.add_evidence(coordinator, action_id, stack.evidence_body(performed_at=now))
+    assert accepted.status_code == 201, accepted.text
 
 
 @pytest.mark.parametrize(
@@ -702,7 +706,11 @@ def test_twenty_entries_per_action(
         response = stack.add_evidence(coordinator, action_id, stack.evidence_body())
         assert response.status_code == 201, response.text
     before = stack.untouched(finding)
-    assert _error(stack.add_evidence(coordinator, action_id, stack.evidence_body())) == _INVALID
+    assert _error(stack.add_evidence(coordinator, action_id, stack.evidence_body())) == (
+        400,
+        "invalid_request",
+        "loop_evidence_entries_limit_reached",
+    )
     assert stack.untouched(finding) == before
 
 
@@ -1081,7 +1089,9 @@ def test_two_simultaneous_entries_never_pass_twenty_per_action(
 
     results = stack.run(both())
     assert sum(isinstance(r, EvidenceResult) for r in results) == 1, results
-    assert sum(isinstance(r, ActionRequestInvalid) for r in results) == 1, results
+    losers = [r for r in results if isinstance(r, ActionRejected)]
+    assert len(losers) == 1, results
+    assert losers[0].detail_code is LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED
     assert len(stack.entry_rows(action_id)) == 20
 
 

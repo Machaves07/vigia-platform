@@ -4,7 +4,10 @@ Los 44 códigos de negocio de U-04 (``loop_error_code``: los 43 de la tabla de �
 ``attachment_metadata_not_allowed`` de la nota de NFR Requirements, NFR-LAZ-19) viajan como
 ``ApiError.detail_code`` con el prefijo del módulo que los produce (pendiente nº 33, LC-LAZ §6.1):
 33 con ``loop_`` (aquí), 10 con ``accreditation_`` (``accreditation.detail_codes``) y 1 con
-``notifications_`` (``notifications.detail_codes``). ``code`` sigue siendo la lista cerrada de
+``notifications_`` (``notifications.detail_codes``). Después del diseño se **añadieron** dos de la
+evidencia de la acción (O-65, recorrido de la demo del 07-12): ``loop_performed_at_in_future`` y
+``loop_evidence_entries_limit_reached``, que antes salían como ``invalid_request`` sin código y la
+consola mostraba como un problema del texto. ``code`` sigue siendo la lista cerrada de
 U-02 (``ApiErrorCode``) y nunca se sustituye; un recurso de otra organización responde
 ``not_found``, nunca uno de estos códigos (BR-NUC-09).
 
@@ -36,6 +39,7 @@ from vigia_platform.notifications.detail_codes import NotificationsDetailCode
 from vigia_platform.shared.api.errors import HTTP_STATUS, ApiErrorCode
 
 __all__ = [
+    "ADDED_AFTER_DESIGN",
     "HTTP_STATUS_BY_DETAIL_CODE",
     "LOOP_DETAIL_CODE_LABEL_BINDINGS",
     "NOT_AN_ERROR",
@@ -89,7 +93,15 @@ class LoopDetailCode(enum.StrEnum):
     ATTACHMENT_HASH_MISMATCH = "loop_attachment_hash_mismatch"
     ATTACHMENT_DECLARATION_MISSING = "loop_attachment_declaration_missing"
     ATTACHMENT_METADATA_NOT_ALLOWED = "loop_attachment_metadata_not_allowed"
+    # evidencia de la acción, añadidos después del diseño (O-65)
+    PERFORMED_AT_IN_FUTURE = "loop_performed_at_in_future"
+    EVIDENCE_ENTRIES_LIMIT_REACHED = "loop_evidence_entries_limit_reached"
 
+
+ADDED_AFTER_DESIGN: Final[frozenset[LoopDetailCode]] = frozenset(
+    {LoopDetailCode.PERFORMED_AT_IN_FUTURE, LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED}
+)
+"""Los que no están en DE §1.2 ni en su nota: los añadió O-65 (400 ``invalid_request``)."""
 
 type U04DetailCode = LoopDetailCode | AccreditationDetailCode | NotificationsDetailCode
 
@@ -98,7 +110,8 @@ U04_DETAIL_CODES: Final[tuple[U04DetailCode, ...]] = (
     *AccreditationDetailCode,
     *NotificationsDetailCode,
 )
-"""Los 44 ``detail_code`` de U-04, en el orden de sus tres listas."""
+"""Los 46 ``detail_code`` de U-04 (los 44 del diseño y los dos de O-65), en el orden de sus tres
+listas."""
 
 _PREFIXES: Final = ("loop_", "accreditation_", "notifications_")
 
@@ -159,7 +172,7 @@ def _status(code: U04DetailCode) -> tuple[ApiErrorCode, int]:
 HTTP_STATUS_BY_DETAIL_CODE: Final[Mapping[U04DetailCode, tuple[ApiErrorCode, int]]] = (
     MappingProxyType({code: _status(code) for code in U04_DETAIL_CODES if code not in NOT_AN_ERROR})
 )
-"""``detail_code`` → (``code`` de U-02, estado HTTP): la tabla única de A-68 (43 entradas)."""
+"""``detail_code`` → (``code`` de U-02, estado HTTP): la tabla única de A-68 (45 entradas)."""
 
 LOOP_DETAIL_CODE_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "loop_detail_code": LoopDetailCode,

@@ -10,7 +10,10 @@ pasos:
    ``performed_at`` (marca ISO 8601 UTC con milisegundos, no posterior a la entrada),
    ``performed_by_role`` (un cargo de 1 a 64, jamás un nombre) y ``verification_note`` (opcional,
    hasta 1000), en NFC por la política base. Lo que no tiene esa forma es ``invalid_request`` del
-   esquema estricto; los dos validadores de U-04 los aplica el escritor antes del hash.
+   esquema estricto; los dos validadores de U-04 los aplica el escritor antes del hash. Una
+   ``performed_at`` bien formada pero **posterior** a la entrada no es un problema de forma: es
+   ``loop_performed_at_in_future`` (O-65), para que la consola la ancle al campo de la fecha y no
+   la confunda con un texto.
 3. **Adjuntos opcionales** ya subidos con la concesión de TASK-310: ``ClosureAttachmentPort.verify``
    con el orden fijo de PAT-LAZ-SEG-05 (tipo, firma de bytes, metadatos de posición, 5 por entrada
    y 20 por hallazgo contando los ya aceptados, ``sha256`` y tamaño **contra el objeto
@@ -23,8 +26,9 @@ pasos:
    ``overdue``) y el hallazgo está en ``action_assigned`` u ``overdue``; si no,
    ``transition_not_allowed`` (una acción sustituida, cerrada o de un lazo suspendido no recibe
    evidencia). Con los candados tomados se vuelven a contar las entradas de la acción (como mucho
-   ``MAX_ENTRIES_PER_ACTION``, DE §2.5) y los adjuntos del hallazgo (como mucho 20,
-   ``attachment_too_large``): dos entradas simultáneas nunca pasan juntas de los topes.
+   ``MAX_ENTRIES_PER_ACTION``, DE §2.5, ``loop_evidence_entries_limit_reached``) y los adjuntos
+   del hallazgo (como mucho 20, ``attachment_too_large``): dos entradas simultáneas nunca pasan
+   juntas de los topes.
 5. ``LoopProjectionStore.write_and_apply``: el registro ``action_evidence_added`` y su evento; el
    registro no cambia el estado del hallazgo (solo avanza el control de la proyección). Después,
    las filas de ``loop.closure_attachment`` (cada adjunto con su clave, su suma y la declaración)
@@ -214,7 +218,8 @@ def _performed_at(value: object, at: datetime) -> datetime:
     except ValueError:
         raise ActionRequestInvalid("performed_at no existe") from None
     if moment > at:
-        raise ActionRequestInvalid("performed_at es posterior a la entrada")
+        # Bien formada pero en el futuro: un rechazo con nombre, no uno de forma (O-65).
+        raise ActionRejected(LoopDetailCode.PERFORMED_AT_IN_FUTURE)
     return moment
 
 
@@ -464,7 +469,7 @@ class EvidenceService:
             )
         ).one()
         if int(entries.n) >= MAX_ENTRIES_PER_ACTION:
-            raise ActionRequestInvalid("la acción ya tiene todas las entradas que admite")
+            raise ActionRejected(LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED)
         if not verified:
             return
         accepted = (await transaction.execute(_ATTACHMENTS_OF_SUBJECT, _subject_key(current))).one()
