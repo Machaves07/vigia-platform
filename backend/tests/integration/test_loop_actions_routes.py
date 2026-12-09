@@ -50,7 +50,6 @@ from vigia_platform.loop.adapters.attachments.rules import AttachmentRejected
 from vigia_platform.loop.adapters.attachments.verify import AttachmentClaim
 from vigia_platform.loop.application.actions import (
     ActionRejected,
-    ActionRequestInvalid,
     ActionService,
     AssignmentRequest,
     AssignmentResult,
@@ -1090,7 +1089,9 @@ def test_two_simultaneous_entries_never_pass_twenty_per_action(
 
     results = stack.run(both())
     assert sum(isinstance(r, EvidenceResult) for r in results) == 1, results
-    assert sum(isinstance(r, ActionRequestInvalid) for r in results) == 1, results
+    losers = [r for r in results if isinstance(r, ActionRejected)]
+    assert len(losers) == 1, results
+    assert losers[0].detail_code is LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED
     assert len(stack.entry_rows(action_id)) == 20
 
 
