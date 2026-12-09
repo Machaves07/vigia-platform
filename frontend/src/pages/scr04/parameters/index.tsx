@@ -1,12 +1,62 @@
 /** Parámetros de zona: el servidor publica versiones y decide la regresión. */
 import { Link, useParams } from 'react-router';
-import { parametersPort } from '@/ports/scr04Parameters';
+import { ScreenState } from '@/pages/shared/ScreenState';
+import { parametersPort, type Catalog } from '@/ports/scr04Parameters';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
+import { referenceMap } from './cameraReferences';
 import { ParameterForm } from './ParameterForm';
 import { ParameterView } from './ParameterView';
 import { Refresh, Result, useParametersScope } from './shared';
 import styles from './parameters.module.css';
+
+/**
+ * El formulario con la referencia de conexión guardada de cada cámara (O-70). Solo la pide quien
+ * puede cambiar las cámaras (`catalog.manage`, el permiso de la lectura); sin la lectura, el
+ * formulario sale igual y pide escribirlas.
+ */
+function WithReferences({
+  zoneId,
+  initial,
+}: {
+  readonly zoneId: string;
+  readonly initial: Catalog;
+}) {
+  const context = useParametersScope();
+  const operation = 'GET /zones/{zone_id}/cameras';
+  const references = useScreenQuery({
+    key: screenKey({ screen: 'scr04', operation, ...context, params: { zone_id: zoneId } }),
+    policy: policyFor(operation),
+    read: ({ signal }) =>
+      parametersPort.camera_references.read({ path: { zone_id: zoneId } }, signal),
+  });
+  if (references.status === 'pending') return <ScreenState state="loading" />;
+  return (
+    <>
+      {references.error !== null && (
+        <p role="status">{text('scr04.parameters.stream_references_unavailable')}</p>
+      )}
+      <ParameterForm zoneId={zoneId} initial={initial} references={referenceMap(references.data)} />
+    </>
+  );
+}
+
+function EditableParameters({
+  zoneId,
+  initial,
+}: {
+  readonly zoneId: string;
+  readonly initial: Catalog;
+}) {
+  const { principal } = useUiSession();
+  const canManage = principal?.effective_permissions.includes('catalog.manage') === true;
+  return canManage ? (
+    <WithReferences zoneId={zoneId} initial={initial} />
+  ) : (
+    <ParameterForm zoneId={zoneId} initial={initial} />
+  );
+}
 
 export default function Page() {
   const { zone_id = '' } = useParams();
@@ -38,7 +88,7 @@ export default function Page() {
         {catalog.data !== undefined && (
           <>
             <ParameterView data={catalog.data} />
-            <ParameterForm zoneId={zone_id} initial={catalog.data} />
+            <EditableParameters zoneId={zone_id} initial={catalog.data} />
           </>
         )}
       </Result>

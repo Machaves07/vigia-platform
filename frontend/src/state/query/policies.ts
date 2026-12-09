@@ -55,6 +55,7 @@ const POLICY_KINDS = {
   'GET /zones/{zone_id}/catalog/versions': 'reference',
   'GET /zones/{zone_id}/catalog/versions/{catalog_version}': 'reference',
   'GET /zones/{zone_id}/regression': 'reference',
+  'GET /zones/{zone_id}/cameras': 'reference',
   'GET /zones/{zone_id}/gates': 'reference',
   'GET /plants/{plant_id}/admissions': 'reference',
   'GET /plants/{plant_id}/policy': 'reference',

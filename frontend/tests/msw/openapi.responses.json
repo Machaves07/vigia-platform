@@ -1078,6 +1078,23 @@
       }
     },
     {
+      "operationId": "camera_references_zones__zone_id__cameras_get",
+      "method": "get",
+      "path": "/zones/{zone_id}/cameras",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/CameraReferencesOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "cameras_zones__zone_id__cameras_put",
       "method": "put",
       "path": "/zones/{zone_id}/cameras",
@@ -4838,6 +4855,43 @@
         "camera_id",
         "measured_fps",
         "declared_min_fps"
+      ]
+    },
+    "CameraReferenceOut": {
+      "properties": {
+        "camera_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "stream_reference": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "camera_id",
+        "stream_reference"
+      ]
+    },
+    "CameraReferencesOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cameras": {
+          "items": {
+            "$ref": "#/components/schemas/CameraReferenceOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "cameras"
       ]
     },
     "CameraRoleInZone": {

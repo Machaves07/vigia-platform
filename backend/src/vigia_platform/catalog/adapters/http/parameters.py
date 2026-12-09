@@ -13,12 +13,19 @@ regresión de la zona pendiente con la matriz completa (nota de business-rules �
 - ``PUT /zones/{zone_id}/windows``: ``{clip_window?, episode?}``, al menos uno → ``clip_window``
   y/o ``episode``.
 
+- ``GET /zones/{zone_id}/cameras`` (``catalog.manage``, el mismo permiso que la escritura; O-70):
+  la ``stream_reference`` guardada de cada cámara de la zona (``zone_camera``), para que SCR-04
+  prellene el formulario. Es un identificador técnico sin credenciales.
+
 ``ZoneCamera`` es ``{camera_id, code, role_in_zone, declared_min_fps, stream_reference}``:
 ``code`` es el código legible que el contrato exige en ``ZoneCatalog.cameras`` (U-02 no guarda
 cámaras); ``stream_reference`` va a la configuración inicial del nodo y **nunca** al catálogo
 firmado. ``declared_min_fps`` es el declarado, de 1 a 60: nunca se ajusta con la tasa medida
 (BR-GOB-12). Una misma cámara puede declararse en dos zonas (una cámara que ve las dos; la
-proyección ``zone_camera`` es por par zona-cámara).
+proyección ``zone_camera`` es por par zona-cámara). Una ``stream_reference`` que no es un
+identificador técnico es ``catalog_camera_stream_reference_invalid`` y dos cámaras con la misma,
+``catalog_camera_stream_reference_repeated`` (O-70; antes, ``invalid_request`` sin código). La
+consola sabe qué envió y ancla el aviso al campo de la cámara.
 
 ``grouping_window_ms`` es 3 000 por defecto (D-11) y ``max_segment_ms`` 900 000; la ventana de
 clip, 10 y 10 segundos (BR-CTR-39). Una zona sin catálogo no tiene parámetros que cambiar: su
@@ -51,7 +58,11 @@ from vigia_platform.catalog.domain.catalog_version import (
     SetThresholds,
     SetWindows,
 )
-from vigia_platform.catalog.domain.zone_camera import MAX_CAMERAS, ZoneCamera
+from vigia_platform.catalog.domain.zone_camera import (
+    MAX_CAMERAS,
+    STREAM_REFERENCE_PATTERN,
+    ZoneCamera,
+)
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import exact_query, no_store
 from vigia_platform.shared.api.declarations import requires
@@ -59,8 +70,11 @@ from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
 
 __all__ = [
+    "CAMERA_DETAIL_CODES",
     "MAX_SIGNALS",
     "CameraBody",
+    "CameraReferenceOut",
+    "CameraReferencesOut",
     "ClipWindowBody",
     "CoverageValues",
     "EpisodeBody",
@@ -74,6 +88,11 @@ _DETAIL_CODES: Final = (
     *PUBLICATION_DETAIL_CODES,
     CatalogDetailCode.ZONE_WITHOUT_CAMERAS.value,
 )
+CAMERA_DETAIL_CODES: Final = (
+    CatalogDetailCode.CAMERA_STREAM_REFERENCE_INVALID.value,
+    CatalogDetailCode.CAMERA_STREAM_REFERENCE_REPEATED.value,
+)
+"""Lo que rechaza una lista de cámaras con nombre (O-70): cámaras y alta del primer estándar."""
 MAX_SIGNALS: Final = 32
 """``ZoneCatalog.signals``: de 0 a 32."""
 CLIP_SECONDS_DEFAULT: Final = 10
@@ -92,6 +111,21 @@ class CameraBody(Strict):
     role_in_zone: CameraRoleInZone
     declared_min_fps: StrictFloat
     stream_reference: StrictStr
+
+
+class CameraReferenceOut(Strict):
+    camera_id: uuid.UUID
+    stream_reference: str
+    """Identificador técnico de la fuente de video (``^[a-z][a-z0-9_.-]{0,63}$``): nunca una
+    dirección con usuario o contraseña."""
+
+
+class CameraReferencesOut(Strict):
+    """Las referencias de conexión guardadas de las cámaras de la zona (``zone_camera``)."""
+
+    zone_id: uuid.UUID
+    cameras: tuple[CameraReferenceOut, ...]
+    """Una por cámara declarada alguna vez en la zona, también las ya retiradas del catálogo."""
 
 
 class CoverageValues(Strict):
@@ -140,7 +174,16 @@ class WindowsBody(Strict):
 
 
 def cameras_of(bodies: Sequence[CameraBody]) -> tuple[ZoneCamera, ...]:
-    """Las ``ZoneCamera`` del cuerpo; una que incumple sus límites es ``invalid_request``."""
+    """Las ``ZoneCamera`` del cuerpo; una que incumple sus límites es ``invalid_request``.
+
+    Una ``stream_reference`` que no es un identificador técnico lleva su ``detail_code`` (O-70):
+    la consola la ancla al campo de la cámara en lugar de un «la petición no es válida».
+    """
+    if any(STREAM_REFERENCE_PATTERN.fullmatch(body.stream_reference) is None for body in bodies):
+        raise ApiError(
+            ApiErrorCode.INVALID_REQUEST,
+            detail_code=CatalogDetailCode.CAMERA_STREAM_REFERENCE_INVALID.value,
+        )
     try:
         return tuple(
             ZoneCamera(
@@ -159,6 +202,10 @@ def cameras_of(bodies: Sequence[CameraBody]) -> tuple[ZoneCamera, ...]:
 def parameters_router() -> APIRouter:
     router = APIRouter(tags=["catálogo"])
     dependencies = [requires(_MANAGE, detail_codes=_DETAIL_CODES), Depends(exact_query())]
+    camera_dependencies = [
+        requires(_MANAGE, detail_codes=(*_DETAIL_CODES, *CAMERA_DETAIL_CODES)),
+        Depends(exact_query()),
+    ]
 
     async def publish(
         request: Request,
@@ -174,9 +221,29 @@ def parameters_router() -> APIRouter:
             )
         )
 
+    @router.get(
+        "/zones/{zone_id}/cameras",
+        dependencies=[requires(_MANAGE), Depends(exact_query())],
+        summary="Referencias de conexión guardadas de las cámaras de la zona (para editarlas)",
+    )
+    async def camera_references(
+        zone_id: uuid.UUID, request: Request, response: Response, services: Services
+    ) -> CameraReferencesOut:
+        no_store(response)
+        stored = await installed(services.catalog).camera_references(
+            request_context(request), zone_id
+        )
+        return CameraReferencesOut(
+            zone_id=zone_id,
+            cameras=tuple(
+                CameraReferenceOut(camera_id=row.camera_id, stream_reference=row.stream_reference)
+                for row in stored
+            ),
+        )
+
     @router.put(
         "/zones/{zone_id}/cameras",
-        dependencies=dependencies,
+        dependencies=camera_dependencies,
         summary="Cámaras de la zona: versión nueva del catálogo y regresión pendiente",
     )
     async def cameras(

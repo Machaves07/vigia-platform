@@ -341,7 +341,6 @@ def test_a_camera_may_be_declared_in_two_zones_and_its_limits_are_checked(
     for bad in (
         {**camera(3), "declared_min_fps": 0.5},  # BR-GOB-12: de 1 a 60
         {**camera(3), "code": "minúsculas"},
-        {**camera(3), "stream_reference": "Con Espacios"},
     ):
         response = routes.request(
             "PUT",
@@ -350,6 +349,37 @@ def test_a_camera_may_be_declared_in_two_zones_and_its_limits_are_checked(
             {"cameras": [camera(0), bad], "reason_es": REASON},
         )
         assert _code(response) == (400, "invalid_request", None)
+    # O-70: la referencia de conexión lleva su detail_code (vacía, con mayúsculas o una URL con
+    # credenciales, que tampoco se guarda).
+    for reference in ("", "Con Espacios", "rtsp://usuario:clave@10.0.0.1/s"):
+        response = routes.request(
+            "PUT",
+            f"/zones/{zone_a}/cameras",
+            admin,
+            {
+                "cameras": [camera(0), {**camera(3), "stream_reference": reference}],
+                "reason_es": REASON,
+            },
+        )
+        assert _code(response) == (
+            400,
+            "invalid_request",
+            "catalog_camera_stream_reference_invalid",
+        )
+    # Dos cámaras distintas con la misma referencia: su propio código, no el genérico.
+    repeated = routes.request(
+        "PUT",
+        f"/zones/{zone_a}/cameras",
+        admin,
+        {
+            "cameras": [
+                camera(0),
+                {**camera(3), "stream_reference": camera(0)["stream_reference"]},
+            ],
+            "reason_es": REASON,
+        },
+    )
+    assert _code(repeated) == (400, "invalid_request", "catalog_camera_stream_reference_repeated")
     duplicated = routes.request(
         "PUT",
         f"/zones/{zone_a}/cameras",
@@ -363,6 +393,48 @@ def test_a_camera_may_be_declared_in_two_zones_and_its_limits_are_checked(
     )
     assert _code(without_required) == (400, "invalid_request", "catalog_unsatisfiable_coverage")
     assert [r["catalog_version"] for r in routes.versions(zone_a)] == [1, 2]
+
+
+def test_o70_the_stored_stream_references_are_read_with_the_write_permission(
+    routes: CatalogRoutes,
+) -> None:
+    site = routes.site(zones=2)
+    (_, zone), (_, other_zone) = site.zones()
+    admin = routes.member(site)
+    routes.configure(admin, zone)
+    routes.configure(admin, other_zone)
+    changed = routes.request(
+        "PUT",
+        f"/zones/{zone}/cameras",
+        admin,
+        {"cameras": [{**camera(0), "stream_reference": "cam100"}, camera(1)], "reason_es": REASON},
+    )
+    assert changed.status_code == 200, changed.text
+
+    seen = routes.request("GET", f"/zones/{zone}/cameras", admin)
+
+    assert seen.status_code == 200, seen.text
+    assert seen.headers["cache-control"] == "no-store"
+    body = seen.json()
+    assert body["zone_id"] == str(zone)
+    stored = routes.fetch(
+        "SELECT camera_id, stream_reference FROM catalog.zone_camera WHERE zone_id = $1", zone
+    )
+    assert sorted((c["camera_id"], c["stream_reference"]) for c in body["cameras"]) == sorted(
+        (str(r["camera_id"]), r["stream_reference"]) for r in stored
+    )
+    assert {c["camera_id"]: c["stream_reference"] for c in body["cameras"]}[
+        camera(0)["camera_id"]
+    ] == "cam100"
+    # Solo las de su zona: la otra zona conserva las suyas.
+    other = routes.request("GET", f"/zones/{other_zone}/cameras", admin).json()
+    assert "cam100" not in {c["stream_reference"] for c in other["cameras"]}
+    # Quien solo lee el catálogo (catalog.read sin catalog.manage) no las ve: como si no existiera.
+    reader = routes.member(site, Role.COORDINATOR_SST)
+    assert routes.request("GET", f"/zones/{zone}/catalog", reader).status_code == 200
+    denied = routes.request("GET", f"/zones/{zone}/cameras", reader)
+    assert _code(denied) == (404, "not_found", None), denied.text
+    assert "cam100" not in denied.text
 
 
 @pytest.mark.parametrize(

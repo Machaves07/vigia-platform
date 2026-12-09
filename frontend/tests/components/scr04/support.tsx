@@ -7,7 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { createTransport, createPortConnection, installTransport } from '@/ports/base';
 import { ScreenQueryProvider, createScreenQueryCache } from '@/state/query';
 import { SessionProvider, createSessionStore } from '@/state/session';
-import type { Admission, Catalog, Vocabulary } from '@/ports/scr04Parameters';
+import type { Admission, Catalog, CameraReferences, Vocabulary } from '@/ports/scr04Parameters';
 import { FakeClock } from '../../support/fakeClock';
 import { meResponse } from '../../support/session';
 import { server } from '../../msw/server';
@@ -99,6 +99,7 @@ export async function renderPage(
   element: ReactNode,
   path = `/zones/${ZONE}/catalog/parameters`,
   current: Catalog = catalog(),
+  references: CameraReferences | null = { zone_id: ZONE, cameras: [] },
 ) {
   const clock = new FakeClock(Date.parse(INSTANT));
   const connection = createPortConnection(clock);
@@ -126,6 +127,11 @@ export async function renderPage(
     http.get('http://localhost/zones/:zone/catalog', () => HttpResponse.json(current)),
     http.get('http://localhost/zones/:zone/regression', () =>
       HttpResponse.json({ zone_id: ZONE, state: 'pending' }),
+    ),
+    http.get('http://localhost/zones/:zone/cameras', () =>
+      references === null
+        ? errorResponse('sin_detalle', { code: 'not_found', detail_code: null }, 404)
+        : HttpResponse.json(references),
     ),
     http.get('http://localhost/plants/:plant/admissions', () =>
       HttpResponse.json({ admissions: [], next_after: null }),

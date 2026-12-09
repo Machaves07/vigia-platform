@@ -1,11 +1,14 @@
 /** Borrador en memoria; validación espejo antes de cada escritura, sin reglas de autorización. */
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
+import { FieldError } from '@/components/DateFields/FieldError';
+import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
 import { ReasonField } from '@/components/ReasonField/ReasonField';
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
 import {
   bodyIssues,
   PARAMETER_OPERATIONS,
   parameterReasonLimits,
+  parametersNotice,
   parametersPort,
   reasonValid,
   screenLabel,
@@ -23,6 +26,7 @@ import {
   processIssues,
   ProcessContextFields,
 } from './ProcessContextFields';
+import { cameraIssues, rejectedCamera, type CameraIssue } from './cameraReferences';
 import { Failure } from './shared';
 import { signalDrafts, signalIssues, SignalFields, signalsBody } from './SignalFields';
 import styles from './parameters.module.css';
@@ -66,16 +70,30 @@ function initialNumbers(initial: Catalog) {
   };
 }
 
-function initialCameras(initial: Catalog): Camera[] {
+const ISSUE_KEYS: Readonly<Record<CameraIssue, string>> = {
+  invalid: 'scr04.parameters.stream_reference_invalid',
+  repeated: 'scr04.parameters.stream_reference_repeated',
+};
+
+/** El texto del problema de la referencia de la cámara `index` (la repetida dice cuál es). */
+function issueMessage(issue: CameraIssue, index: number): string {
+  return issue === 'repeated'
+    ? `${text(ISSUE_KEYS.repeated)} ${String(index + 1)}.`
+    : text(ISSUE_KEYS.invalid);
+}
+
+/** Las cámaras de la versión vigente con la referencia guardada de cada una (O-70). */
+function initialCameras(initial: Catalog, references: Readonly<Record<string, string>>): Camera[] {
   if (!Array.isArray(initial.catalog.cameras)) return [emptyCamera()];
   return initial.catalog.cameras.map((value: unknown) => {
     const camera = object(value);
+    const cameraId = typeof camera.camera_id === 'string' ? camera.camera_id : '';
     return {
-      camera_id: typeof camera.camera_id === 'string' ? camera.camera_id : '',
+      camera_id: cameraId,
       code: typeof camera.code === 'string' ? camera.code : '',
       role_in_zone: camera.role_in_zone === 'redundant' ? 'redundant' : 'primary',
       declared_min_fps: typeof camera.declared_min_fps === 'number' ? camera.declared_min_fps : 1,
-      stream_reference: '',
+      stream_reference: Object.hasOwn(references, cameraId) ? (references[cameraId] ?? '') : '',
     };
   });
 }
@@ -83,14 +101,19 @@ function initialCameras(initial: Catalog): Camera[] {
 export function ParameterForm({
   zoneId,
   initial,
+  references = {},
 }: {
   readonly zoneId: string;
   readonly initial: Catalog;
+  /** `camera_id` → referencia de conexión guardada (O-70); vacío si no se pudo leer. */
+  readonly references?: Readonly<Record<string, string>>;
 }) {
   const id = useId();
   const [kind, setKind] = useState<ParameterKind>('thresholds');
   const [numbers, setNumbers] = useState(() => initialNumbers(initial));
-  const [cameras, setCameras] = useState<Camera[]>(() => initialCameras(initial));
+  const [cameras, setCameras] = useState<Camera[]>(() => initialCameras(initial, references));
+  // Las cámaras del último envío: el rechazo del servidor se ancla a la suya (O-70).
+  const [sentCameras, setSentCameras] = useState<readonly Camera[]>([]);
   const [cameraIds, setCameraIds] = useState(() => {
     const ids = object(initial.catalog.minimum_coverage).required_camera_ids;
     return Array.isArray(ids)
@@ -144,6 +167,17 @@ export function ParameterForm({
     },
     invalidates: { screen: 'scr04', resources: ['catalog', 'regression'] },
   });
+  const serverNotice = parametersNotice(mutation.error);
+  const rejected =
+    kind === 'cameras' ? rejectedCamera(serverNotice?.error.detail_code, sentCameras) : null;
+  const localIssues = cameraIssues(cameras);
+  /** El problema que se muestra en la referencia de la cámara `index`, si lo hay. */
+  const referenceProblem = (index: number) => {
+    if (rejected?.index === index) return { kind: 'server' as const, issue: rejected.issue };
+    const issue = localIssues.get(index);
+    const written = (cameras[index]?.stream_reference ?? '') !== '';
+    return issue !== undefined && (attempted || written) ? { kind: 'local' as const, issue } : null;
+  };
   const numeric = (name: keyof typeof numbers) => (
     <label key={name}>
       {text(`scr04.parameters.${name}`)}
@@ -172,7 +206,13 @@ export function ParameterForm({
       numbers[name].trim() === '' ? NaN : Number(numbers[name]);
     switch (kind) {
       case 'cameras':
+        // La referencia de conexión, en vivo (O-70): nada se envía vacía, mal escrita o repetida.
+        if (localIssues.size > 0) {
+          setIssue('scr04.parameters.camera_fix_fields');
+          return;
+        }
         body.cameras = cameras;
+        setSentCameras(cameras);
         break;
       case 'minimum_coverage':
         Object.assign(body, {
@@ -307,30 +347,54 @@ export function ParameterForm({
               <fieldset key={index}>
                 <legend>{`${text('scr04.parameters.cameras')} ${String(index + 1)}`}</legend>
                 {(['camera_id', 'code', 'declared_min_fps', 'stream_reference'] as const).map(
-                  (field) => (
-                    <label key={field}>
-                      {text(`scr04.parameters.${field}`)}
-                      <input
-                        type={field === 'declared_min_fps' ? 'number' : 'text'}
-                        value={camera[field]}
-                        onChange={(event) => {
-                          setCameras(
-                            cameras.map((item, position) =>
-                              position === index
-                                ? {
-                                    ...item,
-                                    [field]:
-                                      field === 'declared_min_fps'
-                                        ? Number(event.target.value)
-                                        : event.target.value,
-                                  }
-                                : item,
-                            ),
-                          );
-                        }}
-                      />
-                    </label>
-                  ),
+                  (field) => {
+                    const problem = field === 'stream_reference' ? referenceProblem(index) : null;
+                    const problemId = `${id}-camera-${String(index)}-reference`;
+                    return (
+                      <Fragment key={field}>
+                        <label>
+                          {text(`scr04.parameters.${field}`)}
+                          <input
+                            type={field === 'declared_min_fps' ? 'number' : 'text'}
+                            value={camera[field]}
+                            aria-invalid={problem === null ? undefined : true}
+                            aria-describedby={problem === null ? undefined : problemId}
+                            onChange={(event) => {
+                              setCameras(
+                                cameras.map((item, position) =>
+                                  position === index
+                                    ? {
+                                        ...item,
+                                        [field]:
+                                          field === 'declared_min_fps'
+                                            ? Number(event.target.value)
+                                            : event.target.value,
+                                      }
+                                    : item,
+                                ),
+                              );
+                            }}
+                          />
+                          {problem?.kind === 'local' && (
+                            <FieldError
+                              id={problemId}
+                              textKey={ISSUE_KEYS[problem.issue]}
+                              {...(problem.issue === 'repeated'
+                                ? { detail: String(index + 1) }
+                                : {})}
+                            />
+                          )}
+                        </label>
+                        {problem?.kind === 'server' && serverNotice !== null && (
+                          <FieldNotice
+                            id={problemId}
+                            notice={serverNotice}
+                            message={issueMessage(problem.issue, index)}
+                          />
+                        )}
+                      </Fragment>
+                    );
+                  },
                 )}
                 <label>
                   {text('scr04.parameters.role_in_zone')}
@@ -383,7 +447,7 @@ export function ParameterForm({
           limits={parameterReasonLimits}
           showErrors={attempted}
         />
-        <Failure error={mutation.error} />
+        {rejected === null && <Failure error={mutation.error} />}
         {mutation.error === null && issue !== null && (
           <p id={`${id}-issue`} role="alert">
             {text(issue)}
