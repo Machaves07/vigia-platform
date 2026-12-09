@@ -58,7 +58,8 @@ Variables (``infra/stacks/compute.py``; las de tamaño, pendiente nº 17 de U-03
   secreto con la clave HMAC del relevo, nunca su valor): el relevo firmado del mismo origen del
   depósito de evidencias (TASK-607, A-130). ``1`` **solo** en ``local`` e ``integration``; en
   cualquier otro entorno el arranque termina con ``store_relay_forbidden``; sin el secreto, tampoco
-  arranca.
+  arranca. Con el relevo **no hay almacén de clips del nodo** (``stores_node_clips``, A-108): el
+  relevo nunca firma su subida, así que ``POST clip-uploads`` los rechaza de forma permanente.
 
 Un valor ausente o no válido produce ``RuntimeConfigInvalid``: el mensaje, en español, nombra la
 variable y **nunca** su valor (ERR-019). Por eso cada variable se valida aquí antes de llegar a
@@ -430,6 +431,17 @@ class RuntimeConfig(BaseModel):
     def bulkheads(self) -> BulkheadSettings:
         """Los tamaños de los semáforos por clase de ruta (LC-GOB-20)."""
         return BulkheadSettings(node=self.bulkhead_node, person=self.bulkhead_person)
+
+    @property
+    def stores_node_clips(self) -> bool:
+        """Si el despliegue guarda clips del nodo (``POST clip-uploads``; A-108).
+
+        ``False`` con ``VIGIA_STORE_RELAY=1`` (solo ``local`` e ``integration``): LocalStack no se
+        publica y el relevo solo firma la subida de adjuntos de cierre, nunca la de un clip del
+        nodo, así que ninguna concesión se podría usar. En ``pilot`` y en AWS (S3 real, sin
+        relevo), ``True``: el comportamiento de siempre.
+        """
+        return not self.store_relay
 
     @property
     def signing_environment(self) -> str:

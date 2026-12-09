@@ -75,6 +75,11 @@ x-runtime: &runtime-environment
   # (`store-relay.key`) y `localstack/state.py` la publica como este secreto. Solo `local` e
   # `integration`: en cualquier otro entorno el proceso no arranca. `VIGIA_CSP_STORE_ORIGINS` sigue
   # vacío: el relevo es `'self'` en `media-src` y `connect-src`.
+  # Sin almacén de clips del nodo (A-108; `RuntimeConfig.stores_node_clips`): el relevo nunca firma
+  # su subida, así que con `1` `POST /api/nodes/clip-uploads` responde un rechazo permanente
+  # (`schema_invalid` 422 en `clip_id`) en vez de `storage_unavailable` 503: el nodo no reintenta,
+  # no abre el circuito y aparta el registro en su cola muerta (reencolable). Sin el relevo (S3
+  # real), la concesión es la de siempre.
   VIGIA_STORE_RELAY: "1"
   VIGIA_STORE_RELAY_SECRET: vigia/integration/store-relay/key
   # Con el puerto de publicación: el origen de las personas se compara exacto (CSRF) y la alta
