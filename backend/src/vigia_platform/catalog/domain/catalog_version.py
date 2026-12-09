@@ -101,6 +101,9 @@ class CatalogViolation(enum.StrEnum):
     ZONE_WITHOUT_CAMERAS = "zone_without_cameras"
     LAST_STANDARD_IN_ZONE = "last_standard_in_zone"
     STANDARD_NOT_FOUND = "standard_not_found"
+    STREAM_REFERENCE_REPEATED = "stream_reference_repeated"
+    """Dos cámaras distintas con la misma ``stream_reference`` (O-70): un rechazo con nombre,
+    para que la consola lo ancle al campo de la cámara."""
     REQUEST_INVALID = "request_invalid"
     """Un límite del contrato o de esta entidad (más de 32 estándares, cámaras repetidas, una
     tasa fuera de 1 a 60, umbrales incoherentes…): ``invalid_request`` sin ``detail_code``."""
@@ -392,7 +395,11 @@ def _check_cameras(cameras: Sequence[ZoneCamera]) -> tuple[ZoneCamera, ...]:
     for key in ("camera_id", "code", "stream_reference"):
         values = [getattr(camera, key) for camera in cameras]
         if len(set(values)) != len(values):
-            raise CatalogRuleViolated(CatalogViolation.REQUEST_INVALID)
+            raise CatalogRuleViolated(
+                CatalogViolation.STREAM_REFERENCE_REPEATED
+                if key == "stream_reference"
+                else CatalogViolation.REQUEST_INVALID
+            )
     return cameras
 
 

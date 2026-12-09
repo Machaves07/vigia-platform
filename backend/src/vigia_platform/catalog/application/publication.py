@@ -60,6 +60,7 @@ from vigia_contracts.models.enumerations import AcceptanceStatus, PredicateFamil
 from vigia_platform.catalog.adapters.postgres.catalog_repository import (
     CatalogWriteConflict,
     PostgresCatalogRepository,
+    StoredZoneCamera,
 )
 from vigia_platform.catalog.application.admission import CatalogRejected
 from vigia_platform.catalog.detail_codes import CatalogDetailCode
@@ -172,6 +173,7 @@ _DETAIL_CODES: Final[Mapping[CatalogViolation, CatalogDetailCode]] = {
     CatalogViolation.UNSATISFIABLE_COVERAGE: CatalogDetailCode.UNSATISFIABLE_COVERAGE,
     CatalogViolation.ZONE_WITHOUT_CAMERAS: CatalogDetailCode.ZONE_WITHOUT_CAMERAS,
     CatalogViolation.LAST_STANDARD_IN_ZONE: CatalogDetailCode.LAST_STANDARD_IN_ZONE,
+    CatalogViolation.STREAM_REFERENCE_REPEATED: CatalogDetailCode.CAMERA_STREAM_REFERENCE_REPEATED,
 }
 
 
@@ -672,6 +674,24 @@ class CatalogPublicationService:
                 raise ResourceNotFound()
             await self._audited(authorized, zone, 1, transaction)
         return version
+
+    async def camera_references(
+        self, context: ScopeContext, zone_id: uuid.UUID
+    ) -> tuple[StoredZoneCamera, ...]:
+        """Las filas de ``zone_camera`` de la zona con su ``stream_reference`` (O-70).
+
+        La referencia de conexión no viaja en el catálogo firmado; la consola la necesita para
+        prellenar el formulario de cámaras. Exige ``catalog.manage``, **el mismo permiso que la
+        escribe** (``PUT /zones/{zone_id}/cameras``), no ``catalog.read``. Nunca lleva
+        credenciales: ``STREAM_REFERENCE_PATTERN`` y la restricción de ``zone_camera`` no admiten
+        ``:``, ``/`` ni ``@``. ``ResourceNotFound`` si la zona no existe o está fuera de alcance;
+        bajo concesión, auditada (A-56).
+        """
+        zone, authorized = await self._zone(context, zone_id, PermissionKey.CATALOG_MANAGE)
+        async with self._database.transaction(authorized) as transaction:
+            cameras = await self._repository.cameras(transaction, zone.zone_id)
+            await self._audited(authorized, zone, len(cameras), transaction)
+        return cameras
 
     async def catalog_history(
         self,

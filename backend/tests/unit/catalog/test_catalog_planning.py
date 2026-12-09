@@ -324,8 +324,15 @@ def test_from_one_to_eight_cameras_unique_and_required_ones_kept() -> None:
     assert _violation(state, SetCameras(cameras=())) is CatalogViolation.ZONE_WITHOUT_CAMERAS
     twin = (_camera(0), _camera(1, code="CM-0"))
     assert _violation(state, SetCameras(cameras=twin)) is CatalogViolation.REQUEST_INVALID
+    # O-70: la referencia repetida tiene su propio rechazo (stream_reference_repeated).
     shared_stream = (_camera(0), _camera(1, stream_reference="cam-0"))
-    assert _violation(state, SetCameras(cameras=shared_stream)) is CatalogViolation.REQUEST_INVALID
+    assert _violation(state, SetCameras(cameras=shared_stream)) is (
+        CatalogViolation.STREAM_REFERENCE_REPEATED
+    )
+    # La misma cámara dos veces sigue siendo un cuerpo incoherente (sin nombre propio).
+    assert _violation(state, SetCameras(cameras=(_camera(0), _camera(0)))) is (
+        CatalogViolation.REQUEST_INVALID
+    )
     # Sin la cámara requerida (la 0) la cobertura deja de ser satisfacible.
     without_required = (_camera(1), _camera(2))
     assert _violation(state, SetCameras(cameras=without_required)) is (

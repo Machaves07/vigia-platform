@@ -2043,6 +2043,32 @@
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
   "/zones/{zone_id}/cameras":
+    "get":
+      "tags":
+        - "catálogo"
+      "summary": "Referencias de conexión guardadas de las cámaras de la zona (para editarlas)"
+      "operationId": "camera_references_zones__zone_id__cameras_get"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/CameraReferencesOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
     "put":
       "tags":
         - "catálogo"
@@ -7494,6 +7520,39 @@
         - "measured_fps"
         - "declared_min_fps"
       "title": "CameraMeasuredOut"
+    "CameraReferenceOut":
+      "properties":
+        "camera_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Camera Id"
+        "stream_reference":
+          "type": "string"
+          "title": "Stream Reference"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "camera_id"
+        - "stream_reference"
+      "title": "CameraReferenceOut"
+    "CameraReferencesOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "cameras":
+          "items":
+            "$ref": "#/components/schemas/CameraReferenceOut"
+          "type": "array"
+          "title": "Cameras"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "cameras"
+      "title": "CameraReferencesOut"
+      "description": "Las referencias de conexión guardadas de las cámaras de la zona (``zone_camera``)."
     "CameraRoleInZone":
       "type": "string"
       "enum":

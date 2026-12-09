@@ -66,6 +66,9 @@ class CatalogDetailCode(enum.StrEnum):
     STEPS_STILL_OPEN = "catalog_steps_still_open"
     LATENCY_NOT_MEASURED = "catalog_latency_not_measured"
     WALK_TEST_INCOMPLETE = "catalog_walk_test_incomplete"
+    # cámaras de la zona (O-70): la referencia de conexión, que no viaja en el catálogo firmado
+    CAMERA_STREAM_REFERENCE_INVALID = "catalog_camera_stream_reference_invalid"
+    CAMERA_STREAM_REFERENCE_REPEATED = "catalog_camera_stream_reference_repeated"
 
 
 _CONFLICT: Final = ApiErrorCode.CONFLICT
@@ -104,6 +107,8 @@ CATALOG_API_ERROR_CODES: Final[Mapping[CatalogDetailCode, ApiErrorCode]] = {
     CatalogDetailCode.STEPS_STILL_OPEN: _CONFLICT,
     CatalogDetailCode.LATENCY_NOT_MEASURED: _CONFLICT,
     CatalogDetailCode.WALK_TEST_INCOMPLETE: _CONFLICT,
+    CatalogDetailCode.CAMERA_STREAM_REFERENCE_INVALID: _INVALID,
+    CatalogDetailCode.CAMERA_STREAM_REFERENCE_REPEATED: _INVALID,
 }
 """``api_error_code`` de U-02 bajo el que viaja cada ``detail_code`` (BLM §4.1; los que la
 tabla no fija: ``invalid_request`` si el cuerpo es incoherente por sí mismo, ``conflict`` si

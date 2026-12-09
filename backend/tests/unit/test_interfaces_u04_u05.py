@@ -575,6 +575,11 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "V3.3 y V3.10 (TASK-630, M14): indicadores por turno, día y mes de la organización a la "
         "zona, posterior a la interfaz v1.5; la interfaz no la lista",
     ),
+    ("GET", "/zones/{zone_id}/cameras"): (
+        "catalog.manage",
+        "O-70: la stream_reference guardada de cada cámara para prellenar SCR-04 (no viaja en el "
+        "catálogo firmado), con el mismo permiso que su escritura; la interfaz no la lista",
+    ),
 }
 
 PERMISSION_DIFFERENCES: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
@@ -792,6 +797,10 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "(TASK-630)",
     "fleet_minutes_window_not_aligned": "serie de una zona unipersonal fuera de la cuadrícula "
     "de su ventana (TASK-630, BR-LAZ-06)",
+    "catalog_camera_stream_reference_invalid": "O-70: stream_reference de una cámara que no es "
+    "un identificador técnico; antes invalid_request sin código",
+    "catalog_camera_stream_reference_repeated": "O-70: dos cámaras de la zona con la misma "
+    "stream_reference; antes invalid_request sin código",
 }
 """``detail_code`` del código que la interfaz no nombra (añadidos, ninguno sustituye a otro)."""
 

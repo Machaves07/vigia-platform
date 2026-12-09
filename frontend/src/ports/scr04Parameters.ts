@@ -13,6 +13,7 @@ export type Catalog = components['schemas']['CatalogVersionOut'];
 export type Vocabulary = components['schemas']['VocabularyOut'];
 export type VocabularyChange = components['schemas']['VocabularyChangeBody'];
 export type Camera = components['schemas']['CameraBody'];
+export type CameraReferences = components['schemas']['CameraReferencesOut'];
 export type Signal = components['schemas']['SignalDeclaration'];
 export type ProcessUnit = components['schemas']['ProcessUnit'];
 export type ProcessStatePair = components['schemas']['ProcessStatePair'];
@@ -37,6 +38,13 @@ export const parametersPort = defineScreenPort('SCR-04', {
     status: 'fixed',
     permission: 'catalog.manage',
     operationId: 'cameras_zones__zone_id__cameras_put',
+  },
+  // O-70: la referencia de conexión guardada, con el mismo permiso que su escritura.
+  camera_references: {
+    kind: 'read',
+    status: 'fixed',
+    permission: 'catalog.manage',
+    operationId: 'camera_references_zones__zone_id__cameras_get',
   },
   minimum_coverage: {
     kind: 'write',
