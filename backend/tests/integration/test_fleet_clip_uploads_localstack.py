@@ -20,6 +20,8 @@ hace fallar cualquiera que no sea ``head_object`` o ``presign_put``: nunca hay `
 - Criterio 5: zona no asignada o de otra organización, clip de otro nodo y listado de otra
   organización (con la sonda de cada filtro).
 - Criterio 6 (concesión): almacén sin respuesta → ``storage_unavailable`` en ≤ 5 s y sin fila.
+  Sin almacén de clips (``stores_clips=False``, el relevo de ``integration``; A-108): rechazo
+  **permanente** ``schema_invalid`` 422 en ``clip_id``, sin tocar el almacén ni escribir fila.
 - Criterio 7: ninguna URL prefirmada en registros, métricas, trazas ni eventos; contadores por
   nodo sin zona.
 - Repetición (PR-GOB-20), listado con cursor, ``first_served_at`` una sola vez (también con dos
@@ -763,6 +765,47 @@ def test_a_hung_store_on_the_route_is_storage_unavailable_and_retryable(
     rejection = parse_rejection_response(response.content)
     assert response.status_code == 503 and rejection.code.value == "storage_unavailable"
     assert rejection.retryable is True and rejection.retry_after_seconds is not None
+    assert clips.grant_row(uuid.UUID(body["clip_id"])) is None
+
+
+def test_without_clip_storage_the_route_refuses_for_good_and_writes_nothing(
+    clips: ClipWorld,
+) -> None:
+    # A-108: la plataforma de integración no guarda clips del nodo. Un 503 haría reintentar al
+    # nodo sin fin; el 422 permanente lo lleva a apartar el registro.
+    node = clips.node()
+    body = clips.body(node, video("sin-almacen"), purpose="evidence")
+    absent = ClipGrantService(
+        database=clips.authz.sessions.database,
+        store=ClipObjectStore(clips.storage),
+        clock=clips.clock,
+        metrics=clips.metrics,
+        stores_clips=False,
+    )
+    app = node_app(
+        World(clock=clips.clock),
+        node_gate(
+            contexts=clips.authz.contexts,
+            store=PostgresNodeContextStore(clips.authz.sessions.database),
+            clock=clips.clock,
+            probe=Probe(),
+            operations={NodeRoute.CLIP_UPLOAD: clip_upload_operation(absent)},
+        ),
+        routes=(NodeRoute.CLIP_UPLOAD,),
+    )
+    before = dict(clips.storage.calls)
+
+    async def post() -> httpx.Response:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://nodes.vigia.test", timeout=30
+        ) as client:
+            return await client.post(NodeRoute.CLIP_UPLOAD.path, json=body, headers=node.headers)
+
+    response = clips.run(post())
+    assert _code(response) == (422, "schema_invalid", "clip_id")
+    rejection = parse_rejection_response(response.content)
+    assert rejection.retryable is False and rejection.retry_after_seconds is None
+    assert dict(clips.storage.calls) == before
     assert clips.grant_row(uuid.UUID(body["clip_id"])) is None
 
 

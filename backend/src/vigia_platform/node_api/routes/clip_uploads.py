@@ -14,8 +14,15 @@ Traducción de los fallos de negocio (el resto lo traduce ``node_api.rejections`
 ``ZoneNotAssigned`` → ``node_zone_mismatch``; ``ClipGrantConflict`` → ``schema_invalid`` (422) con
 ``field = clip_id`` (la operación no declara ``409``: A-37); ``ClipGrantRequestInvalid`` →
 ``schema_invalid`` con su ``field``; ``StorageUnavailable`` → ``storage_unavailable`` (503,
-transitorio). La URL prefirmada solo viaja en el cuerpo de la respuesta: nunca en registros,
-métricas, tramos ni eventos (NFR-GOB-25).
+transitorio); ``ClipStorageAbsent`` (el despliegue no guarda clips del nodo, A-108) →
+``schema_invalid`` (422, **permanente**) con ``field = clip_id`` y ``NO_CLIP_STORAGE_MESSAGE``.
+El contrato no tiene un código propio para «sin almacén» y la operación solo declara como
+permanentes, además de los de identidad y alcance, ``schema_invalid`` y ``clip_too_large`` (422 de
+``ingest.yaml``; A-37): con ``schema_invalid`` el nodo no reintenta, no cuenta un fallo para el
+cortacircuitos y pasa el registro a su cola muerta, reencolable (``export-dead-letters --requeue
+--cause schema_invalid``). Un ``storage_unavailable`` lo haría reintentar sin fin y trabar su cola
+FIFO. La URL prefirmada solo viaja en el cuerpo de la respuesta: nunca en registros, métricas,
+tramos ni eventos (NFR-GOB-25).
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from vigia_contracts.models.enumerations import RejectionCode
 from vigia_platform.fleet.application.clip_grants import (
     ClipGrantConflict,
     ClipGrantService,
+    ClipStorageAbsent,
     IssuedClipGrant,
     ZoneNotAssigned,
 )
@@ -39,9 +47,22 @@ from vigia_platform.fleet.domain.clip_upload_grant import ClipGrantRequestInvali
 from vigia_platform.identity.authz.context import NodeScope
 from vigia_platform.node_api.rejections import NodeRejection
 from vigia_platform.node_api.router import NodeOperation, NodeReply, NodeRequest
+from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.signing.keys import format_timestamp
 
-__all__ = ["clip_upload_operation", "grant_document", "zone_before_schema"]
+__all__ = [
+    "NO_CLIP_STORAGE_MESSAGE",
+    "clip_upload_operation",
+    "grant_document",
+    "zone_before_schema",
+]
+
+NO_CLIP_STORAGE_MESSAGE = (
+    "Esta plataforma no guarda clips del nodo: la concesión no se emitirá y no debe reintentarse."
+)
+"""``message_es`` del rechazo sin almacén: genérico, sin contenido del registro (BR-CTR-16)."""
+
+_log = get_logger("node_api.clip_uploads")
 
 
 def zone_before_schema(node: NodeScope | None, body: object) -> None:
@@ -98,6 +119,11 @@ def clip_upload_operation(service: ClipGrantService) -> NodeOperation:
             raise NodeRejection(RejectionCode.SCHEMA_INVALID, field="clip_id") from None
         except ClipGrantRequestInvalid as error:
             raise NodeRejection(RejectionCode.SCHEMA_INVALID, field=error.field) from None
+        except ClipStorageAbsent:
+            _log.warning("concesión de clip rechazada: el despliegue no guarda clips del nodo")
+            raise NodeRejection(
+                RejectionCode.SCHEMA_INVALID, field="clip_id", message_es=NO_CLIP_STORAGE_MESSAGE
+            ) from None
         return NodeReply(model=grant_document(issued))
 
     return NodeOperation(handle=handle, before_schema=zone_before_schema)

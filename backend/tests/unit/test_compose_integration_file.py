@@ -228,6 +228,8 @@ def test_the_store_relay_is_on_with_its_secret_and_no_store_origin_in_the_policy
         == "vigia/integration/store-relay/key"  # noqa: S105 - nombre del secreto
     )
     assert config.environment in STORE_RELAY_ENVIRONMENTS
+    # A-108: con el relevo no hay almacén de clips del nodo; la concesión se rechaza para siempre.
+    assert config.stores_node_clips is False
     for name in ("vigia-api-1", "vigia-api-2", EDGE, "localstack"):
         assert "VIGIA_CSP_STORE_ORIGINS" not in SERVICES[name].get("environment", {}), name
     assert not any("4566" in str(port) for port in SERVICES["localstack"].get("ports", []))

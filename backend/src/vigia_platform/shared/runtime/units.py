@@ -299,11 +299,13 @@ __all__ = [
     "RuntimeDatabase",
     "UnitServices",
     "api_state",
+    "clip_grant_service",
     "free_text_registry",
     "label_bindings",
     "outbox_catalog",
     "record_type_registry",
     "registered_units",
+    "stores_node_clips",
     "verify_required",
 ]
 
@@ -1041,6 +1043,26 @@ def _heartbeat_service(services: UnitServices, policy: VersionPolicy) -> Heartbe
     )
 
 
+def stores_node_clips(config: RuntimeConfig | None) -> bool:
+    """Si ``POST clip-uploads`` puede conceder subidas: ``RuntimeConfig.stores_node_clips``.
+
+    Sin configuración (pruebas que no la necesitan), el comportamiento del diseño: hay almacén.
+    """
+    return config is None or config.stores_node_clips
+
+
+def clip_grant_service(services: UnitServices, store: ClipObjectStore) -> ClipGrantService:
+    """La concesión de ``POST clip-uploads`` (LC-GOB-13). Sin almacén de clips del nodo (el
+    relevo de ``local`` e ``integration``, A-108), rechazo permanente: nunca un 503 sin fin."""
+    return ClipGrantService(
+        database=services.database,
+        store=store,
+        clock=services.clock,
+        metrics=services.metrics,
+        stores_clips=stores_node_clips(services.config),
+    )
+
+
 def _node_operations(
     services: UnitServices,
     policy: VersionPolicy,
@@ -1067,14 +1089,7 @@ def _node_operations(
         **_credential_operations(services, identity, limits),
         # TASK-223: latido y catálogo por zona.
         NodeRoute.HEARTBEAT: heartbeat_operation(_heartbeat_service(services, policy)),
-        NodeRoute.CLIP_UPLOAD: clip_upload_operation(
-            ClipGrantService(
-                database=services.database,
-                store=store,
-                clock=services.clock,
-                metrics=services.metrics,
-            )
-        ),
+        NodeRoute.CLIP_UPLOAD: clip_upload_operation(clip_grant_service(services, store)),
         NodeRoute.CLIP_CONFIRMATION: clip_confirmation_operation(
             ClipConfirmationService(
                 database=services.database,
