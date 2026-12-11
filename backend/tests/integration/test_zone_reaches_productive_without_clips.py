@@ -12,9 +12,10 @@ resto de las pruebas.
    prueba de oclusión **verificada** con los eventos del nodo), cierre del acta, acuerdo con tres
    confirmaciones y aprobación → ``productive``. Antes, las guardas de latencia y de difuminado
    rechazan el cierre mientras no hay fotos bastantes.
+   Los documentos (captura del montaje y política) se suben como en la consola: ``POST /documents``
+   y ``PUT`` al relevo del mismo origen (``/store-relay/object``), nunca directo al almacén.
 2. **Bloqueos conocidos** de esa composición. Cada comprobación marcada BLOQUEO fija lo que pasa
-   hoy: cuando se arregle se pondrá en rojo y habrá que retirarla (y, con la primera, el puente de
-   ``_document``).
+   hoy: cuando se arregle se pondrá en rojo y habrá que retirarla.
 
 Solo datos sintéticos: el JPEG es el de ``tests.episode_photo_support``, sin imágenes reales.
 """
@@ -53,18 +54,14 @@ from tests.factories import uuid7
 from tests.integration.conftest import LocalStackEndpoint, PostgresEndpoint
 from tests.resilience.harness import free_port
 from tools import seed_pope
-from vigia_platform.catalog.adapters.http import CATALOG_STATE_KEY, CatalogHttp
-from vigia_platform.catalog.adapters.s3.documents import DocumentObjectStore
-from vigia_platform.catalog.application.documents import DocumentService
 from vigia_platform.catalog.domain.commissioning_record import (
     BLUR_PHOTO_SAMPLE,
     MIN_LATENCY_REPETITIONS,
 )
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.shared.context import Role
-from vigia_platform.shared.runtime.config import RuntimeConfig
-from vigia_platform.shared.runtime.core import s3_storage
 from vigia_platform.shared.signing.keys import format_timestamp
+from vigia_platform.shared.storage_relay import RELAY_PATH
 
 pytestmark = pytest.mark.integration
 
@@ -200,44 +197,39 @@ def _client(base_url: str, cookie: str, **headers: str) -> httpx.Client:
 
 
 def _document(local: LocalProductive, kind: str) -> dict[str, Any]:
-    """Un documento firmado ya subido, citado como ``document_ref``.
+    """Un documento firmado subido como lo sube la consola, citado como ``document_ref``.
 
-    **Puente de la prueba** (bloqueo conocido, ``test_the_relay_does_not_sign_documents``): con el
-    relevo, ``POST /documents`` no puede firmar la subida. Para comprobar el **resto** del camino,
-    la concesión la da el mismo ``DocumentService`` de la composición con la firma S3 normal (la de
-    AWS). No hay nada parecido en la plataforma.
+    ``POST /documents`` da la concesión y una URL del relevo del mismo origen; el ``PUT`` va a esa
+    ruta de la misma API con exactamente ``required_headers``. Nada se escribe directo al almacén.
     """
-    catalog: CatalogHttp = local.api.state(CATALOG_STATE_KEY)
-    service = catalog.documents
-    assert service is not None
-    plain = {**local.stack.environ, "VIGIA_STORE_RELAY": "0"}
-    config = RuntimeConfig.from_environ(plain)
-    bridge = DocumentService(
-        database=service._database,
-        audit=service._audit,
-        authorizer=service._authorizer,
-        store=DocumentObjectStore(s3_storage(config, config.evidence_bucket, WALL)),
-        clock=WALL,
-    )
     content = seed_pope.synthetic_capture()
-
-    async def issue() -> Any:
-        context = await local.provisioner._context(local.installer_session, local.concession)
-        return await bridge.issue(
-            context,
-            plant_id=uuid.UUID(local.plant),
-            kind=kind,
-            content_type=PNG,
-            size_bytes=len(content),
-            sha256=hashlib.sha256(content).hexdigest(),
-        )
-
-    issued = local.api.call(issue())
-    tls = ssl.create_default_context(cafile=str(local.ca))
-    with httpx.Client(verify=tls, timeout=60.0) as uploads:
-        put = uploads.put(issued.upload.url, headers=dict(issued.upload.headers), content=content)
-    assert put.is_success, put.text
-    reference: dict[str, Any] = issued.grant.ref.to_json()
+    granted = local.ok(
+        local.installer.post(
+            "/documents",
+            json={
+                "plant_id": local.plant,
+                "kind": kind,
+                "content_type": PNG,
+                "size_bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+            },
+        ),
+        201,
+    )
+    upload = granted["upload"]
+    url = httpx.URL(upload["url"])
+    public = httpx.URL(local.stack.environ["VIGIA_PUBLIC_ORIGIN"])
+    assert (url.scheme, url.host, url.port, url.path) == (
+        public.scheme,
+        public.host,
+        public.port,
+        RELAY_PATH,
+    )
+    put = local.installer.put(
+        url.raw_path.decode("ascii"), content=content, headers=upload["required_headers"]
+    )
+    assert put.status_code == 200, put.text
+    reference: dict[str, Any] = granted["document_ref"]
     return reference
 
 
@@ -353,30 +345,6 @@ def _commissioned(
     finally:
         for client in (administrator, installer, edge, *(c for _, c in signers.values())):
             client.close()
-
-
-# --- Bloqueos conocidos del productivo local -----------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "kind", ["plant_policy", "blur_check_capture", "scope_record", "use_agreement"]
-)
-def test_the_relay_does_not_sign_documents(local: LocalProductive, kind: str) -> None:
-    """BLOQUEO (A-133): el relevo solo firma subidas de adjuntos de cierre, así que ningún documento
-    se puede subir: ni la política de la planta ni la captura que exige la compuerta de montaje."""
-    content = seed_pope.synthetic_capture()
-    response = local.installer.post(
-        "/documents",
-        json={
-            "plant_id": local.plant,
-            "kind": kind,
-            "content_type": PNG,
-            "size_bytes": len(content),
-            "sha256": hashlib.sha256(content).hexdigest(),
-        },
-    )
-    assert response.status_code == 503, response.text
-    assert response.json()["code"] == "storage_unavailable"
 
 
 # --- El camino entero ----------------------------------------------------------------------------
