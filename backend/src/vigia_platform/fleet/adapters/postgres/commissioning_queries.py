@@ -148,16 +148,6 @@ class PhotoWindow:
     node_id: uuid.UUID
     since: datetime
 
-    def values(self, transaction: Transaction, until: datetime) -> dict[str, Any]:
-        return {
-            "organization_id": transaction.context.organization_id,
-            "plant_id": self.plant_id,
-            "zone_id": self.zone_id,
-            "node_id": self.node_id,
-            "since": self.since,
-            "until": until,
-        }
-
 
 def _uuid(value: object) -> uuid.UUID:
     return uuid.UUID(str(value))
@@ -178,6 +168,16 @@ def _clip(row: Any) -> CommissioningClip:
         first_served_at=row.first_served_at,
         blur_check_result=None if blur is None else dict(blur),
     )
+
+
+def _photo_key(transaction: Transaction, window: PhotoWindow, until: datetime) -> dict[str, Any]:
+    return {
+        **_zone_key(transaction, window.zone_id),
+        "plant_id": window.plant_id,
+        "node_id": window.node_id,
+        "since": window.since,
+        "until": until,
+    }
 
 
 def _zone_key(transaction: Transaction, zone_id: uuid.UUID) -> dict[str, Any]:
@@ -208,20 +208,20 @@ class PostgresCommissioningQueries:
         return tuple(_clip(row) for row in rows.all())
 
     async def window_episodes(
-        self, transaction: Transaction, session: PhotoWindow, until: datetime
+        self, transaction: Transaction, window: PhotoWindow, until: datetime
     ) -> int:
         """Episodios distintos con alguna foto con imagen recibida en ``[since, until]``."""
         row = (
-            await transaction.execute(_WINDOW_EPISODES, session.values(transaction, until))
+            await transaction.execute(_WINDOW_EPISODES, _photo_key(transaction, window, until))
         ).one()
         return int(row.episodes)
 
     async def blur_photos(
-        self, transaction: Transaction, session: PhotoWindow, until: datetime, limit: int
+        self, transaction: Transaction, window: PhotoWindow, until: datetime, limit: int
     ) -> tuple[StoredPhotoImage, ...]:
         """La foto más reciente de cada uno de los últimos ``limit`` episodios de la ventana."""
         rows = await transaction.execute(
-            _BLUR_PHOTOS, {**session.values(transaction, until), "limit": limit}
+            _BLUR_PHOTOS, {**_photo_key(transaction, window, until), "limit": limit}
         )
         return tuple(
             StoredPhotoImage(
