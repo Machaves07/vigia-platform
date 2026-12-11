@@ -151,7 +151,7 @@ Copia diaria por `cron` en el host (retiene 14 días; `VIGIA_BACKUP_DIR` y `VIGI
 `fleet.episode_photo` guarda dos clases de foto difuminada, por `zone_mode`:
 
 - **`commissioning`** (la sombra, SCR-06): sin cambios respecto de A-112. Vencen a los `VIGIA_EPISODE_PHOTO_RETENTION_DAYS` (30) y la purga diaria (`purge_episode_photos`, 04:00 UTC) borra **todas** las de una zona al aprobarse su compuerta de uso. Para que no queden en disco tras ese paso a `productive` sigue valiendo la receta de A-112 («Precisiones del 13-11»): la purga, `VACUUM` de `fleet.episode_photo` y `CHECKPOINT`; las copias anteriores las conservan hasta su propia retención.
-- **`productive`** (la foto del hallazgo, TASK-588): **no** se purgan al aprobar la compuerta de uso ni al volver a aprobarla. Vencen según `VIGIA_FINDING_PHOTO_RETENTION_DAYS` (0 por defecto = nunca, como el clip del hallazgo; de 0 a 1 825). Las copias diarias las incluyen; la retención de las copias solo borra copias viejas, no estas fotos de la base.
+- **`productive`** (la foto del hallazgo, TASK-588): **no** se purgan al aprobar la compuerta de uso ni al volver a aprobarla. Vencen según `VIGIA_FINDING_PHOTO_RETENTION_DAYS` (0 por defecto = nunca, como el clip del hallazgo; de 0 a 1 825). En integración se fija en `local/integration/.env` (ver `.env.example`); la composición la pasa a la API y al trabajador. Las copias diarias las incluyen; la retención de las copias solo borra copias viejas, no estas fotos de la base.
 
 ## Evidencias y adjuntos del cierre por el relevo firmado (TASK-607, A-130)
 
