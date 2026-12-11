@@ -70,6 +70,7 @@ from vigia_platform.fleet.domain.ingest_order import (
 )
 
 __all__ = [
+    "APPROVED_BLUR_VERSIONS",
     "DEFAULT_FINDING_RETENTION_DAYS",
     "DEFAULT_RETENTION_DAYS",
     "MAX_FINDING_RETENTION_DAYS",
@@ -83,6 +84,7 @@ __all__ = [
     "EpisodePhotoStep",
     "ImageViolation",
     "PhotoRole",
+    "StoredPhotoImage",
     "ZoneMode",
     "accepted_version",
     "catalog_violation",
@@ -93,6 +95,7 @@ __all__ = [
     "finding_expires_at",
     "image_violation",
     "photo_row",
+    "stored_blur_violation",
 ]
 
 MIN_RETENTION_DAYS: Final = 1
@@ -113,6 +116,12 @@ MAX_IMAGE_BYTES: Final = 204_800
 """Tamaño máximo del JPEG (A-112, punto 2)."""
 
 IMAGE_FIELD: Final = "image.data_base64"
+
+APPROVED_BLUR_VERSIONS: Final = frozenset({"vigia-anonymized-v3"})
+"""``blur_params_version`` del difuminado que el dueño aprobó (O-72, 2026-12-09): la única con la
+que una foto verifica el difuminado del acta (A-133). La v2 difuminaba fuera de sitio a una persona
+inclinada u ocluida, y ni la suma ni la marca lo distinguen. Una versión nueva del nodo se añade
+aquí **después** de aprobarla; hasta entonces la guarda falla cerrada."""
 
 _NOT_ANONYMIZED: Final = frozenset(
     {JpegDefectCode.FORBIDDEN_APP_SEGMENT, JpegDefectCode.TRAILING_DATA}
@@ -256,6 +265,53 @@ def image_violation(image: Mapping[str, Any], data: bytes) -> ImageViolation | N
         return ImageViolation(RejectionCode.CLIP_HASH_MISMATCH, "image.height")
     if not facts.marked:
         return ImageViolation(RejectionCode.CLIP_NOT_ANONYMIZED, IMAGE_FIELD)
+    return None
+
+
+# --- El difuminado de una foto ya guardada (A-133) ----------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StoredPhotoImage:
+    """Los bytes guardados de una foto y lo que su fila declara de ellos."""
+
+    photo_id: uuid.UUID
+    image: bytes
+    sha256: str
+    size_bytes: int
+    width: int
+    height: int
+    blur_params_version: str
+
+    def __repr__(self) -> str:
+        # Nunca los bytes de la imagen (NFR-GOB-25).
+        return f"StoredPhotoImage(photo_id={self.photo_id})"
+
+
+def stored_blur_violation(photo: StoredPhotoImage) -> str | None:
+    """Por qué la foto guardada no prueba el difuminado, o ``None``.
+
+    Las mismas comprobaciones que el paso 6 de la ingesta, **repetidas sobre los bytes guardados**
+    (``photo_hash_mismatch``: otro tamaño, otra SHA-256, otras dimensiones o no es un JPEG;
+    ``photo_not_anonymized``: sin el comentario ``vigia_anonymized=1`` que pone el nodo, con
+    metadatos o con bytes tras ``EOI``) y, además, una ``blur_params_version`` aprobada
+    (``photo_blur_version_not_approved``). No mira los píxeles: eso lo aprueba el dueño por versión.
+    """
+    violation = image_violation(
+        {
+            "size_bytes": photo.size_bytes,
+            "sha256": photo.sha256,
+            "width": photo.width,
+            "height": photo.height,
+        },
+        photo.image,
+    )
+    if violation is not None:
+        if violation.code is RejectionCode.CLIP_NOT_ANONYMIZED:
+            return "photo_not_anonymized"
+        return "photo_hash_mismatch"
+    if photo.blur_params_version not in APPROVED_BLUR_VERSIONS:
+        return "photo_blur_version_not_approved"
     return None
 
 

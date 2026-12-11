@@ -126,7 +126,22 @@ def record_body(
             "indicative_sum_p95_ms": 1640,
             "indicative": True,
             "repetitions_counted": 100 if measured else None,
+            "repetitions_by_source": {
+                "walk_test_passes": 48,
+                "verification_clips": 0,
+                "episodes": 52,
+            }
+            if measured
+            else None,
         },
+        "blur_verification": {
+            "source": "episode_photo" if cameras % 2 == 0 else "verification_clip",
+            "samples": 30,
+            "blur_params_versions": ["vigia-anonymized-v3"] if cameras % 2 == 0 else [],
+            "checked_at": "2026-10-07T10:29:59.000Z",
+        }
+        if measured
+        else None,
         "cameras_measured": [
             {
                 "camera_id": camera,
@@ -182,6 +197,10 @@ _CLOCKS: Final = {
     "browser": "Navegador",
     "node": "Nodo",
 }
+_BLUR_SOURCES: Final = {
+    "verification_clip": "Clip de verificación",
+    "episode_photo": "Fotos de episodio (una por episodio)",
+}
 _TRANCHES: Final = {
     "node_tranche": "Tramo 1: del hecho al aviso del nodo",
     "platform_tranche": "Tramo 2: de la concesión a la recepción del clip",
@@ -202,6 +221,8 @@ def expected_text(path: str, value: Any) -> str:
         return text
     if last == "measured_by":
         return _CLOCKS[value]
+    if path == "blur_verification.source":
+        return _BLUR_SOURCES[value]
     if path.startswith("latency.not_measured."):
         return _TRANCHES[value]
     if value is True:

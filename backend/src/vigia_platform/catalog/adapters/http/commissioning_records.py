@@ -172,6 +172,15 @@ class TrancheOut(Strict):
     measured_by: str
 
 
+class RepetitionsBySourceOut(Strict):
+    """Las repeticiones de la latencia por su origen (A-133). ``episodes`` son episodios
+    distintos con foto recibida en la ventana, no fotos: no miden ningún tramo."""
+
+    walk_test_passes: int
+    verification_clips: int
+    episodes: int
+
+
 class LatencyOut(Strict):
     """Los cuatro tramos por separado, cada uno con su reloj; nulo es «no medido»."""
 
@@ -185,6 +194,18 @@ class LatencyOut(Strict):
     indicative: bool = True
     """Las sumas son orientativas: nunca una cifra única prometida (P6)."""
     repetitions_counted: int | None = None
+    repetitions_by_source: RepetitionsBySourceOut | None = None
+    """Nulo en las actas anteriores a A-133."""
+
+
+class BlurVerificationOut(Strict):
+    """Con qué se verificó el difuminado (``verification_clip`` o ``episode_photo``), con cuántas
+    muestras y, si fueron fotos, con qué versión del difuminado del nodo (A-133)."""
+
+    source: str
+    samples: int
+    blur_params_versions: list[str] = Field(default_factory=list)
+    checked_at: str
 
 
 class CameraMeasuredOut(Strict):
@@ -232,6 +253,8 @@ class CommissioningRecordOut(Strict):
     false_alarm_threshold: float
     false_alarm_acceptance: FalseAlarmAcceptanceOut | None
     latency: LatencyOut
+    blur_verification: BlurVerificationOut | None = None
+    """Nulo en las actas anteriores a A-133."""
     cameras_measured: list[CameraMeasuredOut]
     occlusion_summary: list[OcclusionSummaryOut]
     total_duration_ms: int
@@ -273,6 +296,7 @@ def _stored(record: StoredRecord) -> dict[str, Any]:
         "false_alarm_threshold": record.false_alarm_threshold,
         "false_alarm_acceptance": record.false_alarm_acceptance,
         "latency": record.latency,
+        "blur_verification": record.blur_verification,
         "cameras_measured": record.cameras_measured,
         "occlusion_summary": record.occlusion_summary,
         "steps_summary": record.steps_summary,

@@ -215,6 +215,14 @@ confirmado antes del walk-test, comprobar difuminado y requisitos del acta. La l
 es `GET /zones/{zone_id}/commissioning-clips`. Sin confirmación no hay evidencia válida;
 el humo exige `verification_clip=confirmed`.
 
+**Sin clips (A-133):** el acta también se cierra con las fotos de episodio que el nodo manda durante
+la sesión. El difuminado pide las fotos de los 30 episodios más recientes, todas íntegras, con la
+marca `vigia_anonymized=1` y con una versión del difuminado aprobada por el dueño
+(`APPROVED_BLUR_VERSIONS`); la latencia, 100 repeticiones entre pases, clips y episodios con foto (un
+episodio cuenta una vez, aunque traiga una ráfaga). El acta, su PDF y SCR-06 dicen con qué se
+verificó y cuántas muestras. Las fotos no miden ningún tramo de latencia: sin clips, los tramos 2 y
+3b salen «no medido».
+
 **Bloqueo conocido:** la composición actual no publica el almacén: `POST clip-uploads`
 devuelve **503 `temporarily_unavailable`** en cada intento. El humo termina **3** con
 `clip_storage_unpublished`, explicación VIG-407 / TASK-562, **sin reintentar**. No es éxito

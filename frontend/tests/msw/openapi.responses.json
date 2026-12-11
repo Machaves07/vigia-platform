@@ -4687,6 +4687,32 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "BlurVerificationOut": {
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "samples": {
+          "type": "integer"
+        },
+        "blur_params_versions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "checked_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "source",
+        "samples",
+        "checked_at"
+      ]
+    },
     "BranchBody": {
       "properties": {
         "branch_category": {
@@ -6299,6 +6325,16 @@
         },
         "latency": {
           "$ref": "#/components/schemas/LatencyOut"
+        },
+        "blur_verification": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BlurVerificationOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "cameras_measured": {
           "items": {
@@ -11504,6 +11540,16 @@
               "type": "null"
             }
           ]
+        },
+        "repetitions_by_source": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RepetitionsBySourceOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -15865,6 +15911,26 @@
         "action_id",
         "due_at",
         "lifecycle_state"
+      ]
+    },
+    "RepetitionsBySourceOut": {
+      "properties": {
+        "walk_test_passes": {
+          "type": "integer"
+        },
+        "verification_clips": {
+          "type": "integer"
+        },
+        "episodes": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "walk_test_passes",
+        "verification_clips",
+        "episodes"
       ]
     },
     "ReplayOut": {

@@ -9,9 +9,10 @@ cada vez que se pide y **no se almacena** (BR-GOB-50, NFR-GOB-69). Sale de la mi
    vista aparece en un elemento con ``data-field="<ruta>"`` (``matrix_results.3.detected``), así
    que la coincidencia campo a campo con la respuesta JSON se comprueba sobre este HTML
    intermedio. Las enumeraciones se muestran por su etiqueta en español (NFR-GOB-67): las de
-   ``labels.platform.es.json`` y, para el reloj y el nombre de los tramos de latencia, que no son
-   enumeraciones publicadas, los rótulos del documento (``DOCUMENT_LABELS``). Un valor sin
-   etiqueta detiene el render (fallo cerrado, nunca el valor crudo).
+   ``labels.platform.es.json`` y, para el reloj y el nombre de los tramos de latencia y el origen
+   de la verificación del difuminado, que no son enumeraciones publicadas, los rótulos del
+   documento (``DOCUMENT_LABELS``). Un valor sin etiqueta detiene el render (fallo cerrado, nunca
+   el valor crudo).
 2. ``render_pdf``: WeasyPrint con ``PackagedFontFetcher`` como ``url_fetcher``. Registra cada
    petición de recurso y **solo** sirve los archivos de fuente empaquetados en
    ``backend/resources/fonts/noto-sans/`` (Noto Sans, SIL OFL 1.1, A-53): cualquier otra URL
@@ -52,6 +53,7 @@ from weasyprint import CSS, HTML
 from weasyprint.text.fonts import FontConfiguration
 from weasyprint.urls import FatalURLFetchingError, URLFetcher, URLFetcherResponse
 
+from vigia_platform.catalog.domain.commissioning_record import BlurSource
 from vigia_platform.catalog.domain.latency import MeasuredBy, TrancheName
 from vigia_platform.shared.api.labels import MissingLabel, PlatformLabels
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -99,6 +101,10 @@ NULL_TEXT: Final = "—"
 YES_NO: Final = {True: "Sí", False: "No"}
 
 DOCUMENT_LABELS: Final[Mapping[type[enum.Enum], Mapping[str, str]]] = {
+    BlurSource: {
+        BlurSource.VERIFICATION_CLIP.value: "Clip de verificación",
+        BlurSource.EPISODE_PHOTO.value: "Fotos de episodio (una por episodio)",
+    },
     MeasuredBy: {
         MeasuredBy.INSTALLER.value: "Instalador",
         MeasuredBy.PLATFORM.value: "Plataforma",
@@ -112,8 +118,8 @@ DOCUMENT_LABELS: Final[Mapping[type[enum.Enum], Mapping[str, str]]] = {
         TrancheName.SERVED.value: "Tramo 3b: del clip recibido al primer servicio",
     },
 }
-"""Rótulos del documento para los relojes y los tramos de latencia (no son enumeraciones de
-``labels.platform.es.json``)."""
+"""Rótulos del documento para los relojes, los tramos de latencia y el origen del difuminado (no
+son enumeraciones de ``labels.platform.es.json``)."""
 
 ENUMERATED_FIELDS: Final[Mapping[str, str | type[enum.Enum]]] = {
     "kind": "walk_test_kind",
@@ -125,6 +131,7 @@ ENUMERATED_FIELDS: Final[Mapping[str, str | type[enum.Enum]]] = {
     "latency.exposure_tranche.measured_by": MeasuredBy,
     "latency.served_tranche.measured_by": MeasuredBy,
     "latency.not_measured.*": TrancheName,
+    "blur_verification.source": BlurSource,
     "installer_measurements.measured_by": MeasuredBy,
 }
 """Ruta de la hoja (``*`` por posición en una lista) → enumeración de su etiqueta."""

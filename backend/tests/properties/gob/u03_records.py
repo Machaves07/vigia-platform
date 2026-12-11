@@ -334,6 +334,12 @@ def _fix_walk_test(document: JsonObject, draw: st.DrawFn) -> None:
             for name in ("node_tranche", "platform_tranche", "exposure_tranche", "served_tranche")
             if latency.get(name) is None
         ]
+    parts = latency.get("repetitions_by_source")
+    if parts is not None:
+        # v3 (A-133): repetitions_counted es la suma de sus orígenes.
+        for name in parts:
+            parts[name] = 1 + parts[name] % 1000
+        latency["repetitions_counted"] = sum(parts.values())
 
 
 def _fix_occlusion(document: JsonObject, draw: st.DrawFn) -> None:

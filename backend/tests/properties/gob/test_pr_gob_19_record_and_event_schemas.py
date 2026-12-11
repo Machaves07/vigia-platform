@@ -140,7 +140,7 @@ def test_exactly_the_26_types_and_the_15_events_are_declared() -> None:
 
 
 LATEST_VERSIONS: Final = {
-    "walk_test_result": 2,
+    "walk_test_result": 3,
     "catalog_version_published": 5,
     "ingest_rejected": 2,
     "finding_received": 2,

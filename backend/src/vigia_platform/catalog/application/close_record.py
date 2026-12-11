@@ -17,10 +17,12 @@ installer_measurements: {beacon_latency_ms_p95, baselines[{camera_id, zone_id, c
    ``role_in_use`` es el primero de la lista cerrada que tiene; si no, ``invalid_request``). La
    del difuminado consulta con ``head_object`` (nunca ``get_object``) los clips de verificación
    de la zona sin comprobar o aprobados; el almacén caído es ``StorageUnavailable`` (transitorio)
-   y nada se escribe;
+   y nada se escribe. Si ningún clip lo prueba (o no hay ninguno: el nodo no los genera y sin
+   almacén de clips ni se consulta), se comprueban los bytes guardados de las fotos de episodio
+   (``commissioning_record.photo_blur``, A-133);
 3. una transacción bajo el **candado de la sesión** que vuelve a leer todo y vuelve a evaluar las
    guardas (con el difuminado ya comprobado), y escribe: el ``blur_check_result`` aprobado del clip
-   que lo verificó (si seguía nulo), ``CommissioningRecord`` con el umbral aplicado,
+   que lo verificó (si fue un clip y seguía nulo), ``CommissioningRecord`` con el umbral aplicado,
    ``walk_test_result`` (``source_key = commissioning_record_id``), la sesión ``closed`` con su
    acta y, si la sesión es ``regression_rerun`` que cubre las filas afectadas y la regresión no
    se volvió a marcar después de abrirla (``clears_regression``), la regresión ``current`` con
@@ -36,8 +38,12 @@ fila del clip de verificación cuyo difuminado se cierra y por último la cadena
 
 **Latencia** (``latency.latency_report``): los cuatro tramos por separado con su reloj, sobre los
 clips de verificación de la zona recibidos en ``[started_at, ahora]`` y las muestras de exposición
-de la sesión; la suma orientativa, marcada. Las cámaras medidas salen del último latido aceptado
-(``fleet.camera_inventory``): sin latido, ``measured_fps`` nulo (BR-GOB-49).
+de la sesión; la suma orientativa, marcada. Las fotos de episodio **cuentan como repeticiones,
+pero no miden ningún tramo** (A-133): de una foto la plataforma solo tiene su ``received_at`` y
+las demás marcas (``frame_at``, ``started_at``) son del reloj del nodo, que puede no estar
+sincronizado; como no se restan relojes distintos (NFR-GOB-70), sin clips los tramos 2 y 3b quedan
+«no medido». Las cámaras medidas salen del último latido aceptado (``fleet.camera_inventory``): sin
+latido, ``measured_fps`` nulo (BR-GOB-49).
 
 **Lectura** (``record``, ``GET /commissioning-records/{id}``, ``catalog.read`` sobre la zona del
 acta): el acta estructurada tal como se guardó, con los pases por celda de su sesión; nunca un
@@ -48,6 +54,7 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -82,8 +89,11 @@ from vigia_platform.catalog.application.walk_test import (
 from vigia_platform.catalog.detail_codes import CatalogDetailCode
 from vigia_platform.catalog.domain.catalog_version import ZoneRef
 from vigia_platform.catalog.domain.commissioning_record import (
+    BLUR_PHOTO_SAMPLE,
     FALSE_ALARM_THRESHOLD,
     BlurCheck,
+    BlurSource,
+    BlurVerification,
     CameraMeasured,
     CloseFacts,
     CloseGuard,
@@ -99,6 +109,7 @@ from vigia_platform.catalog.domain.commissioning_record import (
     hours_of,
     matrix_results,
     occlusion_summary,
+    photo_blur,
 )
 from vigia_platform.catalog.domain.enums import RegressionState, WalkTestKind, WalkTestStatus
 from vigia_platform.catalog.domain.latency import (
@@ -114,6 +125,7 @@ from vigia_platform.catalog.domain.walk_test import WalkTestSession, expire_if_i
 from vigia_platform.catalog.record_types import MAX_CAMERAS, MAX_SIGNATORIES
 from vigia_platform.fleet.adapters.postgres.commissioning_queries import (
     CommissioningClip,
+    PhotoWindow,
     PostgresCommissioningQueries,
 )
 from vigia_platform.fleet.domain.verification_clip import ObjectFacts
@@ -245,6 +257,18 @@ class _Observed:
 
     facts: CloseFacts
     clips: tuple[CommissioningClip, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _BlurEvidence:
+    """Con qué se verificó el difuminado y, si fue un clip, cuál cerrar bajo el candado."""
+
+    verification: BlurVerification
+    clip: tuple[CommissioningClip, BlurCheck] | None = None
+
+
+def _photo_window(session: WalkTestSession) -> PhotoWindow:
+    return PhotoWindow(session.plant_id, session.zone_id, session.node_id, session.started_at)
 
 
 # --- Servicio ------------------------------------------------------------------------------------
@@ -416,6 +440,7 @@ class CloseRecordService:
         count, clips = await self._fleet.window_clips(
             transaction, session.zone_id, session.started_at, now
         )
+        episodes = await self._fleet.window_episodes(transaction, _photo_window(session), now)
         return _Observed(
             CloseFacts(
                 steps=steps,
@@ -426,6 +451,7 @@ class CloseRecordService:
                 now=now,
                 false_alarm_accepted=accepted,
                 verification_clips_in_window=count,
+                episodes_in_window=episodes,
                 blur_verified=blur_verified,
             ),
             clips,
@@ -440,20 +466,33 @@ class CloseRecordService:
             raise WalkTestConflict
 
     async def _blur(
-        self, authorized: ScopeContext, zone: ZoneRef, now: datetime
-    ) -> tuple[CommissioningClip, BlurCheck] | None:
-        """El clip de verificación de la zona cuyo difuminado comprueba ``head_object``, o
-        ``None``. ``StorageUnavailable`` si el almacén falla (nada escrito)."""
+        self, authorized: ScopeContext, session: WalkTestSession, now: datetime
+    ) -> _BlurEvidence | None:
+        """Con qué se verifica el difuminado de la zona, o ``None``: el clip de verificación que
+        comprueba ``head_object`` o, si ninguno lo prueba, las fotos de episodio de la ventana.
+        ``StorageUnavailable`` si hay clips y el almacén falla (nada escrito)."""
         async with self._database.transaction(authorized) as transaction:
-            candidates = await self._fleet.blur_candidates(transaction, zone.zone_id)
-        if not candidates:
-            return None
-        facts = await self._clips.heads([clip.storage_key for clip in candidates])
-        for clip in candidates:
-            check = blur_check(clip.sha256, facts.get(clip.storage_key), now)
-            if check.approved:
-                return clip, check
-        return None
+            candidates = await self._fleet.blur_candidates(transaction, session.zone_id)
+        if candidates:
+            facts = await self._clips.heads([clip.storage_key for clip in candidates])
+            for clip in candidates:
+                check = blur_check(clip.sha256, facts.get(clip.storage_key), now)
+                if check.approved:
+                    return _BlurEvidence(
+                        BlurVerification(
+                            source=BlurSource.VERIFICATION_CLIP,
+                            samples=1,
+                            checked_at=check.checked_at,
+                        ),
+                        (clip, check),
+                    )
+        async with self._database.transaction(authorized) as transaction:
+            photos = await self._fleet.blur_photos(
+                transaction, _photo_window(session), now, BLUR_PHOTO_SAMPLE
+            )
+        # Hasta 6 MB de SHA-256 y de lectura de segmentos: fuera del bucle de eventos.
+        verified = await asyncio.to_thread(photo_blur, photos, now)
+        return None if verified is None else _BlurEvidence(verified)
 
     # --- Cierre ----------------------------------------------------------------------------------
 
@@ -491,7 +530,7 @@ class CloseRecordService:
             raise _rejected(failed)
         # Los firmantes, tras las guardas que solo miran la sesión y antes de preguntar al almacén.
         signed = await self._signatures(authorized, zone, body.signers)
-        blur = await self._blur(authorized, zone, now)
+        blur = await self._blur(authorized, session, now)
         if blur is None:
             raise _rejected(CloseGuard.BLUR_NOT_VERIFIED)
 
@@ -516,7 +555,7 @@ class CloseRecordService:
         session_id: uuid.UUID,
         body: _Body,
         signed: Mapping[uuid.UUID, Role],
-        blur: tuple[CommissioningClip, BlurCheck],
+        blur: _BlurEvidence,
     ) -> CommissioningRecord:
         # 1. El candado de la sesión, y lo que había bajo él.
         session = await self._sessions.lock_session(transaction, session_id)
@@ -543,13 +582,23 @@ class CloseRecordService:
             raise _rejected(failed)
         facts = observed.facts
         # 3. El cierre del difuminado del clip que lo verificó (si seguía sin escribir).
-        clip, check = blur
-        if BlurCheck.approved_in(clip.blur_check_result) is None:
-            await self._fleet.record_blur_check(
-                transaction, zone.zone_id, clip.clip_id, check.to_json()
-            )
+        if blur.clip is not None:
+            clip, check = blur.clip
+            if BlurCheck.approved_in(clip.blur_check_result) is None:
+                await self._fleet.record_blur_check(
+                    transaction, zone.zone_id, clip.clip_id, check.to_json()
+                )
         record = await self._record(
-            transaction, session, zone, catalog, facts, observed.clips, body, signed, now
+            transaction,
+            session,
+            zone,
+            catalog,
+            facts,
+            observed.clips,
+            blur.verification,
+            body,
+            signed,
+            now,
         )
         cleared = clears_regression(session, regression, (catalog, current_catalog))
         record = replace(record, regression_cleared=cleared)
@@ -579,6 +628,7 @@ class CloseRecordService:
         catalog: Mapping[str, Any],
         facts: CloseFacts,
         clips: Sequence[CommissioningClip],
+        blur: BlurVerification,
         body: _Body,
         signed: Mapping[uuid.UUID, Role],
         now: datetime,
@@ -627,7 +677,8 @@ class CloseRecordService:
             false_alarm_threshold=FALSE_ALARM_THRESHOLD,
             false_alarm_acceptance=acceptance,
             latency=latency,
-            latency_repetitions=len(facts.passes) + facts.verification_clips_in_window,
+            repetitions=facts.repetitions,
+            blur=blur,
             cameras_measured=tuple(
                 CameraMeasured(
                     camera_id=camera,

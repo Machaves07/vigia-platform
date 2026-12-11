@@ -3357,6 +3357,21 @@ export interface components {
       } | null;
     };
     /**
+     * BlurVerificationOut
+     * @description Con qué se verificó el difuminado (``verification_clip`` o ``episode_photo``), con cuántas
+     *     muestras y, si fueron fotos, con qué versión del difuminado del nodo (A-133).
+     */
+    BlurVerificationOut: {
+      /** Source */
+      source: string;
+      /** Samples */
+      samples: number;
+      /** Blur Params Versions */
+      blur_params_versions?: string[];
+      /** Checked At */
+      checked_at: string;
+    };
+    /**
      * BranchBody
      * @description Una rama del diagrama de causa y efecto.
      */
@@ -4127,6 +4142,7 @@ export interface components {
       false_alarm_threshold: number;
       false_alarm_acceptance: components['schemas']['FalseAlarmAcceptanceOut'] | null;
       latency: components['schemas']['LatencyOut'];
+      blur_verification?: components['schemas']['BlurVerificationOut'] | null;
       /** Cameras Measured */
       cameras_measured: components['schemas']['CameraMeasuredOut'][];
       /** Occlusion Summary */
@@ -6508,6 +6524,7 @@ export interface components {
       indicative: boolean;
       /** Repetitions Counted */
       repetitions_counted?: number | null;
+      repetitions_by_source?: components['schemas']['RepetitionsBySourceOut'] | null;
     };
     /** LedgerRecordOut */
     LedgerRecordOut: {
@@ -8309,6 +8326,19 @@ export interface components {
       due_at: string;
       /** Lifecycle State */
       lifecycle_state: string;
+    };
+    /**
+     * RepetitionsBySourceOut
+     * @description Las repeticiones de la latencia por su origen (A-133). ``episodes`` son episodios
+     *     distintos con foto recibida en la ventana, no fotos: no miden ningún tramo.
+     */
+    RepetitionsBySourceOut: {
+      /** Walk Test Passes */
+      walk_test_passes: number;
+      /** Verification Clips */
+      verification_clips: number;
+      /** Episodes */
+      episodes: number;
     };
     /** ReplayOut */
     ReplayOut: {

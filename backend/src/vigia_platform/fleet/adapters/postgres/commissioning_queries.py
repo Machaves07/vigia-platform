@@ -8,6 +8,11 @@ la zona o el nodo en cada sentencia (defensa en profundidad, NFR-GOB-30):
   ``issued_at`` y ``storage_key`` de su concesión (tramos 2 y 3b; repeticiones de la latencia);
 - ``blur_candidates``: los clips de la zona más recientes cuyo ``blur_check_result`` está sin
   escribir o aprobado (los rechazados ya no cuentan), para la guarda del difuminado;
+- ``window_episodes`` (A-133): cuántos **episodios** distintos de la zona dejaron al menos una foto
+  con imagen recibida en la ventana de la sesión desde su nodo (repeticiones de la latencia): una
+  ráfaga del mismo episodio cuenta una vez;
+- ``blur_photos`` (A-133): la foto más reciente de cada uno de los últimos episodios de esa ventana,
+  con sus bytes, para la guarda del difuminado;
 - ``zone_clip_ids``: cuáles de unos ``evidence_ref`` son clips de verificación de la zona;
 - ``record_blur_check``: el cierre ``blur_check_result`` (de nulo a valor, una vez) de **un** clip
   de la zona, bajo el candado de su fila;
@@ -15,7 +20,8 @@ la zona o el nodo en cada sentencia (defensa en profundidad, NFR-GOB-30):
   (``fleet.camera_inventory``) de las cámaras del nodo.
 
 Ninguna sentencia lee ni lista objetos del almacén: eso lo hace ``ClipObjectStore.heads`` con
-``head_object`` (PAT-GOB-REN-05).
+``head_object`` (PAT-GOB-REN-05). Los bytes de una foto sí están en la base
+(``fleet.episode_photo``).
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from typing import Any, Final
 
 from sqlalchemy import text
 
+from vigia_platform.fleet.domain.episode_photo import StoredPhotoImage
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 
@@ -37,6 +44,7 @@ __all__ = [
     "MAX_WINDOW_CLIPS",
     "CameraInventoryRow",
     "CommissioningClip",
+    "PhotoWindow",
     "PostgresCommissioningQueries",
 ]
 
@@ -67,6 +75,30 @@ _BLUR_CANDIDATES: Final = text(
     " WHERE c.organization_id = :organization_id AND c.zone_id = :zone_id"
     " AND (c.blur_check_result IS NULL OR c.blur_check_result ->> 'result' = 'approved')"
     " ORDER BY c.received_at DESC, c.clip_id DESC LIMIT :limit"
+)
+# Las fotos del acta (A-133): con imagen, de la zona y del nodo de la sesión, recibidas en la
+# ventana y sin vencer (una vencida ya no se sirve aunque la purga diaria no haya pasado).
+_WINDOW_EPISODES: Final = text(
+    "SELECT count(DISTINCT p.episode_id) AS episodes FROM fleet.episode_photo AS p"
+    " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
+    " AND p.zone_id = :zone_id AND p.node_id = :node_id AND p.image IS NOT NULL"
+    " AND p.received_at >= :since AND p.received_at <= :until"
+    " AND (p.expires_at IS NULL OR p.expires_at > :until)"
+)
+_BLUR_PHOTOS: Final = text(
+    "WITH latest AS (SELECT DISTINCT ON (p.episode_id) p.photo_id, p.received_at"
+    " FROM fleet.episode_photo AS p"
+    " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
+    " AND p.zone_id = :zone_id AND p.node_id = :node_id AND p.image IS NOT NULL"
+    " AND p.received_at >= :since AND p.received_at <= :until"
+    " AND (p.expires_at IS NULL OR p.expires_at > :until)"
+    " ORDER BY p.episode_id, p.received_at DESC, p.photo_id DESC),"
+    " sample AS (SELECT photo_id FROM latest"
+    " ORDER BY received_at DESC, photo_id DESC LIMIT :limit)"
+    " SELECT p.photo_id, p.image, p.sha256, p.size_bytes, p.width, p.height,"
+    " p.blur_params_version FROM fleet.episode_photo AS p"
+    " JOIN sample ON sample.photo_id = p.photo_id"
+    " WHERE p.organization_id = :organization_id"
 )
 _ZONE_CLIP_IDS: Final = text(
     "SELECT c.clip_id FROM fleet.verification_clip AS c"
@@ -105,6 +137,26 @@ class CameraInventoryRow:
     camera_id: uuid.UUID
     measured_fps: float
     declared_min_fps: float
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoWindow:
+    """Qué fotos de episodio mira el acta: las de una zona y un nodo desde que abrió la sesión."""
+
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    node_id: uuid.UUID
+    since: datetime
+
+    def values(self, transaction: Transaction, until: datetime) -> dict[str, Any]:
+        return {
+            "organization_id": transaction.context.organization_id,
+            "plant_id": self.plant_id,
+            "zone_id": self.zone_id,
+            "node_id": self.node_id,
+            "since": self.since,
+            "until": until,
+        }
 
 
 def _uuid(value: object) -> uuid.UUID:
@@ -154,6 +206,35 @@ class PostgresCommissioningQueries:
             _BLUR_CANDIDATES, {**_zone_key(transaction, zone_id), "limit": MAX_BLUR_CANDIDATES}
         )
         return tuple(_clip(row) for row in rows.all())
+
+    async def window_episodes(
+        self, transaction: Transaction, session: PhotoWindow, until: datetime
+    ) -> int:
+        """Episodios distintos con alguna foto con imagen recibida en ``[since, until]``."""
+        row = (
+            await transaction.execute(_WINDOW_EPISODES, session.values(transaction, until))
+        ).one()
+        return int(row.episodes)
+
+    async def blur_photos(
+        self, transaction: Transaction, session: PhotoWindow, until: datetime, limit: int
+    ) -> tuple[StoredPhotoImage, ...]:
+        """La foto más reciente de cada uno de los últimos ``limit`` episodios de la ventana."""
+        rows = await transaction.execute(
+            _BLUR_PHOTOS, {**session.values(transaction, until), "limit": limit}
+        )
+        return tuple(
+            StoredPhotoImage(
+                photo_id=_uuid(row.photo_id),
+                image=bytes(row.image),
+                sha256=str(row.sha256),
+                size_bytes=int(row.size_bytes),
+                width=int(row.width),
+                height=int(row.height),
+                blur_params_version=str(row.blur_params_version),
+            )
+            for row in rows.all()
+        )
 
     async def zone_clip_ids(
         self, transaction: Transaction, zone_id: uuid.UUID, clip_ids: Sequence[uuid.UUID]

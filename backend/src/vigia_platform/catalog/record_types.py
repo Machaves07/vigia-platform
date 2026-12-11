@@ -2,12 +2,12 @@
 
 Trece de los veintiséis tipos de U-03; los otros trece (ingesta, alta, credenciales y versiones
 de flota) están en ``fleet.record_types``. Todos los escribe U-03, en la cadena de **planta** y en
-su versión 1 (``walk_test_result`` también en la 2, TASK-216; ``catalog_version_published`` en la
-2 desde VIG-457, con el sobre del contrato v1.5.0, en la 3 desde TASK-593, con el de v1.6.0, en
-la 4 desde TASK-594, con ``process_context`` en ``changed_fields``, y en la 5 desde TASK-616, con el
-sobre de v1.7.0), con un modelo de contenido
-estricto (``ContentModel``). Retirar un tipo o una
-versión está prohibido (BR-NUC-52): una versión nueva solo amplía. Las versiones 1 y 2 de
+su versión 1 (``walk_test_result`` también en la 2, TASK-216, y en la 3, A-133;
+``catalog_version_published`` en la 2 desde VIG-457, con el sobre del contrato v1.5.0, en la 3
+desde TASK-593, con el de v1.6.0, en la 4 desde TASK-594, con ``process_context`` en
+``changed_fields``, y en la 5 desde TASK-616, con el sobre de v1.7.0), con un modelo de contenido
+estricto (``ContentModel``). Retirar un tipo o una versión está
+prohibido (BR-NUC-52): una versión nueva solo amplía. Las versiones 1 y 2 de
 ``catalog_version_published`` quedan **congeladas** en ``record_types_frozen`` (VIG-457: el sobre
 del contrato v1.1.0 que persistió ``f64df12``) y ``record_types_frozen_v1_5`` (TASK-593: el de
 v1.5.0, con las piezas de v1.6.0 de ``catalog.frozen_v1_6``), y la 3 y la 4 en
@@ -628,6 +628,49 @@ class WalkTestResultV2(WalkTestResult):
     installer_measurements: InstallerMeasurementsV2 | None = None
 
 
+# --- acta, versión 3 (A-133) --------------------------------------------------------------------
+#
+# Amplía la versión 2 sin quitar nada: con qué se verificó el difuminado (clip o fotos de episodio)
+# y con cuántas muestras, y las repeticiones de la latencia por su origen.
+
+
+class RepetitionsBySource(ContentModel):
+    """Las repeticiones de la latencia por su origen; una ráfaga de fotos es **un** episodio."""
+
+    walk_test_passes: Count
+    verification_clips: Count
+    episodes: Count
+
+
+class LatencyV3(LatencyV2):
+    repetitions_by_source: RepetitionsBySource | None = None
+
+    @model_validator(mode="after")
+    def _sums(self) -> Self:
+        parts = self.repetitions_by_source
+        if parts is not None and self.repetitions_counted != (
+            parts.walk_test_passes + parts.verification_clips + parts.episodes
+        ):
+            raise ValueError("repetitions_counted es la suma de sus orígenes")
+        return self
+
+
+class BlurVerificationV3(ContentModel):
+    """Con qué y con cuántas muestras se verificó el difuminado del acta (A-133, punto 4)."""
+
+    source: Literal["verification_clip", "episode_photo"]
+    samples: Annotated[StrictInt, Field(ge=1, le=1000)]
+    blur_params_versions: Annotated[tuple[TechnicalId, ...], Field(min_length=0, max_length=8)] = ()
+    checked_at: Timestamp
+
+
+class WalkTestResultV3(WalkTestResultV2):
+    """Acta digital, versión 3 (A-133): la de la versión 2 ampliada."""
+
+    latency: LatencyV3
+    blur_verification: BlurVerificationV3 | None = None
+
+
 class OcclusionTestResult(ContentModel):
     """Prueba de redundancia por oclusión (D-6), con ``pending`` y ``deadline`` (nota de §2.14)."""
 
@@ -846,6 +889,14 @@ CATALOG_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         schema_version=2,
     ),
     _catalog(
+        "walk_test_result",
+        WalkTestResultV3,
+        source_key_path="/commissioning_record_id",
+        free_text_paths=("/false_alarm_acceptance/reason_es",),
+        outbox_events=("regression_cleared",),
+        schema_version=3,
+    ),
+    _catalog(
         "plant_policy_signed",
         PlantPolicySigned,
         source_key_path="/policy_id",
@@ -887,8 +938,8 @@ CATALOG_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         outbox_events=("catalog_updated",),
     ),
 )
-"""Los trece tipos del catálogo, en versión 1 (domain-entities §5), y la versión 2 de
-``walk_test_result`` (TASK-216) y las 2, 3 y 4 de ``catalog_version_published`` (VIG-457,
+"""Los trece tipos del catálogo, en versión 1 (domain-entities §5), las versiones 2 y 3 de
+``walk_test_result`` (TASK-216 y A-133) y las 2, 3 y 4 de ``catalog_version_published`` (VIG-457,
 TASK-593 y TASK-594: los sobres de los contratos v1.5.0, congelado en ``record_types_frozen_v1_5``,
 y v1.6.0, con ocho ``changed_fields`` en la 3 y ``process_context`` en la 4; la 1, congelada en
 ``record_types_frozen``), cada una justo después de la anterior: las versiones se registran en

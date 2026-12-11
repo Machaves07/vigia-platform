@@ -13,15 +13,23 @@
    (BR-GOB-43, ``blocking_occlusions``);
 5. tasa de falsas alarmas (falsas alarmas sobre pases totales) por encima de
    ``FALSE_ALARM_THRESHOLD`` sin aceptación: ``false_alarm_rate_above_threshold`` (BR-GOB-40);
-6. pases más clips de verificación de la zona en la ventana de la sesión por debajo de
-   ``MIN_LATENCY_REPETITIONS``: ``latency_not_measured`` (BR-GOB-48 y su nota D-2);
-7. ningún ``VerificationClip`` de la zona con el difuminado comprobado por ``head_object``:
-   ``blur_not_verified`` (BR-GOB-24 revisada por D-2).
+6. pases más clips de verificación más **episodios con foto** de la zona en la ventana de la sesión
+   por debajo de ``MIN_LATENCY_REPETITIONS``: ``latency_not_measured`` (BR-GOB-48, su nota D-2 y
+   A-133). Se cuentan episodios, no fotos: las de una ráfaga no son repeticiones independientes;
+7. ni un ``VerificationClip`` de la zona con el difuminado comprobado por ``head_object`` ni una
+   muestra de fotos de episodio que lo pruebe: ``blur_not_verified`` (BR-GOB-24 revisada por D-2 y
+   A-133).
 
 **Comprobación del difuminado** (``blur_check``): solo con lo que dice ``head_object`` (nunca se
 descarga el clip, PAT-GOB-REN-05): el objeto existe, su SHA-256 de objeto entero es la del clip y
 su metadato ``vigia-anonymized`` vale ``1`` (A-29). La lectura del contenedor sigue en la muestra
 diaria de U-02.
+
+**Con fotos de episodio** (``photo_blur``, A-133): la evidencia real del nodo son fotos difuminadas.
+Se miran los bytes guardados de la foto más reciente de cada uno de los últimos
+``BLUR_PHOTO_SAMPLE`` episodios de la ventana (``stored_blur_violation``: SHA-256 recalculada, marca
+``vigia_anonymized=1`` y versión aprobada). Falla cerrado: con menos episodios, o con **una** foto
+que no cuadre, no hay verificación.
 
 **Reejecución** (BR-GOB-55): ``rerun_rows`` abre solo las filas afectadas de la matriz vigente (o
 la matriz completa con ``all``); ``clears_regression`` decide si el cierre devuelve la regresión a
@@ -69,19 +77,24 @@ from vigia_platform.catalog.domain.walk_test import (
     session_rows,
 )
 from vigia_platform.fleet.domain.clip_upload_grant import ANONYMIZED_VALUE
+from vigia_platform.fleet.domain.episode_photo import StoredPhotoImage, stored_blur_violation
 from vigia_platform.fleet.domain.verification_clip import ANONYMIZED_METADATA_KEY, ObjectFacts
 from vigia_platform.shared.signing.keys import format_timestamp
 
 __all__ = [
+    "BLUR_PHOTO_SAMPLE",
     "FALSE_ALARM_THRESHOLD",
     "MILLISECONDS_PER_HOUR",
     "MIN_LATENCY_REPETITIONS",
     "BlurCheck",
+    "BlurSource",
+    "BlurVerification",
     "CameraMeasured",
     "CloseFacts",
     "CloseGuard",
     "CommissioningRecord",
     "FalseAlarmAcceptance",
+    "Repetitions",
     "RowKey",
     "Signature",
     "blur_check",
@@ -90,6 +103,7 @@ __all__ = [
     "false_alarm_rate",
     "first_failing_guard",
     "matrix_results",
+    "photo_blur",
     "rerun_rows",
     "row_keys",
 ]
@@ -98,7 +112,16 @@ FALSE_ALARM_THRESHOLD: Final = 0.0
 """Umbral de la tasa de falsas alarmas del acta (BR-GOB-40), ``[objetivo propio]`` de A-55: toda
 falsa alarma exige una aceptación registrada. Se revisa con datos del piloto."""
 MIN_LATENCY_REPETITIONS: Final = 100
-"""Repeticiones mínimas de la latencia del acta: pases y clips de verificación (BR-GOB-48, D-2)."""
+"""Repeticiones mínimas de la latencia del acta: pases, clips de verificación y episodios con foto
+(BR-GOB-48, D-2, A-133)."""
+BLUR_PHOTO_SAMPLE: Final = 30
+"""Episodios cuya foto se comprueba para verificar el difuminado `[objetivo propio]` (A-133).
+
+Es a la vez el mínimo y el tope. **Mínimo**: un clip son muchos cuadros y una foto es uno solo; con
+30 episodios distintos sin un solo fallo, la tasa real de fotos que no cuadran es menor del 10 % con
+un 95 % de confianza (regla del tres, ``3/n``). No retrasa el acta: con los 48 pases de una matriz,
+la latencia ya pide 52 episodios. **Tope**: 30 fotos de 200 KiB son como mucho 6 MB, leídos una vez.
+Se toman las más recientes, que prueban el software que el nodo corre al firmar."""
 MILLISECONDS_PER_HOUR: Final = 3_600_000
 
 RowKey = tuple[uuid.UUID, Posture]
@@ -135,7 +158,37 @@ class CloseFacts:
     now: datetime | None = None
     false_alarm_accepted: bool = False
     verification_clips_in_window: int = 0
+    episodes_in_window: int = 0
+    """Episodios distintos con foto recibida en la ventana, nunca el número de fotos (A-133)."""
     blur_verified: bool = False
+
+    @property
+    def repetitions(self) -> Repetitions:
+        return Repetitions(
+            walk_test_passes=len(self.passes),
+            verification_clips=self.verification_clips_in_window,
+            episodes=self.episodes_in_window,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Repetitions:
+    """Las repeticiones de la latencia por su origen: el acta dice cuántas hay de cada una."""
+
+    walk_test_passes: int
+    verification_clips: int
+    episodes: int
+
+    @property
+    def total(self) -> int:
+        return self.walk_test_passes + self.verification_clips + self.episodes
+
+    def to_json(self) -> dict[str, int]:
+        return {
+            "walk_test_passes": self.walk_test_passes,
+            "verification_clips": self.verification_clips,
+            "episodes": self.episodes,
+        }
 
 
 def false_alarm_rate(passes: Iterable[WalkTestPass]) -> float:
@@ -166,8 +219,7 @@ def _failed(guard: CloseGuard, facts: CloseFacts) -> bool:
         above = false_alarm_rate(facts.passes) > FALSE_ALARM_THRESHOLD
         return above and not facts.false_alarm_accepted
     if guard is CloseGuard.LATENCY_NOT_MEASURED:
-        repetitions = len(facts.passes) + facts.verification_clips_in_window
-        return repetitions < MIN_LATENCY_REPETITIONS
+        return facts.repetitions.total < MIN_LATENCY_REPETITIONS
     return not facts.blur_verified
 
 
@@ -226,6 +278,47 @@ def blur_check(sha256: str, facts: ObjectFacts | None, at: datetime) -> BlurChec
     if facts.metadata.get(ANONYMIZED_METADATA_KEY) != ANONYMIZED_VALUE:
         return BlurCheck(False, moment, "clip_not_anonymized")
     return BlurCheck(True, moment)
+
+
+class BlurSource(enum.StrEnum):
+    """Con qué se verificó el difuminado del acta."""
+
+    VERIFICATION_CLIP = "verification_clip"
+    EPISODE_PHOTO = "episode_photo"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BlurVerification:
+    """Con qué y con cuántas muestras se verificó el difuminado (A-133, punto 4)."""
+
+    source: BlurSource
+    samples: int
+    checked_at: datetime
+    blur_params_versions: tuple[str, ...] = ()
+    """Las versiones de las fotos de la muestra; vacío con un clip (``head_object`` no la dice)."""
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "source": self.source.value,
+            "samples": self.samples,
+            "blur_params_versions": list(self.blur_params_versions),
+            "checked_at": format_timestamp(self.checked_at),
+        }
+
+
+def photo_blur(photos: Sequence[StoredPhotoImage], at: datetime) -> BlurVerification | None:
+    """La verificación con fotos de episodio (una por episodio), o ``None``: menos de
+    ``BLUR_PHOTO_SAMPLE`` episodios o alguna foto que no cuadra (fallo cerrado)."""
+    if len(photos) < BLUR_PHOTO_SAMPLE:
+        return None
+    if any(stored_blur_violation(photo) is not None for photo in photos):
+        return None
+    return BlurVerification(
+        source=BlurSource.EPISODE_PHOTO,
+        samples=len(photos),
+        checked_at=utc_instant(at),
+        blur_params_versions=tuple(sorted({photo.blur_params_version for photo in photos})),
+    )
 
 
 # --- Reejecución ---------------------------------------------------------------------------------
@@ -412,7 +505,8 @@ class CommissioningRecord:
     false_alarm_threshold: float
     false_alarm_acceptance: FalseAlarmAcceptance | None
     latency: LatencyReport
-    latency_repetitions: int
+    repetitions: Repetitions
+    blur: BlurVerification
     cameras_measured: tuple[CameraMeasured, ...]
     occlusion_summary: tuple[Mapping[str, Any], ...]
     total_duration_ms: int
@@ -441,7 +535,11 @@ class CommissioningRecord:
         ]
 
     def latency_json(self) -> dict[str, Any]:
-        return {**self.latency.to_json(), "repetitions_counted": self.latency_repetitions}
+        return {
+            **self.latency.to_json(),
+            "repetitions_counted": self.repetitions.total,
+            "repetitions_by_source": self.repetitions.to_json(),
+        }
 
     def record_content(self) -> dict[str, Any]:
         """Contenido de ``walk_test_result`` (``source_key = commissioning_record_id``)."""
@@ -458,6 +556,7 @@ class CommissioningRecord:
             "false_alarm_rate_observed": self.false_alarm_rate_observed,
             "false_alarm_threshold": self.false_alarm_threshold,
             "latency": self.latency_json(),
+            "blur_verification": self.blur.to_json(),
             "cameras_measured": [camera.to_json() for camera in self.cameras_measured],
             "occlusion_summary": [dict(entry) for entry in self.occlusion_summary],
             "total_duration_ms": self.total_duration_ms,

@@ -178,6 +178,13 @@ export function commissioningRecord(
       indicative_sum_p95_ms: 320,
       indicative: true,
       repetitions_counted: 120,
+      repetitions_by_source: { walk_test_passes: 24, verification_clips: 0, episodes: 96 },
+    },
+    blur_verification: {
+      source: 'episode_photo',
+      samples: 30,
+      blur_params_versions: ['vigia-anonymized-v3'],
+      checked_at: '2026-10-24T11:59:00.000Z',
     },
     cameras_measured: [
       { camera_id: CAMERA_A, measured_fps: 14.5, declared_min_fps: 10 },
