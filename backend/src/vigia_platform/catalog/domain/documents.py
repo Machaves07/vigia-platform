@@ -31,6 +31,7 @@ __all__ = [
     "DEFAULT_DOCUMENTS_PREFIX",
     "DOCUMENTS_MAX_BYTES",
     "DOCUMENT_GRANT_TTL",
+    "DOCUMENT_KEY_PATTERN",
     "MAX_DOCUMENT_REFS",
     "RESERVED_PREFIXES",
     "DocumentContentType",
@@ -58,6 +59,14 @@ RESERVED_PREFIXES: Final = frozenset({"node/", "closure/", "zone/"})
 """Segmentos de otras clases de objeto de la misma planta: clips del nodo (LC-GOB-13, bajo
 ``zone/{zone_id}/node/``) y adjuntos de cierre de U-04 (``closure/``). El prefijo de documentos
 es disjunto de todos (infraestructura §4.1, «Disyunción de prefijos»)."""
+
+_UUID: Final = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+DOCUMENT_KEY_PATTERN: Final = re.compile(
+    rf"org/{_UUID}/plant/{_UUID}/{DEFAULT_DOCUMENTS_PREFIX}{_UUID}\.(?:pdf|jpg|png)"
+)
+"""Patrón cerrado de la clave de un documento con el prefijo del diseño (la misma forma que
+``record_types.DocumentStorageKey``); se compara con ``fullmatch``. Disjunto de ``node/`` y de
+``closure/``, que cuelgan de ``zone/{zone_id}/``."""
 
 _PREFIX: Final = re.compile(r"[a-z][a-z0-9-]{0,30}/")
 _SHA256_HEX: Final = re.compile(r"[0-9a-f]{64}")

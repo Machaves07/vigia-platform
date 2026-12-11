@@ -9,9 +9,13 @@ firma**: sus URL apuntan a ``VIGIA_PUBLIC_ORIGIN`` + ``/store-relay/object?token
 
 - ``presign_get`` y ``presign_attachment_get``: el mismo vencimiento (≤ 5 y ≤ 15 minutos), la misma
   ``version_id`` fijada y la misma disposición que ``S3Storage``;
-- ``presign_put``: **solo** claves de adjuntos de cierre (``CLOSURE_KEY_PATTERN`` de U-04). Un clip
-  del nodo o cualquier otra clave es ``StorageUnavailable``: hacia el nodo, ``storage_unavailable``,
-  como hoy (A-108 no cambia);
+- ``presign_put``: **solo** las dos clases de ``UPLOAD_CLASSES``, que son las que sube una persona
+  desde la consola: adjuntos de cierre (``CLOSURE_KEY_PATTERN`` de U-04) y documentos de planta de
+  ``POST /documents`` (``DOCUMENT_KEY_PATTERN`` de U-03; sin ellos no hay política, captura del
+  montaje ni acuerdo escaneado en el productivo local). Las dos con las mismas garantías: tipo de
+  la lista cerrada de su extensión, suma y vencimiento firmados. Un clip del nodo o cualquier otra
+  clave es ``StorageUnavailable`` (A-108 no cambia; el nodo ni siquiera llega aquí:
+  ``RuntimeConfig.stores_node_clips``);
 - ``presign_part``: ``StorageUnavailable`` (el navegador no sube por partes);
 - todo lo demás (``head_object``, ``get_object``, ``put_object``…) pasa sin cambios al cliente.
 
@@ -22,6 +26,10 @@ de ``VIGIA_STORE_RELAY_SECRET`` (Secrets Manager, ≥ 32 bytes, la misma en las 
 API). La firma se compara en tiempo constante y las dos partes deben estar en su codificación
 canónica. Un token alterado, vencido, de otro método, de otro depósito o de una clave ``ca/`` es
 ``RelayTokenRejected`` (la ruta responde 403 sin decir por qué; la causa va a la métrica).
+
+**Un solo uso.** Como con S3, la URL se puede repetir mientras no venza, pero solo con **los mismos
+bytes** (la suma va firmada): lo que se consume una sola vez es la concesión, en el registro que
+cita el adjunto o el documento (``issued → used``), no el token.
 
 La URL es la capacidad, como una de S3: el token va en la **consulta**, que ni el balanceador ni la
 API registran, y ninguna línea de registro ni métrica lleva el token ni la clave del objeto.
@@ -45,7 +53,16 @@ from urllib.parse import urlencode
 
 from botocore import exceptions as botocore_exceptions  # type: ignore[import-untyped]
 
-from vigia_platform.loop.adapters.attachments.rules import CLOSURE_KEY_PATTERN
+from vigia_platform.catalog.domain.documents import (
+    DOCUMENT_KEY_PATTERN,
+    DOCUMENTS_MAX_BYTES,
+    DocumentContentType,
+)
+from vigia_platform.loop.adapters.attachments.rules import (
+    CLOSURE_KEY_PATTERN,
+    EXTENSIONS,
+    MAX_ATTACHMENT_BYTES,
+)
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.observability.metrics import PlatformMetrics, get_metrics
@@ -68,12 +85,14 @@ from vigia_platform.shared.storage import (
 )
 
 __all__ = [
+    "MAX_UPLOAD_BYTES",
     "MIN_KEY_BYTES",
     "READ_CHUNK_BYTES",
     "REFUSED_KEY_PREFIXES",
     "RELAY_PATH",
     "TOKEN_PARAMETER",
     "TOKEN_VERSION",
+    "UPLOAD_CLASSES",
     "RelayBadDigest",
     "RelayGrant",
     "RelayMethod",
@@ -84,6 +103,8 @@ __all__ = [
     "RelayTokens",
     "StoreRelaySettings",
     "StoreRelayStorage",
+    "UploadClass",
+    "upload_class",
 ]
 
 RELAY_PATH: Final = "/store-relay/object"
@@ -114,6 +135,45 @@ _MISSING_HTTP_STATUS: Final = frozenset({400, 403, 404})
 _log = get_logger("shared.storage_relay")
 
 
+@dataclass(frozen=True, slots=True)
+class UploadClass:
+    """Una clase de objeto que el relevo deja subir: su clave, sus tipos y su tope."""
+
+    key_pattern: re.Pattern[str]
+    content_types: Mapping[str, str]
+    """Tipo de contenido admitido de cada extensión de la clave."""
+    max_bytes: int
+
+    def allows(self, key: str, content_type: str) -> bool:
+        """¿El tipo es el de la extensión de ``key``? (clave que ya cumple el patrón)."""
+        return self.content_types.get(key.rpartition(".")[2]) == content_type
+
+
+UPLOAD_CLASSES: Final = (
+    UploadClass(
+        CLOSURE_KEY_PATTERN,
+        {extension: kind.value for kind, extension in EXTENSIONS.items()},
+        MAX_ATTACHMENT_BYTES,
+    ),
+    UploadClass(
+        DOCUMENT_KEY_PATTERN,
+        {kind.extension: kind.value for kind in DocumentContentType},
+        DOCUMENTS_MAX_BYTES,
+    ),
+)
+"""Lo único que se sube por el relevo: adjuntos de cierre y documentos de planta."""
+MAX_UPLOAD_BYTES: Final = max(upload.max_bytes for upload in UPLOAD_CLASSES)
+"""Tope de cuerpo de la ruta; el de cada clase lo aplica la ruta con el token ya verificado."""
+
+
+def upload_class(key: str) -> UploadClass | None:
+    """La clase de subida de ``key``; ``None`` si el relevo no la admite (p. ej. un clip)."""
+    for upload in UPLOAD_CLASSES:
+        if upload.key_pattern.fullmatch(key) is not None:
+            return upload
+    return None
+
+
 class RelayMethod(enum.StrEnum):
     """Método que autoriza un token: ``GET`` (también ``HEAD``) o ``PUT``."""
 
@@ -126,7 +186,8 @@ class RelayOutcome(enum.StrEnum):
 
     El ``413`` lo emite la cadena (``BodyLimitStep``) antes de llegar a la ruta: se cuenta en
     ``http_server_errors_total`` con la ruta ``/store-relay/object``. Un rango fuera del objeto
-    (``416``) y un objeto o versión que no existe cuentan como ``denied``.
+    (``416``), un objeto o versión que no existe y un cuerpo por encima del tope de su clase
+    (``413`` de la ruta) cuentan como ``denied``.
     """
 
     SERVED = "served"
@@ -441,11 +502,14 @@ class StoreRelayStorage(S3Storage):
         required_headers: Mapping[str, str],
         ttl: timedelta = PRESIGN_PUT_MAX_TTL,
     ) -> PresignedRequest:
-        """URL del relevo para un ``PUT``, **solo** de un adjunto de cierre (A-108 no cambia)."""
+        """URL del relevo para un ``PUT``, **solo** de ``UPLOAD_CLASSES`` (A-108 no cambia)."""
         _require_key(key)
-        if CLOSURE_KEY_PATTERN.fullmatch(key) is None:
-            _log.warning("el relevo solo firma subidas de adjuntos de cierre")
+        upload = upload_class(key)
+        if upload is None:
+            _log.warning("el relevo solo firma subidas de adjuntos de cierre y documentos")
             raise StorageUnavailable("presign_put")
+        if not upload.allows(key, content_type):
+            raise ValueError("el tipo de contenido no es el de la extensión de la clave")
         seconds = _require_ttl(ttl, PRESIGN_PUT_MAX_TTL)
         checksum = sha256_hex_to_b64(checksum_sha256)
         metadata = _metadata_from_headers(required_headers)

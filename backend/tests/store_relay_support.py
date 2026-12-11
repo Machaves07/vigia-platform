@@ -37,6 +37,7 @@ __all__ = [
     "RecordingCounter",
     "attachment_key",
     "clip_key",
+    "document_key",
     "relay_app",
     "relay_storage",
     "same_origin",
@@ -62,6 +63,12 @@ def attachment_key(attachment: int = 9, extension: str = "png") -> str:
     """Clave de un adjunto de cierre con la forma de ``CLOSURE_KEY_PATTERN`` (BR-LAZ-44)."""
     ids = [uuid.UUID(int=n) for n in (1, 2, 3, 4, attachment)]
     return f"org/{ids[0]}/plant/{ids[1]}/zone/{ids[2]}/closure/{ids[3]}/{ids[4]}.{extension}"
+
+
+def document_key(document: int = 8, extension: str = "pdf") -> str:
+    """Clave de un documento de planta de ``POST /documents`` (``DOCUMENT_KEY_PATTERN``)."""
+    ids = [uuid.UUID(int=n) for n in (1, 2, document)]
+    return f"org/{ids[0]}/plant/{ids[1]}/documents/{ids[2]}.{extension}"
 
 
 def _error(code: str, status: int) -> ClientError:
