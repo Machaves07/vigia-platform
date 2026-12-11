@@ -23,11 +23,14 @@ from tests.store_relay_support import (
     START,
     FakeS3,
     attachment_key,
+    clip_key,
+    document_key,
     relay_app,
     relay_storage,
     same_origin,
     send,
 )
+from vigia_platform.catalog.domain.documents import DOCUMENTS_MAX_BYTES
 from vigia_platform.loop.record_types import MAX_ATTACHMENT_BYTES
 from vigia_platform.shared.api.middleware.headers import content_security_policy
 from vigia_platform.shared.clock import SimulatedClock
@@ -292,6 +295,56 @@ def test_an_upload_from_another_origin_never_reaches_the_relay(
     assert relay.outcomes() == []
 
 
+@pytest.mark.parametrize(
+    "size", [1, MAX_ATTACHMENT_BYTES + 1, DOCUMENTS_MAX_BYTES], ids=["1B", "10MiB+1", "20MiB"]
+)
+def test_a_plant_document_uploads_up_to_its_own_limit(relay: Relay, size: int) -> None:
+    body = b"%" * size
+    sha = hashlib.sha256(body).hexdigest()
+    signed = asyncio.run(relay.storage.presign_put(document_key(), "application/pdf", sha, {}))
+    response = relay.request(
+        "PUT", signed.url, content=body, headers={**dict(signed.headers), **same_origin()}
+    )
+    assert response.status_code == 200, response.text
+    (stored,) = relay.client.objects[(BUCKET, document_key())]
+    assert (stored.body == body, stored.content_type) == (True, "application/pdf")
+    assert relay.outcomes() == [("PUT", "served")]
+
+
+def test_a_plant_document_over_its_limit_is_413(relay: Relay) -> None:
+    signed = asyncio.run(relay.storage.presign_put(document_key(), "application/pdf", SHA, {}))
+    response = relay.request(
+        "PUT",
+        signed.url,
+        content=b"\0" * (DOCUMENTS_MAX_BYTES + 1),
+        headers={**dict(signed.headers), **same_origin()},
+    )
+    assert response.status_code == 413
+    assert relay.client.calls == []
+
+
+def test_an_expired_document_upload_is_403_and_stores_nothing(relay: Relay) -> None:
+    signed = asyncio.run(relay.storage.presign_put(document_key(), "application/pdf", SHA, {}))
+    relay.clock.advance(15 * 60)
+    response = relay.request(
+        "PUT", signed.url, content=BODY, headers={**dict(signed.headers), **same_origin()}
+    )
+    assert response.status_code == 403
+    assert relay.client.calls == []
+    assert relay.outcomes() == [("PUT", "expired")]
+
+
+def test_an_authentic_upload_token_for_a_node_clip_is_403_and_stores_nothing(
+    relay: Relay,
+) -> None:
+    """A-108: ni con un token auténtico se sube un clip del nodo (segunda barrera de la ruta)."""
+    url = relay.get_url(None, key=clip_key(), method=RelayMethod.PUT)
+    response = relay.request("PUT", url, content=BODY, headers=same_origin())
+    assert response.status_code == 403
+    assert relay.client.calls == []
+    assert relay.outcomes() == [("PUT", "denied")]
+
+
 def test_an_upload_over_the_attachment_limit_is_413(relay: Relay) -> None:
     signed = _upload(relay)
     response = relay.request(
@@ -302,6 +355,7 @@ def test_an_upload_over_the_attachment_limit_is_413(relay: Relay) -> None:
     )
     assert response.status_code == 413
     assert relay.client.calls == []
+    assert relay.outcomes() == [("PUT", "denied")]
 
 
 def test_a_read_token_does_not_upload(relay: Relay) -> None:

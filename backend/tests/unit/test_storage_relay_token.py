@@ -5,8 +5,9 @@
   compara con ``hmac.compare_digest``; un token auténtico de otro depósito, de una clave ``ca/`` o
   de otro método no vale.
 - **Adaptador**: las URL son del mismo origen, con el token en la consulta; ``presign_put`` solo
-  firma adjuntos de cierre (un clip del nodo sigue siendo ``storage_unavailable``, A-108) y
-  ``presign_part`` nunca; no se construye para ``vigia-edge`` ni ``vigia-archive``.
+  firma adjuntos de cierre y documentos de planta, cada uno con el tipo de su extensión (un clip
+  del nodo y cualquier otra clave siguen siendo ``storage_unavailable``, A-108) y ``presign_part``
+  nunca; no se construye para ``vigia-edge`` ni ``vigia-archive``.
 - **Configuración**: ``VIGIA_STORE_RELAY=1`` solo arranca en ``local`` e ``integration`` y con su
   secreto; sin relevo, ``s3_storage`` da el ``S3Storage`` de siempre.
 
@@ -37,6 +38,7 @@ from tests.store_relay_support import (
     FakeS3,
     attachment_key,
     clip_key,
+    document_key,
     relay_storage,
 )
 from vigia_platform.fleet.adapters.s3.clip_storage import ClipObjectStore
@@ -53,12 +55,14 @@ from vigia_platform.shared.secrets import SecretNotFound
 from vigia_platform.shared.storage import (
     PRESIGN_ATTACHMENT_GET_MAX_TTL,
     PRESIGN_GET_MAX_TTL,
+    PRESIGN_PUT_MAX_TTL,
     S3Storage,
     StorageSettings,
     StorageUnavailable,
 )
 from vigia_platform.shared.storage_relay import (
     RELAY_PATH,
+    UPLOAD_CLASSES,
     RelayGrant,
     RelayMethod,
     RelayOutcome,
@@ -293,6 +297,81 @@ def test_an_upload_url_signs_the_type_the_sum_and_the_metadata() -> None:
     }
     upload = relay.tokens.verify(token_of(signed.url), RelayMethod.PUT)
     assert upload.signed_headers() == dict(signed.headers)
+
+
+@pytest.mark.parametrize(
+    ("extension", "content_type"),
+    [("pdf", "application/pdf"), ("jpg", "image/jpeg"), ("png", "image/png")],
+)
+def test_a_plant_document_is_signed_with_the_attachment_guarantees(
+    extension: str, content_type: str
+) -> None:
+    relay = relay_storage(FakeS3(), clock())
+    key = document_key(extension=extension)
+    signed = asyncio.run(relay.presign_put(key, content_type, SHA256, {}))
+    checksum = base64.b64encode(bytes.fromhex(SHA256)).decode()
+    assert dict(signed.headers) == {
+        "content-type": content_type,
+        "x-amz-checksum-sha256": checksum,
+    }
+    assert signed.expires_at == START + PRESIGN_PUT_MAX_TTL
+    upload = relay.tokens.verify(token_of(signed.url), RelayMethod.PUT)
+    assert (upload.key, upload.bucket, upload.version_id) == (key, BUCKET, None)
+    assert rejected(relay.tokens, token_of(signed.url), RelayMethod.GET) is RelayOutcome.DENIED
+    with pytest.raises(ValueError, match="vigencia"):
+        asyncio.run(relay.presign_put(key, content_type, SHA256, {}, timedelta(minutes=16)))
+
+
+@pytest.mark.parametrize(
+    ("key", "content_type"),
+    [
+        (document_key(extension="pdf"), "text/html"),
+        (document_key(extension="pdf"), "image/png"),
+        (document_key(extension="png"), "video/mp4"),
+        (attachment_key(extension="png"), "application/pdf"),
+    ],
+)
+def test_a_type_that_is_not_the_one_of_the_extension_is_never_signed(
+    key: str, content_type: str
+) -> None:
+    with pytest.raises(ValueError, match="tipo de contenido"):
+        asyncio.run(relay_storage(FakeS3(), clock()).presign_put(key, content_type, SHA256, {}))
+
+
+_DOCUMENT = document_key()
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        _DOCUMENT.replace(".pdf", ".mp4"),
+        _DOCUMENT.replace(".pdf", ".html"),
+        _DOCUMENT.replace(".pdf", ".pdf.pdf"),
+        _DOCUMENT.replace("/documents/", "/node/"),
+        _DOCUMENT.replace("/documents/", "/documents/otra/"),
+        _DOCUMENT.replace("/documents/", f"/zone/{uuid.UUID(int=3)}/documents/"),
+        _DOCUMENT.replace(f"/plant/{uuid.UUID(int=2)}", ""),
+        f"x/{_DOCUMENT}",
+        f"documents/{uuid.UUID(int=8)}.pdf",
+        "ca/root.pem",
+    ],
+)
+def test_only_the_exact_document_key_is_signed(key: str) -> None:
+    client = FakeS3()
+    with pytest.raises(StorageUnavailable):
+        asyncio.run(relay_storage(client, clock()).presign_put(key, "application/pdf", SHA256, {}))
+    assert client.calls == []
+
+
+def test_the_two_upload_classes_never_share_a_key() -> None:
+    assert [upload.max_bytes for upload in UPLOAD_CLASSES] == [10 * 1024**2, 20 * 1024**2]
+    for key, expected in (
+        (attachment_key(), [True, False]),
+        (document_key(), [False, True]),
+        (clip_key(), [False, False]),
+    ):
+        matches = [bool(upload.key_pattern.fullmatch(key)) for upload in UPLOAD_CLASSES]
+        assert matches == expected
 
 
 def test_a_node_clip_is_never_signed_for_upload_and_the_grant_stays_unavailable() -> None:

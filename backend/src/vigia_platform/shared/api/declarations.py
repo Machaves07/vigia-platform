@@ -97,8 +97,10 @@ __all__ = [
 
 PERMISSION_KEY: Final = re.compile(r"[a-z][a-z_]{0,31}(?:\.[a-z][a-z_]{0,31}){1,3}")
 """Forma de una clave de permiso (``ledger.read``, ``platform.keys.rotate``)."""
-MAX_ROUTE_BODY_LIMIT_BYTES: Final = 16 * 1024 * 1024
-"""Tope de un límite de cuerpo propio (``body_limit``) ``[objetivo propio]``."""
+MAX_ROUTE_BODY_LIMIT_BYTES: Final = 20 * 1024 * 1024
+"""Tope de un límite de cuerpo propio (``body_limit``) ``[objetivo propio]``: el de un documento de
+planta (``DOCUMENTS_MAX_BYTES``), que solo entra por el relevo del almacén (``local`` e
+``integration``). Ninguna otra ruta se acerca: cada una declara el suyo o usa el de la cadena."""
 NODE_PREFIX: Final = "/api/nodes"
 """Prefijo de las rutas del contrato (``ingest_base_url``, ``domain-entities.md`` §4 de U-01)."""
 NODE_GATE_STATE_KEY: Final = "vigia_node_gate"

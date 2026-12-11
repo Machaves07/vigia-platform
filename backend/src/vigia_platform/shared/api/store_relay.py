@@ -7,7 +7,8 @@ existe y responde como cualquier ruta desconocida. Va fuera de la especificació
 
 Las dos entradas de la lista cerrada (``STORE_RELAY_READ`` y ``STORE_RELAY_WRITE``, BR-NUC-91) no
 leen la cookie de sesión ni escriben auditoría: la URL es la capacidad, como una de S3, y la
-auditoría es la de la emisión (``evidence_read_granted`` y ``closure_attachment_read_granted``).
+auditoría es la de la emisión (``evidence_read_granted``, ``closure_attachment_read_granted`` y
+``document_upload_granted``).
 
 - **Token** (``?token=…``, nunca en la ruta): inválido, alterado, vencido, de otro método, de otro
   depósito o de una clave ``ca/`` → 403 genérico, sin distinguir la causa (paridad con
@@ -19,8 +20,10 @@ auditoría es la de la emisión (``evidence_read_granted`` y ``closure_attachmen
   objeto (o el del token en los adjuntos), ``Cache-Control: private, no-store`` y la disposición
   del token. ``X-Content-Type-Options: nosniff`` lo pone la cadena en toda respuesta.
 - **PUT**: ``Content-Type``, ``x-amz-checksum-sha256`` y cada metadato firmados, iguales y una sola
-  vez (si no, 403); cuerpo de a lo sumo ``MAX_ATTACHMENT_BYTES`` (413 de la cadena); sube con la
-  suma y los metadatos firmados. Bytes que no son los de la suma: 400 y ninguna versión nueva.
+  vez (si no, 403); cuerpo de a lo sumo ``MAX_UPLOAD_BYTES`` (413 de la cadena) y, con el token ya
+  verificado, del tope de su clase: 10 MiB un adjunto de cierre y 20 MiB un documento de planta
+  (413). Una clave de otra clase es 403 aunque el token sea auténtico. Sube con la suma y los
+  metadatos firmados. Bytes que no son los de la suma: 400 y ninguna versión nueva.
   Éxito: 200 con ``ETag``, como S3, para que ``DirectUploadField`` no cambie. Pasa la barrera
   anti-falsificación de la cadena: el navegador lo envía desde el mismo origen.
 
@@ -36,7 +39,6 @@ from typing import Any, Final
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
-from vigia_platform.loop.record_types import MAX_ATTACHMENT_BYTES
 from vigia_platform.shared.api.declarations import (
     UnauthenticatedRoute,
     body_limit,
@@ -45,6 +47,7 @@ from vigia_platform.shared.api.declarations import (
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.storage import StorageUnavailable
 from vigia_platform.shared.storage_relay import (
+    MAX_UPLOAD_BYTES,
     RELAY_PATH,
     TOKEN_PARAMETER,
     RelayBadDigest,
@@ -54,6 +57,7 @@ from vigia_platform.shared.storage_relay import (
     RelayOutcome,
     RelayTokenRejected,
     StoreRelayStorage,
+    upload_class,
 )
 
 __all__ = [
@@ -179,10 +183,16 @@ async def _write(request: Request) -> Response:
     relay = _relay(request)
     method = request.method
     grant = _verified(relay, request, RelayMethod.PUT)
+    upload = upload_class(grant.key)
+    if upload is None:
+        raise _denied(relay, method, RelayOutcome.DENIED)
     for name, expected in grant.signed_headers().items():
         if request.headers.getlist(name) != [expected]:
             raise _denied(relay, method, RelayOutcome.DENIED)
     body = await request.body()
+    if len(body) > upload.max_bytes:
+        relay.record(method, RelayOutcome.DENIED)
+        raise ApiError(ApiErrorCode.PAYLOAD_TOO_LARGE)
     try:
         etag = await relay.relay_put(grant, body)
     except RelayBadDigest:
@@ -215,7 +225,7 @@ def store_relay_router() -> APIRouter:
         include_in_schema=False,
         dependencies=[
             unauthenticated(UnauthenticatedRoute.STORE_RELAY_WRITE),
-            body_limit(MAX_ATTACHMENT_BYTES),
+            body_limit(MAX_UPLOAD_BYTES),
         ],
     )
     return router
