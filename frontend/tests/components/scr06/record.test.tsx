@@ -153,6 +153,55 @@ describe('contenido del acta', { timeout: TEST_TIMEOUT }, () => {
   );
 });
 
+describe('con qué se verificó (A-133)', { timeout: TEST_TIMEOUT }, () => {
+  const part = (record: HTMLElement, name: string) =>
+    record.querySelector(`[data-part="${name}"]`)?.textContent;
+
+  it('dice que fueron fotos de episodio, cuántas y el origen de cada repetición', async () => {
+    server.use(recordHandler([], { ...commissioningRecord() }));
+    openScreen();
+    const record = await requestRecord();
+    expect(part(record, 'blur_source')).toBe(text('scr06.record.blur.source.episode_photo'));
+    expect(part(record, 'blur_samples')).toBe('30');
+    expect(part(record, 'blur_versions')).toBe('vigia-anonymized-v3');
+    expect(part(record, 'repetitions_counted')).toBe('120');
+    expect(part(record, 'walk_test_passes')).toBe('24');
+    expect(part(record, 'verification_clips')).toBe('0');
+    expect(part(record, 'episodes')).toBe('96');
+    expect(part(record, 'episodes_note')).toBe(text('scr06.record.latency.episodes_note'));
+  });
+
+  it('con un clip de verificación no inventa la versión del difuminado', async () => {
+    const blur = { samples: 1, checked_at: '2026-10-24T11:59:00.000Z' };
+    server.use(
+      recordHandler([], {
+        ...commissioningRecord({ blur_verification: { ...blur, source: 'verification_clip' } }),
+      }),
+    );
+    openScreen();
+    const record = await requestRecord();
+    expect(part(record, 'blur_source')).toBe(text('scr06.record.blur.source.verification_clip'));
+    expect(part(record, 'blur_versions')).toBeUndefined();
+  });
+
+  it('un acta anterior a A-133 dice que no lo registra', async () => {
+    const old = commissioningRecord();
+    server.use(
+      recordHandler([], {
+        ...old,
+        blur_verification: null,
+        latency: { ...old.latency, repetitions_by_source: null },
+      }),
+    );
+    openScreen();
+    const record = await requestRecord();
+    expect(part(record, 'blur_not_recorded')).toBe(text('scr06.record.blur.not_recorded'));
+    expect(part(record, 'repetitions_counted')).toBe('120');
+    expect(part(record, 'episodes')).toBeUndefined();
+    expect(part(record, 'episodes_note')).toBeUndefined();
+  });
+});
+
 describe('horas por zona, nunca por responsable (H-53)', { timeout: TEST_TIMEOUT }, () => {
   it('muestra el desglose por tipo de paso y el total de la zona, sin responsable', async () => {
     // El servidor no manda responsables en el acta; si los mandara (campos ajenos), no se pintan.

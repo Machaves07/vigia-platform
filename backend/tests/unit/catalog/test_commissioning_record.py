@@ -3,6 +3,8 @@
 - ``first_failing_guard``: para **cualquier** subconjunto de las siete guardas fallando a la vez,
   el error es la primera en el orden de BL §2.2.3 (Hypothesis sobre los subconjuntos).
 - ``latest_by_camera``: la última prueba de oclusión no depende del orden de los UUID v7.
+- ``photo_blur`` y las repeticiones por origen (A-133): muestra completa y sin un solo fallo;
+  se cuentan episodios.
 - ``blur_check``: solo con lo que dice ``head_object`` (objeto, SHA-256 y metadato ``1``).
 - ``rerun_rows`` y ``clears_regression`` (BR-GOB-55): filas afectadas, ``all``, marcas posteriores
   y versiones que solo cambian textos.
@@ -13,6 +15,7 @@ Solo datos generados (NFR-CTR-43).
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -22,8 +25,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tests.episode_photo_support import JFXX, jpeg
 from tests.walk_test_support import standards
 from vigia_platform.catalog.domain.commissioning_record import (
+    BLUR_PHOTO_SAMPLE,
     GUARD_ORDER,
     MIN_LATENCY_REPETITIONS,
     CloseFacts,
@@ -32,6 +37,7 @@ from vigia_platform.catalog.domain.commissioning_record import (
     clears_regression,
     first_failing_guard,
     matrix_results,
+    photo_blur,
     rerun_rows,
 )
 from vigia_platform.catalog.domain.enums import (
@@ -51,6 +57,11 @@ from vigia_platform.catalog.domain.walk_test import (
     WalkTestSession,
     open_session,
     session_rows,
+)
+from vigia_platform.fleet.domain.episode_photo import (
+    APPROVED_BLUR_VERSIONS,
+    StoredPhotoImage,
+    stored_blur_violation,
 )
 from vigia_platform.fleet.domain.verification_clip import ObjectFacts
 
@@ -150,6 +161,20 @@ def test_ninety_nine_repetitions_do_not_close_and_one_hundred_do() -> None:
         assert first_failing_guard(changed) is expected
 
 
+def test_episodes_count_as_repetitions_and_the_minimum_stays_at_one_hundred() -> None:
+    facts = dataclasses.replace(_facts(frozenset()), verification_clips_in_window=3)
+    passes = len(facts.passes)
+    for missing, expected in ((1, CloseGuard.LATENCY_NOT_MEASURED), (0, None)):
+        changed = dataclasses.replace(facts, episodes_in_window=100 - passes - 3 - missing)
+        assert first_failing_guard(changed) is expected
+        assert changed.repetitions.total == 100 - missing
+        assert changed.repetitions.to_json() == {
+            "walk_test_passes": passes,
+            "verification_clips": 3,
+            "episodes": 100 - passes - 3 - missing,
+        }
+
+
 def test_false_alarms_above_zero_pass_only_with_an_acceptance() -> None:
     facts = _facts(frozenset({CloseGuard.FALSE_ALARM_RATE_ABOVE_THRESHOLD}))
     assert first_failing_guard(facts) is CloseGuard.FALSE_ALARM_RATE_ABOVE_THRESHOLD
@@ -219,6 +244,74 @@ def test_blur_is_approved_only_by_the_sha256_and_the_metadata_one(
     check = blur_check(SHA, facts, T0)
     assert (check.approved, check.cause) == (cause is None, cause)
     assert check.to_json()["result"] == ("approved" if cause is None else "rejected")
+
+
+def _photo(data: bytes | None = None, **changes: Any) -> StoredPhotoImage:
+    body = jpeg() if data is None else data
+    fields: dict[str, Any] = {
+        "photo_id": uuid.uuid4(),
+        "image": body,
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size_bytes": len(body),
+        "width": 320,
+        "height": 240,
+        "blur_params_version": "vigia-anonymized-v3",
+    }
+    return StoredPhotoImage(**{**fields, **changes})
+
+
+BAD_PHOTOS: dict[str, tuple[StoredPhotoImage, str]] = {
+    "otra-suma": (_photo(sha256="cd" * 32), "photo_hash_mismatch"),
+    "otro-tamaño": (_photo(size_bytes=1), "photo_hash_mismatch"),
+    "otro-ancho": (_photo(width=640), "photo_hash_mismatch"),
+    "otro-alto": (_photo(height=480), "photo_hash_mismatch"),
+    "no-es-un-jpeg": (_photo(b"no es un JPEG"), "photo_hash_mismatch"),
+    "sin-marca": (_photo(jpeg(marked=False)), "photo_not_anonymized"),
+    "con-exif": (_photo(jpeg(exif=True)), "photo_not_anonymized"),
+    "con-miniatura": (_photo(jpeg(app0=JFXX)), "photo_not_anonymized"),
+    "cola-tras-eoi": (_photo(jpeg(trailing=b"otra")), "photo_not_anonymized"),
+    "version-v2": (
+        _photo(blur_params_version="vigia-anonymized-v2"),
+        "photo_blur_version_not_approved",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(BAD_PHOTOS))
+def test_a_stored_photo_that_does_not_hold_says_why(case: str) -> None:
+    photo, cause = BAD_PHOTOS[case]
+    assert stored_blur_violation(photo) == cause
+    assert "no es" not in repr(photo) and str(photo.photo_id) in repr(photo)  # nunca los bytes
+
+
+def test_only_the_blur_the_owner_approved_verifies_the_record() -> None:
+    """O-72: la v3 es la aprobada. Una versión nueva entra aquí después de que el dueño la vea."""
+    assert frozenset({"vigia-anonymized-v3"}) == APPROVED_BLUR_VERSIONS
+    assert stored_blur_violation(_photo()) is None
+
+
+@given(
+    count=st.integers(0, BLUR_PHOTO_SAMPLE + 5),
+    bad=st.sampled_from([None, *BAD_PHOTOS]),
+    at=st.data(),
+)
+def test_photo_blur_needs_the_whole_sample_and_not_one_failure(
+    count: int, bad: str | None, at: st.DataObject
+) -> None:
+    photos = [_photo() for _ in range(count)]
+    if bad is not None and photos:
+        photos[at.draw(st.integers(0, count - 1))] = BAD_PHOTOS[bad][0]
+    verified = photo_blur(photos, T0)
+    if count < BLUR_PHOTO_SAMPLE or bad is not None:
+        assert verified is None
+    else:
+        assert verified is not None
+        assert verified.to_json() == {
+            "source": "episode_photo",
+            "samples": count,
+            "blur_params_versions": ["vigia-anonymized-v3"],
+            "checked_at": "2026-10-07T09:00:00.000Z",
+        }
 
 
 # --- Reejecución ---------------------------------------------------------------------------------

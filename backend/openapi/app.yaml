@@ -7380,6 +7380,30 @@
       "type": "object"
       "title": "BlurVerificationBody"
       "description": "Parte declarada del difuminado (D-2). Los dos campos son opcionales en la forma para que\nsu ausencia responda ``catalog_blur_not_verified``, no ``invalid_request``."
+    "BlurVerificationOut":
+      "properties":
+        "source":
+          "type": "string"
+          "title": "Source"
+        "samples":
+          "type": "integer"
+          "title": "Samples"
+        "blur_params_versions":
+          "items":
+            "type": "string"
+          "type": "array"
+          "title": "Blur Params Versions"
+        "checked_at":
+          "type": "string"
+          "title": "Checked At"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "source"
+        - "samples"
+        - "checked_at"
+      "title": "BlurVerificationOut"
+      "description": "Con qué se verificó el difuminado (``verification_clip`` o ``episode_photo``), con cuántas\nmuestras y, si fueron fotos, con qué versión del difuminado del nodo (A-133)."
     "BranchBody":
       "properties":
         "branch_category":
@@ -8719,6 +8743,10 @@
             - "type": "null"
         "latency":
           "$ref": "#/components/schemas/LatencyOut"
+        "blur_verification":
+          "anyOf":
+            - "$ref": "#/components/schemas/BlurVerificationOut"
+            - "type": "null"
         "cameras_measured":
           "items":
             "$ref": "#/components/schemas/CameraMeasuredOut"
@@ -12968,6 +12996,10 @@
             - "type": "integer"
             - "type": "null"
           "title": "Repetitions Counted"
+        "repetitions_by_source":
+          "anyOf":
+            - "$ref": "#/components/schemas/RepetitionsBySourceOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -16363,6 +16395,25 @@
         - "due_at"
         - "lifecycle_state"
       "title": "ReopeningOut"
+    "RepetitionsBySourceOut":
+      "properties":
+        "walk_test_passes":
+          "type": "integer"
+          "title": "Walk Test Passes"
+        "verification_clips":
+          "type": "integer"
+          "title": "Verification Clips"
+        "episodes":
+          "type": "integer"
+          "title": "Episodes"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "walk_test_passes"
+        - "verification_clips"
+        - "episodes"
+      "title": "RepetitionsBySourceOut"
+      "description": "Las repeticiones de la latencia por su origen (A-133). ``episodes`` son episodios\ndistintos con foto recibida en la ventana, no fotos: no miden ningún tramo."
     "ReplayOut":
       "properties":
         "event_id":

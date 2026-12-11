@@ -32,6 +32,7 @@ import httpx
 from tests.agreements_support import CONCESSION_HEADER, SAME_ORIGIN
 from tests.api_support import World
 from tests.authz_support import Site
+from tests.episode_photo_support import jpeg
 from tests.integration.conftest import PostgresEndpoint
 from tests.walk_test_support import Mounted, WalkTestWorld, walk_test_world
 from vigia_platform.catalog.adapters.http import CATALOG_STATE_KEY, CatalogHttp
@@ -64,6 +65,7 @@ from vigia_platform.fleet.adapters.postgres.commissioning_queries import (
     PostgresCommissioningQueries,
 )
 from vigia_platform.fleet.adapters.s3.clip_storage import ClipObjectStore
+from vigia_platform.fleet.domain.episode_photo import APPROVED_BLUR_VERSIONS
 from vigia_platform.fleet.record_types import FLEET_RECORD_TYPES
 from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedger
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
@@ -79,6 +81,7 @@ from vigia_platform.shared.storage import (
 
 __all__ = [
     "ACCEPTANCE",
+    "APPROVED_BLUR",
     "ClipStore",
     "CloseWorld",
     "Zone",
@@ -86,6 +89,7 @@ __all__ = [
 ]
 
 ACCEPTANCE: Final = "Las falsas alarmas se deben al reflejo del portón y se aceptan"
+APPROVED_BLUR: Final = min(APPROVED_BLUR_VERSIONS)
 DECLARED: Final = "El nodo no envió eventos mientras se tapaba la cámara"
 CLOSE_TYPES: Final = (
     "walk_test_result",
@@ -94,7 +98,7 @@ CLOSE_TYPES: Final = (
     "occlusion_test_result",
 )
 EXTRA_TYPES: Final = (
-    # Las dos versiones de walk_test_result, en orden (la 2 amplía la 1).
+    # Las tres versiones de walk_test_result, en orden (cada una amplía la anterior).
     *(d for d in CATALOG_RECORD_TYPES if d.record_type in CLOSE_TYPES),
     *(d for d in FLEET_RECORD_TYPES if d.record_type == "observability_event_received"),
 )
@@ -518,6 +522,68 @@ class CloseWorld:
                 self.store.put(key, data, anonymized)
             created.append(clip_id)
         return created
+
+    def photos(
+        self,
+        zone: Zone,
+        episodes: int,
+        *,
+        per_episode: int = 1,
+        data: bytes | None = None,
+        sha256: str | None = None,
+        version: str = APPROVED_BLUR,
+        with_image: bool = True,
+        received_at: datetime | None = None,
+        zone_id: uuid.UUID | None = None,
+        node: uuid.UUID | None = None,
+        expires_at: datetime | None = None,
+    ) -> None:
+        """Fotos de ``episodes`` episodios (``per_episode`` de cada uno) como las deja la ingesta,
+        recibidas en la ventana de la sesión; ``data`` y ``sha256`` siembran una fila que no cuadra
+        (la ingesta nunca la escribiría)."""
+        session = zone.session
+        body = jpeg() if data is None else data
+        declared = sha256 or hashlib.sha256(body).hexdigest()
+        moment = received_at or self.clock.now()
+        rows: list[tuple[Any, ...]] = []
+        for _ in range(episodes):
+            episode = uuid.uuid4()
+            for segment in range(per_episode):
+                moment += timedelta(milliseconds=1)
+                facts = (
+                    (zone.cameras[0], moment, 320, 240, len(body), declared, version, body, None)
+                    if with_image
+                    else (None, None, None, None, None, None, None, None, "frame_unavailable")
+                )
+                rows.append(
+                    (
+                        session.organization_id,
+                        uuid.uuid4(),
+                        session.plant_id,
+                        zone_id or zone.zone_id,
+                        node or zone.node,
+                        episode,
+                        segment,
+                        uuid.uuid4(),
+                        moment,
+                        expires_at or moment + timedelta(days=30),
+                        "ab" * 32,
+                        uuid.uuid4(),
+                        *facts,
+                    )
+                )
+        for row in rows:
+            self.execute(
+                "INSERT INTO fleet.episode_photo (organization_id, photo_id, plant_id, zone_id,"
+                " node_id, episode_id, segment_index, classified_as, family, standard_id,"
+                " standard_version, max_confidence, started_at, ended_at, received_at, expires_at,"
+                " canonical_sha256, platform_record_id, camera_id, frame_at, width, height,"
+                " size_bytes, sha256, blur_params_version, image, image_absent_reason)"
+                " VALUES ($1, $2, $3, $4, $5, $6, $7, 'finding', 'coexistence', $8, 1, 0.9, $9, $9,"
+                " $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+                *row,
+            )
+        self.advance()
 
     def inventory(self, zone: Zone, camera: uuid.UUID, measured: float, declared: float) -> None:
         """La cámara tal como la dejaría el último latido aceptado (TASK-223)."""

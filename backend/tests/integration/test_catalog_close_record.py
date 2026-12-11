@@ -12,6 +12,9 @@ fixture ``nothing_is_downloaded`` exige cero en cada prueba).
   (y con ``k`` sola), el error es el de ``k`` y no se escribe nada.
 - **Latencia**: 99 pases más clips, ``latency_not_measured``; 100, cierra. Los clips de otra zona
   o de antes de la sesión no cuentan.
+- **Fotos de episodio** (A-133): cierran el acta sin ningún clip; cuentan episodios y no fotos; una
+  sola foto de la muestra que no cuadra (bytes, marca, dimensiones o versión) deja
+  ``blur_not_verified``; el clip sigue valiendo si existe.
 - **Difuminado**: sin clip, con el metadato distinto de ``1``, sin metadato, con otra suma o sin
   objeto, ``blur_not_verified``; el almacén caído, ``storage_unavailable`` y nada escrito.
 - **Falsas alarmas**: por encima del umbral, solo con aceptación, que queda con autor y fecha.
@@ -45,7 +48,8 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from tests.close_record_support import ACCEPTANCE, CloseWorld, Zone, close_world
+from tests.close_record_support import ACCEPTANCE, APPROVED_BLUR, CloseWorld, Zone, close_world
+from tests.episode_photo_support import jpeg
 from tests.integration.conftest import PostgresEndpoint
 from tests.writer_support import unit_context
 from vigia_platform.catalog.adapters.postgres.catalog_repository import PostgresCatalogRepository
@@ -64,7 +68,10 @@ from vigia_platform.catalog.adapters.postgres.walk_test_repository import (
 from vigia_platform.catalog.application.exposure import ExposureRecorded
 from vigia_platform.catalog.application.regression import RegressionService
 from vigia_platform.catalog.application.walk_test import WalkTestConflict
-from vigia_platform.catalog.domain.commissioning_record import CommissioningRecord
+from vigia_platform.catalog.domain.commissioning_record import (
+    BLUR_PHOTO_SAMPLE,
+    CommissioningRecord,
+)
 from vigia_platform.catalog.domain.latency import ExposureSample
 from vigia_platform.catalog.domain.walk_test import WalkTestSession
 from vigia_platform.shared.context import ActorKind, ActorUnit, Role, ScopeLevel
@@ -360,6 +367,163 @@ def test_with_the_store_down_the_close_is_transient_and_writes_nothing(world: Cl
     _error(response, 503, "storage_unavailable")
     assert world.written(zone) == before
     _ok(world.post_close(zone))  # vuelto el almacén, el mismo cierre pasa
+
+
+# --- Fotos de episodio (A-133) -------------------------------------------------------------------
+
+
+def test_episode_photos_close_the_record_without_a_single_clip(world: CloseWorld) -> None:
+    zone = world.zone()
+    world.passes(zone)  # 8 filas por 3 pases
+    world.occlusions_ok(zone)
+    world.photos(zone, 76)
+    heads = world.store.heads
+
+    body = _ok(world.post_close(zone))
+
+    latency = body["latency"]
+    assert latency["repetitions_counted"] == 100
+    assert latency["repetitions_by_source"] == {
+        "walk_test_passes": 24,
+        "verification_clips": 0,
+        "episodes": 76,
+    }
+    # Una foto no mide ningún tramo: los de la plataforma quedan «no medido», nunca una resta entre
+    # el reloj del nodo y el de la plataforma.
+    assert latency["not_measured"] == ["platform_tranche", "exposure_tranche", "served_tranche"]
+    assert latency["indicative_sum_median_ms"] is None
+    assert latency["indicative_sum_p95_ms"] == latency["node_tranche"]["p95_ms"] == 180
+    assert body["blur_verification"] == {
+        "source": "episode_photo",
+        "samples": BLUR_PHOTO_SAMPLE,
+        "blur_params_versions": [APPROVED_BLUR],
+        "checked_at": body["blur_verification"]["checked_at"],
+    }
+    assert world.store.heads == heads  # sin clips, el almacén ni se consulta
+    (result,) = world.results(zone)
+    assert result["content"]["blur_verification"] == body["blur_verification"]
+    assert result["content"]["latency"] == latency
+    read = world.request(
+        "GET", f"/commissioning-records/{body['commissioning_record_id']}", zone.mounted
+    )
+    assert _ok(read) == body
+
+
+@pytest.mark.parametrize(("episodes", "closes"), [(75, False), (76, True)], ids=["99", "100"])
+def test_latency_counts_episodes_and_never_photos(
+    world: CloseWorld, episodes: int, closes: bool
+) -> None:
+    """Tres fotos por episodio: una ráfaga no son repeticiones independientes. Tampoco cuentan las
+    de otra zona o de otro nodo, las de antes de la sesión, las vencidas ni un registro sin foto."""
+    site = world.walk.a.g.site(zones=2)
+    zone = world.zone(site=site)
+    world.passes(zone)
+    world.occlusions_ok(zone)
+    world.photos(zone, episodes, per_episode=3)
+    world.photos(zone, 5, zone_id=site.zones()[1][1])
+    world.photos(zone, 5, node=uuid.uuid4())
+    world.photos(zone, 5, received_at=zone.session.started_at - timedelta(minutes=1))
+    world.photos(zone, 5, with_image=False)
+    now = world.clock.now()
+    world.photos(zone, 5, received_at=now, expires_at=now + timedelta(milliseconds=500))
+
+    response = world.post_close(zone)
+
+    if closes:
+        assert _ok(response)["latency"]["repetitions_by_source"]["episodes"] == episodes
+    else:
+        _error(response, 409, "conflict", "catalog_latency_not_measured")
+
+
+BAD_PHOTOS: dict[str, dict[str, Any]] = {
+    "other_bytes": {"data": jpeg(scan=b"\x99\x99\x99\x99"), "sha256": "cd" * 32},
+    "unmarked": {"data": jpeg(marked=False)},
+    "with_exif": {"data": jpeg(exif=True)},
+    "other_size": {"data": jpeg(width=640)},
+    "blur_version_not_approved": {"version": "vigia-anonymized-v2"},
+}
+
+
+@pytest.mark.parametrize("case", ["few_episodes", "few_with_bursts", *BAD_PHOTOS])
+def test_one_photo_that_does_not_hold_leaves_the_blur_unverified(
+    world: CloseWorld, case: str
+) -> None:
+    zone = world.zone(passes_per_cell=13)  # 104 pases: la latencia sin fotos
+    world.passes(zone)
+    world.occlusions_ok(zone)
+    world.photos(zone, BLUR_PHOTO_SAMPLE - 1, per_episode=2 if case == "few_with_bursts" else 1)
+    if case in BAD_PHOTOS:
+        world.photos(zone, 1, **BAD_PHOTOS[case])
+    before = world.written(zone)
+
+    _error(world.post_close(zone), 409, "conflict", "catalog_blur_not_verified")
+
+    assert world.written(zone) == before
+    if case not in BAD_PHOTOS:  # con un episodio más, la muestra está completa
+        world.photos(zone, 1)
+        _ok(world.post_close(zone))
+
+
+@pytest.mark.parametrize(
+    "case", ["other_zone", "other_node", "before_the_session", "expired", "without_image"]
+)
+def test_a_photo_outside_the_session_never_completes_the_blur_sample(
+    world: CloseWorld, case: str
+) -> None:
+    site = world.walk.a.g.site(zones=2)
+    zone = world.zone(passes_per_cell=13, site=site)
+    world.passes(zone)
+    world.occlusions_ok(zone)
+    world.photos(zone, BLUR_PHOTO_SAMPLE - 1)
+    now = world.clock.now()
+    outside: dict[str, dict[str, Any]] = {
+        "other_zone": {"zone_id": site.zones()[1][1]},
+        "other_node": {"node": uuid.uuid4()},
+        "before_the_session": {"received_at": zone.session.started_at - timedelta(minutes=1)},
+        "expired": {"received_at": now, "expires_at": now + timedelta(milliseconds=500)},
+        "without_image": {"with_image": False},
+    }
+    world.photos(zone, 1, **outside[case])
+    _error(world.post_close(zone), 409, "conflict", "catalog_blur_not_verified")
+    world.photos(zone, 1)
+    _ok(world.post_close(zone))
+
+
+def test_the_blur_sample_is_the_most_recent_episodes(world: CloseWorld) -> None:
+    """Lo que se verifica es el difuminado que corre al firmar: las fotos anteriores a una
+    actualización del nodo quedan fuera en cuanto hay una muestra entera posterior."""
+    zone = world.zone(passes_per_cell=13)
+    world.passes(zone)
+    world.occlusions_ok(zone)
+    world.photos(zone, 5, version="vigia-anonymized-v2")
+    world.photos(zone, BLUR_PHOTO_SAMPLE)
+    body = _ok(world.post_close(zone))
+    assert body["blur_verification"]["blur_params_versions"] == [APPROVED_BLUR]
+
+
+@pytest.mark.parametrize("anonymized", ["1", "0"], ids=["approved_clip", "rejected_clip"])
+def test_a_clip_still_verifies_the_blur_and_photos_do_when_it_cannot(
+    world: CloseWorld, anonymized: str
+) -> None:
+    zone = world.zone()
+    world.passes(zone)
+    world.occlusions_ok(zone)
+    world.clips(zone, 46, anonymized=anonymized)
+    world.photos(zone, BLUR_PHOTO_SAMPLE)
+    body = _ok(world.post_close(zone))
+    assert body["latency"]["repetitions_by_source"] == {
+        "walk_test_passes": 24,
+        "verification_clips": 46,
+        "episodes": 30,
+    }
+    blur = body["blur_verification"]
+    blurred = world.written(zone)[-1]
+    if anonymized == "1":
+        assert (blur["source"], blur["samples"]) == ("verification_clip", 1)
+        assert blur["blur_params_versions"] == [] and blurred == 1
+    else:
+        assert (blur["source"], blur["samples"]) == ("episode_photo", BLUR_PHOTO_SAMPLE)
+        assert blurred == 0
 
 
 # --- Falsas alarmas ------------------------------------------------------------------------------

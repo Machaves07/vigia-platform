@@ -286,6 +286,33 @@ def test_the_commissioning_record_keeps_exact_totals_and_four_separate_tranches(
     )
 
 
+def test_the_commissioning_record_says_what_verified_the_blur_and_where_repetitions_come_from() -> (
+    None
+):
+    """Versión 3 (A-133): con qué y con cuántas muestras, y la suma exacta de las repeticiones."""
+    parts = {"walk_test_passes": 24, "verification_clips": 0, "episodes": 76}
+    blur = {
+        "source": "episode_photo",
+        "samples": 30,
+        "blur_params_versions": ["vigia-anonymized-v3"],
+        "checked_at": T1,
+    }
+
+    def document(counted: int = 100, **verification: Any) -> dict[str, Any]:
+        latency = {
+            **_walk_test()["latency"],
+            "repetitions_counted": counted,
+            "repetitions_by_source": parts,
+        }
+        return _walk_test(latency=latency, blur_verification={**blur, **verification})
+
+    _valid("walk_test_result", document())
+    _valid("walk_test_result", document(source="verification_clip", blur_params_versions=[]))
+    _invalid("walk_test_result", document(counted=99), "suma de sus orígenes")
+    _invalid("walk_test_result", document(source="a_ojo"), "source")
+    _invalid("walk_test_result", document(samples=0), "samples")
+
+
 def test_the_commissioning_record_has_no_responsible_person_per_step() -> None:
     document = _walk_test()
     document["steps_summary"][0]["responsible_user_id"] = _id()

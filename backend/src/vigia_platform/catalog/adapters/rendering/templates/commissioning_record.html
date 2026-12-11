@@ -94,7 +94,30 @@
     <tr><th>Suma orientativa de los p95 (ms)</th><td>{{ v(record.latency.indicative_sum_p95_ms) }}</td></tr>
     <tr><th>Sumas orientativas</th><td>{{ v(record.latency.indicative) }}</td></tr>
     <tr><th>Repeticiones contadas</th><td>{{ v(record.latency.repetitions_counted) }}</td></tr>
+    {% if record.latency.repetitions_by_source is mapping %}
+    <tr><th>Pases del walk-test</th><td>{{ v(record.latency.repetitions_by_source.walk_test_passes) }}</td></tr>
+    <tr><th>Clips de verificación</th><td>{{ v(record.latency.repetitions_by_source.verification_clips) }}</td></tr>
+    <tr><th>Episodios con foto</th><td>{{ v(record.latency.repetitions_by_source.episodes) }}</td></tr>
+    {% else %}
+    <tr><th>Repeticiones por origen</th><td>{{ v(record.latency.repetitions_by_source) }}</td></tr>
+    {% endif %}
   </table>
+  <p class="note">Un episodio con foto cuenta como repetición, pero no mide ningún tramo: sus marcas
+  son del reloj del nodo y no se restan de las de la plataforma.</p>
+</section>
+
+<section>
+  <h2>Difuminado</h2>
+  {% if record.blur_verification is mapping %}
+  <table class="facts">
+    <tr><th>Verificado con</th><td>{{ v(record.blur_verification.source) }}</td></tr>
+    <tr><th>Muestras</th><td>{{ v(record.blur_verification.samples) }}</td></tr>
+    <tr><th>Versión del difuminado</th><td>{% for version in record.blur_verification.blur_params_versions %}{{ v(version) }}{% if not loop.last %}<br>{% endif %}{% else %}No consta{% endfor %}</td></tr>
+    <tr><th>Comprobado el (UTC)</th><td>{{ v(record.blur_verification.checked_at) }}</td></tr>
+  </table>
+  {% else %}
+  <p>El acta no registra con qué se verificó: {{ v(record.blur_verification) }}</p>
+  {% endif %}
 </section>
 
 <section>

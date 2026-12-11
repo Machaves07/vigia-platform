@@ -1,14 +1,15 @@
 /**
  * Acta de comisionamiento cerrada (IF-13 paso 7; `CommissioningRecordOut`, DE §2.15): la matriz con
  * sus resultados, los falsos negativos y la tasa de falsas alarmas frente al umbral con su
- * aceptación, las tasas medidas por cámara, la latencia por tramo con el reloj que la midió, las
+ * aceptación, las tasas medidas por cámara, la latencia por tramo con el reloj que la midió y sus
+ * repeticiones por origen, con qué se verificó el difuminado y con cuántas muestras (A-133), las
  * mediciones del instalador, la oclusión por cámara, las horas por tipo de paso y el total de la
  * zona, y las firmas. El acta no trae responsables y la vista no los construye (H-53).
  *
  * Las sumas de latencia son orientativas (P6): se presentan marcadas, nunca como cifra prometida.
  * El documento legible se abre por navegación (generado a demanda, nunca en caché).
  */
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 
 import { ServerTimestamp } from '@/pages/scr06/common/ServerTimestamp';
 import { HoursPanel } from '@/pages/scr06/session/HoursPanel';
@@ -33,11 +34,23 @@ const TRANCHES = [
 /** Relojes de un tramo (`MeasuredBy` de U-03) con su texto. */
 const MEASURED_BY: ReadonlySet<string> = new Set(['installer', 'platform', 'browser', 'node']);
 
+/** Con qué se verificó el difuminado (`BlurVerificationOut.source`) con su texto. */
+const BLUR_SOURCES: ReadonlySet<string> = new Set(['verification_clip', 'episode_photo']);
+
+/** Orígenes de las repeticiones de la latencia, en el orden del acta. */
+const REPETITION_SOURCES = ['walk_test_passes', 'verification_clips', 'episodes'] as const;
+
 const RATE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
 
 function measuredBy(value: string): string {
   return MEASURED_BY.has(value)
     ? text(`scr06.record.measured_by.${value}`)
+    : text('common.unknown');
+}
+
+function blurSource(value: string): string {
+  return BLUR_SOURCES.has(value)
+    ? text(`scr06.record.blur.source.${value}`)
     : text('common.unknown');
 }
 
@@ -101,6 +114,9 @@ export function RecordView({ record }: { readonly record: CommissioningRecord })
   const documentHref = recordDocumentHref(record.commissioning_record_id);
   const { latency, installer_measurements: installer } = record;
   const baselines = installer.baselines ?? [];
+  const repetitions = latency.repetitions_by_source ?? null;
+  const blur = record.blur_verification ?? null;
+  const blurVersions = blur?.blur_params_versions ?? [];
   return (
     <article className={styles.record} aria-labelledby={headingId} data-part="commissioning_record">
       <h2 id={headingId} className={styles.title}>
@@ -239,6 +255,50 @@ export function RecordView({ record }: { readonly record: CommissioningRecord })
           <dd>{milliseconds(latency.indicative_sum_median_ms)}</dd>
         </dl>
         <p className={styles.note}>{text('scr06.record.latency.indicative_note')}</p>
+        <dl className={styles.facts} data-part="latency_repetitions">
+          <dt>{text('scr06.record.latency.counted')}</dt>
+          <dd data-part="repetitions_counted">
+            {latency.repetitions_counted ?? text('scr06.record.not_measured')}
+          </dd>
+          {repetitions === null
+            ? null
+            : REPETITION_SOURCES.map((source) => (
+                <Fragment key={source}>
+                  <dt>{text(`scr06.record.latency.${source}`)}</dt>
+                  <dd data-part={source}>{repetitions[source]}</dd>
+                </Fragment>
+              ))}
+        </dl>
+        {repetitions === null || repetitions.episodes === 0 ? null : (
+          <p className={styles.note} data-part="episodes_note">
+            {text('scr06.record.latency.episodes_note')}
+          </p>
+        )}
+      </Section>
+
+      <Section title={text('scr06.record.blur.title')}>
+        {blur === null ? (
+          <p className={styles.empty} data-part="blur_not_recorded">
+            {text('scr06.record.blur.not_recorded')}
+          </p>
+        ) : (
+          <dl className={styles.facts} data-part="blur_verification">
+            <dt>{text('scr06.record.blur.source')}</dt>
+            <dd data-part="blur_source">{blurSource(blur.source)}</dd>
+            <dt>{text('scr06.record.blur.samples')}</dt>
+            <dd data-part="blur_samples">{blur.samples}</dd>
+            {blurVersions.length === 0 ? null : (
+              <>
+                <dt>{text('scr06.record.blur.versions')}</dt>
+                <dd data-part="blur_versions">{blurVersions.join(', ')}</dd>
+              </>
+            )}
+            <dt>{text('scr06.record.blur.checked_at')}</dt>
+            <dd>
+              <ServerTimestamp instant={blur.checked_at} />
+            </dd>
+          </dl>
+        )}
       </Section>
 
       <Section title={text('scr06.record.installer.title')}>

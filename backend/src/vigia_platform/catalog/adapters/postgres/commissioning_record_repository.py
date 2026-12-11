@@ -7,6 +7,10 @@
   simultáneas del mismo pase dejan una sola fila (``exposure_sample_one_per_pass``) y la segunda
   devuelve la primera sin efecto. La clave foránea compuesta exige que el pase sea de la sesión.
 
+- ``record`` toma ``blur_verification`` (A-133: con qué y con cuántas muestras se verificó el
+  difuminado) del registro ``walk_test_result`` del acta en el expediente, que es la fuente de
+  verdad: la tabla no la repite. Nula en las actas anteriores a A-133.
+
 Toda sentencia recibe una ``Transaction`` abierta con el ``ScopeContext`` (RLS por organización y
 concesión) y además nombra la organización del contexto (defensa en profundidad).
 """
@@ -50,7 +54,11 @@ _RECORD: Final = text(
     " r.catalog_version, r.matrix_results, r.false_negatives_total, r.false_alarm_rate_observed,"
     " r.false_alarm_threshold, r.false_alarm_acceptance, r.latency, r.installer_measurements,"
     " r.cameras_measured, r.occlusion_summary, r.total_hours, r.steps_summary, r.signatures,"
-    " r.closed_at, r.ledger_record_id, s.kind, s.passes_per_cell"
+    " r.closed_at, r.ledger_record_id, s.kind, s.passes_per_cell,"
+    " (SELECT l.content_json -> 'blur_verification' FROM ledger.ledger_record AS l"
+    " WHERE l.organization_id = r.organization_id AND l.plant_id = r.plant_id"
+    " AND l.record_id = r.ledger_record_id AND l.record_type = 'walk_test_result')"
+    " AS blur_verification"
     " FROM catalog.commissioning_record AS r JOIN catalog.walk_test_session AS s"
     " ON s.organization_id = r.organization_id AND s.session_id = r.session_id"
     " WHERE r.organization_id = :organization_id"
@@ -105,6 +113,7 @@ class StoredRecord:
     steps_summary: list[Mapping[str, Any]]
     signatures: list[Mapping[str, Any]]
     closed_at: datetime
+    blur_verification: Mapping[str, Any] | None = None
 
 
 def _uuid(value: object) -> uuid.UUID:
@@ -137,6 +146,7 @@ def _sample(row: Row[Any]) -> ExposureSample:
 
 def _stored(row: Row[Any]) -> StoredRecord:
     acceptance = _json(row.false_alarm_acceptance)
+    blur = _json(row.blur_verification)
     return StoredRecord(
         commissioning_record_id=_uuid(row.commissioning_record_id),
         plant_id=_uuid(row.plant_id),
@@ -157,6 +167,7 @@ def _stored(row: Row[Any]) -> StoredRecord:
         steps_summary=list(_json(row.steps_summary)),
         signatures=list(_json(row.signatures)),
         closed_at=row.closed_at,
+        blur_verification=None if blur is None else dict(blur),
     )
 
 
