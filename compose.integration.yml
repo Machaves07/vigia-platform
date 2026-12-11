@@ -55,6 +55,9 @@ x-runtime: &runtime-environment
   AWS_ACCESS_KEY_ID: test
   AWS_SECRET_ACCESS_KEY: test
   VIGIA_AWS_ENDPOINT_URL: http://localstack:4566
+  # Retención de las fotos (A-112, TASK-588): de local/integration/.env; sin valor, los de la plataforma (30 y 0 = nunca).
+  VIGIA_EPISODE_PHOTO_RETENTION_DAYS: ${VIGIA_EPISODE_PHOTO_RETENTION_DAYS:-30}
+  VIGIA_FINDING_PHOTO_RETENTION_DAYS: ${VIGIA_FINDING_PHOTO_RETENTION_DAYS:-0}
   PGSSLMODE: disable
   VIGIA_DB_APP_SECRET: vigia/integration/database/app
   VIGIA_ENROLLMENT_SOURCE_KEY_SECRET: vigia/integration/enrollment/source-key
