@@ -61,7 +61,7 @@
   "scr08.inbox.notice.projection_diverged": "Proyección pendiente de conciliación con el expediente",
   "scr08.inbox.notice.agreement_revoked": "Acuerdo revocado desde",
   "scr08.inbox.notice.walk_test_regression_pending": "Acta no vigente desde",
-  "scr08.inbox.notice.walk_test_regression_undated": "Regresión de walk-test pendiente",
+  "scr08.inbox.notice.walk_test_regression_undated": "Acta no vigente cuando ocurrió",
   "scr08.inbox.notice.evidence_flagged": "Evidencia marcada para revisión",
   "scr08.inbox.notice.missing_segments_declared": "Tramos faltantes declarados"
 }
