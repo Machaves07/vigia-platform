@@ -22,7 +22,10 @@ y (4) esquema con los modelos generados de U-01. Este servicio completa:
   unicidad de la clave y se vuelve a resolver igual;
 - **paso 6** y **paso 9**: ``EscritorExpediente.write`` (validación, canonicalización y
   ``head_object`` de los clips antes de abrir la transacción, PAT-NUC-RES-08), con
-  ``record_id`` = ``platform_record_id`` del recibo y ``occurred_at`` = ``node_time.started_at``.
+  ``record_id`` = ``platform_record_id`` del recibo y ``occurred_at`` = ``node_time.started_at``;
+  en un evento de observabilidad, **su** ``started_at`` (inicio de la condición), que el contrato no
+  obliga a coincidir con el de ``node_time``: la cobertura ordena los tramos por ``occurred_at``
+  (``ledger.application.coverage``, O-79).
   Un hallazgo o una detección **sin clip** (``clips: []``, fase 1 de A-128, v1.6.0) no cita
   evidencia: ni ``head_object`` ni concesiones que marcar, y se acepta igual (TASK-603);
 - **pasos 7 y 8**, en la ``projection`` del escritor: dentro de la transacción y **antes** del
@@ -333,6 +336,13 @@ def _fact(document: Mapping[str, Any], received_at: datetime) -> FactTime:
     )
 
 
+def _occurred_at(kind: IngestKind, submission: Mapping[str, Any], fact: FactTime) -> datetime:
+    """La marca del hecho: en un evento de observabilidad, el inicio de su condición."""
+    if kind is IngestKind.OBSERVABILITY_EVENT:
+        return datetime.fromisoformat(submission["started_at"])
+    return fact.started_at
+
+
 def _receipt(document: Mapping[str, Any]) -> ContractReceipt:
     """El ``Receipt`` del contrato, validado con el lector estricto (forma de transporte)."""
     return ContractReceipt.model_validate_json(json.dumps(dict(document)))
@@ -449,7 +459,7 @@ class IngestService:
                 {**submission, RECEIPT_FIELD: receipt},
                 scope=RecordScope(plant_id=node.plant_id, zone_id=zone_id, node_id=node.node_id),
                 events=(event,),
-                occurred_at=fact.started_at,
+                occurred_at=_occurred_at(kind, submission, fact),
                 projection=project,
                 record_id=record_id,
             )

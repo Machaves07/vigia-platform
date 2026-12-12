@@ -513,7 +513,7 @@ class Platform:
         causes: tuple[str, ...] = (),
     ) -> uuid.UUID:
         """``observability_event_received`` de la zona: lo que el nodo **declara**."""
-        return self.written(
+        receipt = self.write(
             site.organization_id,
             "observability_event_received",
             {
@@ -536,7 +536,10 @@ class Platform:
                 "evidence": [],
                 "software_version": "1.0.0",
             },
+            occurred_at=started,  # como la ingesta: el ``started_at`` del evento
         )
+        assert isinstance(receipt, Receipt), receipt
+        return receipt.record_id
 
     def communication(
         self,

@@ -564,6 +564,7 @@ def _zone_with_a_communication_gap(routes: Routes) -> CoveredZone:
         site.organization_id,
         "observability_event_received",
         _observability(site, plant_id, zone_id, node_id, T0 - HOUR),
+        occurred_at=T0 - HOUR,
     )
     _communication(routes, site, plant_id, node_id, "mute", T0 + 2 * HOUR, T0 + HOUR)
     last = _communication(routes, site, plant_id, node_id, "reachable", T0 + 3 * HOUR)

@@ -25,7 +25,8 @@
    hallazgo **conserva** la versión con la que se evaluó (BR-LAZ-152; nunca se reevalúa).
    ``FleetQueryPort.nodes_by_zone`` (llamada 3) da el estado de los nodos; sin él,
    ``node_state_unavailable``. ``CoveragePort.estado_en`` (U-02) da la cobertura del instante;
-   sin ella, ``coverage_unavailable`` y la zona **nunca** se presenta como observada.
+   sin ella, o si no llega dentro de ``COVERAGE_BUDGET_SECONDS``, ``coverage_unavailable`` y la
+   zona **nunca** se presenta como observada.
    ``EvidencePort.url_lectura`` da la URL de cada clip (≤ 5 min, auditada, BR-LAZ-08); un clip
    ilegible o sin almacén deja su referencia y ``evidence_url_unavailable``, y los demás clips se
    siguen pidiendo (solo un almacén caído corta el resto).
@@ -73,6 +74,7 @@ clasificación es el usuario de la plataforma que decidió (P8).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
@@ -167,6 +169,11 @@ MAX_DETAIL_RECORDS: Final = 64
 más lo **declara** (``segment_records_limited``) en vez de alargar la lectura sin tope, y nunca
 oculta los demás: sus identificadores siguen en ``episode.segment_record_ids``."""
 
+COVERAGE_STATEMENT_TIMEOUT: Final = timedelta(seconds=3)
+"""Tope de cada sentencia de la cobertura del detalle ``[objetivo propio]`` (O-79)."""
+COVERAGE_BUDGET_SECONDS: Final = 4.0
+"""Tope total de la cobertura del detalle: muy por debajo de los 10 s que espera la consola, y
+por encima del de la sentencia, para que la corte el servidor y la conexión siga sana."""
 _READ: Final = PermissionKey.FINDINGS_READ
 _MILLISECOND: Final = timedelta(milliseconds=1)
 _NO_FRAME: Final = datetime.min.replace(tzinfo=UTC)
@@ -1447,9 +1454,17 @@ class FindingDetailService:
     async def _coverage_at(
         self, context: ScopeContext, zone_id: uuid.UUID, at: datetime
     ) -> CoverageStatus | None:
-        """``CoveragePort.estado_en`` (U-02); sin ella, la zona nunca se presenta como observada."""
+        """``CoveragePort.estado_en`` (U-02); sin ella, la zona nunca se presenta como observada.
+
+        Con tope: el formulario de clasificar no espera a la cobertura (O-79). Cada sentencia la
+        corta el servidor a los ``COVERAGE_STATEMENT_TIMEOUT``; el total, incluida la espera de una
+        conexión, ``COVERAGE_BUDGET_SECONDS``. La transacción es solo de la cobertura.
+        """
         try:
-            return await self._coverage.estado_en(context, zone_id, at)
+            async with asyncio.timeout(COVERAGE_BUDGET_SECONDS):
+                return await self._coverage.estado_en(
+                    context, zone_id, at, statement_timeout=COVERAGE_STATEMENT_TIMEOUT
+                )
         except Exception:
             _log.exception("cobertura del instante no disponible")
             return None

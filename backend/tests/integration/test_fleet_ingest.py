@@ -253,6 +253,28 @@ def test_an_orphan_close_is_accepted_and_marked_and_a_paired_one_is_not(
     }
 
 
+def test_the_occurred_at_of_an_observability_event_is_its_own_started_at(
+    stack: IngestStack,
+) -> None:
+    """O-79: la cobertura ordena los tramos por ``occurred_at``. El contrato deja que el cierre
+    lleve en ``node_time`` el instante del cierre (así lo hacen los generadores de U-01): la marca
+    del registro es el ``started_at`` del evento, el de su apertura."""
+    site = stack.site()
+    opened = stack.event(site)
+    closed = stack.event(site, opened_event_id=opened["event_id"])
+    closed["started_at"] = opened["started_at"]
+    closed["node_time"] = {**closed["node_time"], "started_at": closed["ended_at"]}
+    assert closed["node_time"]["started_at"] != closed["started_at"]
+    for event in (opened, closed):
+        response = stack.post(site, EVENT, event)
+        assert response.status_code == 200, response.text
+    records = stack.records("observability_event_received", site.organization_id)
+    assert [format_timestamp(record["occurred_at"]) for record in records] == [
+        opened["started_at"],
+        opened["started_at"],
+    ]
+
+
 def test_observability_events_are_accepted_whatever_the_gate(stack: IngestStack) -> None:
     site = stack.site(usage_approved=False)
     response = stack.post(site, EVENT, stack.event(site))

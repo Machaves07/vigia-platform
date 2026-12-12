@@ -17,7 +17,8 @@ de evidencias caído (``DetailEvidenceStore.down``):
 - **Un clip ilegible** (su objeto no está) de los dos de la cámara (``start`` y ``end``): solo
   ese queda sin URL; el otro la tiene y el aviso se declara (BR-LAZ-08).
 - **Nodos o cobertura sin respuesta**: ``node_state_unavailable`` y ``coverage_unavailable``; la
-  zona nunca se presenta como observada.
+  zona nunca se presenta como observada. Una cobertura **lenta** es una cobertura sin respuesta: el
+  detalle no la espera más que su tope (O-79).
 - Con **todos** los puertos opcionales caídos a la vez el hallazgo **sigue** saliendo: en ningún
   caso se omite.
 
@@ -26,17 +27,23 @@ Solo datos generados.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any, Final
 
 import pytest
+from sqlalchemy import text
 
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject
 from tests.loop_detail_support import DetailStack, Who, detail_stack
+from vigia_platform.ledger.application import coverage as coverage_module
+from vigia_platform.loop.application import detail as detail_module
 from vigia_platform.shared.api.errors import DEFAULT_RETRY_AFTER_SECONDS
 from vigia_platform.shared.api.labels import PlatformLabels
+from vigia_platform.shared.clock import SystemClock
 
 pytestmark = pytest.mark.integration
 
@@ -215,6 +222,49 @@ def test_without_nodes_or_coverage_the_sections_are_declared_never_observed(
     assert body["nodes"] is None
     assert body["coverage_at_event"] is None
     assert _codes(body) == ["coverage_unavailable", "node_state_unavailable"]
+
+
+def test_the_slow_coverage_query_is_cut_by_the_server_and_the_finding_is_shown(
+    stack: DetailStack, coordinator: Who, finding: IngestedSubject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O-79: la cobertura real con su sentencia colgada; el detalle sale con el aviso y la conexión
+    sigue sana para la petición siguiente."""
+    monkeypatch.setattr(detail_module, "COVERAGE_STATEMENT_TIMEOUT", timedelta(milliseconds=200))
+    with monkeypatch.context() as patched:
+        patched.setattr(coverage_module, "_ZONE_STARTER_AT", text("SELECT pg_sleep(8)"))
+        started = SystemClock().monotonic()
+        body = _detail(stack, coordinator, finding)
+        # Antes del tope total: la cortó la base, no el cliente.
+        assert SystemClock().monotonic() - started < detail_module.COVERAGE_BUDGET_SECONDS
+    assert body["coverage_at_event"] is None
+    assert body["records"][0]["record_id"] == str(finding.record_id)
+    assert _codes(body) == ["coverage_unavailable"]
+    again = _detail(stack, coordinator, finding)
+    assert again["coverage_at_event"] is not None
+    assert _codes(again) == []
+
+
+def test_a_coverage_that_never_answers_does_not_hold_the_finding(
+    stack: DetailStack, coordinator: Who, finding: IngestedSubject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El tope total, para lo que ``statement_timeout`` no corta (p. ej. esperar una conexión)."""
+
+    async def silent(*_: Any, **__: Any) -> None:
+        await asyncio.sleep(8)
+
+    monkeypatch.setattr(detail_module, "COVERAGE_BUDGET_SECONDS", 0.3)
+    monkeypatch.setattr(stack.ports, "estado_en", silent)
+    started = SystemClock().monotonic()
+    body = _detail(stack, coordinator, finding)
+    assert SystemClock().monotonic() - started < 6
+    assert body["coverage_at_event"] is None
+    assert _codes(body) == ["coverage_unavailable"]
+
+
+def test_the_coverage_budget_leaves_room_before_the_console_gives_up() -> None:
+    """La consola espera 10 s (``frontend/src/ports/base/http.ts``); primero corta el servidor."""
+    statement = detail_module.COVERAGE_STATEMENT_TIMEOUT.total_seconds()
+    assert statement < detail_module.COVERAGE_BUDGET_SECONDS <= 5
 
 
 def test_with_every_optional_port_and_the_store_down_the_finding_is_still_shown(
