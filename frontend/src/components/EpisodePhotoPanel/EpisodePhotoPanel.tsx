@@ -4,9 +4,9 @@
  * cámara, lo que el tramo fue, la familia, el estándar, la confianza máxima, el tramo, sus
  * duraciones, su inicio y su cierre, cuándo se recibió, el vencimiento y el estado de la foto.
  *
- * - **Dos duraciones** (O-76): el nodo cierra el tramo tras una espera sin presencia, y esa espera
- *   está en el cierre y en la duración total. Por eso va antes el tiempo con la condición cierta
- *   y la total dice qué incluye. Sin el dato de la condición (la sombra), solo la total.
+ * - **Dos duraciones** (O-76): el nodo suele cerrar el tramo tras una espera sin presencia, que
+ *   queda en el cierre y en la duración total. Por eso va antes el tiempo con la condición cierta
+ *   y la total dice qué puede incluir. Sin el dato de la condición (la sombra), solo la total.
  * - **Nombres, no identificadores** (O-76): la cámara por su código y el estándar por su título con
  *   su versión; el identificador o la versión sola, solo si el catálogo no los da.
  * - `commissioning` (SCR-06): las 13 filas de siempre, con «Habría sido» y «Vencimiento».
@@ -99,7 +99,7 @@ function ExplainedDuration({ ms, hint }: { readonly ms: number | null; readonly 
   return <Explained hint={hint}>{durationText(ms)}</Explained>;
 }
 
-/** Un valor con su aclaración breve: «31,5 s · incluye la espera…». */
+/** Un valor con su aclaración breve: «31,5 s · puede incluir la espera…». */
 function Explained({ hint, children }: { readonly hint: string; readonly children: ReactNode }) {
   return (
     <>

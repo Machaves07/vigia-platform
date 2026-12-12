@@ -378,7 +378,7 @@ class FindingPhotoView:
     started_at: datetime
     ended_at: datetime
     episode_duration_ms: int
-    """Del inicio al cierre del tramo: incluye la espera sin presencia antes de cerrar (O-76)."""
+    """Del inicio al cierre del tramo: puede incluir la espera antes de cerrar (O-76)."""
     condition_duration_ms: int | None
     """Lo que el registro declara con la condición cierta; ``None`` si no lo trae."""
     received_at: datetime

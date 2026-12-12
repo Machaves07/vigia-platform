@@ -14,7 +14,7 @@
   "episode_photo_panel.condition_duration": "Duración de la condición",
   "episode_photo_panel.condition_duration_hint": "tiempo real en la zona con la condición",
   "episode_photo_panel.duration": "Duración total del tramo",
-  "episode_photo_panel.duration_hint": "incluye la espera antes de cerrar",
+  "episode_photo_panel.duration_hint": "puede incluir la espera antes de cerrar",
   "episode_photo_panel.received_at": "Recibido en la plataforma",
   "episode_photo_panel.expires_at": "Vencimiento",
   "episode_photo_panel.kept_until": "Se conserva hasta",

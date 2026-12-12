@@ -383,7 +383,7 @@ class FindingPhotoOut(_Strict):
     started_at: str
     ended_at: str
     episode_duration_ms: int
-    """Del inicio al cierre del tramo: incluye la espera sin presencia antes de cerrar."""
+    """Del inicio al cierre del tramo: puede incluir la espera sin presencia antes de cerrar."""
     condition_duration_ms: int | None
     """El tiempo del tramo con la condición cierta; ``null`` si el registro no lo trae."""
     received_at: str

@@ -119,7 +119,7 @@ Mientras U-02 se cierra sin cuenta de AWS (adenda A-47), no hay ninguna etiqueta
 
 ### Corregido
 
-- Panel de la foto del episodio (O-76 y O-77): muestra primero la duración de la condición y, aparte, la total, que incluye la espera antes de cerrar; la cámara por su código, el estándar por su título y el tramo también en la ficha de vida. `FindingPhotoOut` gana `segment_index`, `condition_duration_ms` y `camera_code`; `EpisodePhotoOut`, `camera_code`; y el estándar de las dos, `title_es`. Las fotos de un tramo van por la hora presentada del cuadro, con la de mayor confianza en su sitio; en zona unipersonal las horas agregadas empatan y manda `photo_index` (BR-LAZ-06).
+- Panel de la foto del episodio (O-76 y O-77): muestra primero la duración de la condición y, aparte, la total, que puede incluir la espera antes de cerrar; la cámara por su código, el estándar por su título y el tramo también en la ficha de vida. `FindingPhotoOut` gana `segment_index`, `condition_duration_ms` y `camera_code`; `EpisodePhotoOut`, `camera_code`; y el estándar de las dos, `title_es`. Las fotos de un tramo van por la hora presentada del cuadro, con la de mayor confianza en su sitio; en zona unipersonal las horas agregadas empatan y manda `photo_index` (BR-LAZ-06).
 - Cancelación en cola determinista del pool de CPU (VIG-130) y prueba del servidor colgado en tiempo virtual (VIG-134).
 - Alias rechazados en el registro de tipos por privacidad (P3) (VIG-129).
 - Concesiones sin fecha de caducidad y auditoría de `GET /hierarchy` bajo concesión (VIG-135, adenda A-50).

@@ -91,6 +91,7 @@ LISTED_KEYS: Final = frozenset(
         "received_at",
         "expires_at",
         "camera_id",
+        "camera_code",
         "frame_at",
         "image",
         "image_absent_reason",
