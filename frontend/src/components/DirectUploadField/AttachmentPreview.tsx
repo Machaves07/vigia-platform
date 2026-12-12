@@ -31,8 +31,28 @@ import { text } from '@/texts';
 
 import styles from './AttachmentPreview.module.css';
 
-/** Los tipos que se pintan: los demás adjuntos (PDF) se descargan con `AttachmentReadLink`. */
-const IMAGE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png']);
+/**
+ * Los formatos que se pintan, por su firma: los demás adjuntos (PDF) se descargan con
+ * `AttachmentReadLink`.
+ */
+const PHOTO_SIGNATURES: readonly { readonly type: string; readonly bytes: readonly number[] }[] = [
+  { type: 'image/jpeg', bytes: [0xff, 0xd8, 0xff] },
+  { type: 'image/png', bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+];
+const SIGNATURE_BYTES = 8;
+
+/**
+ * La foto con su tipo, decidido por los bytes; `null` si no es un JPEG o un PNG. La cabecera no
+ * sirve: el servidor firma todo adjunto como `application/octet-stream`, a propósito, para que el
+ * navegador nunca lo interprete (`presign_attachment_get`; O-84).
+ */
+async function photoOf(blob: Blob): Promise<Blob | null> {
+  const head = new Uint8Array(await blob.slice(0, SIGNATURE_BYTES).arrayBuffer());
+  const format = PHOTO_SIGNATURES.find(({ bytes }) =>
+    bytes.every((byte, index) => head[index] === byte),
+  );
+  return format === undefined ? null : blob.slice(0, blob.size, format.type);
+}
 
 /** Tope del `fetch` al almacén (BR-APP-61: ninguna petición sin tope) `[objetivo propio]`. */
 const FETCH_TIMEOUT_MS = 60_000;
@@ -149,9 +169,10 @@ export function AttachmentPreview({
           throw new ObjectUnavailable('El almacén no entregó el adjunto.');
         });
       })
-      .then((blob) => {
-        if (!IMAGE_TYPES.has(blob.type)) throw new ObjectUnavailable('El adjunto no es una foto.');
-        return decodeImage(blob).catch(() => {
+      .then(async (blob) => {
+        const photo = await photoOf(blob);
+        if (photo === null) throw new ObjectUnavailable('El adjunto no es una foto.');
+        return decodeImage(photo).catch(() => {
           throw new ObjectUnavailable('La foto no se pudo decodificar.');
         });
       })

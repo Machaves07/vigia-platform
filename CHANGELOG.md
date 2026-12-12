@@ -119,6 +119,7 @@ Mientras U-02 se cierra sin cuenta de AWS (adenda A-47), no hay ninguna etiqueta
 
 ### Corregido
 
+- **Foto de la evidencia** (O-84): el visor reconoce el JPEG o PNG por sus bytes, porque el servidor entrega todo adjunto como `application/octet-stream`.
 - **Bandeja e inicio con la regresión pendiente** (O-80, BR-GOB-53): el aviso ya no tapa los hallazgos de una zona productiva ni los saca de los recuentos.
 - El detalle de un hallazgo ya no relee la historia de observabilidad de la zona para dar su cobertura: con 217 000 eventos tardaba de 9 a 10 s, la consola cortaba y no salía el formulario de clasificar (O-79). Además, si la cobertura no llega en 4 s, el detalle sale con `coverage_unavailable`. El `occurred_at` de un evento de observabilidad es su `started_at`.
 - Panel de la foto del episodio (O-76 y O-77): muestra primero la duración de la condición y, aparte, la total, que puede incluir la espera antes de cerrar; la cámara por su código, el estándar por su título y el tramo también en la ficha de vida. `FindingPhotoOut` gana `segment_index`, `condition_duration_ms` y `camera_code`; `EpisodePhotoOut`, `camera_code`; y el estándar de las dos, `title_es`. Las fotos de un tramo van por la hora presentada del cuadro, con la de mayor confianza en su sitio; en zona unipersonal las horas agregadas empatan y manda `photo_index` (BR-LAZ-06).
