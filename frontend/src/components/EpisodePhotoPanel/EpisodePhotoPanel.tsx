@@ -1,16 +1,22 @@
 /**
  * Panel de la foto del episodio (TASK-590; A-128 §6; UI-26; BR-APP-58), extraído de «Episodio de
  * la sombra» de SCR-06 (TASK-574): la foto a la izquierda y, a la derecha, la hora del cuadro, la
- * cámara, lo que el tramo fue, la familia, el estándar, la confianza máxima, el tramo, su inicio,
- * su fin y su duración, cuándo se recibió, el vencimiento y el estado de la foto.
+ * cámara, lo que el tramo fue, la familia, el estándar, la confianza máxima, el tramo, sus
+ * duraciones, su inicio y su cierre, cuándo se recibió, el vencimiento y el estado de la foto.
  *
+ * - **Dos duraciones** (O-76): el nodo cierra el tramo tras una espera sin presencia, y esa espera
+ *   está en el cierre y en la duración total. Por eso va antes el tiempo con la condición cierta
+ *   y la total dice qué incluye. Sin el dato de la condición (la sombra), solo la total.
+ * - **Nombres, no identificadores** (O-76): la cámara por su código y el estándar por su título con
+ *   su versión; el identificador o la versión sola, solo si el catálogo no los da.
  * - `commissioning` (SCR-06): las 13 filas de siempre, con «Habría sido» y «Vencimiento».
  * - `finding` (la foto del hallazgo en SCR-08 y SCR-09): «Clasificado como» y «Se conserva hasta»
  *   solo si la foto vence (`expires_at` no nulo). Las horas vienen tal como las da el servidor,
  *   agregadas en una zona unipersonal (BR-LAZ-06); la pantalla decide cómo se pintan (`instant`).
  *
  * Nada se calcula aquí salvo la presentación: la duración llega ya hecha (en SCR-06, fin menos
- * inicio del tramo que dio el servidor; en el hallazgo, `episode_duration_ms`). Las filas llevan
+ * inicio del tramo que dio el servidor; en el hallazgo, `episode_duration_ms` y
+ * `condition_duration_ms`). Las filas llevan
  * `data-part` y `data-text-key` para comprobarlas sin comparar subcadenas.
  */
 import type { ReactNode } from 'react';
@@ -31,9 +37,10 @@ export interface PanelPhoto {
   readonly received_at: string;
   readonly expires_at: string | null;
   readonly camera_id: string | null;
+  readonly camera_code: string | null;
   readonly classified_as: string;
   readonly family: string;
-  readonly standard: { readonly version: number };
+  readonly standard: { readonly version: number; readonly title_es: string | null };
   readonly max_confidence: number;
   readonly has_image: boolean;
   readonly image_absent_reason: string | null;
@@ -65,21 +72,44 @@ export function familyOf(photo: { readonly family: string }): string {
   return label('predicate_family', photo.family);
 }
 
-export function standardOf(photo: { readonly standard: { readonly version: number } }): string {
-  return `${text('episode_photo_panel.standard_version')} ${String(photo.standard.version)}`;
+/** «Condición 4 · … · Versión 1»; sin título, solo la versión. */
+export function standardOf(photo: Pick<PanelPhoto, 'standard'>): string {
+  const { title_es: title, version } = photo.standard;
+  const shown = `${text('episode_photo_panel.standard_version')} ${String(version)}`;
+  return title === null ? shown : `${title} · ${shown}`;
 }
 
 export function confidenceOf(photo: { readonly max_confidence: number }): string {
   return CONFIDENCE.format(photo.max_confidence);
 }
 
-export function cameraOf(photo: { readonly camera_id: string | null }): string {
-  return photo.camera_id ?? text('episode_photo_panel.no_camera');
+/** El código del catálogo («CAM102»); si no se conoce, el identificador. */
+export function cameraOf(photo: Pick<PanelPhoto, 'camera_id' | 'camera_code'>): string {
+  return photo.camera_code ?? photo.camera_id ?? text('episode_photo_panel.no_camera');
 }
 
 /** Duración del tramo; sin dato o con marcas ilegibles o invertidas, «desconocido». */
 export function durationText(ms: number | null): string {
   return (ms === null ? null : formatDuration(ms)) ?? text('common.unknown');
+}
+
+/** La duración con su aclaración; desconocida, sola. */
+function ExplainedDuration({ ms, hint }: { readonly ms: number | null; readonly hint: string }) {
+  if (ms === null || formatDuration(ms) === null) return <>{durationText(ms)}</>;
+  return <Explained hint={hint}>{durationText(ms)}</Explained>;
+}
+
+/** Un valor con su aclaración breve: «31,5 s · incluye la espera…». */
+function Explained({ hint, children }: { readonly hint: string; readonly children: ReactNode }) {
+  return (
+    <>
+      {children}
+      {' · '}
+      <span data-part="hint" data-text-key={hint}>
+        {text(hint)}
+      </span>
+    </>
+  );
 }
 
 /** «Con foto» o «Sin foto: <motivo etiquetado>». */
@@ -104,10 +134,12 @@ type PanelMode = 'commissioning' | 'finding';
 export interface EpisodePhotoPanelProps {
   readonly mode: PanelMode;
   readonly photo: PanelPhoto;
-  /** El tramo tal como se muestra a la persona; `null` si la lectura no lo trae. */
+  /** El tramo tal como se muestra a la persona; `null` (sin fila) si la lectura no lo trae. */
   readonly segment: number | null;
-  /** Duración del tramo en milisegundos; `null` si no se conoce. */
+  /** Del inicio al cierre del tramo, en milisegundos; `null` si no se conoce. */
   readonly durationMs: number | null;
+  /** El tiempo del tramo con la condición cierta; `null` (sin fila) si no se conoce. */
+  readonly conditionMs: number | null;
   readonly instant: InstantView;
   /** Lo que va a la izquierda: la foto (UI-26) o el aviso que la sustituye. */
   readonly media: ReactNode;
@@ -121,7 +153,45 @@ interface Row {
   readonly value: ReactNode;
 }
 
-function rows({ mode, photo, segment, durationMs, instant }: EpisodePhotoPanelProps): Row[] {
+/** El tramo y sus duraciones: primero el tiempo real con la condición, después la total. */
+function segmentRows({
+  segment,
+  durationMs,
+  conditionMs,
+}: Pick<EpisodePhotoPanelProps, 'segment' | 'durationMs' | 'conditionMs'>): Row[] {
+  const list: Row[] = [];
+  if (segment !== null) {
+    list.push({
+      part: 'segment',
+      key: 'episode_photo_panel.segment',
+      value: String(segment),
+    });
+  }
+  if (conditionMs !== null) {
+    list.push({
+      part: 'condition_duration',
+      key: 'episode_photo_panel.condition_duration',
+      value: (
+        <ExplainedDuration ms={conditionMs} hint="episode_photo_panel.condition_duration_hint" />
+      ),
+    });
+  }
+  list.push({
+    part: 'duration',
+    key: 'episode_photo_panel.duration',
+    value: <ExplainedDuration ms={durationMs} hint="episode_photo_panel.duration_hint" />,
+  });
+  return list;
+}
+
+function rows({
+  mode,
+  photo,
+  segment,
+  durationMs,
+  conditionMs,
+  instant,
+}: EpisodePhotoPanelProps): Row[] {
   const list: Row[] = [
     {
       part: 'frame_at',
@@ -147,14 +217,15 @@ function rows({ mode, photo, segment, durationMs, instant }: EpisodePhotoPanelPr
       key: 'episode_photo_panel.max_confidence',
       value: confidenceOf(photo),
     },
-    {
-      part: 'segment',
-      key: 'episode_photo_panel.segment',
-      value: segment === null ? text('common.unknown') : String(segment),
-    },
+    ...segmentRows({ segment, durationMs, conditionMs }),
     { part: 'started_at', key: 'episode_photo_panel.started_at', value: instant(photo.started_at) },
-    { part: 'ended_at', key: 'episode_photo_panel.ended_at', value: instant(photo.ended_at) },
-    { part: 'duration', key: 'episode_photo_panel.duration', value: durationText(durationMs) },
+    {
+      part: 'ended_at',
+      key: 'episode_photo_panel.ended_at',
+      value: (
+        <Explained hint="episode_photo_panel.ended_at_hint">{instant(photo.ended_at)}</Explained>
+      ),
+    },
     {
       part: 'received_at',
       key: 'episode_photo_panel.received_at',

@@ -59,13 +59,14 @@ function episode(overrides: Partial<EpisodePhoto> = {}): EpisodePhoto {
     segment_index: 1,
     classified_as: 'finding',
     family: 'dwell',
-    standard: { standard_id: '0190a1b2-0000-7000-8000-000000000308', version: 3 },
+    standard: { standard_id: '0190a1b2-0000-7000-8000-000000000308', version: 3, title_es: null },
     max_confidence: 0.91,
     started_at: '2026-11-12T13:40:02.000Z',
     ended_at: '2026-11-12T13:40:06.000Z',
     received_at: '2026-11-12T13:40:07.100Z',
     expires_at: '2026-12-12T13:40:07.100Z',
     camera_id: CAMERA,
+    camera_code: 'CAM102',
     frame_at: '2026-11-12T13:40:04.500Z',
     image: { width: 64, height: 48, size_bytes: 120, blur_params_version: 'blur-v1' },
     image_absent_reason: null,
@@ -80,6 +81,7 @@ const withoutPhoto = (): EpisodePhoto =>
     classified_as: 'detection_for_review',
     family: 'coexistence',
     camera_id: null,
+    camera_code: null,
     frame_at: null,
     image: null,
     image_absent_reason: 'disk_pressure',
@@ -196,7 +198,7 @@ describe('listado', { timeout: TEST_TIMEOUT }, () => {
       rows[row]?.querySelector(`[data-column="${column}"]`)?.textContent ?? null;
     expect(cell(0, 'would_have_been')).toBe(label('record_kind', 'finding'));
     expect(cell(0, 'family')).toBe(label('predicate_family', 'dwell'));
-    expect(cell(0, 'camera')).toBe(CAMERA);
+    expect(cell(0, 'camera')).toBe('CAM102');
     expect(cell(0, 'standard')).toBe(`${text('episode_photo_panel.standard_version')} 3`);
     expect(cell(0, 'max_confidence')).toBe('0,91');
     expect(cell(0, 'duration')).toBe('4 s');

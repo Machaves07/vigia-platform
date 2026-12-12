@@ -30,7 +30,8 @@ métricas o trazas (NFR-GOB-25). Ningún paso lee la hora del sistema: el reloj 
 ``sequence(context, finding_state_id, record_id)`` sigue los mismos pasos 1 y 2 con el
 recurso ``finding_photo_sequence`` (el ``platform_record_id`` del registro) y, en una
 transacción, lee las fotos del registro (si es uno de los del hallazgo) con sus bytes, por
-``photo_index`` y como mucho 21. La integridad se recalcula **foto a foto**: una que no tiene
+``photo_index`` y como mucho 21, y las da en el orden de ``photo_order`` (por la hora presentada
+del cuadro, O-77). La integridad se recalcula **foto a foto**: una que no tiene
 su ``sha256`` o su tamaño sale sin imagen y con su aviso (``integrity_failed``); las demás sí.
 **Una sola** entrada ``finding_photo_read`` por petición, en la transacción de la lectura,
 con la lista de ``photo_id`` servidos (``filters.photo_ids``) y los retenidos por integridad
@@ -60,7 +61,11 @@ from vigia_platform.ledger.application.audit_writer import (
     ResourceRef,
 )
 from vigia_platform.ledger.application.writer import LedgerDatabase
-from vigia_platform.loop.application.detail import FindingDetailService, FindingGateUnavailable
+from vigia_platform.loop.application.detail import (
+    FindingDetailService,
+    FindingGateUnavailable,
+    photo_order,
+)
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.observability.logging import get_logger, log_context
@@ -128,7 +133,7 @@ class SequenceItem:
 
 @dataclass(frozen=True, slots=True)
 class ServedSequence:
-    """La secuencia de un registro, por ``photo_index``, con su entrada ya confirmada."""
+    """La secuencia de un registro, en el orden de ``photo_order``, con su entrada ya confirmada."""
 
     record_id: uuid.UUID
     time_aggregated: bool
@@ -222,8 +227,8 @@ class FindingPhotoReader:
     async def sequence(
         self, context: ScopeContext, finding_state_id: uuid.UUID, record_id: uuid.UUID
     ) -> ServedSequence:
-        """Las fotos del registro ``record_id`` del hallazgo, por ``photo_index``, con **una**
-        entrada ``finding_photo_read`` ya confirmada."""
+        """Las fotos del registro ``record_id`` del hallazgo, en el orden de ``photo_order``, con
+        **una** entrada ``finding_photo_read`` ya confirmada."""
         if type(finding_state_id) is not uuid.UUID or type(record_id) is not uuid.UUID:
             raise ResourceNotFound()
         try:
@@ -258,7 +263,8 @@ class FindingPhotoReader:
                 zone_id=place.zone_id,
                 record_ids=record_ids,
             )
-            items = tuple(_sequence_item(photo, single=single, window=window) for photo in stored)
+            presented_items = (_sequence_item(p, single=single, window=window) for p in stored)
+            items = tuple(sorted(presented_items, key=photo_order))
             served: list[JsonValue] = [str(i.photo_id) for i in items if i.data is not None]
             withheld: list[JsonValue] = [str(i.photo_id) for i in items if i.integrity_failed]
             if not items:

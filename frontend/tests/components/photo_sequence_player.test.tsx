@@ -15,7 +15,9 @@
  * - `m_secuencia_sin_permiso_pide` (la secuencia se pide sin `evidence.read`): «sin permiso»;
  * - `m_secuencia_reintenta` (la secuencia se vuelve a pedir sola tras un 503): «503 sin reintentos»;
  * - `m_img_src` con el reproductor (un `<img>`, una URL `blob:` o un enlace de descarga): «sin
- *   descarga».
+ *   descarga»;
+ * - `orden_por_indice` (O-77; la consola vuelve a ordenar por `photo_index`): «orden
+ *   cronológico».
  *
  * «Varios tramos» comprueba además que un tramo se pide solo al llegar a él (ninguna lectura por
  * adelantado) y que volver a un tramo ya leído no lo pide otra vez.
@@ -68,15 +70,18 @@ function photo(segment: number, index: number): Photo {
     photo_id: photoId(segment, index),
     photo_index: index,
     photo_role: index === 0 ? 'peak' : 'burst',
+    segment_index: segment - 1,
     classified_as: 'finding',
     camera_id: CAMERA,
+    camera_code: 'CAM102',
     frame_at: new Date(START + 2_000 + index * 3_000).toISOString(),
     family: 'coexistence',
-    standard: { standard_id: STANDARD, version: 2 },
+    standard: { standard_id: STANDARD, version: 2, title_es: 'Condición de prueba' },
     max_confidence: 0.91,
     started_at: new Date(START).toISOString(),
     ended_at: new Date(START + 64_000).toISOString(),
     episode_duration_ms: 64_000,
+    condition_duration_ms: 34_000,
     received_at: new Date(START + 65_000).toISOString(),
     expires_at: null,
     has_image: true,
@@ -87,11 +92,11 @@ function photo(segment: number, index: number): Photo {
 }
 
 function segment(number: number, count: number): SequenceSegment {
-  // Llegan desordenadas: la reproducción va por `photo_index`.
+  // Llegan en el orden del servidor (cronológico, O-77): la consola no reordena.
   return {
     recordId: recordId(number),
     segment: number,
-    photos: Array.from({ length: count }, (_, index) => photo(number, index)).reverse(),
+    photos: Array.from({ length: count }, (_, index) => photo(number, index)),
   };
 }
 
@@ -389,6 +394,71 @@ describe('reproductor de la secuencia', { timeout: TEST_TIMEOUT }, () => {
     expect(segmentCount()).toBe(segmentText(1));
     expect(count(root)).toBe(photoText(3, 3));
     expect(traffic.sequence).toHaveLength(2);
+  });
+
+  it('orden cronológico: la de mayor confianza en su sitio y con su etiqueta (orden_por_indice)', async () => {
+    // Las horas del ensayo del 11-12 (20:09, O-77), en el orden del servidor: la peak, la tercera.
+    const order: readonly (readonly [number, string])[] = [
+      [1, '09.326'],
+      [2, '23.427'],
+      [0, '23.579'],
+      [3, '26.581'],
+      [4, '29.590'],
+      [5, '32.601'],
+      [6, '35.612'],
+    ];
+    const one: SequenceSegment = {
+      recordId: recordId(1),
+      segment: 1,
+      photos: order.map(([index, second]) => ({
+        ...photo(1, index),
+        frame_at: `2026-12-12T01:09:${second}Z`,
+      })),
+    };
+    serve([one]);
+    const view = player([one]);
+    await screen.findByRole('img', { name: text('episode_photo_panel.finding.alt_burst') }, WAIT);
+    await settle();
+    const root = view.container;
+    const shown = () =>
+      ['photo_count', 'photo_time', 'photo_role'].map(
+        (part) => root.querySelector(`[data-part="${part}"]`)?.textContent,
+      );
+    const peak = text('episode_photo_panel.finding.role_peak');
+    const burst = text('episode_photo_panel.finding.role_burst');
+    const expected = order.map(([index, second], at) => [
+      photoText(at + 1, 7),
+      `20:09:${second.slice(0, 2)}`,
+      index === 0 ? peak : burst,
+    ]);
+    const played = [shown()];
+    for (let step = 0; step < 6; step += 1) {
+      await seconds(1);
+      played.push(shown());
+    }
+    expect(played).toEqual(expected);
+    // Anterior y el teclado recorren el mismo orden; la región anuncia en pausa.
+    const toolbar = within(root).getByRole('toolbar', {
+      name: text('episode_photo_panel.finding.navigation'),
+    });
+    for (let step = 0; step < 4; step += 1) fireEvent.keyDown(toolbar, { key: 'ArrowLeft' });
+    expect(shown()).toEqual(expected[2]);
+    fireEvent.click(
+      within(root).getByRole('button', { name: text('episode_photo_panel.finding.previous') }),
+    );
+    expect(shown()).toEqual(expected[1]);
+    expect(root.querySelector('[data-part="photo_position"]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
+    // Los datos del panel son los de la foto que se ve, con sus dos duraciones (O-76).
+    expect(
+      ['condition_duration', 'duration'].map(
+        (part) => root.querySelector(`[data-part="fact_${part}"] dd`)?.firstChild?.textContent,
+      ),
+    ).toEqual(['34 s', '1 min 4 s']);
+    expect(root.querySelector('[data-part="fact_frame_at"] time')?.getAttribute('datetime')).toBe(
+      '2026-12-12T01:09:23.427Z',
+    );
   });
 
   it('movimiento reducido: empieza en pausa (m_ignora_movimiento_reducido)', async () => {

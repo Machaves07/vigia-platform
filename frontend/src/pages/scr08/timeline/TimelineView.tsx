@@ -58,6 +58,12 @@ interface PhotoContext {
   readonly clock: Clock;
 }
 
+/** El tramo del hito como se numera en el detalle (desde 1), el de sus fotos; sin ellas, `null`. */
+function segmentOf(milestone: TimelineMilestone): number | null {
+  const [photo] = milestone.photos;
+  return photo === undefined ? null : photo.segment_index + 1;
+}
+
 type Attachment = TimelineMilestone['attachments'][number];
 
 /** Los adjuntos que se pintan en un lienzo; los demás (PDF) se descargan. */
@@ -406,7 +412,7 @@ function Milestone({
             findingStateId={photo.findingStateId}
             recordId={milestone.record_id}
             photos={milestone.photos}
-            segment={null}
+            segment={segmentOf(milestone)}
             canView={photo.canView}
             request="on_gesture"
             folded

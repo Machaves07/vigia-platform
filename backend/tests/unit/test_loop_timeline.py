@@ -1374,3 +1374,34 @@ def test_the_reception_and_the_late_segment_carry_the_photos_of_their_segment() 
                 at + timedelta(seconds=40),
             )
         assert photo.episode_duration_ms == 2000
+
+
+def test_the_photos_of_a_segment_go_by_frame_time_and_aggregated_ties_by_index() -> None:
+    """``orden_por_indice`` (O-77): la ``peak`` (índice 0) va en su sitio, no la primera. En zona
+    unipersonal las horas mostradas empatan y el orden es el del índice: no dice cuándo fue."""
+    at = START + timedelta(hours=3, minutes=17, seconds=9)
+    node = uuid.UUID(int=6201)
+    reception = TimelineSource(
+        record_id=uuid.UUID(int=6202),
+        chain_sequence=1,
+        record_type="finding_received",
+        received_at=at,
+        document={**received_document(at), "finding_id": str(node)},
+    )
+    offsets = (14_253, 0, 14_101, 17_255, 20_264, 23_275, 26_286)  # las horas del ensayo del 11-12
+    photos = tuple(
+        replace(_finding_photo(index, at), frame_at=at + timedelta(milliseconds=offset))
+        for index, offset in enumerate(offsets)
+    )
+    for single, expected in ((False, [1, 2, 0, 3, 4, 5, 6]), (True, list(range(7)))):
+        timeline = finding_timeline(
+            TimelineInputs(
+                subject=subject_row(single=single),
+                records=(reception,),
+                truncated=False,
+                configuration=(),
+                timezone="UTC",
+                photos={FindingPhotoKey(node, SUBJECT, 0): photos},
+            )
+        )
+        assert [p.photo_index for p in timeline.milestones[0].photos] == expected

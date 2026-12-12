@@ -21,7 +21,7 @@ que ve la denegación de la cadena y escribe ``denied`` solo si la ruta no lleg�
 
 ``GET /loop/findings/{finding_state_id}/photos/sequence?record_id=…`` (TASK-621, para el
 reproductor de TASK-624): las fotos de **un** registro del hallazgo (``record_id`` es su
-``platform_record_id``, el de ``records[].record_id`` del detalle) por ``photo_index``, con la
+``platform_record_id``, el de ``records[].record_id`` del detalle) en orden cronológico, con la
 imagen en base64, en **una** petición y con **una** entrada ``finding_photo_read`` que lista lo
 servido. Mismas claves que la imagen (``findings.read`` en la cadena; ``evidence.read`` sobre la
 zona en el servicio). Una foto cuyos bytes no tienen su ``sha256`` sale sin imagen y con
@@ -142,7 +142,7 @@ class _Strict(BaseModel):
 
 
 class SequencePhotoOut(_Strict):
-    """Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``)."""
+    """Una foto de la secuencia (``photo_index`` 0, la ``peak``; 1 a 20, ``burst``)."""
 
     photo_id: uuid.UUID
     photo_index: int
@@ -166,8 +166,9 @@ class FindingPhotoSequenceOut(_Strict):
     record_id: uuid.UUID
     time_aggregated: bool
     photos: tuple[SequencePhotoOut, ...]
-    """Por ``photo_index``; puede tener huecos (fotos que no llegaron), siempre en orden de
-    ``frame_at``; como mucho 21."""
+    """En orden cronológico por ``frame_at`` y, si empata (zona unipersonal), por ``photo_index``;
+    sin hora, al final. Es el orden que se muestra (O-77). Puede tener huecos (fotos que no
+    llegaron); como mucho 21."""
 
 
 def _photo_out(item: SequenceItem) -> SequencePhotoOut:

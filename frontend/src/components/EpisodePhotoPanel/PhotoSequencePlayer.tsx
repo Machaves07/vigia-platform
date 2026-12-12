@@ -8,6 +8,9 @@
  *   entrada de auditoría por petición, sin reintentos ni caché (`UNCACHED_READS`). Un tramo se pide
  *   al llegar a él, nunca antes; el doble montaje de `StrictMode` no repite la petición. Volver a
  *   pedirla tras un fallo es un gesto («Volver a pedir las fotos»).
+ * - **Orden** (O-77): el de la respuesta, cronológico por la hora del cuadro tal como se presenta;
+ *   la foto de mayor confianza va en su sitio, con su papel. Aquí no se reordena: con las horas
+ *   agregadas de una zona unipersonal solo el servidor sabe desempatar sin decir de más.
  * - **Reproducción.** Una foto por segundo del reloj inyectado, sin bucle: se detiene en la última
  *   foto del último tramo y pasa de un tramo al siguiente en orden. Empieza reproduciendo, salvo
  *   con `prefers-reduced-motion`, que empieza en pausa. Una foto sin imagen (retirada, sin cuadro
@@ -170,10 +173,13 @@ export function PhotoSequencePlayer({
         (sequence) => {
           controllers.delete(controller);
           if (!liveRef.current) return;
-          const photos = [...sequence.photos].sort((a, b) => a.photo_index - b.photo_index);
           setLoads((previous) => ({
             ...previous,
-            [recordId]: { kind: 'ready', photos, aggregated: sequence.time_aggregated },
+            [recordId]: {
+              kind: 'ready',
+              photos: sequence.photos,
+              aggregated: sequence.time_aggregated,
+            },
           }));
         },
         (error: unknown) => {
@@ -311,11 +317,10 @@ export function PhotoSequencePlayer({
   );
 
   if (segment === undefined) return null;
-  const sorted = [...segment.photos].sort((a, b) => a.photo_index - b.photo_index);
   const metadata =
     (current === undefined
       ? undefined
-      : sorted.find((photo) => photo.photo_id === current.photo_id)) ?? sorted[0];
+      : segment.photos.find((photo) => photo.photo_id === current.photo_id)) ?? segment.photos[0];
   const timesAggregated = load.kind === 'ready' ? load.aggregated : aggregated;
   const frameAt = current?.frame_at ?? null;
   const at = frameAt === null ? null : clockTime(frameAt, timeZone);
@@ -481,6 +486,7 @@ export function PhotoSequencePlayer({
       photo={metadata}
       segment={segment.segment}
       durationMs={metadata.episode_duration_ms}
+      conditionMs={metadata.condition_duration_ms}
       instant={instant}
       media={
         <div className={styles.media} data-part="photo_media">

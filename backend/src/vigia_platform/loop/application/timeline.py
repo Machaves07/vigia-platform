@@ -36,7 +36,9 @@
   ``late_segment_attached`` llevan las fotos de su tramo, con la forma y las marcas presentadas del
   detalle (``FindingDetailService.record_photos``: una consulta a ``fleet``, sin auditoría propia;
   la ficha sigue con su única entrada). El tramo tardío toma el ``record_id`` del nodo de la
-  recepción que cita (``segment_record_id``) si está en la ficha; si no, va sin fotos.
+  recepción que cita (``segment_record_id``) si está en la ficha; si no, va sin fotos. De esa
+  recepción salen también la duración de la condición, el código de la cámara y el título del
+  estándar de cada foto (O-76), con la versión del catálogo del punto siguiente.
 
 - **Valores de proceso** (A-129, TASK-595): el hito de detección (``finding_received`` o la
   recepción de una detección) lleva un resumen por variable del bloque de su registro: nombre,
@@ -85,8 +87,8 @@ from vigia_platform.loop.application.detail import (
     FindingDetailService,
     FindingPhotoView,
     RecordFacts,
-    finding_photo_view,
     photo_key,
+    segment_photos,
 )
 from vigia_platform.loop.calendar import is_business_day, local_date
 from vigia_platform.loop.config.classification_deadline import (
@@ -112,9 +114,9 @@ __all__ = [
     "TimelineInputs",
     "TimelineSource",
     "TimelineSummary",
+    "declared_records",
     "finding_timeline",
     "photo_documents",
-    "process_records",
     "timeline_source",
 ]
 
@@ -285,7 +287,7 @@ class TimelineInputs:
     photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]] = field(default_factory=dict)
     """Las fotos del hallazgo por tramo (``detail.photo_key``), con las marcas exactas."""
     declarations: Mapping[uuid.UUID, DeclaredCatalogVersion | None] = field(default_factory=dict)
-    """La versión del catálogo de cada hito de detección, por ``record_id`` (TASK-595)."""
+    """La versión del catálogo de cada recepción, por ``record_id`` (TASK-595; las fotos, O-76)."""
 
 
 _PHOTO_TYPES: Final = frozenset({"finding_received", "late_segment_attached"})
@@ -295,9 +297,19 @@ PROCESS_TYPES: Final = frozenset({"finding_received", "detection_for_review_rece
 """Los hitos de detección, que llevan el resumen de sus valores de proceso (TASK-595)."""
 
 
-def process_records(records: Sequence[TimelineSource]) -> tuple[RecordFacts, ...]:
-    """Los registros cuya versión del catálogo hace falta para el resumen de valores de proceso:
-    los hitos de detección que traen el bloque."""
+def declared_records(
+    records: Sequence[TimelineSource],
+    photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]],
+) -> tuple[RecordFacts, ...]:
+    """Los registros cuya versión del catálogo hace falta: las recepciones que traen valores de
+    proceso o cuyo tramo tiene fotos (su cámara y su estándar se muestran por su nombre)."""
+
+    def named(item: TimelineSource) -> bool:
+        if item.document.get("process_context") is not None:
+            return True
+        key = photo_key(item.document)
+        return key is not None and bool(photos.get(key))
+
     return tuple(
         RecordFacts(
             record_id=r.record_id,
@@ -306,17 +318,17 @@ def process_records(records: Sequence[TimelineSource]) -> tuple[RecordFacts, ...
             received_at=r.received_at,
         )
         for r in records
-        if r.record_type in PROCESS_TYPES and r.document.get("process_context") is not None
+        if r.record_type in PROCESS_TYPES and named(r)
     )
 
 
-def _segment_document(
-    item: TimelineSource, receptions: Mapping[str, Mapping[str, Any]]
-) -> Mapping[str, Any] | None:
-    """El documento de la recepción del tramo del hito: el propio en ``finding_received`` y el
-    de la recepción citada (``segment_record_id``) en ``late_segment_attached``."""
+def _segment_reception(
+    item: TimelineSource, receptions: Mapping[str, TimelineSource]
+) -> TimelineSource | None:
+    """La recepción del tramo del hito: la propia en ``finding_received`` y la
+    citada (``segment_record_id``) en ``late_segment_attached``."""
     if item.record_type == "finding_received":
-        return item.document
+        return item
     if item.record_type == "late_segment_attached":
         try:
             cited = uuid.UUID(str(item.document.get("segment_record_id")))
@@ -329,12 +341,12 @@ def _segment_document(
 def photo_documents(records: Sequence[TimelineSource]) -> tuple[Mapping[str, Any], ...]:
     """Los documentos de recepción cuyas fotos lleva la ficha."""
     receptions = _receptions(records)
-    found = (_segment_document(r, receptions) for r in records if r.record_type in _PHOTO_TYPES)
-    return tuple(document for document in found if document is not None)
+    found = (_segment_reception(r, receptions) for r in records if r.record_type in _PHOTO_TYPES)
+    return tuple(reception.document for reception in found if reception is not None)
 
 
-def _receptions(records: Sequence[TimelineSource]) -> dict[str, Mapping[str, Any]]:
-    return {str(r.record_id): r.document for r in records if r.record_type == "finding_received"}
+def _receptions(records: Sequence[TimelineSource]) -> dict[str, TimelineSource]:
+    return {str(r.record_id): r for r in records if r.record_type == "finding_received"}
 
 
 EVIDENCE_TYPE: Final = "action_evidence_added"
@@ -632,7 +644,7 @@ class _Walk:
     fates: Mapping[str, _ActionFate]
     classification_deadline: datetime | None
     photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]] = field(default_factory=dict)
-    receptions: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    receptions: Mapping[str, TimelineSource] = field(default_factory=dict)
     declarations: Mapping[uuid.UUID, DeclaredCatalogVersion | None] = field(default_factory=dict)
     by_digest: Mapping[str, Sequence[MilestoneAttachment]] = field(default_factory=dict)
     milestones: list[Milestone] = field(default_factory=list)
@@ -646,13 +658,14 @@ class _Walk:
         return ()
 
     def segment_photos(self, item: TimelineSource) -> tuple[FindingPhotoView, ...]:
-        if item.record_type not in _PHOTO_TYPES:
+        reception = _segment_reception(item, self.receptions)
+        if reception is None:
             return ()
-        key = photo_key(_segment_document(item, self.receptions))
-        found = () if key is None else self.photos.get(key, ())
-        return tuple(
-            finding_photo_view(photo, self.shown)
-            for photo in sorted(found, key=lambda p: (p.photo_index, str(p.photo_id)))
+        return segment_photos(
+            reception.document,
+            self.photos,
+            self.shown,
+            self.declarations.get(reception.record_id),
         )
 
     def process(self, item: TimelineSource) -> tuple[ProcessVariableSummary, ...]:
@@ -829,8 +842,8 @@ class FindingTimelineService:
             raise ResourceNotFound()
         records = tuple(timeline_source(r) for r in history.records)
         photos = await self._subjects.record_photos(authorized, subject, photo_documents(records))
-        facts = process_records(records)
-        # Sin ningún hito con valores de proceso no hay nada que nombrar: ninguna consulta.
+        facts = declared_records(records, photos)
+        # Sin valores de proceso ni fotos no hay nada que nombrar: ninguna consulta.
         declarations = (
             await self._subjects.record_declarations(authorized, subject, facts) if facts else {}
         )

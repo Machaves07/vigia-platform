@@ -4971,7 +4971,8 @@
             "family": "coexistence",
             "standard": {
               "standard_id": "0196a0a0-0000-7000-8000-00000000d001",
-              "version": 1
+              "version": 1,
+              "title_es": "Condici\u00f3n de ejemplo"
             },
             "max_confidence": 0.91,
             "started_at": "2026-11-12T14:03:10.000Z",
@@ -4979,6 +4980,7 @@
             "received_at": "2026-11-12T14:03:15.250Z",
             "expires_at": "2026-12-12T14:03:15.250Z",
             "camera_id": "0196a0a0-0000-7000-8000-00000000c002",
+            "camera_code": "CAM-01",
             "frame_at": "2026-11-12T14:03:11.000Z",
             "image": {
               "width": 64,
@@ -4999,7 +5001,8 @@
             "family": "coexistence",
             "standard": {
               "standard_id": "0196a0a0-0000-7000-8000-00000000d001",
-              "version": 1
+              "version": 1,
+              "title_es": "Condici\u00f3n de ejemplo"
             },
             "max_confidence": 0.91,
             "started_at": "2026-11-12T13:40:02.000Z",
@@ -5007,6 +5010,7 @@
             "received_at": "2026-11-12T13:40:07.100Z",
             "expires_at": "2026-12-12T13:40:07.100Z",
             "camera_id": null,
+            "camera_code": null,
             "frame_at": null,
             "image": null,
             "image_absent_reason": "pending_cap",

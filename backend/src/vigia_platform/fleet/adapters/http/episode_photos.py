@@ -104,6 +104,8 @@ class Strict(BaseModel):
 class EpisodePhotoStandardOut(Strict):
     standard_id: uuid.UUID
     version: int
+    title_es: str | None
+    """El título de esa versión en el catálogo de la foto; ``null`` si no se conoce."""
 
 
 class EpisodePhotoImageOut(Strict):
@@ -133,6 +135,8 @@ class EpisodePhotoOut(Strict):
     received_at: str
     expires_at: str
     camera_id: uuid.UUID | None
+    camera_code: str | None
+    """El código de la cámara en el catálogo de la foto; ``null`` si no se conoce."""
     frame_at: str | None
     image: EpisodePhotoImageOut | None
     """``null`` si la foto llegó sin imagen; entonces ``image_absent_reason`` dice por qué."""
@@ -177,7 +181,13 @@ def _view(photo: EpisodePhotoSummary, declared: DeclaredCatalogVersion | None) -
         classified_as=photo.classified_as,
         family=photo.family,
         standard=EpisodePhotoStandardOut(
-            standard_id=photo.standard_id, version=photo.standard_version
+            standard_id=photo.standard_id,
+            version=photo.standard_version,
+            title_es=(
+                None
+                if declared is None
+                else declared.standard_title(photo.standard_id, photo.standard_version)
+            ),
         ),
         max_confidence=photo.max_confidence,
         started_at=format_timestamp(photo.started_at),
@@ -185,6 +195,7 @@ def _view(photo: EpisodePhotoSummary, declared: DeclaredCatalogVersion | None) -
         received_at=format_timestamp(photo.received_at),
         expires_at=format_timestamp(photo.expires_at),
         camera_id=photo.camera_id,
+        camera_code=None if declared is None else declared.camera_code(photo.camera_id),
         frame_at=None if photo.frame_at is None else format_timestamp(photo.frame_at),
         image=image,
         image_absent_reason=photo.image_absent_reason,

@@ -10587,6 +10587,11 @@
               "format": "uuid"
             - "type": "null"
           "title": "Camera Id"
+        "camera_code":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Camera Code"
         "frame_at":
           "anyOf":
             - "type": "string"
@@ -10622,6 +10627,7 @@
         - "received_at"
         - "expires_at"
         - "camera_id"
+        - "camera_code"
         - "frame_at"
         - "image"
         - "image_absent_reason"
@@ -10637,11 +10643,17 @@
         "version":
           "type": "integer"
           "title": "Version"
+        "title_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Title Es"
       "additionalProperties": false
       "type": "object"
       "required":
         - "standard_id"
         - "version"
+        - "title_es"
       "title": "EpisodePhotoStandardOut"
     "EpisodePhotosOut":
       "properties":
@@ -11651,6 +11663,9 @@
         "photo_role":
           "type": "string"
           "title": "Photo Role"
+        "segment_index":
+          "type": "integer"
+          "title": "Segment Index"
         "classified_as":
           "type": "string"
           "title": "Classified As"
@@ -11660,6 +11675,11 @@
               "format": "uuid"
             - "type": "null"
           "title": "Camera Id"
+        "camera_code":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Camera Code"
         "frame_at":
           "anyOf":
             - "type": "string"
@@ -11682,6 +11702,11 @@
         "episode_duration_ms":
           "type": "integer"
           "title": "Episode Duration Ms"
+        "condition_duration_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Condition Duration Ms"
         "received_at":
           "type": "string"
           "title": "Received At"
@@ -11714,8 +11739,10 @@
         - "photo_id"
         - "photo_index"
         - "photo_role"
+        - "segment_index"
         - "classified_as"
         - "camera_id"
+        - "camera_code"
         - "frame_at"
         - "family"
         - "standard"
@@ -11723,6 +11750,7 @@
         - "started_at"
         - "ended_at"
         - "episode_duration_ms"
+        - "condition_duration_ms"
         - "received_at"
         - "expires_at"
         - "has_image"
@@ -11761,11 +11789,17 @@
         "version":
           "type": "integer"
           "title": "Version"
+        "title_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Title Es"
       "additionalProperties": false
       "type": "object"
       "required":
         - "standard_id"
         - "version"
+        - "title_es"
       "title": "FindingPhotoStandardOut"
     "FindingTimelineOut":
       "properties":
@@ -17132,7 +17166,7 @@
         - "image_absent_reason"
         - "integrity_failed"
       "title": "SequencePhotoOut"
-      "description": "Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``)."
+      "description": "Una foto de la secuencia (``photo_index`` 0, la ``peak``; 1 a 20, ``burst``)."
     "SessionView":
       "properties":
         "created_at":

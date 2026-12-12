@@ -132,6 +132,7 @@ def _seed(
     reason: str | None = None,
     received_at: dt.datetime | None = None,
     expires_at: dt.datetime | None = None,
+    frame_ms: int = 1_077,
 ) -> Photo:
     """Una fila de ``fleet.episode_photo`` (como superusuario) con un JPEG sintético propio."""
     photo_id = uuid.uuid4()
@@ -139,7 +140,7 @@ def _seed(
     started = received - dt.timedelta(seconds=37, milliseconds=123)
     ended = started + dt.timedelta(seconds=4, milliseconds=250)
     data = None if reason is not None else photo_bytes(photo_id)
-    frame = None if data is None else started + dt.timedelta(seconds=1, milliseconds=77)
+    frame = None if data is None else started + dt.timedelta(milliseconds=frame_ms)
     expires = expires_at
     if mode == "commissioning" and expires is None:
         expires = received + dt.timedelta(days=30)
@@ -307,15 +308,22 @@ def test_the_detail_brings_only_the_photos_of_each_record_in_index_order(
         "photo_id": str(peak.photo_id),
         "photo_index": 0,
         "photo_role": "peak",
+        "segment_index": 0,
         "classified_as": "finding",
         "camera_id": str(organization.site.camera_id),
+        "camera_code": "CAM-01",
         "frame_at": _stamp(peak.frame_at) if peak.frame_at else None,
         "family": "coexistence",
-        "standard": {"standard_id": str(organization.site.standard_id), "version": 1},
+        "standard": {
+            "standard_id": str(organization.site.standard_id),
+            "version": 1,
+            "title_es": "Zona de prensa",
+        },
         "max_confidence": 0.91,
         "started_at": _stamp(peak.started_at),
         "ended_at": _stamp(peak.ended_at),
         "episode_duration_ms": 4250,
+        "condition_duration_ms": first.document["condition_duration_ms"],
         "received_at": _stamp(peak.received_at),
         "expires_at": None,
         "has_image": True,
@@ -350,6 +358,12 @@ def test_the_timeline_carries_the_photos_of_the_reception_of_each_segment(
     assert photos == {
         str(first.record_id): [str(peak.photo_id)],
         str(second.record_id): [str(late.photo_id)],
+    }
+    # El panel de la ficha (O-76): el tramo y los nombres del catálogo, sin valores de proceso.
+    shown = [p for m in body["milestones"] for p in m["photos"]]
+    assert [p["segment_index"] for p in shown] == [0, 1]
+    assert {(p["camera_code"], p["standard"]["title_es"]) for p in shown} == {
+        ("CAM-01", "Zona de prensa")
     }
     assert all(m["photos"] == [] for m in body["milestones"] if m["kind"] != "finding_received")
 

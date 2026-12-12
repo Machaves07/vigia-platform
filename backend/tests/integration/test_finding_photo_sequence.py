@@ -5,9 +5,9 @@ Sobre PostgreSQL 16 real como ``vigia_app`` y la aplicación real (``detail_stac
 ingresados por la ruta del nodo y las filas de ``fleet.episode_photo`` sembradas como superusuario
 (JPEG **sintético**, ``episode_photo_read_support.photo_bytes``):
 
-- **Ordenada**: 21 fotos guardadas en desorden salen por ``photo_index`` 0-20, cada una con sus
-  bytes exactos en base64 y su ``sha256``; con huecos (una ráfaga a la que le faltan fotos), en
-  orden.
+- **Ordenada**: 21 fotos guardadas en desorden con la misma hora salen por ``photo_index`` 0-20,
+  cada una con sus bytes exactos en base64 y su ``sha256``; con horas distintas, en orden
+  cronológico (O-77), con huecos y con una foto sin cuadro al final.
 - **Una entrada**: exactamente una ``finding_photo_read`` (``finding_photo_sequence``, el
   ``platform_record_id``) con los 21 ``photo_id`` servidos y ninguna por foto
   (``m_una_entrada_por_foto``: una entrada por foto deja 21).
@@ -160,7 +160,7 @@ def test_21_photos_stored_out_of_order_come_back_by_index_in_one_audited_request
     assert _per_photo_entries(stack, list(photos.values())) == 0
 
 
-def test_a_sequence_with_gaps_and_a_photo_without_image_keeps_the_index_order(
+def test_a_sequence_with_gaps_and_a_photo_without_image_goes_by_frame_time(
     stack: DetailStack, coordinator: Who
 ) -> None:
     finding = stack.received()
@@ -172,13 +172,20 @@ def test_a_sequence_with_gaps_and_a_photo_without_image_keeps_the_index_order(
         stack, organization, record_id=record, episode_id=episode, reason="frame_unavailable"
     )
     bursts = [
-        _seed(stack, organization, record_id=record, episode_id=episode, photo_index=index)
+        _seed(
+            stack,
+            organization,
+            record_id=record,
+            episode_id=episode,
+            photo_index=index,
+            frame_ms=index * 500,
+        )
         for index in (7, 1, 3)
     ]
     body = _ok(_sequence(stack, coordinator, finding_state_id, finding.record_id))
-    assert [p["photo_index"] for p in body["photos"]] == [0, 1, 3, 7]
-    first = body["photos"][0]
-    assert (first["photo_id"], first["image_base64"], first["image_absent_reason"]) == (
+    assert [p["photo_index"] for p in body["photos"]] == [1, 3, 7, 0]
+    last = body["photos"][-1]
+    assert (last["photo_id"], last["image_base64"], last["image_absent_reason"]) == (
         str(peak.photo_id),
         None,
         "frame_unavailable",

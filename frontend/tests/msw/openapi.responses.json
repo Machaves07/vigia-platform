@@ -8595,6 +8595,16 @@
             }
           ]
         },
+        "camera_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "frame_at": {
           "anyOf": [
             {
@@ -8653,6 +8663,7 @@
         "received_at",
         "expires_at",
         "camera_id",
+        "camera_code",
         "frame_at",
         "image",
         "image_absent_reason",
@@ -8667,13 +8678,24 @@
         },
         "version": {
           "type": "integer"
+        },
+        "title_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "type": "object",
       "required": [
         "standard_id",
-        "version"
+        "version",
+        "title_es"
       ]
     },
     "EpisodePhotosOut": {
@@ -9879,6 +9901,9 @@
         "photo_role": {
           "type": "string"
         },
+        "segment_index": {
+          "type": "integer"
+        },
         "classified_as": {
           "type": "string"
         },
@@ -9887,6 +9912,16 @@
             {
               "type": "string",
               "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "camera_code": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -9920,6 +9955,16 @@
         },
         "episode_duration_ms": {
           "type": "integer"
+        },
+        "condition_duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "received_at": {
           "type": "string"
@@ -9974,8 +10019,10 @@
         "photo_id",
         "photo_index",
         "photo_role",
+        "segment_index",
         "classified_as",
         "camera_id",
+        "camera_code",
         "frame_at",
         "family",
         "standard",
@@ -9983,6 +10030,7 @@
         "started_at",
         "ended_at",
         "episode_duration_ms",
+        "condition_duration_ms",
         "received_at",
         "expires_at",
         "has_image",
@@ -10023,13 +10071,24 @@
         },
         "version": {
           "type": "integer"
+        },
+        "title_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "type": "object",
       "required": [
         "standard_id",
-        "version"
+        "version",
+        "title_es"
       ]
     },
     "FindingTimelineOut": {

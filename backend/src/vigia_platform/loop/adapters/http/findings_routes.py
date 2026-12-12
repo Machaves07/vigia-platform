@@ -358,6 +358,8 @@ class ClipOut(_Strict):
 class FindingPhotoStandardOut(_Strict):
     standard_id: uuid.UUID
     version: int
+    title_es: str | None
+    """El título de esa versión en el catálogo del registro; ``null`` si no se conoce."""
 
 
 class FindingPhotoOut(_Strict):
@@ -368,8 +370,12 @@ class FindingPhotoOut(_Strict):
     photo_index: int
     """0 es el cuadro de mayor confianza del tramo (``peak``); 1 a 20, la ráfaga (``burst``)."""
     photo_role: str
+    segment_index: int
+    """El tramo del episodio, desde 0 (como ``RecordOut.segment_index``)."""
     classified_as: str
     camera_id: uuid.UUID | None
+    camera_code: str | None
+    """El código de la cámara en el catálogo del registro; ``null`` si no se conoce."""
     frame_at: str | None
     family: str
     standard: FindingPhotoStandardOut
@@ -377,6 +383,9 @@ class FindingPhotoOut(_Strict):
     started_at: str
     ended_at: str
     episode_duration_ms: int
+    """Del inicio al cierre del tramo: incluye la espera sin presencia antes de cerrar."""
+    condition_duration_ms: int | None
+    """El tiempo del tramo con la condición cierta; ``null`` si el registro no lo trae."""
     received_at: str
     expires_at: str | None
     """``null``: sin vencimiento automático (la retención del hallazgo)."""
@@ -398,8 +407,9 @@ class RecordOut(_Strict):
     signals: tuple[SignalOut, ...]
     clips: tuple[ClipOut, ...]
     photos: tuple[FindingPhotoOut, ...]
-    """Las fotos de este registro y su tramo, por ``photo_index`` (A-128); en zona unipersonal,
-    sus marcas agregadas como las del detalle."""
+    """Las fotos de este registro y su tramo, en orden cronológico por ``frame_at`` y, si empata,
+    por ``photo_index`` (A-128; O-77); sin hora, al final. En zona unipersonal, sus marcas
+    van agregadas como las del detalle."""
     process_context: ProcessContextOut | None
     """Los valores de proceso del tramo con el nombre de cada variable (A-129); ``null`` si el
     registro no los trae."""
@@ -561,17 +571,22 @@ def finding_photo_out(photo: FindingPhotoView) -> FindingPhotoOut:
         photo_id=photo.photo_id,
         photo_index=photo.photo_index,
         photo_role=photo.photo_role,
+        segment_index=photo.segment_index,
         classified_as=photo.classified_as,
         camera_id=photo.camera_id,
+        camera_code=photo.camera_code,
         frame_at=_stamp(photo.frame_at),
         family=photo.family,
         standard=FindingPhotoStandardOut(
-            standard_id=photo.standard_id, version=photo.standard_version
+            standard_id=photo.standard_id,
+            version=photo.standard_version,
+            title_es=photo.standard_title_es,
         ),
         max_confidence=photo.max_confidence,
         started_at=format_timestamp(photo.started_at),
         ended_at=format_timestamp(photo.ended_at),
         episode_duration_ms=photo.episode_duration_ms,
+        condition_duration_ms=photo.condition_duration_ms,
         received_at=format_timestamp(photo.received_at),
         expires_at=_stamp(photo.expires_at),
         has_image=photo.has_image,
