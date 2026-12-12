@@ -14,6 +14,7 @@ import {
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
   gateDisplay,
+  showsFindings,
   type Coverage,
   type Gate,
   type Plant,
@@ -46,9 +47,8 @@ export function ZoneCard({
   return (
     <article aria-label={zone.name} className={styles.card}>
       <h3>{zone.name}</h3>
-      {display.state !== 'productive' ? (
-        <GateStateChip gate={display} timeZone={timeZone} />
-      ) : coverage !== null ? (
+      {display.state !== 'productive' && <GateStateChip gate={display} timeZone={timeZone} />}
+      {gate === null || !showsFindings(gate) ? null : coverage !== null ? (
         <ObservabilityBadge
           state={coverage.state}
           since={{ instant: coverage.instant, timeZone }}

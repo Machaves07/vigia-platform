@@ -388,6 +388,32 @@ describe('SCR-08 inicio del coordinador (VIG-365)', { timeout: 40_000 }, () => {
     ).toBe(true);
   });
 
+  it('O-80: la regresión pendiente no saca del inicio los hallazgos ni la cobertura de la zona', () => {
+    const value = page([inState(1, 'received'), inState(2, 'overdue')]);
+    const of = (g: ReturnType<typeof gate>, regression: string) =>
+      homeSummary(value, [{ zone_id: zone().zone_id, regression, gate: g }], Date.parse(INSTANT));
+    expect(of(gate(), 'pending')).toEqual(of(gate(), 'current'));
+    expect(of(gate(), 'pending').total).toBe(2);
+    const commissioning = gate();
+    commissioning.resulting_mode = 'commissioning';
+    expect(of(commissioning, 'pending').total).toBe(0);
+    render(
+      <MemoryRouter>
+        <ZoneCard
+          zone={{ ...zone(), name: 'Zona de prueba' }}
+          gate={gate()}
+          regression="pending"
+          coverage={null}
+          timeZone="America/Bogota"
+          loading
+        />
+      </MemoryRouter>,
+    );
+    const card = within(screen.getByRole('article', { name: 'Zona de prueba' }));
+    expect(card.getByText(text('components_status.gate.regression_pending'))).toBeDefined();
+    expect(card.getByText(text('scr08.home.coverage_loading'))).toBeDefined();
+  });
+
   it('«vence esta semana» es una acción asignada con plazo de 7 días o menos', () => {
     const now = Date.parse(INSTANT);
     const gates = [{ zone_id: zone().zone_id, regression: 'current', gate: gate() }];
