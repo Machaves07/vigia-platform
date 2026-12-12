@@ -24,7 +24,7 @@ function leaves(value: unknown, path: string): [string, string][] {
  * usados. «su» a secas no se puede prohibir: «la zona y su catálogo» es correcto.
  */
 const FORMAL =
-  /(?<![\p{L}])(?:usted(?:es)?|su (?:alcance|sesión|rol|perfil|cuenta|trabajo|inicio|panel|firma el)|desea|complete|pida|le dio|elija|escriba|seleccione|indique|revise|consulte|registre|vuelva a|pulse|espere|inténtelo|confírmelo)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:usted(?:es)?|su (?:alcance|sesión|rol|perfil|cuenta|trabajo|inicio|panel|firma el)|desea|complete|pida|le dio|elija|escriba|seleccione|indique|revise|consulte|registre|vuelva a|pulse|espere|inténtelo|únalos|asígnela|complételo|divídala|reábrala|pídalo|confírmelo)(?![\p{L}])/iu;
 
 /** Lo que no habla a quien lee: el alcance de la zona, el rol de un firmante o lo que otro registra. */
 const ALLOWED: Readonly<Record<string, string>> = {
