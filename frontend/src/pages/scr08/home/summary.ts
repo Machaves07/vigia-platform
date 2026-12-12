@@ -9,7 +9,7 @@
  * leída, o con ella no productiva y sin revocación) no se muestra ni se cuenta (P9).
  */
 import { daysUntil, DUE_SOON_DAYS } from '@/components/StatusChip/StatusChip';
-import { gateDisplay, type Finding, type InboxPage, type ZoneGate } from '@/ports/scr08Findings';
+import { showsFindings, type Finding, type InboxPage, type ZoneGate } from '@/ports/scr08Findings';
 
 /** Hallazgos nuevos que el inicio lista. */
 const NEW_SHOWN = 5;
@@ -29,11 +29,11 @@ export interface HomeSummary {
   readonly partial: boolean;
 }
 
-/** `true` si la fila del hallazgo se muestra: zona productiva o acuerdo revocado (como la bandeja). */
+/** `true` si la fila se muestra: zona productiva (con o sin regresión) o acuerdo revocado, como la bandeja. */
 function shownFinding(finding: Finding, gates: readonly ZoneGate[]): boolean {
   if (finding.notices.some((notice) => notice.code === 'agreement_revoked')) return true;
   const status = gates.find((gate) => gate.zone_id === finding.zone_id);
-  return status !== undefined && gateDisplay(status.gate, status.regression).state === 'productive';
+  return status !== undefined && showsFindings(status.gate);
 }
 
 export function homeSummary(page: InboxPage, gates: readonly ZoneGate[], now: number): HomeSummary {

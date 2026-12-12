@@ -139,6 +139,15 @@ export async function readOverdue(plantIds: readonly string[], signal: AbortSign
   return summaries;
 }
 
+/**
+ * `true` si los hallazgos de la zona se muestran: el modo que decidió el servidor es productivo y
+ * el acuerdo sigue en pie. Una regresión de walk-test pendiente **no** los tapa: es una marca
+ * visible que no bloquea nada y deja la zona productiva (BR-GOB-53, O-80).
+ */
+export function showsFindings(gate: Gate): boolean {
+  return gateDisplay(gate, 'current').state === 'productive';
+}
+
 /** Etiqueta de presentación de la compuerta ya decidida por el servidor. */
 export function gateDisplay(gate: Gate, regression: string) {
   if (gate.usage.status === 'revoked')

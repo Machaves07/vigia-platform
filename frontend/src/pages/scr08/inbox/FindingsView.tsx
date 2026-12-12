@@ -9,6 +9,7 @@ import { StatusChip } from '@/components/StatusChip/StatusChip';
 import { FindingActions } from '@/pages/shared/FindingActions';
 import {
   gateDisplay,
+  showsFindings,
   type Finding,
   type InboxPage,
   type Plant,
@@ -94,7 +95,9 @@ function Notices({ finding, timeZone }: { readonly finding: Finding; readonly ti
           <p key={index}>
             {text(
               (FINDING_NOTICES as readonly string[]).includes(notice.code)
-                ? `scr08.inbox.notice.${notice.code}`
+                ? notice.code === 'walk_test_regression_pending' && notice.since === null
+                  ? 'scr08.inbox.notice.walk_test_regression_undated'
+                  : `scr08.inbox.notice.${notice.code}`
                 : 'scr08.inbox.unknown',
             )}
             {notice.since !== null && (
@@ -222,7 +225,7 @@ export function FindingsView({
                 const revoked = finding.notices.some(
                   (notice) => notice.code === 'agreement_revoked',
                 );
-                if (display.state !== 'productive' && !revoked)
+                if ((status === undefined || !showsFindings(status.gate)) && !revoked)
                   return (
                     <tr key={finding.finding_state_id}>
                       <td colSpan={COLUMNS.length + 1}>

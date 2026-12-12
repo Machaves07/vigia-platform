@@ -1,4 +1,4 @@
-/** La compuerta sustituye la fila completa; no convierte una zona no productiva en cero. */
+/** La compuerta sustituye la fila completa de una zona no productiva, sin convertirla en cero; la regresión pendiente no (BR-GOB-53). */
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { findingsClock, readGates, type InboxPage } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';

@@ -312,6 +312,47 @@ describe('SCR-08 bandeja', { timeout: 40_000 }, () => {
     expect([overdue, gates]).toEqual(before.map((value) => value * 2));
   });
 
+  it.each([null, INSTANT])(
+    'O-80: la regresión pendiente (desde %s) avisa y no tapa el hallazgo de una zona productiva',
+    async (since) => {
+      const { Wrapper, cache } = await fixture({ path: '/findings' });
+      const value = finding();
+      value.notices = [{ code: 'walk_test_regression_pending', since, cause: 'catalog_change' }];
+      server.use(
+        http.get('http://localhost/zones/:id/regression', ({ params }) =>
+          HttpResponse.json({
+            zone_id: params.id,
+            state: 'pending',
+            marked_at: INSTANT,
+            cause: 'catalog_change',
+            catalog_version: null,
+            model_version: null,
+            affected_row_ids: null,
+          }),
+        ),
+        http.get('http://localhost/loop/findings', () => HttpResponse.json(page([value]))),
+      );
+      const { container } = render(<Inbox />, { wrapper: Wrapper });
+      const link = await screen.findByRole('link', { name: zone().name }, WAIT);
+      await waitFor(() => {
+        expect(cache.client.isFetching()).toBe(0);
+      }, WAIT);
+      expect(link.getAttribute('href')).toBe(`/findings/${value.finding_state_id}`);
+      expect(container.querySelectorAll('tbody tr td')).toHaveLength(10);
+      expect(container.querySelector('tbody td[colspan]')).toBeNull();
+      const notice = container.querySelector('tbody td p');
+      expect(notice?.textContent).toContain(
+        text(
+          since === null
+            ? 'scr08.inbox.notice.walk_test_regression_undated'
+            : 'scr08.inbox.notice.walk_test_regression_pending',
+        ),
+      );
+      // Sin fecha, la frase no queda colgando en «desde».
+      if (since === null) expect(notice?.textContent.trim().endsWith('desde')).toBe(false);
+    },
+  );
+
   it('declara avisos y conserva la hora agregada recibida; no lee detalle ni inventa clips', async () => {
     const { Wrapper, cache } = await fixture({ path: '/findings' });
     const value = finding();
