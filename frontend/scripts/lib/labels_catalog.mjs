@@ -118,8 +118,10 @@ export function contractEnums(source) {
   return found;
 }
 
-// A-42: exclusivamente MIME de transporte; no se muestran como etiquetas. No se excluyen
-// estados de autenticación ni enums desconocidos. Una lista nueva siempre exige etiqueta.
+// A-42: exclusivamente valores de transporte, que no se muestran como etiquetas: los MIME y
+// `subjects` de `GET /zones/{zone_id}/coverage` (O-83), el parámetro con el que la consola pide
+// solo los tramos de la zona. No se excluyen estados de autenticación ni enums desconocidos. Una
+// lista nueva siempre exige etiqueta.
 const TECHNICAL = new Set([
   'content_type',
   'document_content_type',
@@ -127,6 +129,7 @@ const TECHNICAL = new Set([
   'required_headers_content-type',
   'clip_upload_request_content_type',
   'video_clip_content_type',
+  'paths_/zones/{zone_id}/coverage_get_parameters_3_schema',
 ]);
 const ALIASES = new Map([
   ['grant_body_scope_level', 'scope_level'],

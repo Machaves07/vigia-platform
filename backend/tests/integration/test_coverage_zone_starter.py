@@ -631,6 +631,21 @@ def test_an_orphan_close_in_the_period_and_before_it(ledger: Ledger) -> None:
     assert during == {1, 3, 4}
 
 
+def test_a_close_in_the_period_of_an_opening_that_no_longer_ruled(ledger: Ledger) -> None:
+    """A ya no regía al empezar el periodo (empezó B). Su cierre, que dice empezar dentro, no puede
+    llegar sin ella: la composición lo tomaría por un tramo huérfano y cortaría el de B."""
+    organization, zone, _ = ledger.site()
+    ledger.write(
+        organization,
+        [
+            Event(zone, "zone", at(0), state="not_observable", event_id=_uuid(1)),
+            Event(zone, "zone", at(5), state="not_observable", event_id=_uuid(2)),
+            Event(zone, "zone", at(12), 1, at(14), _uuid(1), "observable", _uuid(3)),
+        ],
+    )
+    assert ledger.same_periods(organization, zone, [(at(10), at(30))]) == [{2}]
+
+
 def test_ties_before_the_period_keep_only_the_greatest_event_id(ledger: Ledger) -> None:
     organization, zone, _ = ledger.site()
     ledger.write(

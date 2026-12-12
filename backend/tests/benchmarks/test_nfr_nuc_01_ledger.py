@@ -12,7 +12,8 @@ banco                           operación                                      
 ``ledger_write``                ``EscritorExpediente.write`` sin evidencias    p95 150 ms
 ``ledger_write_2_evidences``    con 2 evidencias verificadas en S3 (HEAD)      p95 400 ms
 ``ledger_list_200_scoped``      ``LectorExpediente.list`` de 200, planta, año  p95 300 ms
-``coverage_timeline_31d``       ``linea_de_tiempo`` de 31 días, zona caliente  p95 1 s
+``coverage_timeline_31d``       31 días, zona caliente, todos los sujetos      p95 1 s
+``coverage_timeline_31d_base``  lo mismo, solo la zona (por defecto, O-83)     p95 1 s
 ``coverage_state_at``           ``estado_en`` en la zona caliente              p95 50 ms
 ==============================  =============================================  ==========
 
@@ -272,7 +273,23 @@ def test_ledger_list_200_scoped_over_a_year(bench: LedgerBench, measure: Measure
     assert set(sizes) == {200}
 
 
-def test_coverage_timeline_31_days_at_maximum_volume(bench: LedgerBench, measure: Measure) -> None:
+@pytest.mark.parametrize(
+    ("name", "label", "all_subjects", "objective_ms", "minimum"),
+    [
+        # Unos 10 000 tramos de nodo, la mitad del sujeto ``zone``.
+        ("coverage_timeline_31d", "todos los sujetos", True, 1000, 9_000),
+        ("coverage_timeline_31d_base", "solo la zona", False, 1000, 4_500),
+    ],
+)
+def test_coverage_timeline_31_days_at_maximum_volume(
+    bench: LedgerBench,
+    measure: Measure,
+    name: str,
+    label: str,
+    all_subjects: bool,
+    objective_ms: float,
+    minimum: int,
+) -> None:
     hot = bench.organization.plants[0].zones[0].zone_id
     end = days_back(bench.now, 0)
     period = CoveragePeriod(end - timedelta(days=31), end)
@@ -283,17 +300,19 @@ def test_coverage_timeline_31_days_at_maximum_volume(bench: LedgerBench, measure
     intervals: list[int] = []
 
     def target() -> None:
-        timeline = bench.run(bench.coverage.linea_de_tiempo(context, hot, period))
+        timeline = bench.run(
+            bench.coverage.linea_de_tiempo(context, hot, period, all_subjects=all_subjects)
+        )
         intervals.append(len(timeline.node_intervals))
 
     measure(
-        "coverage_timeline_31d",
-        "Línea de tiempo de 31 días con el volumen máximo de eventos por zona",
+        name,
+        f"Línea de tiempo de 31 días con el volumen máximo de eventos por zona, {label}",
         target,
-        objective_ms=1000,
+        objective_ms=objective_ms,
         details={"events_per_day": 646, "history_days": YEAR_DAYS},
     )
-    assert min(intervals) >= 9_000  # unos 10 000 tramos de nodo: el volumen se generó
+    assert min(intervals) >= minimum  # el volumen se generó
 
 
 def test_coverage_state_at(bench: LedgerBench, measure: Measure) -> None:

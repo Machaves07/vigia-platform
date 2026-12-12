@@ -863,6 +863,73 @@ def test_a_slow_statement_is_cancelled_at_the_given_timeout_and_leaves_nothing_b
     assert environment.run(settings_of_the_pool()) != {"200ms"}
 
 
+def test_the_close_of_a_span_that_no_longer_ruled_observes_nothing(
+    environment: Environment,
+) -> None:
+    """Dos tramos ``not_observable`` sin cerrar, A en 0 y B en 5, y un cierre de A que dice empezar
+    en 12: en [10, 30) sigue rigiendo B y no hay ni un milisegundo observable."""
+    zone: Zone = environment.run(_insert_zone(environment))
+    node = zone.nodes[0]
+    environment.run(
+        _insert_assignments(environment, zone, [AssignmentInput(uuid.uuid4(), node, at(-100))])
+    )
+    _write(
+        environment,
+        "gate_state_changed",
+        {
+            "zone_id": str(zone.zone_id),
+            "plant_id": str(environment.plant_id),
+            "gate": "use",
+            "status": "approved",
+            "resulting_mode": "productive",
+        },
+        occurred_at=at(-100),
+    )
+    _write(
+        environment,
+        "node_communication_state_changed",
+        {
+            "node_id": str(node),
+            "plant_id": str(environment.plant_id),
+            "state": "reachable",
+            "since": _stamp(at(-100)),
+        },
+    )
+    first, second = (
+        ObservabilityInput(
+            uuid.uuid4(),
+            uuid7(),
+            _zone_subject(),
+            EventPhase.OPENED,
+            CoverageState.NOT_OBSERVABLE,
+            ("focus",),
+            at(started),
+            clock_offset_ms=0,
+        )
+        for started in (0, 5)
+    )
+    close = replace(
+        first,
+        event_id=uuid7(),
+        phase=EventPhase.CLOSED,
+        state=CoverageState.OBSERVABLE,
+        causes=(),
+        started_at=at(12),
+        ended_at=at(14),
+        opened_event_id=first.event_id,
+    )
+    for event in (first, second, close):
+        _write_event(environment, zone, event)
+    period = CoveragePeriod(at(10), at(30))
+    for all_subjects in (True, False):
+        timeline = environment.run(
+            environment.coverage.linea_de_tiempo(
+                whole(environment), zone.zone_id, period, all_subjects=all_subjects
+            )
+        )
+        assert (timeline.summary.observable_ms, timeline.summary.not_observable_ms) == (0, 20)
+
+
 def test_the_planner_settings_of_the_coverage_do_not_stay_in_the_session(
     environment: Environment,
 ) -> None:

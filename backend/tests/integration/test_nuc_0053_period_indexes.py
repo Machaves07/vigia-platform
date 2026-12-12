@@ -4,7 +4,8 @@ El expediente ya tiene datos, así que la migración crea cada índice partició
 ``CONCURRENTLY``. Sobre una base en ``gob_0052`` se comprueba:
 
 - la ingesta **no espera**: con la creación de un índice parada a la espera de un escritor, otro
-  entra sin esperar (con un ``CREATE INDEX`` corriente se quedaría en la cola detrás de él);
+  entra sin esperar (con un ``CREATE INDEX`` corriente se quedaría en la cola detrás de él), y un
+  escritor que no suelta la tabla hace fallar la migración a los 5 s en vez de parar a los demás;
 - un intento cortado a medias se **retoma**: conserva el índice terminado, rehace el que quedó
   inválido y acaba con los dos índices válidos y adjuntos en cada partición;
 - una partición creada después nace con ellos.
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import subprocess
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -64,7 +66,12 @@ def _database_at(endpoint: PostgresEndpoint, revision: str) -> Iterator[Migrated
 
 
 def _upgrade(database: MigratedDatabase, revision: str) -> None:
-    result = run_alembic(
+    result = _alembic(database, revision)
+    assert result.returncode == 0, result.stderr
+
+
+def _alembic(database: MigratedDatabase, revision: str) -> subprocess.CompletedProcess[str]:
+    return run_alembic(
         database.endpoint,
         database.database,
         {
@@ -74,7 +81,6 @@ def _upgrade(database: MigratedDatabase, revision: str) -> None:
         "upgrade",
         revision,
     )
-    assert result.returncode == 0, result.stderr
 
 
 async def _assert_complete(connection: Any) -> dict[str, dict[str, Any]]:
@@ -184,3 +190,32 @@ def test_the_ingest_does_not_wait_for_the_indexes(postgres_endpoint: PostgresEnd
 
     with _database_at(postgres_endpoint, "gob_0052") as database:
         asyncio.run(scenario(database))
+
+
+def test_a_writer_that_holds_the_table_makes_the_upgrade_fail_and_it_can_be_repeated(
+    postgres_endpoint: PostgresEndpoint,
+) -> None:
+    async def blocked(database: MigratedDatabase) -> subprocess.CompletedProcess[str]:
+        writer = await asyncpg.connect(database.as_role().dsn)
+        try:
+            async with writer.transaction():
+                await writer.execute("LOCK TABLE ledger.ledger_record IN ROW EXCLUSIVE MODE")
+                async with asyncio.timeout(60):
+                    return await asyncio.to_thread(_alembic, database, "head")
+        finally:
+            await writer.close()
+
+    async def version(database: MigratedDatabase) -> Any:
+        connection = await asyncpg.connect(database.as_role().dsn)
+        try:
+            return await connection.fetchval("SELECT version_num FROM public.alembic_version")
+        finally:
+            await connection.close()
+
+    with _database_at(postgres_endpoint, "gob_0052") as database:
+        result = asyncio.run(blocked(database))
+        assert result.returncode != 0
+        assert "lock timeout" in result.stderr
+        assert asyncio.run(version(database)) == "gob_0052"
+        _upgrade(database, "nuc_0053")
+        assert asyncio.run(version(database)) == "nuc_0053"
