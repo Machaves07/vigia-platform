@@ -29,6 +29,8 @@ EXPECTED_OPERATIONS = {
     "ledger_list_200_organization_scope",
     "coverage_timeline_31d_hot_zone",
     "coverage_timeline_31d_zone",
+    "coverage_timeline_31d_hot_zone_base",
+    "coverage_timeline_31d_zone_base",
     "coverage_state_at_hot_zone",
     "coverage_state_at_zone",
     "ledger_write",

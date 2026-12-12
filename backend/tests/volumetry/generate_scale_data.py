@@ -244,6 +244,8 @@ OBJECTIVES_MS: Final = {
     "ledger_list_200_organization_scope": 300.0,
     "coverage_timeline_31d_hot_zone": 1_000.0,
     "coverage_timeline_31d_zone": 1_000.0,
+    "coverage_timeline_31d_hot_zone_base": 1_000.0,
+    "coverage_timeline_31d_zone_base": 1_000.0,
     "coverage_state_at_hot_zone": 50.0,
     "coverage_state_at_zone": 50.0,
     "ledger_write": 150.0,
@@ -575,14 +577,33 @@ def _measure(
             _time(
                 env,
                 "coverage_timeline_31d_hot_zone",
-                "Línea de tiempo de 31 días, zona con el máximo de eventos y un año de historia",
+                "Línea de tiempo de 31 días, zona con el máximo de eventos y un año de historia,"
+                " todos los sujetos",
+                lambda: coverage.linea_de_tiempo(
+                    hot_context, hot_plant.zones[0].zone_id, period, all_subjects=True
+                ),
+                scale.timeline_rounds,
+            ),
+            _time(
+                env,
+                "coverage_timeline_31d_hot_zone_base",
+                "Lo mismo, solo la zona: la consulta por defecto (O-83)",
                 lambda: coverage.linea_de_tiempo(hot_context, hot_plant.zones[0].zone_id, period),
                 scale.timeline_rounds,
             ),
             _time(
                 env,
                 "coverage_timeline_31d_zone",
-                "Línea de tiempo de 31 días, zona normal con un año de historia",
+                "Línea de tiempo de 31 días, zona normal con un año de historia, todos los sujetos",
+                lambda: coverage.linea_de_tiempo(
+                    plant_context, plant.zones[0].zone_id, period, all_subjects=True
+                ),
+                scale.timeline_rounds,
+            ),
+            _time(
+                env,
+                "coverage_timeline_31d_zone_base",
+                "Lo mismo, solo la zona: la consulta por defecto (O-83)",
                 lambda: coverage.linea_de_tiempo(plant_context, plant.zones[0].zone_id, period),
                 scale.timeline_rounds,
             ),

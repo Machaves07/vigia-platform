@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -11,24 +12,35 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from tests.api_support import World
-from tests.exposure_support import ExposureStack, exposure_stack
+from tests.exposure_support import TIMEZONE, ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
+from tests.loop_actions_support import production_free_text
 from vigia_platform.accreditation.adapters.http.services import (
     ACCREDITATION_STATE_KEY,
     AccreditationHttp,
 )
-from vigia_platform.accreditation.metrics.model import ProgramMetricSnapshot
+from vigia_platform.accreditation.metrics import repository as metrics_repository
+from vigia_platform.accreditation.metrics.compute import compute_metrics, missing
+from vigia_platform.accreditation.metrics.model import MetricValue, ProgramMetricSnapshot
 from vigia_platform.accreditation.metrics.repository import MetricsRepository
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.metrics.task import MetricsMaterialize
+from vigia_platform.fleet.application.ingest import IngestKind
 from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedger
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.ledger.application.writer import Receipt
+from vigia_platform.loop.config.service import (
+    LoopConfigurationService,
+    PostgresLoopConfigurationRepository,
+)
+from vigia_platform.loop.domain.enums import MetricKey, MetricUnit
+from vigia_platform.loop.projection.fold import PROJECTED_RECORD_TYPES, ProjectionInput
 from vigia_platform.shared.api.middleware import ContextAuthorizer
-from vigia_platform.shared.context import ScopeLevel
+from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.db import Transaction
 
 pytestmark = pytest.mark.integration
@@ -302,6 +314,128 @@ def test_current_month_cache_expires_at_15_minutes_and_on_a_new_record(
     assert changed.inputs_digest != expired.inputs_digest
     assert repository.reads == 3
     assert {v.key: v.value for v in changed.values}["classified_in_time"] == 1.0
+
+
+_ALL_RECORDS = (
+    "SELECT record_id, chain_sequence, record_type, received_at, content FROM ledger.ledger_record"
+    " WHERE organization_id=$1 AND plant_id=$2"
+    " AND (scope_zone_id=$3 OR record_type='loop_configuration_changed')"
+    " AND chain_sequence<=$4 AND received_at<$5 ORDER BY chain_sequence"
+)
+"""La consulta de antes de O-83: todos los registros de la zona, también los que nada pliega."""
+_EXPLAIN_RECORDS_SQL = f"EXPLAIN (ANALYZE, FORMAT JSON) {metrics_repository._RECORDS}"
+
+
+def test_the_observability_of_the_zone_is_not_read_and_changes_no_figure(
+    stack: ExposureStack,
+) -> None:
+    """O-83: con 217 000 eventos de observabilidad, leerlos y decodificarlos costaba más de 30 s."""
+    org = stack.world.organization()
+    authz = stack.world.stack.authz
+    configuration = LoopConfigurationService(
+        repository=PostgresLoopConfigurationRepository(stack.database),
+        database=stack.database,
+        writer=stack.world.stack.primary.writer,
+        authorizer=authz.authorizer,
+        free_text=production_free_text(),
+        clock=authz.sessions.clock,
+    )
+    manager = stack.run(
+        authz.contexts.context_from_session(stack.member(org, Role.PLANT_MANAGER))
+    ).context
+    stack.run(
+        configuration.change(
+            manager,
+            org.plant_id,
+            integers={"classification_deadline_business_days": 7},
+            business_calendar=None,
+            reason="Cambio sintético del plazo",
+        )
+    )
+    for minutes in (30, 20, 10):
+        stack.finding(
+            org,
+            started=stack.now() - timedelta(minutes=minutes),
+            duration=timedelta(seconds=1),
+            confirmed=minutes != 20,
+        )
+    ingest = stack.world.stack
+    for _ in range(300):
+        document = ingest.event(org.site)
+        assert ingest.post(org.site, IngestKind.OBSERVABILITY_EVENT, document).status_code == 200
+    start, end = stack.bounds(stack.period())
+    stack.execute("ANALYZE ledger.ledger_record")
+
+    async def read() -> tuple[Any, int, Any]:
+        async with stack.database.transaction(stack.context(org)) as tx:
+            head = await MetricsRepository().head(tx, org.plant_id)
+            found = await MetricsRepository().records(
+                tx, plant_id=org.plant_id, zone_id=org.zone_id, head=head, period_end=end
+            )
+            plan = await tx.execute(
+                text(_EXPLAIN_RECORDS_SQL),
+                {
+                    "organization_id": org.organization_id,
+                    "plant_id": org.plant_id,
+                    "zone_id": org.zone_id,
+                    "record_types": sorted(PROJECTED_RECORD_TYPES),
+                    "head": head,
+                    "period_end": end,
+                },
+            )
+            return found, head, plan.scalar_one()
+
+    found, head, plan = stack.run(read())
+    whole = tuple(
+        ProjectionInput(
+            record_id=uuid.UUID(str(row["record_id"])),
+            organization_id=org.organization_id,
+            plant_id=org.plant_id,
+            chain_sequence=row["chain_sequence"],
+            record_type=row["record_type"],
+            received_at=row["received_at"],
+            document=json.loads(bytes(row["content"])),
+        )
+        for row in stack.fetch(
+            _ALL_RECORDS, org.organization_id, org.plant_id, org.zone_id, head, end
+        )
+    )
+    assert sum(r.record_type == "observability_event_received" for r in whole) == 300
+    assert {r.record_type for r in found} >= {
+        "finding_received",
+        "classification",
+        "loop_configuration_changed",
+    }
+    assert found == tuple(r for r in whole if r.record_type in PROJECTED_RECORD_TYPES)
+
+    def figures(records: tuple[ProjectionInput, ...]) -> tuple[MetricValue, ...]:
+        return compute_metrics(
+            records,
+            organization_id=org.organization_id,
+            plant_id=org.plant_id,
+            zone_id=org.zone_id,
+            start=start,
+            end=end,
+            previous_start=start - timedelta(days=31),
+            cutoff=stack.now(),
+            timezone=TIMEZONE,
+            approved=True,
+            adoption_count=0,
+            exposure=missing(MetricKey.EXPOSURE, MetricUnit.MINUTES, "Sin exposición."),
+        )
+
+    assert figures(found) == figures(whole)
+
+    def rows_read(node: dict[str, Any]) -> float:
+        own = 0.0
+        if str(node.get("Relation Name", "")).startswith("ledger_record"):
+            own = (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node[
+                "Actual Loops"
+            ]
+        return own + sum(rows_read(child) for child in node.get("Plans", ()))
+
+    plan = json.loads(plan) if isinstance(plan, str) else plan
+    assert rows_read(plan[0]["Plan"]) <= 100  # los hechos del lazo, no los 300 eventos
 
 
 class CountingRepository(MetricsRepository):

@@ -1394,6 +1394,16 @@
           "schema":
             "type": "string"
             "title": "To"
+        - "name": "subjects"
+          "in": "query"
+          "required": false
+          "schema":
+            "enum":
+              - "all"
+              - "zone"
+            "type": "string"
+            "default": "all"
+            "title": "Subjects"
       "responses":
         "200":
           "description": "Successful Response"

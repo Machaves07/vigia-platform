@@ -1,7 +1,9 @@
 """Entorno de Alembic de vigia-platform (TASK-106, LC-NUC-12, PAT-NUC-MAN-09).
 
 Ejecuta la cadena única de migraciones con el controlador asíncrono ``asyncpg`` en **una sola
-transacción**: si un eslabón falla, no queda nada a medias (PostgreSQL revierte también el DDL).
+transacción**: si un eslabón falla, no queda nada a medias (PostgreSQL revierte también el DDL). La
+excepción es un eslabón con ``autocommit_block`` (``nuc_0053``, ``CREATE INDEX CONCURRENTLY``): los
+anteriores quedan confirmados antes y él se puede repetir si se corta.
 
 La conexión y las contraseñas de los roles que crea ``nuc_0001`` salen de
 ``vigia_platform.shared.migration_credentials``: en AWS, de los secretos cuyos nombres recibe la

@@ -1,4 +1,4 @@
-"""El iniciador de zona en un instante, sin releer la historia de la zona (O-79).
+"""Los tramos de zona en un instante (O-79) y en un periodo (O-83), sin releer la historia.
 
 ``_ZONE_STARTER_AT`` pasó de marcar toda la historia de observabilidad de la zona (217 011 eventos
 en la planta real, 8 s por detalle de hallazgo) a recorrer el índice por ``occurred_at`` hacia
@@ -10,8 +10,12 @@ atrás. Aquí se comprueba, en PostgreSQL 16 con las particiones reales y como `
   llegan antes que su apertura o meses después, aperturas de otra zona, otros sujetos, varias
   particiones) y de las dirigidas.
 - **Coste**: con plan a medida y genérico, las filas y los bloques leídos no dependen de la
-  historia de ``signal_reader`` anterior al iniciador ni posterior al instante. Se cuentan filas y
-  bloques, no segundos.
+  historia de ``signal_reader``, esté donde esté, ni de los tramos de zona de otros meses. Se
+  cuentan filas y bloques, no segundos.
+
+``_ZONE_IN_PERIOD`` se compara igual con ``_OBSERVABILITY_IN_PERIOD``, que marca la historia entera
+y sigue sirviendo la capa del nodo de todos los sujetos: en cada periodo, las mismas filas de la
+zona y el mismo primer reporte.
 
 Solo datos generados.
 """
@@ -181,6 +185,59 @@ class Ledger:
         assert len(found) == len(set(found))
         return first, set(found)
 
+    def period(
+        self,
+        sql: str,
+        organization: OrganizationRef,
+        zone: ZoneRef,
+        start: datetime,
+        end: datetime,
+    ) -> tuple[datetime | None, list[tuple[Any, ...]]]:
+        """``(first_report_at, filas)`` de una sentencia por periodo, como ``vigia_app``."""
+
+        async def read() -> Any:
+            async with self.app.transaction():
+                await set_scope(self.app, organization.organization_id)
+                for setting in PERIOD_SETTINGS if sql is PERIOD_SQL else ():
+                    await self.app.execute(setting)
+                return await self.app.fetch(
+                    numbered(sql, _PERIOD_PARAMETERS),
+                    organization.organization_id,
+                    zone.zone_id,
+                    start,
+                    end,
+                )
+
+        rows = self.loop.run(read())
+        (first,) = {row["first_report_at"] for row in rows}
+        return first, sorted(
+            tuple(tuple(v) if isinstance(v, list) else v for v in tuple(row)[1:])
+            for row in rows
+            if row["record_id"] is not None
+        )
+
+    def same_periods(
+        self,
+        organization: OrganizationRef,
+        zone: ZoneRef,
+        periods: Sequence[tuple[datetime, datetime]],
+    ) -> list[set[int]]:
+        """Las dos sentencias coinciden en cada periodo; devuelve los eventos que dan."""
+        results = []
+        for start, end in periods:
+            first, everything = self.period(WHOLE_SQL, organization, zone, start, end)
+            openings = {row[1]: row[2] for row in everything if row[5] == "opened"}
+            # De la zona: sus aperturas, sus huérfanos y los cierres de una apertura suya.
+            expected = [
+                row
+                for row in everything
+                if row[2] == "zone" and openings.get(row[10], "zone") == "zone"
+            ]
+            found = self.period(PERIOD_SQL, organization, zone, start, end)
+            assert found == (first, expected), (start, end)
+            results.append({row[1].int & 0xFFFF for row in expected})
+        return results
+
     def same(
         self, organization: OrganizationRef, zone: ZoneRef, instants: Sequence[datetime]
     ) -> list[set[tuple[Any, ...]]]:
@@ -207,21 +264,29 @@ class _Recorder:
         return []
 
 
-def _session_before_the_starter() -> tuple[str, ...]:
+def _session_before(sql: str) -> tuple[str, ...]:
     """Los ajustes locales con que el servicio ejecuta la sentencia: aquí se usan los mismos."""
     recorder, unused = _Recorder(), cast(Any, None)
     service = coverage.CoverageService(database=unused, audit=unused)
-    asyncio.run(service._instant_inputs(cast(Any, recorder), {}, T0))
-    position = recorder.statements.index(NEW_SQL)
+    if sql is NEW_SQL:
+        asyncio.run(service._instant_inputs(cast(Any, recorder), {}, T0))
+    else:
+        asyncio.run(service._period_inputs(cast(Any, recorder), {}, all_subjects=False))
+    position = recorder.statements.index(sql)
     return tuple(s for s in recorder.statements[:position] if "set_config" in s)
 
 
 NEW_SQL: Final = str(coverage._ZONE_STARTER_AT)
+PERIOD_SQL: Final = str(coverage._ZONE_IN_PERIOD)
+WHOLE_SQL: Final = str(coverage._OBSERVABILITY_IN_PERIOD)
+"""La sentencia de antes de O-83, que ``all_subjects`` sigue usando: el oráculo del periodo."""
+PERIOD_SETTINGS: Final = _session_before(PERIOD_SQL)
 _PARAMETERS: Final = ("organization_id", "zone_id", "instant")
+_PERIOD_PARAMETERS: Final = ("organization_id", "zone_id", "period_start", "period_end")
 
 
-def numbered(sql: str) -> str:
-    for position, name in enumerate(_PARAMETERS, start=1):
+def numbered(sql: str, parameters: Sequence[str] = _PARAMETERS) -> str:
+    for position, name in enumerate(parameters, start=1):
         sql = re.sub(rf":{name}\b", f"${position}", sql)
     return sql
 
@@ -243,7 +308,7 @@ def ledger(postgres_endpoint: PostgresEndpoint) -> Iterator[Ledger]:
                     OBSERVABILITY_TYPE,
                 )
             )
-            yield Ledger(migrated, loop, admin, app, _session_before_the_starter())
+            yield Ledger(migrated, loop, admin, app, _session_before(NEW_SQL))
         finally:
             loop.run(app.close())
             loop.run(admin.close())
@@ -506,6 +571,110 @@ def test_a_zone_without_zone_events_or_without_events(ledger: Ledger) -> None:
     assert ledger.starter(NEW_SQL, empty, lonely, at(0)) == (None, set())
 
 
+# --- Equivalencia del periodo (O-83) ------------------------------------------------------------
+
+
+@settings(max_examples=25)
+@given(story=st.lists(pieces, max_size=9))
+def test_the_zone_rows_of_a_period_equal_the_whole_history(
+    ledger: Ledger, story: list[Piece]
+) -> None:
+    organization, zone, sibling = ledger.site()
+    events = [event for piece in story for event in piece.events(zone, sibling)]
+    assume(len({event.event_id for event in events}) == len(events))
+    ledger.write(organization, events)
+    borders = range(-1, 10, 2)
+    ledger.same_periods(
+        organization, zone, [(at(a), at(b)) for a in borders for b in (*borders, 4) if a < b]
+    )
+
+
+def test_spans_that_cross_the_borders_of_the_period(ledger: Ledger) -> None:
+    organization, zone, _ = ledger.site()
+    ledger.write(
+        organization,
+        [
+            Event(zone, "zone", at(-900), 0, event_id=_uuid(1)),  # otro mes, ya terminado
+            Event(zone, "zone", at(-900), 1, at(-800), _uuid(1), "observable", _uuid(2)),
+            Event(zone, "zone", at(-100), 0, event_id=_uuid(3)),  # cruza el inicio
+            Event(zone, "zone", at(-100), 2, at(50), _uuid(3), "observable", _uuid(4)),
+            Event(zone, "zone", at(-100), 2, at(60), _uuid(3), "observable", _uuid(5)),
+            Event(zone, "zone", at(90), 1, event_id=_uuid(6)),  # cruza el fin
+            Event(zone, "zone", at(90), 2, at(400), _uuid(6), "observable", _uuid(7)),
+            Event(zone, "zone", at(100), 1, event_id=_uuid(8)),  # empieza en el fin: fuera
+        ],
+    )
+    inside, gap, after = ledger.same_periods(
+        organization, zone, [(at(0), at(100)), (at(60), at(80)), (at(500), at(600))]
+    )
+    assert inside == {3, 4, 5, 6, 7}
+    assert gap == {3, 4, 5}
+    assert after == {8}  # abierto: sigue hasta el siguiente
+
+
+def test_an_orphan_close_in_the_period_and_before_it(ledger: Ledger) -> None:
+    """El que cita una apertura que no está, la de la zona vecina o un cierre, inicia su tramo; el
+    que cita la apertura de una cámara, no: su apertura existe."""
+    organization, zone, sibling = ledger.site()
+    ledger.write(
+        organization,
+        [
+            Event(zone, "zone", at(-10), 0, at(30), _uuid(900), event_id=_uuid(1)),
+            Event(sibling, "zone", at(10), 0, event_id=_uuid(2)),
+            Event(zone, "zone", at(10), 1, at(20), _uuid(2), event_id=_uuid(3)),
+            Event(zone, "zone", at(12), 1, at(20), _uuid(3), event_id=_uuid(4)),
+            Event(zone, "camera", at(14), 1, event_id=_uuid(5)),
+            Event(zone, "zone", at(14), 1, at(20), _uuid(5), event_id=_uuid(6)),
+        ],
+    )
+    (during,) = ledger.same_periods(organization, zone, [(at(0), at(100))])
+    assert during == {1, 3, 4}
+
+
+def test_a_close_in_the_period_of_an_opening_that_no_longer_ruled(ledger: Ledger) -> None:
+    """A ya no regía al empezar el periodo (empezó B). Su cierre, que dice empezar dentro, no puede
+    llegar sin ella: la composición lo tomaría por un tramo huérfano y cortaría el de B."""
+    organization, zone, _ = ledger.site()
+    ledger.write(
+        organization,
+        [
+            Event(zone, "zone", at(0), state="not_observable", event_id=_uuid(1)),
+            Event(zone, "zone", at(5), state="not_observable", event_id=_uuid(2)),
+            Event(zone, "zone", at(12), 1, at(14), _uuid(1), "observable", _uuid(3)),
+        ],
+    )
+    assert ledger.same_periods(organization, zone, [(at(10), at(30))]) == [{2}]
+
+
+def test_ties_before_the_period_keep_only_the_greatest_event_id(ledger: Ledger) -> None:
+    organization, zone, _ = ledger.site()
+    ledger.write(
+        organization,
+        [
+            Event(zone, "zone", at(0), month=2, event_id=_uuid(1)),
+            Event(zone, "zone", at(0), 0, at(5), _uuid(1), "observable", _uuid(7)),
+            Event(zone, "zone", at(0), month=1, event_id=_uuid(2)),
+            Event(zone, "zone", at(0), 0, at(9), _uuid(900), event_id=_uuid(3)),  # huérfano
+        ],
+    )
+    (previous, inside) = ledger.same_periods(
+        organization, zone, [(at(1), at(100)), (at(0), at(100))]
+    )
+    assert (previous, inside) == ({3}, {1, 2, 3, 7})
+
+
+def test_the_periods_of_one_organization_do_not_see_the_other(ledger: Ledger) -> None:
+    first, zone, _ = ledger.site()
+    second, other, _ = ledger.site()
+    ledger.write(first, [Event(zone, "zone", at(0), event_id=_uuid(1))])
+    ledger.write(second, [Event(other, "zone", at(1), event_id=_uuid(2))])
+    period = (at(0), at(10))
+    assert ledger.same_periods(first, zone, [period]) == [{1}]
+    assert ledger.same_periods(second, other, [period]) == [{2}]
+    # La zona ajena, con el contexto propio: la seguridad a nivel de fila no deja nada.
+    assert ledger.period(PERIOD_SQL, second, zone, *period) == (None, [])
+
+
 # --- Coste ------------------------------------------------------------------------------------
 
 
@@ -521,24 +690,28 @@ def _cost(
     sql: str,
     organization: OrganizationRef,
     zone: ZoneRef,
-    instant: datetime,
+    moments: Sequence[datetime],
     mode: str,
 ) -> tuple[int, int]:
     """``(filas del expediente, bloques)`` leídos como ``vigia_app``, con la RLS activa."""
 
-    zone_ids = (organization.organization_id, zone.zone_id)
+    values = [organization.organization_id, zone.zone_id, *(m.isoformat() for m in moments)]
+    names = _PARAMETERS if len(moments) == 1 else _PERIOD_PARAMETERS
+    types = ", ".join(("uuid", "uuid", *("timestamptz" for _ in moments)))
+    session = {NEW_SQL: ledger.settings, PERIOD_SQL: PERIOD_SETTINGS}.get(sql, ())
 
     async def explain() -> Any:
         async with ledger.app.transaction():
             await set_scope(ledger.app, organization.organization_id)
-            for setting in ledger.settings if sql is NEW_SQL else ():
+            for setting in session:
                 await ledger.app.execute(setting)
             await ledger.app.execute(f"SET LOCAL plan_cache_mode = {mode}")
-            await ledger.app.execute(f"PREPARE o79 (uuid, uuid, timestamptz) AS {numbered(sql)}")
+            await ledger.app.execute(f"PREPARE o79 ({types}) AS {numbered(sql, names)}")
             try:
                 return await ledger.app.fetchval(
-                    f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE o79 ('{zone_ids[0]}',"
-                    f" '{zone_ids[1]}', '{instant.isoformat()}')"
+                    "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE o79 ("
+                    + ", ".join(f"'{value}'" for value in values)
+                    + ")"
                 )
             finally:
                 await ledger.app.execute("DEALLOCATE o79")
@@ -558,8 +731,8 @@ def _cost(
 
 @pytest.fixture(scope="module")
 def noisy(ledger: Ledger) -> tuple[OrganizationRef, ZoneRef, int]:
-    """Una zona como la real: 6 000 eventos de ``signal_reader`` alrededor de un tramo de zona, con
-    una partición entera sin ningún evento de zona. Y otras 60 organizaciones pequeñas: el plan
+    """Una zona como la real: 6 000 eventos de ``signal_reader`` alrededor de un tramo de zona, y
+    2 000 tramos de zona anteriores. Y otras 60 organizaciones pequeñas: el plan
     genérico calcula con su media y cree que la zona tiene unas pocas filas."""
     for _ in range(60):
         small, quiet, _sibling = ledger.site()
@@ -571,6 +744,7 @@ def noisy(ledger: Ledger) -> tuple[OrganizationRef, ZoneRef, int]:
         [
             *(Event(zone, "signal_reader", at(-10_000 - n), month=0) for n in range(count)),
             *(Event(zone, "signal_reader", at(-20_000 - n), month=1) for n in range(count)),
+            *(Event(zone, "zone", at(-30_000 - n), month=0) for n in range(count)),
             Event(zone, "zone", at(0), month=1, event_id=_uuid(7_001)),
             *(Event(zone, "signal_reader", at(n), month=1) for n in range(1, 6)),
             Event(zone, "zone", at(0), 2, at(50), _uuid(7_001), "observable", _uuid(7_002)),
@@ -579,7 +753,7 @@ def noisy(ledger: Ledger) -> tuple[OrganizationRef, ZoneRef, int]:
     )
     ledger.loop.run(ledger.admin.execute("ANALYZE ledger.ledger_record"))
     ledger.loop.run(ledger.admin.execute("ANALYZE ledger.record_source_key"))
-    return organization, zone, 3 * count
+    return organization, zone, 4 * count
 
 
 @pytest.mark.parametrize("mode", ["force_custom_plan", "force_generic_plan"])
@@ -588,10 +762,26 @@ def test_the_history_of_the_zone_is_not_read_again(
 ) -> None:
     organization, zone, history = noisy
     assert _ids(ledger.same(organization, zone, [at(10)])[0]) == {7_001, 7_002}
-    before, _ = _cost(ledger, ORACLE_SQL, organization, zone, at(10), mode)
+    before, _ = _cost(ledger, ORACLE_SQL, organization, zone, [at(10)], mode)
     assert before >= history  # la medida ve la relectura de la sentencia anterior
-    rows, blocks = _cost(ledger, NEW_SQL, organization, zone, at(10), mode)
-    # Una tanda de 64 leída dos veces (su corte y su filtro), una fila de más por partición, los
-    # siete eventos entre el iniciador y el instante y las lecturas por clave.
-    assert rows <= 200
-    assert blocks <= 400
+    # Justo después del iniciador y con 2 000 eventos de señal de por medio: cuesta lo mismo.
+    for instant in (at(10), at(60_000)):
+        rows, blocks = _cost(ledger, NEW_SQL, organization, zone, [instant], mode)
+        # Una tanda de 64 leída dos veces (su corte y su filtro), una fila de más por partición y
+        # las lecturas por clave.
+        assert rows <= 200
+        assert blocks <= 400
+
+
+@pytest.mark.parametrize("mode", ["force_custom_plan", "force_generic_plan"])
+def test_a_period_reads_its_zone_events_and_not_the_history(
+    ledger: Ledger, noisy: tuple[OrganizationRef, ZoneRef, int], mode: str
+) -> None:
+    organization, zone, history = noisy
+    for period in ((at(-5), at(60_000)), (at(25), at(60_000))):  # con el tramo dentro y de antes
+        (found,) = ledger.same_periods(organization, zone, [period])
+        assert {7_001, 7_002} <= found
+        assert _cost(ledger, WHOLE_SQL, organization, zone, period, mode)[0] >= history
+        rows, blocks = _cost(ledger, PERIOD_SQL, organization, zone, period, mode)
+        assert rows <= 200
+        assert blocks <= 400

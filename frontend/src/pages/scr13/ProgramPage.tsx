@@ -207,7 +207,7 @@ function Results({
         clock: metricsClock(),
         fetchChunk: async (chunk, chunkSignal) => {
           const data = await metricsPort.coverage.read(
-            { path: { zone_id: zoneId }, query: periodQuery(chunk) },
+            { path: { zone_id: zoneId }, query: { ...periodQuery(chunk), subjects: 'zone' } },
             chunkSignal,
           );
           if (

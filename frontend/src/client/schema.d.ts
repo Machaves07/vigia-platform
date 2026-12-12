@@ -11772,6 +11772,7 @@ export interface operations {
       query: {
         from: string;
         to: string;
+        subjects?: 'all' | 'zone';
       };
       header?: never;
       path: {

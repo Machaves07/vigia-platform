@@ -22,6 +22,7 @@ Solo datos generados.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -29,7 +30,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 from hypothesis import given, settings
@@ -461,7 +462,9 @@ def test_port_equals_the_pure_composition_over_all_inputs(
     zone, inputs = store(environment, scenario)
     context = whole(environment)
     timeline = environment.run(
-        environment.coverage.linea_de_tiempo(context, zone.zone_id, scenario.period)
+        environment.coverage.linea_de_tiempo(
+            context, zone.zone_id, scenario.period, all_subjects=True
+        )
     )
     expected = compose_timeline(inputs, scenario.period)
     assert timeline.intervals == expected.intervals
@@ -472,6 +475,17 @@ def test_port_equals_the_pure_composition_over_all_inputs(
         environment.organization_id,
         environment.plant_id,
         zone.zone_id,
+    )
+
+    # Por defecto solo se lee la zona (O-83): mismo estado y resumen, y su capa del nodo.
+    of_the_zone = environment.run(
+        environment.coverage.linea_de_tiempo(context, zone.zone_id, scenario.period)
+    )
+    assert of_the_zone == replace(
+        timeline,
+        node_intervals=tuple(
+            i for i in expected.node_intervals if i.subject is not None and i.subject.kind == "zone"
+        ),
     )
 
     instants = {scenario.a, scenario.b - 1, scenario.a - 20 * scenario.unit}
@@ -847,6 +861,125 @@ def test_a_slow_statement_is_cancelled_at_the_given_timeout_and_leaves_nothing_b
             return {(await transaction.execute(text("SHOW statement_timeout"))).scalar_one()}
 
     assert environment.run(settings_of_the_pool()) != {"200ms"}
+
+
+def test_the_close_of_a_span_that_no_longer_ruled_observes_nothing(
+    environment: Environment,
+) -> None:
+    """Dos tramos ``not_observable`` sin cerrar, A en 0 y B en 5, y un cierre de A que dice empezar
+    en 12: en [10, 30) sigue rigiendo B y no hay ni un milisegundo observable."""
+    zone: Zone = environment.run(_insert_zone(environment))
+    node = zone.nodes[0]
+    environment.run(
+        _insert_assignments(environment, zone, [AssignmentInput(uuid.uuid4(), node, at(-100))])
+    )
+    _write(
+        environment,
+        "gate_state_changed",
+        {
+            "zone_id": str(zone.zone_id),
+            "plant_id": str(environment.plant_id),
+            "gate": "use",
+            "status": "approved",
+            "resulting_mode": "productive",
+        },
+        occurred_at=at(-100),
+    )
+    _write(
+        environment,
+        "node_communication_state_changed",
+        {
+            "node_id": str(node),
+            "plant_id": str(environment.plant_id),
+            "state": "reachable",
+            "since": _stamp(at(-100)),
+        },
+    )
+    first, second = (
+        ObservabilityInput(
+            uuid.uuid4(),
+            uuid7(),
+            _zone_subject(),
+            EventPhase.OPENED,
+            CoverageState.NOT_OBSERVABLE,
+            ("focus",),
+            at(started),
+            clock_offset_ms=0,
+        )
+        for started in (0, 5)
+    )
+    close = replace(
+        first,
+        event_id=uuid7(),
+        phase=EventPhase.CLOSED,
+        state=CoverageState.OBSERVABLE,
+        causes=(),
+        started_at=at(12),
+        ended_at=at(14),
+        opened_event_id=first.event_id,
+    )
+    for event in (first, second, close):
+        _write_event(environment, zone, event)
+    period = CoveragePeriod(at(10), at(30))
+    for all_subjects in (True, False):
+        timeline = environment.run(
+            environment.coverage.linea_de_tiempo(
+                whole(environment), zone.zone_id, period, all_subjects=all_subjects
+            )
+        )
+        assert (timeline.summary.observable_ms, timeline.summary.not_observable_ms) == (0, 20)
+
+
+def test_the_planner_settings_of_the_coverage_do_not_stay_in_the_session(
+    environment: Environment,
+) -> None:
+    """``enable_sort`` y ``jit`` se apagan solo en la transacción de la cobertura (O-79, O-83): la
+    conexión vuelve al pool como estaba, también si la consulta falla."""
+    zone: Zone = environment.run(_insert_zone(environment))
+    context = whole(environment)
+
+    async def session() -> tuple[Any, ...]:
+        async with environment.env.database.transaction(context) as transaction:
+            row = (
+                await transaction.execute(
+                    text(
+                        "SELECT pg_backend_pid(), current_setting('enable_sort'),"
+                        " current_setting('jit'), current_setting('statement_timeout')"
+                    )
+                )
+            ).one()
+        return tuple(row)
+
+    original = environment.run(session())
+    assert original[1:3] == ("on", "on")
+    seen: list[str] = []
+    service = CoverageService(
+        database=environment.env.database, audit=cast(Any, _FailingAudit(seen))
+    )
+    for run in (
+        environment.coverage.linea_de_tiempo(context, zone.zone_id, PERIOD),
+        environment.coverage.estado_en(context, zone.zone_id, at(0)),
+        service.linea_de_tiempo(context, zone.zone_id, PERIOD),
+        service.estado_en(context, zone.zone_id, at(0)),
+    ):
+        with contextlib.suppress(_AuditDown):
+            environment.run(run)
+        assert environment.run(session()) == original  # la misma conexión y los mismos ajustes
+    assert seen == ["off", "off"]  # dentro de la transacción sí estaban apagados
+
+
+class _AuditDown(RuntimeError):
+    """La auditoría que falla con los ajustes de la cobertura puestos."""
+
+
+class _FailingAudit:
+    def __init__(self, seen: list[str]) -> None:
+        self.seen = seen
+
+    async def append(self, *_: Any, transaction: Any, **__: Any) -> None:
+        row = await transaction.execute(text("SELECT current_setting('enable_sort')"))
+        self.seen.append(row.scalar_one())
+        raise _AuditDown
 
 
 def test_gate_modes_and_assignment_gaps_through_the_database(environment: Environment) -> None:

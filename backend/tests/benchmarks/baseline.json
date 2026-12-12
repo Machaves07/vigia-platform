@@ -37,12 +37,22 @@
       "objective": 50
     },
     "coverage_timeline_31d": {
-      "label": "Línea de tiempo de 31 días con el volumen máximo de eventos por zona",
+      "label": "Línea de tiempo de 31 días con el volumen máximo de eventos por zona, todos los sujetos",
       "kind": "latency",
       "unit": "ms",
       "median": 2871.392,
       "p95": 2940.453,
       "objective": 1000
+    },
+    "coverage_timeline_31d_base": {
+      "label": "Línea de tiempo de 31 días con el volumen máximo de eventos por zona, solo la zona",
+      "kind": "latency",
+      "unit": "ms",
+      "median": 841.053,
+      "p95": 1011.937,
+      "objective": 1000,
+      "measured_at": "2026-12-12",
+      "runner": "local"
     },
     "gob_catalog_publication": {
       "label": "Publicación de una versión del catálogo (32 estándares, 8 cámaras), con sobre firmado (NFR-GOB-10)",

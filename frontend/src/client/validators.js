@@ -34585,7 +34585,11 @@ validate402.evaluated = { props: true, dynamicProps: false, dynamicItems: false 
 export const query__timeline_zones__zone_id__coverage_get = validate405;
 const schema238 = {
   type: 'object',
-  properties: { from: { type: 'string' }, to: { type: 'string' } },
+  properties: {
+    from: { type: 'string' },
+    to: { type: 'string' },
+    subjects: { enum: ['all', 'zone'], type: 'string' },
+  },
   required: ['from', 'to'],
   additionalProperties: false,
 };
@@ -34633,7 +34637,7 @@ function validate405(
       errors++;
     }
     for (const key0 in data) {
-      if (!(key0 === 'from' || key0 === 'to')) {
+      if (!(key0 === 'from' || key0 === 'to' || key0 === 'subjects')) {
         const err2 = {
           instancePath,
           schemaPath: '#/additionalProperties',
@@ -34680,17 +34684,48 @@ function validate405(
         errors++;
       }
     }
+    if (data.subjects !== undefined) {
+      let data2 = data.subjects;
+      if (typeof data2 !== 'string') {
+        const err5 = {
+          instancePath: instancePath + '/subjects',
+          schemaPath: '#/properties/subjects/type',
+          keyword: 'type',
+          params: { type: 'string' },
+        };
+        if (vErrors === null) {
+          vErrors = [err5];
+        } else {
+          vErrors.push(err5);
+        }
+        errors++;
+      }
+      if (!(data2 === 'all' || data2 === 'zone')) {
+        const err6 = {
+          instancePath: instancePath + '/subjects',
+          schemaPath: '#/properties/subjects/enum',
+          keyword: 'enum',
+          params: { allowedValues: schema238.properties.subjects.enum },
+        };
+        if (vErrors === null) {
+          vErrors = [err6];
+        } else {
+          vErrors.push(err6);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err5 = {
+    const err7 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err5];
+      vErrors = [err7];
     } else {
-      vErrors.push(err5);
+      vErrors.push(err7);
     }
     errors++;
   }

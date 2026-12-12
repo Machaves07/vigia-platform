@@ -582,6 +582,18 @@ def _zone_with_a_communication_gap(routes: Routes) -> CoveredZone:
 
 def test_h_38_a_communication_gap_is_shown_as_its_own_interval(routes: Routes) -> None:
     zone = _zone_with_a_communication_gap(routes)
+    camera = _observability(zone.site, zone.plant_id, zone.zone_id, zone.node_id, T0 + HOUR / 2)
+    camera |= {
+        "subject": {"kind": "camera", "camera_id": str(uuid.uuid4())},
+        "state": "degraded",
+        "causes": ["focus"],
+    }
+    routes.write(
+        zone.site.organization_id,
+        "observability_event_received",
+        camera,
+        occurred_at=T0 + HOUR / 2,
+    )
     cookie = routes.person(zone.site.organization_id, Role.COPASST, ScopeLevel.ZONE, zone.zone_id)
     response = routes.call(
         "GET",
@@ -615,6 +627,19 @@ def test_h_38_a_communication_gap_is_shown_as_its_own_interval(routes: Routes) -
     # Ningún valor dice «despejada» ni «segura» (P2).
     assert "clear" not in response.text and "safe" not in response.text
 
+    # Solo la capa de la zona (la consola, O-83): el mismo estado, sin los demás sujetos.
+    of_the_zone = routes.call(
+        "GET",
+        f"/zones/{zone.zone_id}/coverage",
+        cookie=cookie,
+        params={"from": _stamp(T0), "to": _stamp(T0 + 4 * HOUR), "subjects": "zone"},
+    ).json()
+    kinds = {i["subject"]["kind"] for i in body["node_intervals"]}
+    assert kinds == {"zone", "camera"}
+    assert of_the_zone == body | {
+        "node_intervals": [i for i in body["node_intervals"] if i["subject"]["kind"] == "zone"]
+    }
+
     at = routes.call(
         "GET",
         f"/zones/{zone.zone_id}/coverage/at",
@@ -626,6 +651,7 @@ def test_h_38_a_communication_gap_is_shown_as_its_own_interval(routes: Routes) -
     # Cada consulta válida queda auditada (BR-NUC-59).
     entries = routes.audit_entries(zone.site.organization_id, "coverage_read")
     assert [(e["scope_zone_id"], e["result_count"]) for e in entries] == [
+        (zone.zone_id, 3),
         (zone.zone_id, 3),
         (zone.zone_id, 1),
     ]

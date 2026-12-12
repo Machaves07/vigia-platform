@@ -39,6 +39,7 @@ describe('SCR-13 exposición', { timeout: 30_000 }, () => {
     expect(Object.fromEntries(requests[0]?.searchParams ?? [])).toEqual({
       from: '2026-01-01T00:00:00.000Z',
       to: '2026-02-01T00:00:00.000Z',
+      subjects: 'zone',
     });
     await act(async () => {
       f.clock.advance(300_000);

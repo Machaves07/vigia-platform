@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from vigia_platform.accreditation.metrics.model import FRESHNESS, MetricValue, ProgramMetricSnapshot
 from vigia_platform.loop.calendar import month_bounds
-from vigia_platform.loop.projection.fold import ProjectionInput
+from vigia_platform.loop.projection.fold import PROJECTED_RECORD_TYPES, ProjectionInput
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 
@@ -34,10 +34,21 @@ _HEAD = text(
     "SELECT coalesce(max(chain_sequence),0) FROM ledger.ledger_record"
     " WHERE organization_id=:organization_id AND plant_id=:plant_id"
 )
+# Solo los tipos que el cálculo pliega (``PROJECTED_RECORD_TYPES``): los demás no cambian ninguna
+# cifra y, con 217 000 eventos de observabilidad en la zona, traerlos y decodificarlos todos costaba
+# más de 30 s (O-83). ``record_type <> ...`` es el predicado del índice parcial
+# ``ledger_record_zone_facts`` (nuc_0053), escrito igual; la configuración de la planta, que no
+# lleva la zona, va en su propia rama para que cada una recorra solo lo suyo.
 _RECORDS = text(
     "SELECT record_id, chain_sequence, record_type, received_at, content FROM ledger.ledger_record"
+    " WHERE organization_id=:organization_id AND plant_id=:plant_id AND scope_zone_id=:zone_id"
+    " AND record_type <> 'observability_event_received'"
+    " AND record_type = ANY(CAST(:record_types AS text[]))"
+    " AND chain_sequence<=:head AND received_at<:period_end"
+    " UNION ALL"
+    " SELECT record_id, chain_sequence, record_type, received_at, content FROM ledger.ledger_record"
     " WHERE organization_id=:organization_id AND plant_id=:plant_id"
-    " AND (scope_zone_id=:zone_id OR record_type='loop_configuration_changed')"
+    " AND scope_zone_id IS NULL AND record_type = 'loop_configuration_changed'"
     " AND chain_sequence<=:head AND received_at<:period_end ORDER BY chain_sequence"
 )
 _GATE = text(
@@ -139,6 +150,7 @@ class MetricsRepository:
                     "organization_id": transaction.context.organization_id,
                     "plant_id": plant_id,
                     "zone_id": zone_id,
+                    "record_types": sorted(PROJECTED_RECORD_TYPES),
                     "head": head,
                     "period_end": period_end,
                 },

@@ -45,7 +45,11 @@ function ZoneCoverage({ zoneId }: { readonly zoneId: string }) {
         clock: integrityClock(),
         fetchChunk: async (chunk, chunkSignal) => {
           const data = await integrityPort.coverage
-            .read({ path: { zone_id: zoneId }, query: periodQuery(chunk) }, chunkSignal)
+            .read(
+              // Solo los tramos de la zona: los de cámaras y señales no se pintan (O-83).
+              { path: { zone_id: zoneId }, query: { ...periodQuery(chunk), subjects: 'zone' } },
+              chunkSignal,
+            )
             .catch((error: unknown) => {
               if (
                 isPortError(error) &&
