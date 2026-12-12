@@ -71,38 +71,98 @@
 }
 
 /*
- * Pantallas de acceso (VIG-366, S3-01): tarjeta centrada con la marca encima, sobre el fondo de la
- * aplicación; antes iba pegada a la izquierda y sin marca.
+ * Pantallas de acceso (VIG-366, S3-01): AngeLIA a la izquierda, sobre el azul de la marca, y la
+ * tarjeta a la derecha. En una ventana estrecha la marca pasa arriba, con la figura pequeña, para
+ * que el formulario se vea sin desplazarse.
  */
 .auth {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   min-height: 100vh;
-  padding: var(--space-6) var(--space-4);
 }
 
 .authBrand {
+  --brand-name: var(--brand-on-deep);
+  --brand-name-accent: var(--brand-light);
+
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-6);
   align-items: center;
-  margin: 0;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+  background: var(--brand-deep);
+  color: var(--brand-on-deep);
   text-align: center;
 }
 
+.authFigure {
+  width: auto;
+  max-width: 100%;
+  height: min(46vh, 24rem);
+}
+
+.authWords {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
 .authName {
-  color: var(--color-action);
-  font-size: var(--font-size-display);
-  font-weight: 700;
+  font-size: 3.25rem;
   line-height: 1.1;
 }
 
 .authTagline {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  font-size: var(--font-size-heading);
+}
+
+.authSignature {
+  width: auto;
+  max-width: 60%;
+  height: 4rem;
+}
+
+.authBody {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+}
+
+@media (max-width: 60rem) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .authBrand {
+    flex-flow: row wrap;
+    gap: var(--space-3) var(--space-5);
+    padding: var(--space-4);
+    text-align: start;
+  }
+
+  .authFigure {
+    height: 6rem;
+  }
+
+  .authName {
+    font-size: var(--font-size-display);
+  }
+
+  .authTagline {
+    font-size: var(--font-size-base);
+  }
+
+  .authSignature {
+    height: 2.5rem;
+  }
+
+  .authBody {
+    align-items: flex-start;
+  }
 }
 
 .authCard {

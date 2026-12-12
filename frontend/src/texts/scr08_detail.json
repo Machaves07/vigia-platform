@@ -97,7 +97,7 @@
   "scr08.labels.reason_category": "Resultado",
   "scr08.labels.any": "Cualquiera",
   "scr08.labels.submit": "Consultar etiquetas",
-  "scr08.labels.invalid_period": "Indique un periodo válido: la fecha final debe ser posterior a la inicial.",
+  "scr08.labels.invalid_period": "Indica un periodo válido: la fecha final debe ser posterior a la inicial.",
   "scr08.labels.list": "Etiquetas",
   "scr08.labels.empty": "No hay etiquetas registradas para estos filtros.",
   "scr08.labels.col_zone": "Zona",

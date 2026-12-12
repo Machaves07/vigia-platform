@@ -78,7 +78,7 @@ test('el despliegue activa la invitación y recorre el panel sin violaciones de 
 
   const password = 'Vigia-deploy-check-2026';
   await page.getByLabel('Contraseña nueva').fill(password);
-  await page.getByLabel('Repita la contraseña').fill(password);
+  await page.getByLabel('Repite la contraseña').fill(password);
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await page.getByRole('button', { name: 'Lo guardé' }).click();
   await page.getByLabel('Código de 6 dígitos de la aplicación').fill(await totp(provisioningUri));
@@ -86,7 +86,7 @@ test('el despliegue activa la invitación y recorre el panel sin violaciones de 
   await page.getByLabel('He leído el aviso de tratamiento de datos y lo acepto').check();
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await page.getByRole('button', { name: 'Enviar' }).click();
-  await expect(page.getByText('Cuenta activada. Ya puede iniciar sesión.')).toBeVisible();
+  await expect(page.getByText('Cuenta activada. Ya puedes iniciar sesión.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Ir al inicio de sesión' }).click();
   await page.getByLabel('Correo').fill(privateInput.email);

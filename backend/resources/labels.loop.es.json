@@ -148,7 +148,7 @@
     "standard": "norma"
   },
   "inbox_zone_notice": {
-    "coverage_unavailable": "cobertura no disponible en la bandeja: consulte la cobertura del periodo",
+    "coverage_unavailable": "cobertura no disponible en la bandeja: consulta la cobertura del periodo",
     "not_observed": "no se observó: el nodo de la zona no comunica",
     "no_node_assigned": "no se observó: la zona no tiene nodo asignado"
   },
@@ -282,7 +282,7 @@
     "loop_reopening_reason_required": "Reabrir un hallazgo exige un motivo.",
     "loop_cause_category_not_allowed": "La categoría de causa debe ser de proceso, de ingeniería o de organización.",
     "loop_analysis_information_insufficient": "El análisis está pendiente de información: complételo antes de firmarlo.",
-    "loop_analysis_step_out_of_order": "Complete el paso anterior del análisis antes de avanzar a este.",
+    "loop_analysis_step_out_of_order": "Completa el paso anterior del análisis antes de avanzar a este.",
     "loop_assistant_unavailable": "El asistente no está disponible; el flujo guiado continúa sin él.",
     "loop_assistant_output_rejected": "El borrador del asistente no pasó los validadores y no se muestra.",
     "loop_gate_state_unavailable": "No se puede confirmar el estado del acuerdo de la zona; el hallazgo no se muestra.",
@@ -293,9 +293,9 @@
     "loop_configuration_change_reason_required": "Cambiar la configuración del lazo exige un motivo.",
     "loop_attachment_type_not_allowed": "El adjunto debe ser una imagen JPEG o PNG o un documento PDF.",
     "loop_attachment_too_large": "El adjunto supera el tamaño máximo admitido.",
-    "loop_attachment_hash_mismatch": "El adjunto almacenado no coincide con el que se declaró: vuelva a subirlo.",
+    "loop_attachment_hash_mismatch": "El adjunto almacenado no coincide con el que se declaró: vuelve a subirlo.",
     "loop_attachment_declaration_missing": "Falta la declaración de que el adjunto no contiene ninguna persona identificable.",
-    "loop_attachment_metadata_not_allowed": "La imagen trae coordenadas de posición en sus metadatos: vuelva a subirla sin ellas.",
+    "loop_attachment_metadata_not_allowed": "La imagen trae coordenadas de posición en sus metadatos: vuelve a subirla sin ellas.",
     "loop_performed_at_in_future": "La fecha de ejecución no puede ser posterior a ahora.",
     "loop_evidence_entries_limit_reached": "La acción ya tiene el máximo de evidencias que admite (20)."
   },
@@ -308,7 +308,7 @@
     "accreditation_exposure_not_computable": "La zona no declara señal dura: el indicador de exposición no se calcula.",
     "accreditation_sample_already_reviewed": "Ese elemento de la muestra ya tiene su resultado registrado.",
     "accreditation_sample_cannot_modify_classification": "La auditoría por muestra deja constancia y no cambia ninguna clasificación.",
-    "accreditation_commitment_out_of_scope": "Solo se registran compromisos de los paquetes de su alcance.",
+    "accreditation_commitment_out_of_scope": "Solo se registran compromisos de los paquetes de tu alcance.",
     "accreditation_monthly_package_not_available": "El paquete del periodo aún no está sellado."
   },
   "notifications_detail_code": {

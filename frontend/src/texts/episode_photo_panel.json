@@ -29,7 +29,7 @@
   "episode_photo_panel.finding.alt_peak": "Foto difuminada del cuadro de mayor confianza del hallazgo",
   "episode_photo_panel.finding.alt_burst": "Foto difuminada de la ráfaga del hallazgo",
   "episode_photo_panel.finding.none": "Este hallazgo no tiene foto del episodio. Si es reciente, puede llegar en unos minutos.",
-  "episode_photo_panel.finding.no_permission": "Su rol no permite ver la foto",
+  "episode_photo_panel.finding.no_permission": "Tu rol no permite ver la foto",
   "episode_photo_panel.finding.gone": "La foto ya no está disponible",
   "episode_photo_panel.finding.show": "Ver foto",
   "episode_photo_panel.finding.hide": "Ocultar foto",

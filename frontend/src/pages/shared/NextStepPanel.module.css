@@ -1,11 +1,11 @@
-/* Panel «Siguiente paso» (sistema visual v1): borde de 2 px de acción y fondo #F2F8F8. */
+/* Panel «Siguiente paso» (sistema visual v1): borde de 2 px de acción y fondo suave. */
 .panel {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
   border: 2px solid var(--color-action);
   border-radius: var(--radius-card);
-  background-color: #f2f8f8;
+  background-color: var(--color-next-step);
 }
 
 .title {

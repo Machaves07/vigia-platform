@@ -5,7 +5,7 @@
  *   los permisos reales (VIG-365: «Lazos de cierre» y «Más» solo con lectura).
  * - El menú del administrador tiene todas sus pantallas con el nombre de la página que abre; las
  *   que necesitan zona o planta abren un selector del alcance, sin consultas en la dirección.
- * - «No disponible en su alcance» explica y lleva al inicio del rol (el mando, a su paquete).
+ * - «No disponible en tu alcance» explica y lleva al inicio del rol (el mando, a su paquete).
  *
  * Las aserciones comparan claves del catálogo, rutas y atributos exactos; nunca subcadenas con
  * datos (VIG-194). Datos sintéticos.
@@ -281,7 +281,7 @@ async function withSession(role: Role | null, element: ReactNode) {
   };
 }
 
-describe('«No disponible en su alcance» orienta (BR-APP-03, 77)', () => {
+describe('«No disponible en tu alcance» orienta (BR-APP-03, 77)', () => {
   it('el mando: explicación y enlace a su paquete mensual', async () => {
     const { container, dispose } = await withSession('line_manager', <NotAvailableInScope />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(

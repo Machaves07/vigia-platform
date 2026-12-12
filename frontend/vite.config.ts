@@ -36,6 +36,7 @@ import {
   screenTextsChunkName,
   vendorChunkName,
 } from './config/build.ts';
+import { brandDirectory, brandIcon } from './config/marca.ts';
 import { vigiaBootstrap } from './config/bootstrap.ts';
 import { vigiaRelease } from './config/release.ts';
 import { systemClock } from './src/state/clock.ts';
@@ -74,13 +75,21 @@ export default defineConfig(({ mode }) => {
     fileURLToPath(new URL('../frontend-sourcemaps', import.meta.url));
   const root = fileURLToPath(new URL('.', import.meta.url));
   return {
-    plugins: [react(), vigiaBootstrap({ root }), vigiaRelease({ release, sourcemapDir })],
+    plugins: [
+      react(),
+      brandIcon(root),
+      vigiaBootstrap({ root }),
+      vigiaRelease({ release, sourcemapDir }),
+    ],
     define: {
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
       'import.meta.env.VITE_CONTRACT_TAG': JSON.stringify(release.contract_tag),
     },
     resolve: {
-      alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+      alias: {
+        '@marca': brandDirectory(root),
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
     },
     server: {
       fs: {
@@ -101,6 +110,9 @@ export default defineConfig(({ mode }) => {
       // Mapas sin comentario `sourceMappingURL`: `vigia-release` los saca de `dist/`.
       sourcemap: 'hidden',
       assetsDir: 'assets',
+      // Ningún recurso va incrustado como `data:`: la política de contenido solo admite imágenes y
+      // letras de `'self'`.
+      assetsInlineLimit: 0,
       rolldownOptions: {
         output: {
           entryFileNames: 'assets/[name]-[hash].js',

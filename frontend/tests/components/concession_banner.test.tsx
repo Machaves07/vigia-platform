@@ -118,7 +118,7 @@ describe('UI-04 ConcessionBanner', () => {
     expect(counts()).toEqual({ cleared: before.cleared + 1, discarded: before.discarded + 1 });
     expect(ended).toEqual(['changed']);
     expect(text(concessionEndedKey('changed'))).toBe(
-      'Dejó de operar bajo la concesión. Elija otra en su panel de concesiones.',
+      'Dejaste de operar bajo la concesión. Elige otra en tu panel de concesiones.',
     );
   });
 
@@ -138,7 +138,7 @@ describe('UI-04 ConcessionBanner', () => {
     expect(store.header()).toBeNull();
     expect(ended).toEqual(['expired']);
     expect(text(concessionEndedKey('expired'))).toBe(
-      'La concesión venció. Volvió a su panel de concesiones.',
+      'La concesión venció. Volviste a tu panel de concesiones.',
     );
   });
 

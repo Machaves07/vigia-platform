@@ -15,13 +15,13 @@ import { FakeClock } from '../../support/fakeClock';
 it('vista en vivo obsoleta muestra el aviso de versión, no uno interno ni un reintento', async () => {
   expect(
     liveViewFailure(
-      new PortError({ kind: 'version_outdated', message: 'Hay una versión nueva; recargue.' }),
+      new PortError({ kind: 'version_outdated', message: 'Hay una versión nueva; recarga.' }),
     ),
   ).toEqual({ code: 'version_outdated', status: 0 });
   expect(behaviourFor({ code: 'version_outdated', status: 0 })).toEqual({
     kind: 'forbidden_reload',
     text_key: 'version.outdated',
-    message_es: 'Hay una versión nueva; recargue.',
+    message_es: 'Hay una versión nueva; recarga.',
   });
   const clock = new FakeClock();
   const reload = vi.fn();
@@ -34,7 +34,7 @@ it('vista en vivo obsoleta muestra el aviso de versión, no uno interno ni un re
   try {
     render(<LiveViewLauncher zone_id="0190a1b2-0000-7000-8000-0000000000a1" clock={clock} />);
     fireEvent.click(screen.getByRole('button', { name: 'Abrir vista en vivo' }));
-    const notice = await screen.findByText('Hay una versión nueva; recargue.', undefined, {
+    const notice = await screen.findByText('Hay una versión nueva; recarga.', undefined, {
       timeout: 10_000,
     });
     expect(notice.closest('[data-code]')?.getAttribute('data-code')).toBe('version_outdated');

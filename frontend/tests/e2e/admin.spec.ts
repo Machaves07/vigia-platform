@@ -27,8 +27,8 @@ test('administrador: usuarios, jerarquía, catálogo, rechazo registrado, vocabu
   // VIG-363 (hallazgos 18 y 19): su inicio propio y cada pantalla solo con clics desde el menú,
   // cuya entrada tiene el nombre de la página que abre.
   await expectOwnHome(page, 'Inicio', '/fleet');
-  // VIG-365: «Pendiente de su parte» con sus tres pendientes, las áreas y una sola actualización.
-  const pendingWork = page.getByRole('region', { name: 'Pendiente de su parte', exact: true });
+  // VIG-365: «Pendiente de tu parte» con sus tres pendientes, las áreas y una sola actualización.
+  const pendingWork = page.getByRole('region', { name: 'Pendiente de tu parte', exact: true });
   await expect(pendingWork.locator('[data-pending]')).toHaveCount(3);
   await expect(
     page.getByRole('region', { name: 'Áreas de configuración', exact: true }).locator('li'),

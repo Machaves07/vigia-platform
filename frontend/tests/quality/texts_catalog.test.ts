@@ -127,7 +127,7 @@ describe('catálogo fijo (BR-APP-26/27/29/38/41/83)', () => {
   });
 
   it('textos transversales consumibles por cualquier pantalla', () => {
-    expect(text('common.not_available_in_scope')).toBe('No disponible en su alcance');
+    expect(text('common.not_available_in_scope')).toBe('No disponible en tu alcance');
     expect(text('common.updated_ago')).toBe('Actualizado hace {elapsed}');
     expect(text('common.goal')).toBe('Objetivo propio');
     expect(text('common.observability_legend')).toBe('Observable no significa zona despejada');

@@ -262,7 +262,7 @@ def _message(
 ) -> InvitationEmail:
     # El texto definitivo es una plantilla de U-04; este es el mínimo para poder activar.
     body = (
-        "Te invitaron a Vigía. Para activar tu cuenta abre este enlace antes de que venza"
+        "Te invitaron a AngeLIA. Para activar tu cuenta abre este enlace antes de que venza"
         f" ({format_timestamp(issued.expires_at)}):\n\n{link}\n\n"
         "Si no esperabas esta invitación, ignora este correo."
     )
@@ -270,7 +270,7 @@ def _message(
         organization_id=context.organization_id,
         to_user_id=issued.user_id,
         to_email=email,
-        subject_es="Invitación a Vigía",
+        subject_es="Invitación a AngeLIA",
         body_es=body,
         related_ids=(issued.invitation_id,),
     )

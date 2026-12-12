@@ -1,5 +1,5 @@
 /**
- * Inicio del administrador (VIG-365, «Administrador · Inicio»): «Pendiente de su parte» con sus
+ * Inicio del administrador (VIG-365, «Administrador · Inicio»): «Pendiente de tu parte» con sus
  * lecturas (invitaciones sin aceptar, zonas sin acta y nodos sin comunicación), cada pendiente con
  * su botón, las áreas de configuración de su menú y la flota debajo, con una sola actualización.
  * Cada pendiente se pide solo con su clave. Las aserciones comparan atributos, claves del catálogo
@@ -87,7 +87,7 @@ function pending(container: HTMLElement) {
 }
 
 describe('SCR-07 inicio del administrador (VIG-365)', { timeout: 40_000 }, () => {
-  it('«Pendiente de su parte» con su recuento y su botón, y la flota debajo', async () => {
+  it('«Pendiente de tu parte» con su recuento y su botón, y la flota debajo', async () => {
     const { container, reads } = await open();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(text('scr07.home.title'));
     expect(pending(container)).toEqual([

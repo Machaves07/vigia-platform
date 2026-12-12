@@ -393,7 +393,7 @@ describe('SCR-09 responsable de la acción (TASK-583)', { timeout: 40_000 }, () 
     });
     server.use(created(bodies));
     await screen.findByText(text('scr09.assignee.unavailable'), {}, WAIT);
-    expect(options()).toEqual([{ value: USER, text: 'Persona sintética (usted)' }]);
+    expect(options()).toEqual([{ value: USER, text: 'Persona sintética (tú)' }]);
     await fill(user);
     await waitFor(() => {
       expect(bodies).toHaveLength(1);

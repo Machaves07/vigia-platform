@@ -23,7 +23,8 @@
     "noEmit": true,
     "types": ["vite/client", "node"],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@marca/*": ["./src/marca/*"]
     }
   },
   "include": ["src", "tests", "scripts", "config", "*.ts", "*.js"],

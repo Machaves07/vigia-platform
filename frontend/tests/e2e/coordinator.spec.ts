@@ -458,7 +458,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
       .getByRole('button', { name: 'Copiar el borrador a la causa raíz para editarlo' })
       .click();
     await expect(
-      page.getByText('Borrador copiado al paso de causa raíz: revíselo y edítelo antes de firmar.'),
+      page.getByText('Borrador copiado al paso de causa raíz: revísalo y edítalo antes de firmar.'),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Guardar sin terminar', exact: true }).click();
     await expect(
@@ -479,7 +479,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     const saved = page.getByRole('region', { name: 'Análisis en curso', exact: true });
     await expect(saved.locator('[data-part="summary-whys"] li')).toHaveText([why]);
     await expect(saved.locator('[data-part="draft-notice"]')).toHaveText(
-      'Tiene un borrador del asistente para revisar: se muestra al continuar.',
+      'Tienes un borrador del asistente para revisar: se muestra al continuar.',
     );
     await expect(start).toHaveCount(0);
     const starts: string[] = [];

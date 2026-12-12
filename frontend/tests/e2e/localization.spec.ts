@@ -84,7 +84,7 @@ test('una fecha mal escrita y un campo vacío dan errores propios en español, a
   await from.fill('31/02/2026');
   await page.getByRole('button', { name: 'Consultar etiquetas', exact: true }).click();
   // El error de formato, en español y enlazado al campo; nunca el validationMessage nativo.
-  const message = page.getByText('Escriba la fecha como dd/mm/aaaa, por ejemplo 05/10/2026.', {
+  const message = page.getByText('Escribe la fecha como dd/mm/aaaa, por ejemplo 05/10/2026.', {
     exact: true,
   });
   await expect(message).toBeVisible();
@@ -94,7 +94,7 @@ test('una fecha mal escrita y un campo vacío dan errores propios en español, a
   expect(describedBy.split(' ')).toContain(messageId);
   // «Hasta» quedó vacío: la consulta no se pide y lo dice la pantalla, no el navegador.
   await expect(
-    page.getByText('Indique un periodo válido: la fecha final debe ser posterior a la inicial.', {
+    page.getByText('Indica un periodo válido: la fecha final debe ser posterior a la inicial.', {
       exact: true,
     }),
   ).toBeVisible();

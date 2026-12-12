@@ -10,7 +10,7 @@
  *   el ancla de un elemento de la página (`#sessions`); o a una lectura `GET` de la API (el
  *   documento del acta) con identificadores UUID.
  * - Título: ningún archivo de `src/` escribe `document.title` ni pinta `<title>`; el de
- *   `index.html` es «Vigía» y montar cualquier pantalla no lo cambia.
+ *   `index.html` es «AngeLIA» y montar cualquier pantalla no lo cambia.
  * - Almacenamiento: tras montar cada pantalla solo existe la clave de `UiPreferences` en
  *   `localStorage` y `sessionStorage` está vacío.
  *
@@ -116,9 +116,9 @@ describe('NFR-APP-32: rutas declaradas', () => {
 });
 
 describe('NFR-APP-32: título de la pestaña', () => {
-  it('index.html titula «Vigía» y ningún archivo de src/ cambia el título', () => {
+  it('index.html titula «AngeLIA» y ningún archivo de src/ cambia el título', () => {
     const index = readFileSync(join(ROOT, 'index.html'), 'utf8');
-    expect(/<title>([^<]*)<\/title>/.exec(index)?.[1]).toBe('Vigía');
+    expect(/<title>([^<]*)<\/title>/.exec(index)?.[1]).toBe('AngeLIA');
     const writers = sources(join(ROOT, 'src')).filter((file) =>
       /document\s*\.\s*title|<title[\s>]/.test(readFileSync(file, 'utf8')),
     );
@@ -134,9 +134,9 @@ describe(
   { timeout: 60_000 },
   () => {
     it.each(SCREEN_ENTRIES)('$screen · $group ($template)', async (entry) => {
-      document.title = 'Vigía';
+      document.title = 'AngeLIA';
       await mountEntry(entry);
-      expect(document.title).toBe('Vigía');
+      expect(document.title).toBe('AngeLIA');
 
       const links = [...document.querySelectorAll<HTMLAnchorElement>('a[href]')]
         .map((anchor) => new URL(anchor.getAttribute('href') ?? '', location.href))
