@@ -349,7 +349,7 @@ describe('SCR-08 bandeja', { timeout: 40_000 }, () => {
         ),
       );
       // Sin fecha, la frase no queda colgando en «desde».
-      if (since === null) expect(notice?.textContent?.trim().endsWith('desde')).toBe(false);
+      if (since === null) expect(notice?.textContent.trim().endsWith('desde')).toBe(false);
     },
   );
 
