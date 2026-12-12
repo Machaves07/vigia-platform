@@ -42,30 +42,30 @@ afterEach(() => {
 
 describe('catálogo de textos', () => {
   it('carga src/texts/common.json con import.meta.glob', () => {
-    expect(texts['common.app_name']).toBe('Vigía');
+    expect(texts['common.app_name']).toBe('AngeLIA');
     expect(text('common.loading')).toBe('Cargando la aplicación…');
   });
 
   it('pasa con un solo archivo y con ninguno', () => {
-    const modules = loadDirectory({ 'common.json': { 'common.app_name': 'Vigía' } });
-    expect(mergeTextModules(modules)).toEqual({ 'common.app_name': 'Vigía' });
+    const modules = loadDirectory({ 'common.json': { 'common.app_name': 'AngeLIA' } });
+    expect(mergeTextModules(modules)).toEqual({ 'common.app_name': 'AngeLIA' });
     expect(mergeTextModules(loadDirectory({}))).toEqual({});
   });
 
   it('reúne archivos de dominios distintos', () => {
     const modules = loadDirectory({
-      'common.json': { 'common.app_name': 'Vigía' },
+      'common.json': { 'common.app_name': 'AngeLIA' },
       'loop.json': { 'loop.title': 'Lazo de cierre' },
     });
     expect(mergeTextModules(modules)).toEqual({
-      'common.app_name': 'Vigía',
+      'common.app_name': 'AngeLIA',
       'loop.title': 'Lazo de cierre',
     });
   });
 
   it('rechaza dos archivos con la misma clave y nombra ambos', () => {
     const modules = loadDirectory({
-      'common.json': { 'common.app_name': 'Vigía' },
+      'common.json': { 'common.app_name': 'AngeLIA' },
       'other.json': { 'common.app_name': 'Otra' },
     });
     expect(() => mergeTextModules(modules)).toThrow(TextCatalogError);
@@ -76,16 +76,16 @@ describe('catálogo de textos', () => {
 
   it.each([
     ['un arreglo', ['common.app_name']],
-    ['un texto suelto', 'Vigía'],
+    ['un texto suelto', 'AngeLIA'],
     ['null', null],
   ])('rechaza un archivo que es %s', (_label, content) => {
     expect(() => mergeTextModules({ './bad.json': content })).toThrow(TextCatalogError);
   });
 
   it.each([
-    ['sin dominio', { app_name: 'Vigía' }],
-    ['con mayúsculas', { 'common.AppName': 'Vigía' }],
-    ['que empieza por _', { '__proto__.x': 'Vigía' }],
+    ['sin dominio', { app_name: 'AngeLIA' }],
+    ['con mayúsculas', { 'common.AppName': 'AngeLIA' }],
+    ['que empieza por _', { '__proto__.x': 'AngeLIA' }],
     ['con texto vacío', { 'common.empty': '   ' }],
     ['con un número', { 'common.count': 3 }],
   ])('rechaza una clave %s', (_label, content) => {
@@ -107,7 +107,7 @@ describe('catálogo de textos', () => {
     expect(() => {
       delete writable['common.app_name'];
     }).toThrow(TypeError);
-    expect(text('common.app_name')).toBe('Vigía');
+    expect(text('common.app_name')).toBe('AngeLIA');
     expect(hasText('common.injected')).toBe(false);
   });
 });

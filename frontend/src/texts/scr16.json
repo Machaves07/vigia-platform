@@ -1,10 +1,10 @@
 {
   "scr16.zone": "Zona:",
   "scr16.intro": "Lo que la planta declaró y acordó sobre esta zona. Esta vista no muestra hallazgos ni datos de gestión.",
-  "scr16.entry.back": "Volver a las zonas de su alcance",
-  "scr16.entry.intro": "Elija una zona para ver su alcance declarado, sus estándares, el acuerdo de uso y sus compuertas.",
-  "scr16.entry.empty": "No hay zonas en su alcance.",
-  "scr16.entry.zones": "Zonas de su alcance",
+  "scr16.entry.back": "Volver a las zonas de tu alcance",
+  "scr16.entry.intro": "Elige una zona para ver su alcance declarado, sus estándares, el acuerdo de uso y sus compuertas.",
+  "scr16.entry.empty": "No hay zonas en tu alcance.",
+  "scr16.entry.zones": "Zonas de tu alcance",
   "scr16.scope.title": "Alcance declarado",
   "scr16.scope.text": "Texto del acta de alcance",
   "scr16.scope.no_record": "La zona todavía no tiene acta de alcance.",
@@ -39,12 +39,12 @@
   "scr16.gates.undecided": "Sin decisión",
   "scr16.gates.resulting_mode": "Modo resultante de la zona",
   "scr16.confirm.title": "Confirmar mi firma",
-  "scr16.confirm.summary": "Hay un acuerdo de uso de esta zona pendiente de su firma. Al confirmar, usted declara en su propia sesión que conoce el alcance declarado y los estándares de esta zona.",
+  "scr16.confirm.summary": "Hay un acuerdo de uso de esta zona pendiente de tu firma. Al confirmar, declaras en tu propia sesión que conoces el alcance declarado y los estándares de esta zona.",
   "scr16.confirm.scope": "Alcance que acuerda",
   "scr16.confirm.standards": "Estándares que acuerda",
-  "scr16.confirm.own_session": "Solo puede confirmar su propia firma; nadie puede firmar en su nombre.",
+  "scr16.confirm.own_session": "Solo puedes confirmar tu propia firma; nadie puede firmar en tu nombre.",
   "scr16.confirm.action": "Confirmar mi firma",
-  "scr16.confirm.done": "Su firma quedó confirmada en el acuerdo de uso.",
+  "scr16.confirm.done": "Tu firma quedó confirmada en el acuerdo de uso.",
   "scr16.confirm.receipt": "Firma confirmada el",
-  "scr16.live_view.intro": "Antes de abrir la vista en vivo, lea cómo funciona."
+  "scr16.live_view.intro": "Antes de abrir la vista en vivo, lee cómo funciona."
 }

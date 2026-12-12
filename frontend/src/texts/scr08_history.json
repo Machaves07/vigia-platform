@@ -20,6 +20,6 @@
   "scr08.history.from": "Desde el día",
   "scr08.history.to": "Hasta el día",
   "scr08.history.empty": "Nada cerrado ni descartado con estos filtros.",
-  "scr08.history.invalid_period": "Revise el periodo: alguna fecha no es válida.",
+  "scr08.history.invalid_period": "Revisa el periodo: alguna fecha no es válida.",
   "scr08.history.partition_notices": "Plantas cuya proyección no está al día"
 }

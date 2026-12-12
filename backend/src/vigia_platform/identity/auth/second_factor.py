@@ -101,7 +101,7 @@ TOTP_TOLERANCE_STEPS: Final = 1
 """±1 paso respecto del reloj de la plataforma (BR-NUC-21)."""
 TOTP_SECRET_BYTES: Final = 20
 """160 bits, la longitud que recomienda RFC 4226 §4 para HMAC-SHA-1."""
-ISSUER: Final = "Vigía"
+ISSUER: Final = "AngeLIA"
 """Emisor que muestra la aplicación de autenticación."""
 
 RECOVERY_CODE_COUNT: Final = 10

@@ -176,8 +176,8 @@ def test_a_blocked_term_in_a_template_is_caught(
         shutil.copy(TEMPLATES / f"{key}{TEMPLATE_SUFFIX}", tmp_path)
     target = tmp_path / f"finding_closed{TEMPLATE_SUFFIX}"
     source = target.read_text(encoding="utf-8")
-    assert " Abra Vigía" in source
-    target.write_text(source.replace(" Abra Vigía", f"{addition} Abra Vigía"), encoding="utf-8")
+    assert " Abre AngeLIA" in source
+    target.write_text(source.replace(" Abre AngeLIA", f"{addition} Abre AngeLIA"), encoding="utf-8")
     env = environment(tmp_path)
     problems = _template_problems("finding_closed", env)
     assert problems and all(expected in problem for problem in problems), problems

@@ -149,11 +149,14 @@ describe('VIG-366: pulido', () => {
     );
     const main = screen.getByRole('main', { name: 'Iniciar sesión' });
     const brand = main.querySelector('[data-part="brand"]');
-    expect([...(brand?.children ?? [])].map((part) => part.textContent)).toEqual([
-      text('common.app_name'),
-      text('scr01.login.tagline'),
-    ]);
+    expect(
+      [...(brand?.querySelector('p')?.children ?? [])].map((part) => part.textContent),
+    ).toEqual([text('common.app_name'), text('scr01.login.tagline')]);
     expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('Iniciar sesión');
+    // La figura es decorativa y, sin marca de cliente, es la única imagen.
+    expect([...main.querySelectorAll('img')].map((image) => image.getAttribute('alt'))).toEqual([
+      '',
+    ]);
   });
 
   it('la miga hacia las etiquetas dice adónde lleva (S3-15)', () => {

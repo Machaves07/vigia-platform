@@ -10,7 +10,7 @@
   "components_concession.scope.organization": "Toda la organización",
   "components_concession.scope.plant": "Planta",
   "components_concession.scope.zone": "Zona",
-  "components_concession.ended.changed": "Dejó de operar bajo la concesión. Elija otra en su panel de concesiones.",
-  "components_concession.ended.expired": "La concesión venció. Volvió a su panel de concesiones.",
-  "components_concession.ended.not_found": "La concesión ya no da acceso a ese recurso o fue revocada. Volvió a su panel de concesiones."
+  "components_concession.ended.changed": "Dejaste de operar bajo la concesión. Elige otra en tu panel de concesiones.",
+  "components_concession.ended.expired": "La concesión venció. Volviste a tu panel de concesiones.",
+  "components_concession.ended.not_found": "La concesión ya no da acceso a ese recurso o fue revocada. Volviste a tu panel de concesiones."
 }

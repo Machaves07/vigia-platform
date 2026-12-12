@@ -308,7 +308,7 @@ export async function assertClientState(page: Page, origin: string): Promise<voi
     };
   });
   const issues = [
-    ...(state.title === 'Vigía' ? [] : ['título de la pestaña con datos']),
+    ...(state.title === 'AngeLIA' ? [] : ['título de la pestaña con datos']),
     ...state.local.filter((key) => key !== PREFERENCES_KEY).map(() => 'clave de localStorage'),
     ...(state.session === 0 ? [] : ['sessionStorage con datos']),
     ...(state.databases === 0 ? [] : ['base IndexedDB']),

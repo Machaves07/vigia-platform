@@ -13,6 +13,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
+import { Brand } from '@/components/Brand/Brand';
 import { ScopeSelector } from '@/components/ScopeSelector/ScopeSelector';
 import { Bell } from '@/pages/scr15/Bell';
 import type { ScopeStore } from '@/state/scope';
@@ -110,7 +111,7 @@ export function Header({
   return (
     <header className={styles.header}>
       <Link className={styles.brand} to="/">
-        {text('common.app_name')}
+        <Brand />
       </Link>
       <div className={styles.headerScope}>
         <ScopeSelector store={scope} />

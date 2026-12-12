@@ -77,6 +77,11 @@ const PAIRS: readonly (readonly [string, string])[] = [
   ['--color-action', '--color-action-subtle'],
   ['--color-action', '--color-surface'],
   ['--color-text', '--color-next-step'],
+  // Marca AngeLIA.
+  ['--brand-accent', '--color-surface'],
+  ['--brand-deep', '--color-surface'],
+  ['--brand-on-deep', '--brand-deep'],
+  ['--brand-light', '--brand-deep'],
   ['--focus-ring-color', '--color-bg'],
   ['--state-overdue-text', '--state-overdue-bg'],
   ['--state-due-soon-text', '--state-due-soon-bg'],
@@ -114,11 +119,14 @@ describe('tokens de estilo', () => {
     expect(tokens(tokensCss).get('--touch-target-tablet')).toBe('48px');
     expect(tokens(tokensCss).get('--font-family')).toMatch(/^'IBM Plex Sans', system-ui,/);
     expect(tokens(tokensCss).get('--font-family-mono')).toMatch(/^'IBM Plex Mono', ui-monospace,/);
+    expect(tokens(tokensCss).get('--font-family-title')).toMatch(
+      /^'Montserrat', var\(--font-family\)$/,
+    );
   });
 
   it('las fuentes se sirven desde la aplicación, nunca desde otro origen (CSP self)', () => {
     const sources = [...tokensCss.matchAll(/url\(([^)]*)\)/g)].map((match) => match[1] ?? '');
-    expect(sources.length).toBe(5);
+    expect(sources.length).toBe(7);
     for (const source of sources) expect(source).toMatch(/^'\.\/fonts\/[a-z0-9-]+\.woff2'$/);
     expect(tokensCss).not.toMatch(/@import|https?:/i);
   });

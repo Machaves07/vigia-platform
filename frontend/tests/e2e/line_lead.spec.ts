@@ -12,7 +12,7 @@ test('el mando consulta su paquete y compromete la zona sin poder clasificar (A-
   await expectOwnHome(page, 'Inicio', '/zones/monthly');
   // VIG-365: un inicio propio y corto, con lo que puede abrir (la transparencia de sus zonas).
   await expect(
-    page.getByText('Su revisión mensual: elija la zona y el mes para abrir su paquete.', {
+    page.getByText('Tu revisión mensual: elige la zona y el mes para abrir su paquete.', {
       exact: true,
     }),
   ).toBeVisible();
@@ -81,13 +81,13 @@ test('el mando consulta su paquete y compromete la zona sin poder clasificar (A-
   expect(rejected.body).toMatchObject({ code: 'not_found' });
   await page.goto(`/findings/${finding}/classify`);
   await expect(
-    page.getByRole('heading', { name: 'No disponible en su alcance.', exact: true }),
+    page.getByRole('heading', { name: 'No disponible en tu alcance.', exact: true }),
   ).toBeVisible();
   // VIG-363 (hallazgo 22): el aviso explica y lleva a lo útil del rol, su paquete mensual.
   await expect(page.locator('main [data-part="scope_explanation"]')).toHaveText(
-    'Esta dirección no está disponible con su rol y su alcance, o no existe. Lo que puede consultar está en el menú y en su inicio.',
+    'Esta dirección no está disponible con tu rol y tu alcance, o no existe. Lo que puedes consultar está en el menú y en tu inicio.',
   );
-  await page.getByRole('link', { name: 'Ir a su inicio: Paquete mensual', exact: true }).click();
+  await page.getByRole('link', { name: 'Ir a tu inicio: Paquete mensual', exact: true }).click();
   await expect(page).toHaveURL(/\/zones\/monthly$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inicio');
   await logout(page);

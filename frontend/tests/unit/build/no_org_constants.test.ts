@@ -57,6 +57,9 @@ const TEXT_KEYS = new Set(
     ),
 );
 
+/** Espacio de nombres obligatorio de un SVG: es un identificador, nunca se pide por red. */
+const SVG_NAMESPACE = 'xmlns="http://www.w3.org/2000/svg"';
+
 function findings(content: string, textKeys: ReadonlySet<string> = TEXT_KEYS): string[] {
   const withoutTextKeys = content.replace(
     /(['"`])([^'"`\n]*)\1/g,
@@ -78,7 +81,13 @@ describe('sin constantes de organización en src/', () => {
   it.each(files.map((file) => [relative(ROOT, file).replaceAll('\\', '/'), file]))(
     '%s',
     (_name, file) => {
-      expect(findings(readFileSync(file, 'utf8'))).toEqual([]);
+      expect(
+        findings(
+          file.endsWith('.svg')
+            ? readFileSync(file, 'utf8').replace(SVG_NAMESPACE, '')
+            : readFileSync(file, 'utf8'),
+        ),
+      ).toEqual([]);
     },
   );
 });

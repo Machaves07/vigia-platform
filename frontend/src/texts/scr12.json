@@ -3,7 +3,7 @@
   "scr12.zone": "Zona",
   "scr12.period": "Mes del paquete",
   "scr12.open": "Consultar paquete",
-  "scr12.choose_zone": "Seleccione una zona",
+  "scr12.choose_zone": "Selecciona una zona",
   "scr12.choose_again": "Elegir otro mes o zona",
   "scr12.unsealed": "El paquete del periodo aún no está sellado. No se pueden registrar compromisos.",
   "scr12.summary": "Hallazgos del periodo",
@@ -30,7 +30,7 @@
   "scr12.sample_metadata_unavailable": "La API no informa el porcentaje ni la semilla de selección; no se reconstruyen en la pantalla.",
   "scr12.download": "Descargar paquete de esta zona",
   "scr12.download_info": "Al pulsar se pide una URL por objeto válida durante 15 minutos. Solo se abre la de esta zona; no se guarda.",
-  "scr12.download_error": "No se pudo abrir la descarga de esta zona. Puede volver a solicitarla.",
+  "scr12.download_error": "No se pudo abrir la descarga de esta zona. Puedes volver a solicitarla.",
   "scr12.commitments": "Compromisos de la conversación",
   "scr12.commitments_empty": "No hay compromisos registrados en este periodo.",
   "scr12.create": "Registrar compromiso",
@@ -51,5 +51,5 @@
   "scr12.comment": "Comentario de auditoría",
   "scr12.submit_result": "Registrar resultado de muestra",
   "scr12.pending": "Sin resultado de auditoría registrado",
-  "scr12.invalid": "Revise los campos obligatorios y sus límites."
+  "scr12.invalid": "Revisa los campos obligatorios y sus límites."
 }

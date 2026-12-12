@@ -953,7 +953,7 @@ describe('SCR-11 TASK-581: causa raíz que se puede completar', { timeout: 60_00
       whyPart(3).querySelector('[data-part="optional-hint"]')?.getAttribute('data-text-key'),
     ).toBe('scr11.optional_step');
     expect(text('scr11.optional_step')).toBe(
-      'Si la causa ya está identificada, deje este porqué en blanco y pase a “Causa raíz y conclusión”.',
+      'Si la causa ya está identificada, deja este porqué en blanco y pasa a “Causa raíz y conclusión”.',
     );
     next();
     expect(title()).toBe(text('scr11.root_title'));

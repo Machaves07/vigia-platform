@@ -27,7 +27,7 @@ const RELEASE = {
   contract_tag: 'v1.1.0',
   built_at: '2026-10-24T00:00:00.000Z',
 };
-const NOTICE = { kind: 'version_outdated', message: 'Hay una versión nueva; recargue.' };
+const NOTICE = { kind: 'version_outdated', message: 'Hay una versión nueva; recarga.' };
 
 function setup(extra: Parameters<typeof createAppVersion>[0] = {}) {
   const clock = new FakeClock();

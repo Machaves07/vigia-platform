@@ -1,5 +1,5 @@
 /*
- * Hoja base de la aplicación (LC-APP-23): tipografía IBM Plex, foco visible y objetivos táctiles
+ * Hoja base de la aplicación (LC-APP-23): tipografía IBM Plex (títulos en Montserrat), foco visible y objetivos táctiles
  * (sistema visual v1, VIG-364).
  */
 @import './tokens.css';
@@ -24,9 +24,16 @@ body {
   margin: 0;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-family-title);
+}
+
 h1 {
+  color: var(--color-action);
   font-size: var(--font-size-title);
-  font-weight: 600;
+  font-weight: 800;
   line-height: 1.25;
 }
 
@@ -39,6 +46,11 @@ h2 {
 h3 {
   font-size: var(--font-size-base);
   font-weight: 600;
+}
+
+/* Enlaces en el azul de acción, también los visitados: el morado del navegador no es un estado. */
+a {
+  color: var(--color-action);
 }
 
 /* Tablas: cifras tabulares, para que las columnas de números se alineen. */

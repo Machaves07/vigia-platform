@@ -325,7 +325,7 @@ export async function openMenuWith(page: Page, name: string, value: string): Pro
 export async function expectOwnHome(page: Page, title: string, path: string): Promise<void> {
   // Desde una pantalla que toda sesión abre (su cuenta), con la cabecera del armazón.
   await page.goto('/account');
-  await page.getByRole('link', { name: 'Vigía', exact: true }).click();
+  await page.getByRole('link', { name: 'AngeLIA', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   // Todos los inicios se titulan «Inicio» (VIG-365): el del coordinador es el que vive en `/home`.

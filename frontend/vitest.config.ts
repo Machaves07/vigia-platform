@@ -30,7 +30,11 @@ export default defineConfig(({ mode }) => {
       },
     },
     resolve: {
-      alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+      alias: {
+        // Las pruebas usan siempre la marca del repositorio, nunca `marca-local/`.
+        '@marca': fileURLToPath(new URL('./src/marca', import.meta.url)),
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
     },
     test: {
       environment: 'jsdom',

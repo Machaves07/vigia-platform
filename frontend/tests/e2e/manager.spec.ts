@@ -26,7 +26,7 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
   await expectOwnHome(page, 'Resumen semanal del gerente', '/metrics/weekly');
   // Revisión 1: el resumen llega cargado (primera zona, mes de la semana anterior), sin «Consultar».
   await expect(page.getByRole('table', { name: 'Días de vencimiento', exact: true })).toBeVisible();
-  await expect(page.getByText('Seleccione zona y periodo y pulse consultar.')).toHaveCount(0);
+  await expect(page.getByText('Selecciona zona y periodo y pulsa consultar.')).toHaveCount(0);
   // VIG-365: los 4 indicadores del servidor y las tarjetas de lo que puede abrir.
   await expect(
     page
@@ -35,7 +35,7 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
   ).toHaveCount(4);
   await expect(
     page
-      .getByRole('region', { name: 'También para su revisión', exact: true })
+      .getByRole('region', { name: 'También para tu revisión', exact: true })
       .locator('[data-slot]'),
   ).toHaveCount(3);
   await openMenu(page, 'Hallazgos');
@@ -65,7 +65,7 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
     page.getByRole('cell', { name: 'Acceso o intento', exact: true }).first(),
   ).toBeVisible();
   await page.goto('/integrity');
-  await page.getByLabel('Cadena que desea verificar').selectOption(plant);
+  await page.getByLabel('Cadena que quieres verificar').selectOption(plant);
   await page.getByRole('button', { name: 'Verificar ahora' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Verificación solicitada' }),

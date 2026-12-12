@@ -435,7 +435,7 @@ describe('adjunto de cierre de U-04 (SUP-U05-09)', () => {
       },
     });
     expect(fieldError().querySelector('p')?.textContent).toBe(
-      'La imagen contiene datos de posición; quítelos y vuelva a subirla.',
+      'La imagen contiene datos de posición; quítalos y vuelve a subirla.',
     );
   });
 

@@ -24,7 +24,7 @@ test('COPASST: transparencia y confirmación exclusivamente de mi firma en table
   await expectOwnHome(page, 'Inicio', '/transparency');
   // VIG-365: un inicio propio y corto, con la nota de privacidad y el acceso a sus avisos.
   await expect(page.locator('main [data-part="privacy"]')).toHaveText(
-    'Vigía observa zonas, nunca personas: no guarda rostros, nombres ni seguimiento de nadie.',
+    'AngeLIA observa zonas, nunca personas: no guarda rostros, nombres ni seguimiento de nadie.',
   );
   await expect(page.locator('main [data-slot="SCR-15:list"] a')).toHaveAttribute(
     'href',
