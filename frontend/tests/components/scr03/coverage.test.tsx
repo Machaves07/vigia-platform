@@ -56,6 +56,7 @@ describe('SCR-03 cobertura', { timeout: 30_000 }, () => {
       if (index > 0)
         expect(url.searchParams.get('from')).toBe(chunks[index - 1]?.searchParams.get('to'));
       expect(url.pathname).toBe(`/zones/${ZONE}/coverage`);
+      expect(url.searchParams.get('subjects')).toBe('zone');
     }
     expect(await axe(view.container)).toHaveNoViolations();
     await act(async () => {

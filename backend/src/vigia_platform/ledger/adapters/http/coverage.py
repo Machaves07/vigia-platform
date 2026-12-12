@@ -7,7 +7,9 @@
   sin componer («lo que el nodo informa») y el resumen, que suma exactamente ``to - from``. Un
   hueco de comunicación aparece como su propio tramo ``not_observable`` con causa
   ``no_communication``: nunca se omite ni se presenta como observado (N-13). Ningún estado
-  significa «despejada» ni «segura» (P2).
+  significa «despejada» ni «segura» (P2). Con ``subjects=zone``, ``node_intervals`` trae solo los
+  tramos del sujeto ``zone``, los que componen el estado: ``intervals`` y ``summary`` son los
+  mismos y el coste no depende de la historia de los demás sujetos (O-83). Por defecto, todos.
 - ``/coverage/at?instant``: el compuesto de la zona en ese instante (BR-NUC-74).
 
 El periodo tiene como mucho **31 días** (PAT-NUC-REN-04): uno más largo responde
@@ -22,7 +24,7 @@ milisegundos; ``from`` tiene que ser anterior a ``to``. Cada consulta válida qu
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
@@ -161,7 +163,7 @@ def coverage_router() -> APIRouter:
 
     @router.get(
         "/zones/{zone_id}/coverage",
-        dependencies=[requires(key.value), Depends(exact_query("from", "to"))],
+        dependencies=[requires(key.value), Depends(exact_query("from", "to", "subjects"))],
         summary="Línea de tiempo de cobertura de la zona en [from, to), tope de 31 días",
     )
     async def timeline(
@@ -171,6 +173,7 @@ def coverage_router() -> APIRouter:
         services: Services,
         from_: Annotated[str, Query(alias="from")],
         to: str,
+        subjects: Literal["all", "zone"] = "all",
     ) -> CoverageTimelineOut:
         no_store(response)
         context = request_context(request)
@@ -179,7 +182,9 @@ def coverage_router() -> APIRouter:
         )
         reader = await narrowed_context(services, context, key)
         try:
-            result = await services.coverage.linea_de_tiempo(reader, zone_id, period)
+            result = await services.coverage.linea_de_tiempo(
+                reader, zone_id, period, all_subjects=subjects == "all"
+            )
         except PeriodTooLong:
             raise ApiError(ApiErrorCode.PERIOD_TOO_LONG) from None
         except CoverageInputInvalid:
