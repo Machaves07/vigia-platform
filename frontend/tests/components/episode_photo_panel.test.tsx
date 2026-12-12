@@ -505,7 +505,7 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
         '1,4 s · tiempo real en la zona con la condición',
       );
       expect(rows.get('Duración total del tramo')).toBe(
-        '31,5 s · incluye la espera sin presencia antes de cerrar',
+        '31,5 s · incluye la espera antes de cerrar',
       );
       const names = [...rows.keys()];
       expect(names.indexOf('Duración de la condición')).toBeLessThan(
@@ -520,7 +520,7 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       const rows = facts({ ...REAL, condition_duration_ms: null });
       expect(rows.has('Duración de la condición')).toBe(false);
       expect(rows.get('Duración total del tramo')).toBe(
-        '31,5 s · incluye la espera sin presencia antes de cerrar',
+        '31,5 s · incluye la espera antes de cerrar',
       );
       cleanup();
       // Cero es un dato, no su ausencia.
