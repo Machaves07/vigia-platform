@@ -25,7 +25,7 @@ import { TextNotice } from '@/components/ReasonField/TextNotice';
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
 import { FindingActions, findingAccess, RESUMING_STATE } from '@/pages/shared/FindingActions';
 import layout from '@/pages/shared/findingLayout.module.css';
-import { openRequested } from '@/pages/shared/NextStepPanel';
+import { openRequested, requestedAnswer } from '@/pages/shared/NextStepPanel';
 import panel from '@/pages/shared/NextStepPanel.module.css';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import {
@@ -76,15 +76,18 @@ function ClassifyForm({
   context,
   detail,
   previous,
+  initialOutcome,
   onWritten,
 }: {
   readonly context: LoopContext;
   readonly detail: FindingDetail | undefined;
   readonly previous: number;
+  /** La respuesta que se dio en «¿Pasó de verdad?», ya marcada; `''` si no se vino de ahí. */
+  readonly initialOutcome: string;
   readonly onWritten: (written: Written) => void;
 }) {
   const formId = useId();
-  const [outcome, setOutcome] = useState('');
+  const [outcome, setOutcome] = useState(initialOutcome);
   const [category, setCategory] = useState('');
   const [reason, setReason] = useState('');
   const [reinforced, setReinforced] = useState(false);
@@ -437,6 +440,9 @@ export default function Page() {
                     history.data.classifications.length,
                     detail.data?.classification_count ?? 0,
                   )}
+                  initialOutcome={
+                    formKey === 0 && !reclassifying ? requestedAnswer(location.state) : ''
+                  }
                   onWritten={(value) => {
                     setWritten(value);
                     // Registrada, el formulario se pliega: reclasificar exige volver a abrirlo.

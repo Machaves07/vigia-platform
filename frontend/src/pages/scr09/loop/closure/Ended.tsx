@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
+import { Angelia } from '@/components/Angelia/Angelia';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { recordContent, type Detail, type LedgerRecord } from '@/ports/scr09Closure';
 import { text } from '@/texts';
@@ -127,6 +128,7 @@ export function LoopEnded({
       data-part="loop_ended"
       data-state={ending.state}
     >
+      {ending.justClosed && <Angelia gesture="celebrates" />}
       <p ref={summary} tabIndex={-1} role="status" data-part="ended_summary">
         {ending.justClosed && (
           <>

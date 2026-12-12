@@ -7,6 +7,9 @@
  * - En el lazo, «Comprometer una acción» no navega: abre el formulario de la misma pantalla
  *   (`onAction`). Desde el detalle lleva al lazo con el formulario ya abierto.
  * - Reclasificar conserva su aviso: en lazo abierto, que lo suspende (BR-LAZ-24).
+ * - Un hallazgo sin clasificar lo pregunta AngeLIA con las tres salidas de la clasificación a la
+ *   vista (`Answers`). Cada respuesta abre el formulario con su salida marcada; nada se registra
+ *   hasta elegir la categoría, escribir el motivo y enviar.
  * - En un incerrable, la revisión lleva su fecha comprometida y su medida compensatoria.
  * - Con acción o vencida, junto al plazo, el responsable de la acción vigente por su nombre
  *   visible (O-16).
@@ -15,6 +18,7 @@ import { useId } from 'react';
 import { Link } from 'react-router';
 import type { ScreenDescriptor } from '@/app/descriptor';
 import { canEnterGroup } from '@/app/navigation';
+import { Angelia } from '@/components/Angelia/Angelia';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { descriptor as scr09 } from '@/pages/scr09/descriptor';
 import { descriptor as scr10 } from '@/pages/scr10/descriptor';
@@ -106,6 +110,17 @@ function navigationState(access: StepAccess, detectionId: string | null) {
 export function openRequested(state: unknown, key: 'action' | 'reclassify'): boolean {
   if (typeof state !== 'object' || state === null || !(key in state)) return false;
   return (state as Readonly<Record<string, unknown>>)[key] === true;
+}
+
+/** Las salidas de la clasificación, en el orden en que AngeLIA las ofrece. */
+const ANSWERS = ['confirmed', 'false_positive', 'authorized_operation'] as const;
+
+export type Answer = (typeof ANSWERS)[number];
+
+/** La salida que la navegación trae marcada, o `''` si no trae ninguna de la lista. */
+export function requestedAnswer(state: unknown): Answer | '' {
+  if (typeof state !== 'object' || state === null || !('answer' in state)) return '';
+  return ANSWERS.find((answer) => answer === state.answer) ?? '';
 }
 
 /** Los accesos que el panel ofrece para `state` con `permissions`. */
@@ -206,6 +221,44 @@ export function NextStepLink({
   );
 }
 
+/** «¿Pasó de verdad?»: AngeLIA cuenta lo que vio y decide la persona. */
+function Question({
+  findingId,
+  titleId,
+}: {
+  readonly findingId: string;
+  readonly titleId: string;
+}) {
+  return (
+    <section className={styles.panel} aria-labelledby={titleId} data-part="next_step">
+      <div className={styles.asks}>
+        <Angelia gesture="accompanies" />
+        <h2 id={titleId} className={styles.title}>
+          {text('next_step.question.title')}
+        </h2>
+      </div>
+      <p data-part="why">{text('next_step.question.why')}</p>
+      <ul className={styles.list}>
+        {ANSWERS.map((answer, index) => (
+          <li key={answer}>
+            <Link
+              to={stepPath('classify', findingId)}
+              state={{ answer }}
+              className={index === 0 ? styles.primary : styles.secondary}
+              data-access="classify"
+              data-answer={answer}
+              {...(index === 0 ? { 'data-primary': 'true' } : {})}
+            >
+              {text(`next_step.question.${answer}`)}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className={styles.note}>{text('next_step.question.after')}</p>
+    </section>
+  );
+}
+
 export function NextStepPanel({
   findingId,
   state,
@@ -238,6 +291,7 @@ export function NextStepPanel({
   const step = nextStep(state);
   // Con pasos que la sesión no puede abrir, nada que ofrecer: el panel no aparece.
   if (primary === null && secondary.length === 0 && step.primary !== null) return null;
+  if (primary === 'classify') return <Question findingId={findingId} titleId={`${id}-title`} />;
   const suspends = SUSPENDING_STATES.includes(state);
   return (
     <section className={styles.panel} aria-labelledby={`${id}-title`} data-part="next_step">

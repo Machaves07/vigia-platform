@@ -2,6 +2,7 @@
  * Inicio del coordinador SST (sistema visual v1, «Coordinador · Inicio»; VIG-365, S3-02 a S3-10):
  * lo urgente primero y una sola actualización, en la cabecera.
  *
+ * 0. El saludo de AngeLIA: lo pendiente en una frase y por dónde empezar (`Greeting`).
  * 1. «Exige acción hoy»: tres tarjetas (vencidas, detecciones por revisar y lo que vence esta
  *    semana) y la tabla de vencidas, siempre visible, con «Abrir lazo» por fila.
  * 2. La franja de cobertura, una tarjeta por zona, cargada al abrir (`HomeZones`).
@@ -30,6 +31,7 @@ import { policyFor, screenKey, useScreenQuery, type ReadOperation } from '@/stat
 import { text } from '@/texts';
 import { FindingTime, Result, useFindingsContext } from '../shared';
 import { findingLabel } from '../inbox/FindingsView';
+import { Greeting } from './Greeting';
 import { HOME_ZONES, HomeZones } from './HomeZones';
 import { HOME_PAGES, homeSummary, type HomeSummary } from './summary';
 import styles from './home.module.css';
@@ -320,6 +322,13 @@ export default function Page() {
     inbox.data === undefined || gates.data === undefined
       ? null
       : homeSummary(inbox.data, gates.data, now);
+  // Se leyó todo si la bandeja no tiene más páginas, hay compuerta de cada zona (el inicio pide las
+  // de las primeras `HOME_ZONES`) y ninguna proyección va retrasada.
+  const complete =
+    summary !== null &&
+    !summary.partial &&
+    (inbox.data?.partitions.length ?? 0) === 0 &&
+    context.plants.flatMap((plant) => plant.zones).length <= HOME_ZONES;
   return (
     <main className={styles.page}>
       <header className={styles.header}>
@@ -334,6 +343,9 @@ export default function Page() {
           ]}
         />
       </header>
+      {canFindings && summary !== null && (
+        <Greeting summary={summary} complete={complete} permissions={permissions} />
+      )}
       {canFindings && (
         <section aria-label={text('scr08.home.urgent')} className={styles.block}>
           <h2>{text('scr08.home.urgent')}</h2>

@@ -390,9 +390,12 @@ export async function openFromInbox(page: Page, href: string): Promise<void> {
   await link.click();
 }
 
-/** El panel «Siguiente paso» del detalle y del lazo (VIG-365): una sola acción principal. */
+/**
+ * El panel del siguiente paso, en el detalle y en el lazo (VIG-365): una sola acción principal. Sin
+ * clasificar, su título es la pregunta de AngeLIA («¿Pasó de verdad?»).
+ */
 export function nextSteps(page: Page): Locator {
-  return page.getByRole('region', { name: 'Siguiente paso', exact: true });
+  return page.locator('section[data-part="next_step"]');
 }
 
 /**

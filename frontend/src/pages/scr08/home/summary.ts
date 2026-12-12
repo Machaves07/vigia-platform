@@ -19,6 +19,12 @@ export const HOME_PAGES = 4;
 
 export interface HomeSummary {
   readonly overdue: readonly Finding[];
+  /** Sin clasificar, el más antiguo primero. */
+  readonly received: readonly Finding[];
+  /** Suspendidos por una reclasificación sin resolver. */
+  readonly suspended: readonly Finding[];
+  /** Confirmados sin acción comprometida. */
+  readonly open: readonly Finding[];
   readonly inReview: readonly Finding[];
   readonly dueThisWeek: readonly Finding[];
   /** Los más recientes primero: recibidos y en revisión. */
@@ -49,6 +55,9 @@ export function homeSummary(page: InboxPage, gates: readonly ZoneGate[], now: nu
     .slice(0, NEW_SHOWN);
   return {
     overdue: of('overdue'),
+    received: of('received').sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at)),
+    suspended: of('suspended_by_reclassification'),
+    open: of('open'),
     inReview: of('in_review'),
     dueThisWeek,
     recent,

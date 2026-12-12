@@ -80,3 +80,14 @@
     min-height: 48px;
   }
 }
+
+/* AngeLIA pregunta: la cara junto a la pregunta y las respuestas a todo el ancho. */
+.asks {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.asks + p + .list a {
+  width: 100%;
+}

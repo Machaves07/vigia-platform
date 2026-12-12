@@ -141,9 +141,9 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
   });
 
   await test.step('del detalle a clasificar y al lazo, solo con clics (VIG-359)', async () => {
-    await nextSteps(page)
-      .getByRole('link', { name: 'Clasificar el hallazgo', exact: true })
-      .click();
+    await nextSteps(page).getByRole('link', { name: 'Sí, pasó', exact: true }).click();
+    // La respuesta llega marcada; falta la categoría, el motivo y enviar.
+    await expect(page.locator('input[name="outcome"]:checked')).toHaveValue('confirmed');
     let grants = 0;
     const countGrant = (request: { url(): string }) => {
       if (/\/evidence\/[^/]+\/read-url$/.test(request.url())) grants += 1;
