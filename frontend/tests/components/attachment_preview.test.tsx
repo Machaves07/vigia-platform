@@ -130,9 +130,15 @@ function show() {
   fireEvent.click(screen.getByRole('button', { name: t('media.attachment.show_photo') }));
 }
 
+/** Las cabeceras que firma el servidor para todo adjunto (`presign_attachment_get`). */
+const SERVED = {
+  'Content-Type': 'application/octet-stream',
+  'Content-Disposition': 'attachment',
+};
+
 function png(): Response {
   return new HttpResponse(synthetic('png'), {
-    headers: { 'Content-Type': 'image/png', 'Content-Disposition': 'attachment' },
+    headers: SERVED,
   });
 }
 
@@ -288,16 +294,37 @@ describe('fallos solo en el bloque y sin reintento automático', () => {
   });
 });
 
-it('un JPEG sintético también se pinta', async () => {
+it.each(['jpeg', 'png'] as const)(
+  'O-84: un %s servido como application/octet-stream se pinta con su tipo real',
+  async (kind) => {
+    serveReadUrl();
+    serveStore(() => new HttpResponse(synthetic(kind), { headers: SERVED }));
+    mount();
+    show();
+    const canvas = await screen.findByRole('img', { name: ALT }, WAIT);
+    await waitFor(() => {
+      expect(canvas.getAttribute('data-phase')).toBe('ready');
+    }, WAIT);
+    const decoded = decodeImage.mock.calls[0]?.[0];
+    expect(decoded?.type).toBe(`image/${kind}`);
+    expect(decoded?.size).toBe(64);
+  },
+);
+
+it.each([
+  ['un PDF', new TextEncoder().encode('%PDF-1.7 contenido'), SERVED],
+  [
+    'un PDF que dice ser una foto',
+    new TextEncoder().encode('%PDF-1.7 contenido'),
+    { 'Content-Type': 'image/jpeg' },
+  ],
+  ['un cuerpo vacío', new Uint8Array(0), SERVED],
+  ['una firma a medias', new Uint8Array([0xff, 0xd8]), SERVED],
+])('O-84: %s no se decodifica: «Adjunto no disponible ahora»', async (_name, bytes, headers) => {
   serveReadUrl();
-  serveStore(
-    () => new HttpResponse(synthetic('jpeg'), { headers: { 'Content-Type': 'image/jpeg' } }),
-  );
+  serveStore(() => new HttpResponse(bytes, { headers }));
   mount();
   show();
-  const canvas = await screen.findByRole('img', { name: ALT }, WAIT);
-  await waitFor(() => {
-    expect(canvas.getAttribute('data-phase')).toBe('ready');
-  }, WAIT);
-  expect(decodeImage.mock.calls[0]?.[0].type).toBe('image/jpeg');
+  expect(await screen.findByText(t('media.attachment.unavailable'), {}, WAIT)).toBeDefined();
+  expect(decodeImage).not.toHaveBeenCalled();
 });
