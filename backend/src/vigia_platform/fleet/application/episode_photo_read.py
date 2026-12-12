@@ -22,10 +22,10 @@ SCR-06, ni aunque la zona vuelva a ``commissioning`` por una regresión; su imag
    defecto y 200 como mucho; ``after`` es el ``photo_id`` del último de la página anterior, y un
    cursor que no es una foto viva de la zona es ``invalid_request``;
 4. solo metadatos, ``image_absent_reason`` y los valores de proceso (``process_context``, A-129,
-   Q6), con el nombre de cada variable de la versión del catálogo con la que se aceptó la foto
+   Q6), con el nombre de cada variable, el código de la cámara y el título del estándar (O-76) de
+   la versión del catálogo con la que se aceptó la foto
    (``fleet.domain.record_declarations.photo_version``; una consulta más en la misma transacción,
-   solo si alguna foto de la página trae el bloque): nunca bytes, suma ni URL. **Sin auditoría
-   propia**
+   solo si la página trae alguna foto): nunca bytes, suma ni URL. **Sin auditoría propia**
    (identificadores y enumeraciones); bajo concesión, la lectura del proveedor se audita como las
    demás lecturas de la flota (``fleet_read`` con el número de fotos, BR-NUC-38), en la misma
    transacción.
@@ -290,10 +290,9 @@ class EpisodePhotoReader:
                 raise EpisodePhotosRequestInvalid("el cursor no es una foto viva de la zona")
             items = found[:limit]
             declarations: dict[uuid.UUID, DeclaredCatalogVersion | None] = {}
-            with_block = tuple(p for p in items if p.process_context is not None)
-            if with_block:
+            if items:
                 versions = await self._catalogs.versions_in(
-                    transaction, zone_id=zone.zone_id, window=_span(with_block)
+                    transaction, zone_id=zone.zone_id, window=_span(items)
                 )
                 declarations = {
                     p.photo_id: photo_version(
@@ -303,7 +302,7 @@ class EpisodePhotoReader:
                         ended_at=p.ended_at,
                         received_at=p.received_at,
                     )
-                    for p in with_block
+                    for p in items
                 }
             if authorized.concession_id is not None:
                 # BR-NUC-38: la lectura del proveedor bajo concesión, en la misma transacción.

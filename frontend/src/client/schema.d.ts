@@ -5175,6 +5175,8 @@ export interface components {
       expires_at: string;
       /** Camera Id */
       camera_id: string | null;
+      /** Camera Code */
+      camera_code: string | null;
       /** Frame At */
       frame_at: string | null;
       image: components['schemas']['EpisodePhotoImageOut'] | null;
@@ -5191,6 +5193,8 @@ export interface components {
       standard_id: string;
       /** Version */
       version: number;
+      /** Title Es */
+      title_es: string | null;
     };
     /** EpisodePhotosOut */
     EpisodePhotosOut: {
@@ -5776,10 +5780,14 @@ export interface components {
       photo_index: number;
       /** Photo Role */
       photo_role: string;
+      /** Segment Index */
+      segment_index: number;
       /** Classified As */
       classified_as: string;
       /** Camera Id */
       camera_id: string | null;
+      /** Camera Code */
+      camera_code: string | null;
       /** Frame At */
       frame_at: string | null;
       /** Family */
@@ -5793,6 +5801,8 @@ export interface components {
       ended_at: string;
       /** Episode Duration Ms */
       episode_duration_ms: number;
+      /** Condition Duration Ms */
+      condition_duration_ms: number | null;
       /** Received At */
       received_at: string;
       /** Expires At */
@@ -5827,6 +5837,8 @@ export interface components {
       standard_id: string;
       /** Version */
       version: number;
+      /** Title Es */
+      title_es: string | null;
     };
     /** FindingTimelineOut */
     FindingTimelineOut: {
@@ -8728,7 +8740,7 @@ export interface components {
     SemVer: string;
     /**
      * SequencePhotoOut
-     * @description Una foto de la secuencia, por ``photo_index`` (0 ``peak``, 1 a 20 ``burst``).
+     * @description Una foto de la secuencia (``photo_index`` 0, la ``peak``; 1 a 20, ``burst``).
      */
     SequencePhotoOut: {
       /**

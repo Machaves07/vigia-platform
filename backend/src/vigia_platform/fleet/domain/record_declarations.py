@@ -10,7 +10,8 @@ hoy: un renombre posterior no cambia lo que se muestra de un registro viejo.
 
 - ``DeclaredCatalogVersion.from_payload``: la vista del paso 7 (``CatalogVersionView``) y, por
   identificador, ``code`` y ``description_es`` de cada señal y ``code``, ``description_es``,
-  ``kind``, ``unit``, ``decimals`` y ``states`` de cada variable de proceso.
+  ``kind``, ``unit``, ``decimals`` y ``states`` de cada variable de proceso; además, el ``code`` de
+  cada cámara y el ``title_es`` de cada estándar por versión (O-76: el panel de la foto).
 - ``record_version`` (hallazgo o detección, con la ventana de ``node_time`` como la ingesta) y
   ``photo_version`` (la foto del episodio, que no guarda el reloj del nodo: ventana del tramo con
   la tolerancia máxima y, si nada concuerda, el instante de recepción).
@@ -95,6 +96,10 @@ class DeclaredCatalogVersion:
     view: CatalogVersionView
     signals: Mapping[uuid.UUID, SignalName]
     variables: Mapping[uuid.UUID, VariableDeclaration]
+    cameras: Mapping[uuid.UUID, str] = MappingProxyType({})
+    """``camera_id`` → ``code`` (p. ej. ``CAM102``); sin código, la cámara no está."""
+    standards: Mapping[tuple[uuid.UUID, int], str] = MappingProxyType({})
+    """``(standard_id, version)`` → ``title_es``; sin título, el estándar no está."""
 
     @classmethod
     def from_payload(
@@ -130,9 +135,31 @@ class DeclaredCatalogVersion:
                     for item in declared
                 }
             )
+            cameras = MappingProxyType(
+                {
+                    uuid.UUID(str(item["camera_id"])): str(item["code"])
+                    for item in payload.get("cameras", ())
+                    if item.get("code")
+                }
+            )
+            standards = MappingProxyType(
+                {
+                    (uuid.UUID(str(item["standard_id"])), int(item["version"])): str(
+                        item["title_es"]
+                    )
+                    for item in payload["standards"]
+                    if item.get("title_es")
+                }
+            )
         except (KeyError, TypeError, ValueError, AttributeError):
             raise CatalogUnreadable("versión del catálogo ilegible") from None
-        return cls(view, signals, variables)
+        return cls(view, signals, variables, cameras, standards)
+
+    def camera_code(self, camera_id: uuid.UUID | None) -> str | None:
+        return None if camera_id is None else self.cameras.get(camera_id)
+
+    def standard_title(self, standard_id: uuid.UUID, version: int) -> str | None:
+        return self.standards.get((standard_id, version))
 
 
 def _optional_text(value: Any) -> str | None:

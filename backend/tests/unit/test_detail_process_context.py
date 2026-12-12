@@ -15,6 +15,11 @@ y con ``FindingDetailService.record_declarations`` sobre un puerto de catálogo 
   vigente hoy, aunque una versión posterior renombre la señal (mutación ``m_catalogo_vigente``).
 - **Ficha y foto**: el hito de detección trae el resumen sin la serie; la foto con bloque lo
   devuelve y sin bloque, ``null``.
+- **Panel de la foto** (O-76): la foto del hallazgo (detalle y ficha) trae el tramo, la duración de
+  la condición del registro, el código de la cámara y el título del estándar de la versión del
+  registro; sin dato o sin versión, ``null`` (``condicion_igual_al_episodio``,
+  ``nombres_de_la_vigente``, ``sin_nombres_sin_proceso``). La foto de la sombra (SCR-06)
+  trae el código y el título.
 - **Una consulta, sin auditoría**: ``record_declarations`` pide las versiones una vez para todos los
   registros y, si el puerto no responde, los nombres van ``null`` sin error.
 
@@ -26,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -36,7 +42,11 @@ from tests.writer_support import unit_context
 from vigia_platform.catalog.domain.enums import GateKind
 from vigia_platform.catalog.domain.gates import GateInterval
 from vigia_platform.fleet.adapters.http.episode_photos import _view as photo_out
-from vigia_platform.fleet.adapters.postgres.episode_photo_queries import EpisodePhotoSummary
+from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
+    EpisodePhotoSummary,
+    FindingPhoto,
+    FindingPhotoKey,
+)
 from vigia_platform.fleet.domain.clock_tolerance import Window
 from vigia_platform.fleet.domain.record_declarations import (
     DeclaredCatalogVersion,
@@ -51,10 +61,12 @@ from vigia_platform.loop.application.detail import (
     FindingDetailService,
     RecordFacts,
     finding_detail,
+    photo_key,
 )
 from vigia_platform.loop.application.timeline import (
     TimelineInputs,
     TimelineSource,
+    declared_records,
     finding_timeline,
 )
 from vigia_platform.loop.domain.time_aggregation import presented
@@ -66,6 +78,7 @@ PLANT: Final = uuid.uuid4()
 ZONE: Final = uuid.uuid4()
 STANDARD: Final = uuid.uuid4()
 CAMERA: Final = uuid.uuid4()
+TITLE: Final = "Condición 4 · Persona en la zona de prueba"
 SPEED: Final = uuid.uuid4()
 METERS: Final = uuid.uuid4()
 JUMBO: Final = uuid.uuid4()
@@ -119,10 +132,10 @@ def _payload(
     *, jumbo_name: str = "Jumbo en posición", variables: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     return {
-        "standards": [{"standard_id": str(STANDARD), "version": 1}],
+        "standards": [{"standard_id": str(STANDARD), "version": 1, "title_es": TITLE}],
         "signals": _signals(jumbo_name),
         "thresholds": {"review": 0.5, "publication": 0.8},
-        "cameras": [{"camera_id": str(CAMERA)}],
+        "cameras": [{"camera_id": str(CAMERA), "code": "CAM102"}],
         "process_context": {
             "before_ms": 30_000,
             "variables": _variables() if variables is None else variables,
@@ -292,6 +305,7 @@ def _detail(
     *,
     single: bool = False,
     document: dict[str, Any] | None = None,
+    photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]] | None = None,
 ) -> dict[str, Any]:
     """El detalle por HTTP (``detail_view``) de un registro con ``versions`` en el catálogo."""
     record = _ledger(_document() if document is None else document)
@@ -313,6 +327,7 @@ def _detail(
         actions=(),
         analyses=(),
         declarations={record.record_id: declared},
+        photos=photos or {},
     )
     view: dict[str, Any] = detail_view(finding_detail(inputs)).model_dump(mode="json")
     return view
@@ -550,6 +565,131 @@ def test_timeline_without_declaration_keeps_values_with_null_names() -> None:
     assert milestone["process"][0]["read_at"] == _stamp(STARTED)
 
 
+# --- el panel de la foto (O-76) ------------------------------------------------------------
+
+
+def _finding_photo(**changes: Any) -> FindingPhoto:
+    """La foto del caso del ensayo (11-12): 31,5 s de tramo, con 30 s de espera antes de cerrar."""
+    values: dict[str, Any] = {
+        "photo_id": uuid.uuid4(),
+        "photo_index": 0,
+        "photo_role": "peak",
+        "classified_as": "finding",
+        "family": "coexistence",
+        "standard_id": STANDARD,
+        "standard_version": 1,
+        "max_confidence": 0.9,
+        "started_at": STARTED,
+        "ended_at": STARTED + timedelta(milliseconds=31_500),
+        "received_at": RECEIVED,
+        "expires_at": None,
+        "camera_id": CAMERA,
+        "frame_at": STARTED,
+        "width": 320,
+        "height": 240,
+        "has_image": True,
+        "image_absent_reason": None,
+    }
+    return FindingPhoto(**{**values, **changes})
+
+
+def _panel(photo: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        photo["segment_index"],
+        photo["condition_duration_ms"],
+        photo["episode_duration_ms"],
+        photo["camera_code"],
+        photo["standard"]["title_es"],
+        photo["standard"]["version"],
+    )
+
+
+def _segment_document(**changes: Any) -> tuple[dict[str, Any], FindingPhotoKey]:
+    document = {**_document(block=None), "condition_duration_ms": 1_400, **changes}
+    document["episode"] = {**document["episode"], "segment_index": 2}
+    key = photo_key(document)
+    assert key is not None
+    return document, key
+
+
+def test_the_photo_of_a_finding_says_the_real_time_and_names_camera_and_standard() -> None:
+    later = STARTED + timedelta(days=2)
+    renamed = _payload()
+    renamed["standards"][0]["title_es"] = "Título de hoy"
+    renamed["cameras"][0]["code"] = "CAM-HOY"
+    versions = [
+        DeclaredCatalogVersion.from_payload(2, later, None, renamed),
+        _version(1, ISSUED, later),
+    ]
+    document, key = _segment_document()
+    for single in (False, True):
+        view = _detail(
+            versions, document=document, photos={key: (_finding_photo(),)}, single=single
+        )
+        ((photo,),) = [r["photos"] for r in view["records"]]
+        assert _panel(photo) == (2, 1_400, 31_500, "CAM102", TITLE, 1)
+
+
+def test_the_photo_never_invents_what_the_record_or_the_catalog_do_not_say() -> None:
+    document, key = _segment_document()
+    del document["condition_duration_ms"]
+    photos = {key: (_finding_photo(),)}
+    ((photo,),) = [r["photos"] for r in _detail([], document=document, photos=photos)["records"]]
+    assert _panel(photo) == (2, None, 31_500, None, None, 1)
+    assert photo["camera_id"] == str(CAMERA)
+    # Una versión sin código ni título (o una foto sin cámara) tampoco los inventa.
+    bare = _payload()
+    del bare["standards"][0]["title_es"]
+    del bare["cameras"][0]["code"]
+    versions = [DeclaredCatalogVersion.from_payload(1, ISSUED, None, bare)]
+    ((photo,),) = [
+        r["photos"] for r in _detail(versions, document=document, photos=photos)["records"]
+    ]
+    assert (photo["camera_code"], photo["standard"]["title_es"]) == (None, None)
+    no_camera = {key: (_finding_photo(camera_id=None),)}
+    view = _detail([_version(1, ISSUED)], document=document, photos=no_camera)
+    ((photo,),) = [r["photos"] for r in view["records"]]
+    assert (photo["camera_id"], photo["camera_code"]) == (None, None)
+
+
+def test_the_timeline_photo_carries_the_same_panel_also_in_a_late_segment() -> None:
+    document, key = _segment_document()
+    reception = TimelineSource(
+        record_id=uuid.uuid4(),
+        chain_sequence=7,
+        record_type="finding_received",
+        received_at=RECEIVED,
+        document=document,
+    )
+    attached = TimelineSource(
+        record_id=uuid.uuid4(),
+        chain_sequence=8,
+        record_type="late_segment_attached",
+        received_at=RECEIVED,
+        document={"segment_record_id": str(reception.record_id), "segment_index": 2},
+    )
+    photos = {key: (_finding_photo(),)}
+    # Sin valores de proceso, la recepción con fotos también necesita su versión del catálogo.
+    (facts,) = declared_records((reception, attached), photos)
+    assert facts.record_id == reception.record_id
+    assert declared_records((reception, attached), {}) == ()
+    timeline = finding_timeline(
+        TimelineInputs(
+            subject=_subject(single=False),
+            records=(reception, attached),
+            truncated=False,
+            configuration=None,
+            timezone=None,
+            photos=photos,
+            declarations={reception.record_id: _version(1, ISSUED)},
+        )
+    )
+    view = timeline_view(timeline).model_dump(mode="json")
+    assert [[_panel(p) for p in m["photos"]] for m in view["milestones"]] == [
+        [(2, 1_400, 31_500, "CAM102", TITLE, 1)]
+    ] * 2
+
+
 # --- foto del episodio (SCR-06) -----------------------------------------------------------
 
 
@@ -604,10 +744,13 @@ def test_photo_with_block_returns_it_named_and_without_block_null() -> None:
     assert declared is not None and declared.view.version == 1
     out = photo_out(photo, declared).model_dump(mode="json")
     variables = {item["code"]: item for item in out["process_context"]["variables"]}
+    assert (out["camera_code"], out["standard"]["title_es"]) == ("CAM102", TITLE)
     assert variables["VEL-MAQ"]["description_es"] == "Velocidad de la máquina"
     assert variables["VEL-MAQ"]["samples"][0] == {"offset_ms": -30_000, "value": 1401.75}
     assert variables["VEL-MAQ"]["at_event"]["read_at"] == _stamp(STARTED)
-    assert photo_out(_photo(None), None).model_dump(mode="json")["process_context"] is None
+    unnamed = photo_out(_photo(None), None).model_dump(mode="json")
+    assert unnamed["process_context"] is None
+    assert (unnamed["camera_code"], unnamed["standard"]["title_es"]) == (None, None)
 
 
 def test_photo_of_an_unsynchronized_node_falls_back_to_its_reception() -> None:

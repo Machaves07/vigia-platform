@@ -16,9 +16,11 @@
  *
  * Mutaciones con nombre que estas pruebas detectan (ver el PR): `m_aviso_de_puesta_en_marcha_en_hallazgo`,
  * `m_pide_al_montar_en_la_ficha`, `m_una_peticion_por_foto`, `m_img_src`, `m_sin_permiso_pide`,
- * `m_not_found_saca_de_la_pantalla`.
+ * `m_not_found_saca_de_la_pantalla`; de O-76, `duracion_total_como_tiempo_real`,
+ * `inventa_el_tiempo_sin_dato`, `tramo_desconocido_en_la_ficha` y `uuid_antes_que_el_codigo`; de
+ * O-77, `portada_por_posicion`.
  */
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { StrictMode, type ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -50,6 +52,7 @@ const TEST_TIMEOUT = 30_000;
 const TIME_ZONE = 'America/Bogota';
 const FINDING = '0190a1b2-2222-7000-8000-000000000001';
 const STANDARD = '0190a1b2-3333-7000-8000-000000000001';
+const TITLE = 'Condición 4 · Persona en la zona de prueba';
 const CAMERA = '0190a1b2-0000-7000-8000-000000000590';
 const NOW = Date.parse('2026-11-23T15:00:00.000Z');
 const START = Date.parse('2026-11-23T13:40:00.000Z');
@@ -68,15 +71,18 @@ function photo(index: number, overrides: Partial<FindingPhoto> = {}): FindingPho
     photo_id: photoId(index),
     photo_index: index,
     photo_role: index === 0 ? 'peak' : 'burst',
+    segment_index: 0,
     classified_as: 'finding',
     camera_id: CAMERA,
+    camera_code: 'CAM102',
     frame_at: new Date(START + 2_000 + index * 3_000).toISOString(),
     family: 'dwell',
-    standard: { standard_id: STANDARD, version: 3 },
+    standard: { standard_id: STANDARD, version: 3, title_es: TITLE },
     max_confidence: 0.91,
     started_at: new Date(START).toISOString(),
     ended_at: new Date(START + 64_000).toISOString(),
     episode_duration_ms: 64_000,
+    condition_duration_ms: 34_000,
     received_at: new Date(START + 65_000).toISOString(),
     expires_at: null,
     has_image: true,
@@ -88,8 +94,8 @@ function photo(index: number, overrides: Partial<FindingPhoto> = {}): FindingPho
 }
 
 function burst(count: number): FindingPhoto[] {
-  // Llegan desordenadas: la navegación va por `photo_index`.
-  return Array.from({ length: count }, (_, index) => photo(index)).reverse();
+  // Llegan en el orden del servidor (cronológico, O-77): la consola no reordena.
+  return Array.from({ length: count }, (_, index) => photo(index));
 }
 
 type DetailRecord = FindingDetail['records'][number];
@@ -375,9 +381,10 @@ const FINDING_ROWS = [
   'fact_standard',
   'fact_max_confidence',
   'fact_segment',
+  'fact_condition_duration',
+  'fact_duration',
   'fact_started_at',
   'fact_ended_at',
-  'fact_duration',
   'fact_received_at',
   'fact_photo',
 ];
@@ -387,13 +394,14 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
     return { ...photo(0), expires_at: new Date(START + 30 * 86_400_000).toISOString() };
   }
 
-  it('SCR-06 (commissioning): las 13 filas de siempre, en el mismo orden y con sus textos', () => {
+  it('SCR-06 (commissioning): las 13 filas, sin la duración de la condición, que la sombra no trae', () => {
     const view = render(
       <EpisodePhotoPanel
         mode="commissioning"
         photo={commissioningPhoto()}
         segment={1}
         durationMs={4_000}
+        conditionMs={null}
         instant={(value) => <time dateTime={value}>{value}</time>}
         media={<p>foto</p>}
       />,
@@ -408,14 +416,13 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       'episode_photo_panel.standard',
       'episode_photo_panel.max_confidence',
       'episode_photo_panel.segment',
+      'episode_photo_panel.duration',
       'episode_photo_panel.started_at',
       'episode_photo_panel.ended_at',
-      'episode_photo_panel.duration',
       'episode_photo_panel.received_at',
       'episode_photo_panel.expires_at',
       'episode_photo_panel.photo',
     ]);
-    // Los mismos textos que tenía SCR-06 antes de extraer el panel.
     expect([...view.container.querySelectorAll('dt')].map((name) => name.textContent)).toEqual([
       'Hora del cuadro',
       'Cámara',
@@ -424,9 +431,9 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       'Estándar',
       'Confianza máxima',
       'Tramo del episodio',
+      'Duración total del tramo',
       'Inicio del tramo',
-      'Fin del tramo',
-      'Duración',
+      'Cierre del tramo',
       'Recibido en la plataforma',
       'Vencimiento',
       'Foto',
@@ -439,6 +446,7 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       mode: 'finding' as const,
       segment: 1,
       durationMs: 64_000,
+      conditionMs: 34_000,
       instant: (value: string) => <time dateTime={value}>{value}</time>,
       media: <p>foto</p>,
     };
@@ -461,6 +469,88 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       'fact_kept_until',
       'fact_photo',
     ]);
+  });
+
+  describe('tiempo real, duración total y nombres (O-76)', () => {
+    function facts(changes: Partial<FindingPhoto>, segment: number | null = 1) {
+      const shown = photo(0, changes);
+      const view = render(
+        <EpisodePhotoPanel
+          mode="finding"
+          photo={shown}
+          segment={segment}
+          durationMs={shown.episode_duration_ms}
+          conditionMs={shown.condition_duration_ms}
+          instant={(value) => <time dateTime={value}>{value}</time>}
+          media={<p>foto</p>}
+        />,
+      );
+      return new Map(
+        [...view.container.querySelectorAll('[data-part^="fact_"]')].map((row) => [
+          row.querySelector('dt')?.textContent ?? '',
+          row.querySelector('dd')?.textContent ?? '',
+        ]),
+      );
+    }
+    /** El caso del ensayo del 11-12: 1,4 s en la zona y 30 s de espera antes de cerrar. */
+    const REAL = {
+      episode_duration_ms: 31_500,
+      condition_duration_ms: 1_400,
+      ended_at: '2026-11-23T13:40:31.500Z',
+    };
+
+    it('primero el tiempo real (1,4 s) y después el total (31,5 s) con su aclaración', () => {
+      const rows = facts(REAL);
+      expect(rows.get('Duración de la condición')).toBe(
+        '1,4 s · tiempo real en la zona con la condición',
+      );
+      expect(rows.get('Duración total del tramo')).toBe(
+        '31,5 s · puede incluir la espera antes de cerrar',
+      );
+      const names = [...rows.keys()];
+      expect(names.indexOf('Duración de la condición')).toBeLessThan(
+        names.indexOf('Duración total del tramo'),
+      );
+      expect(rows.get('Cierre del tramo')).toBe(
+        '2026-11-23T13:40:31.500Z · no es la salida de la persona',
+      );
+    });
+
+    it('sin el dato de la condición, solo el total con su aclaración: nada inventado', () => {
+      const rows = facts({ ...REAL, condition_duration_ms: null });
+      expect(rows.has('Duración de la condición')).toBe(false);
+      expect(rows.get('Duración total del tramo')).toBe(
+        '31,5 s · puede incluir la espera antes de cerrar',
+      );
+      cleanup();
+      // Cero es un dato, no su ausencia.
+      expect(facts({ ...REAL, condition_duration_ms: 0 }).get('Duración de la condición')).toBe(
+        '0 s · tiempo real en la zona con la condición',
+      );
+    });
+
+    it('la cámara por su código y la condición por su título; si no se conocen, lo de antes', () => {
+      const rows = facts(REAL);
+      expect(rows.get('Cámara')).toBe('CAM102');
+      expect(rows.get('Estándar')).toBe(`${TITLE} · Versión 3`);
+      cleanup();
+      const unknown = facts({
+        camera_code: null,
+        standard: { standard_id: STANDARD, version: 3, title_es: null },
+      });
+      expect(unknown.get('Cámara')).toBe(CAMERA);
+      expect(unknown.get('Estándar')).toBe('Versión 3');
+      cleanup();
+      expect(facts({ camera_code: null, camera_id: null }).get('Cámara')).toBe(
+        text('episode_photo_panel.no_camera'),
+      );
+    });
+
+    it('sin el número del tramo no hay fila «Desconocido»', () => {
+      const rows = facts(REAL, null);
+      expect(rows.has('Tramo del episodio')).toBe(false);
+      expect([...rows.values()]).not.toContain(text('common.unknown'));
+    });
   });
 
   it('UI-26 en el hallazgo: sin el aviso de puesta en marcha y con la superposición', async () => {
@@ -741,7 +831,9 @@ describe('ficha de vida (SCR-08)', { timeout: TEST_TIMEOUT }, () => {
   function cycle(): FindingTimeline {
     return timeline([
       milestone(1, 'finding_received', [photo(0)]),
-      milestone(2, 'late_segment_attached', [photo(0, { photo_id: photoId(60) })]),
+      milestone(2, 'late_segment_attached', [
+        photo(0, { photo_id: photoId(60), segment_index: 1 }),
+      ]),
       milestone(3, 'classification', []),
     ]);
   }
@@ -765,6 +857,38 @@ describe('ficha de vida (SCR-08)', { timeout: TEST_TIMEOUT }, () => {
     await settle();
     expect(traffic.image.map((entry) => entry.photo)).toEqual([photoId(0)]);
     expect(parts(received)).toEqual(FINDING_ROWS);
+    // El tiempo con la condición y el total, cada uno con su dato (O-76).
+    expect(
+      ['condition_duration', 'duration'].map(
+        (part) => received.querySelector(`[data-part="fact_${part}"] dd`)?.firstChild?.textContent,
+      ),
+    ).toEqual(['34 s', '1 min 4 s']);
+    // El tramo de cada hito, como se numera en el detalle (salía «Desconocido»: O-76).
+    fireEvent.click(within(found[1] ?? fail()).getByRole('button', { name: SHOW() }));
+    await settle();
+    expect(
+      found.map((block) => block.querySelector('[data-part="fact_segment"] dd')?.textContent),
+    ).toEqual(['1', '2']);
+  });
+
+  it('la portada es la de mayor confianza esté donde esté, no la primera (portada_por_posicion)', () => {
+    const traffic = serve();
+    // La peak se tomó la tercera: el servidor la manda en su sitio.
+    const photos = [
+      photo(1, { frame_at: '2026-11-23T13:40:00.326Z' }),
+      photo(2, { frame_at: '2026-11-23T13:40:14.427Z' }),
+      photo(0, { frame_at: '2026-11-23T13:40:14.579Z', max_confidence: 0.97 }),
+    ];
+    const view = openTimeline(timeline([milestone(1, 'finding_received', photos)]), false);
+    const received = first(view.container);
+    fireEvent.click(
+      within(received).getByRole('button', { name: text('episode_photo_panel.sequence.show') }),
+    );
+    // Sin reproductor (sin permiso), los datos son los de la portada.
+    expect(
+      received.querySelector('[data-part="fact_frame_at"] time')?.getAttribute('datetime'),
+    ).toBe('2026-11-23T13:40:14.579Z');
+    expect(traffic.image).toEqual([]);
   });
 
   it('sin evidence.read: al abrir, el aviso del rol y ninguna petición', async () => {

@@ -203,6 +203,8 @@ _RECORD_SEQUENCE: Final = text(
     " AND r.record_id = :record_id AND r.record_id = ANY(CAST(:record_ids AS uuid[]))"
     " ORDER BY p.photo_index, p.photo_id LIMIT :limit"
 )
+"""El orden aquí solo fija qué filas entran en ``limit`` (la posición es única por tramo, 0 a 20).
+El que ve la persona lo pone ``loop`` con la hora ya presentada (``detail.photo_order``, O-77)."""
 
 
 def _plain(value: object) -> uuid.UUID:

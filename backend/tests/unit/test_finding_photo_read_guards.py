@@ -12,6 +12,9 @@
   - la entrada falla dentro de la transacción: la lectura falla y no devuelve ningún byte
     (``m_bytes_sin_auditoria``);
   - bytes que no tienen su suma: ``error`` y ``FindingPhotoIntegrityFailed``.
+- **Orden cronológico** (O-77): la secuencia sale por la hora presentada del cuadro, con la ``peak``
+  en su sitio (``orden_por_indice``); en zona unipersonal las horas agregadas empatan y manda
+  ``photo_index``, sin decir cuándo fue la ``peak`` (``orden_por_hora_exacta``).
 - ``photo_key``: el ``record_id`` del nodo es el ``finding_id`` o el ``detection_id`` del
   documento, con su episodio y su tramo; sin ellos, ninguna clave.
 """
@@ -23,6 +26,7 @@ import hashlib
 import re
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, Final
 
 import pytest
@@ -32,12 +36,16 @@ from vigia_platform.fleet.adapters.postgres import episode_photo_queries
 from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
     FindingPhoto,
     FindingPhotoKey,
+    SequencePhoto,
     StoredImage,
 )
 from vigia_platform.identity.authz.authorize import Resource, ResourceNotFound
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.audit_writer import AuditOperation, AuditOutcome
-from vigia_platform.loop.application.detail import FindingGateUnavailable, photo_key
+from vigia_platform.loop.application.detail import (
+    FindingGateUnavailable,
+    photo_key,
+)
 from vigia_platform.loop.application.finding_photo import (
     FindingPhotoIntegrityFailed,
     FindingPhotoReader,
@@ -58,8 +66,10 @@ PHOTO_FIELDS: Final = frozenset(
         "photo_id",
         "photo_index",
         "photo_role",
+        "segment_index",
         "classified_as",
         "camera_id",
+        "camera_code",
         "frame_at",
         "family",
         "standard",
@@ -67,6 +77,7 @@ PHOTO_FIELDS: Final = frozenset(
         "started_at",
         "ended_at",
         "episode_duration_ms",
+        "condition_duration_ms",
         "received_at",
         "expires_at",
         "has_image",
@@ -110,7 +121,7 @@ def test_the_photo_schema_has_exactly_the_task_fields_and_none_is_a_url_sum_size
             assert option.get("format") not in FORBIDDEN_FORMATS, name
             assert "contentEncoding" not in option and "contentMediaType" not in option, name
     standard = schemas["FindingPhotoStandardOut"]["properties"]
-    assert set(standard) == {"standard_id", "version"}
+    assert set(standard) == {"standard_id", "version", "title_es"}
 
 
 def test_the_record_and_the_milestone_cite_the_photo_schema() -> None:
@@ -410,3 +421,91 @@ def test_both_statements_only_read_productive_photos_of_the_finding_place(name: 
         "p.zone_mode = \x27productive\x27",
     } <= predicates
     assert "p.zone_id = :zone_id" in predicates
+
+
+# --- el orden de la secuencia (O-77) --------------------------------------------------------------
+
+REAL_FRAMES: Final = (
+    "20:09:23.579",  # la ``peak``: se envía con el índice 0 aunque no fue la primera
+    "20:09:09.326",
+    "20:09:23.427",
+    "20:09:26.581",
+    "20:09:29.590",
+    "20:09:32.601",
+    "20:09:35.612",
+)
+"""El caso del ensayo del 11-12 (siete fotos), por ``photo_index``: las cuatro primeras horas son
+las observadas; las tres últimas siguen la cadencia de 3 s de la ráfaga."""
+
+
+class _SequencePhotos(_Photos):
+    def __init__(self, stored: tuple[SequencePhoto, ...]) -> None:
+        super().__init__(None)
+        self.sequence = stored
+
+    async def record_sequence(self, *args: Any, **kwargs: Any) -> tuple[SequencePhoto, ...]:
+        return self.sequence
+
+
+class _Occupied(_Subjects):
+    def __init__(self, *, single: bool) -> None:
+        super().__init__()
+        self.single = single
+
+    async def visible_subject(
+        self, context: ScopeContext, finding_state_id: uuid.UUID
+    ) -> tuple[ScopeContext, Mapping[str, Any]]:
+        seen, subject = await super().visible_subject(context, finding_state_id)
+        return seen, {
+            **subject,
+            "single_occupancy_zone": self.single,
+            "aggregation_window_minutes": 15,
+        }
+
+
+def _frame(index: int, frame_at: datetime | None) -> SequencePhoto:
+    return SequencePhoto(
+        photo_id=uuid.UUID(int=800 - index),  # el identificador no sigue el orden
+        photo_index=index,
+        photo_role="peak" if index == 0 else "burst",
+        camera_id=None,
+        frame_at=frame_at,
+        width=320,
+        height=240,
+        size_bytes=len(DATA),
+        sha256=hashlib.sha256(DATA).hexdigest(),
+        data=DATA,
+        image_absent_reason=None,
+    )
+
+
+def _at(clock: str) -> datetime:
+    return datetime.fromisoformat(f"2026-12-11T{clock}").replace(tzinfo=UTC)
+
+
+async def _indexes(*frames: datetime | None, single: bool = False) -> list[int]:
+    photos = _SequencePhotos(tuple(_frame(i, at) for i, at in enumerate(frames)))
+    reader, _audit, _photos, _database = _reader(subjects=_Occupied(single=single), photos=photos)
+    served = await reader.sequence(make_context(), FINDING, RECORD)
+    return [item.photo_index for item in served.photos]
+
+
+@pytest.mark.asyncio
+async def test_the_sequence_goes_by_frame_time_with_the_peak_in_its_place() -> None:
+    """``orden_por_indice``: por índice, la reproducción empezaría en 20:09:23 y saltaría atrás."""
+    assert await _indexes(*map(_at, REAL_FRAMES)) == [1, 2, 0, 3, 4, 5, 6]
+
+
+@pytest.mark.asyncio
+async def test_equal_frame_times_keep_the_index_order_and_no_frame_goes_last() -> None:
+    tied = _at("20:09:10.000")
+    assert await _indexes(tied, _at("20:09:09.000"), tied, tied) == [1, 0, 2, 3]
+    assert await _indexes(None, tied, _at("20:09:09.000")) == [2, 1, 0]
+
+
+@pytest.mark.asyncio
+async def test_in_a_single_occupancy_zone_the_order_never_tells_when_the_peak_was() -> None:
+    """``orden_por_hora_exacta``: dentro de la ventana, el orden exacto situaría la ``peak``."""
+    assert await _indexes(*map(_at, REAL_FRAMES), single=True) == list(range(7))
+    # En otra ventana, la hora que se muestra ya lo dice: el orden es el de lo que se ve.
+    assert await _indexes(_at("20:31:00.000"), _at("20:09:09.000"), single=True) == [1, 0]

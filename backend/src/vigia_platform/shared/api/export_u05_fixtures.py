@@ -599,7 +599,9 @@ def episode_photos_section() -> dict[str, Any]:
         "segment_index": 0,
         "classified_as": "finding",
         "family": "coexistence",
-        "standard": EpisodePhotoStandardOut(standard_id=_EXAMPLE_STANDARD, version=1),
+        "standard": EpisodePhotoStandardOut(
+            standard_id=_EXAMPLE_STANDARD, version=1, title_es="Condición de ejemplo"
+        ),
         "max_confidence": 0.91,
     }
     page = EpisodePhotosOut(
@@ -612,6 +614,7 @@ def episode_photos_section() -> dict[str, Any]:
                 received_at="2026-11-12T14:03:15.250Z",
                 expires_at="2026-12-12T14:03:15.250Z",
                 camera_id=_EXAMPLE_CAMERA,
+                camera_code="CAM-01",
                 frame_at="2026-11-12T14:03:11.000Z",
                 image=EpisodePhotoImageOut(
                     width=_EXAMPLE_SIDE,
@@ -631,6 +634,7 @@ def episode_photos_section() -> dict[str, Any]:
                 received_at="2026-11-12T13:40:07.100Z",
                 expires_at="2026-12-12T13:40:07.100Z",
                 camera_id=None,
+                camera_code=None,
                 frame_at=None,
                 image=None,
                 image_absent_reason=ImageAbsentReason.PENDING_CAP.value,

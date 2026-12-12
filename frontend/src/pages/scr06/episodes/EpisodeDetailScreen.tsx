@@ -124,6 +124,8 @@ export function EpisodeDetailScreen({
           photo={{ ...lookup.photo, has_image: lookup.photo.image !== null }}
           segment={lookup.photo.segment_index}
           durationMs={durationMsOf(lookup.photo)}
+          // La foto de la sombra no trae la duración de la condición: no se inventa (O-76).
+          conditionMs={null}
           instant={serverInstant}
           media={
             <BlurredEpisodePhoto

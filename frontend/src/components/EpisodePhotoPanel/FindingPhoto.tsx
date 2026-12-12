@@ -7,6 +7,8 @@
  *   doble montaje de `StrictMode` no la repite); con `request="on_gesture"` (los demás tramos del
  *   detalle), solo con «Ver foto» o «Ver fotos»; con `folded` (la ficha), el panel entero espera
  *   al gesto.
+ * - **El orden** de las fotos es el que da el servidor (cronológico, O-77): aquí no se reordena.
+ *   La portada es la de mayor confianza por su papel (`photo_role`), no por su posición.
  * - **Una foto** (el registro solo trae la `0`): la imagen sola, con `readFindingPhotoImage`, como
  *   en TASK-590.
  * - **Más de una** (la `0` y la ráfaga, hasta 21 por registro, o varios tramos del episodio con
@@ -87,8 +89,9 @@ function Message({ textKey }: { readonly textKey: string }) {
   );
 }
 
-function byIndex(photos: readonly Photo[]): Photo[] {
-  return [...photos].sort((a, b) => a.photo_index - b.photo_index);
+/** La portada: la foto de mayor confianza, esté donde esté; si no llegó, la primera. */
+function coverOf(photos: readonly Photo[]): Photo | undefined {
+  return photos.find((photo) => photo.photo_role === 'peak') ?? photos[0];
 }
 
 export function FindingPhoto({
@@ -129,7 +132,7 @@ export function FindingPhoto({
     episode !== undefined && episode.length > 1 ? episode : [{ recordId, segment, photos }];
   const sequence = segments.reduce((total, item) => total + item.photos.length, 0) > 1;
   const shown = segments.find((item) => item.photos.length > 0);
-  const current = shown === undefined ? undefined : byIndex(shown.photos)[0];
+  const current = shown === undefined ? undefined : coverOf(shown.photos);
   const photoId = current?.photo_id ?? null;
 
   // UI-26 guarda la última versión en una referencia y descarta lo que llega de una foto que ya no
@@ -262,6 +265,7 @@ export function FindingPhoto({
         photo={current}
         segment={shown.segment}
         durationMs={current.episode_duration_ms}
+        conditionMs={current.condition_duration_ms}
         instant={instant}
         media={
           <div className={styles.media} ref={mediaRef} tabIndex={-1} data-part="photo_media">

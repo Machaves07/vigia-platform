@@ -33,7 +33,8 @@
    SQL de ``fleet`` aquí), en **una** consulta para todos los registros leídos: por cada registro,
    las fotos ``productive`` vivas con su ``record_id`` del nodo (``finding_id`` o
    ``detection_id`` del documento; el ``record_id`` del expediente es el ``platform_record_id`` y
-   no sirve) **y** la misma zona, episodio y tramo, por ``photo_index``. Solo metadatos (sin
+   no sirve) **y** la misma zona, episodio y tramo, en el orden de ``photo_order``: por la hora
+   presentada del cuadro (O-77). Solo metadatos (sin
    bytes, suma, tamaño ni URL) y **sin** entrada de auditoría propia: el detalle sigue dejando las
    suyas y nada más. La imagen se pide aparte (``loop.application.finding_photo``).
 7. **Nombre de cada señal y valores de proceso** (A-129, TASK-595) por ``RecordCatalogPort``
@@ -42,7 +43,8 @@
    versión del paso 7 de la ingesta (``fleet.domain.record_declarations``), nunca la vigente hoy.
    De ella salen ``code`` y ``description_es`` de cada señal y, por variable de proceso, el nombre,
    la clase, la unidad, los decimales y el par de estados. Sin declaración, esos campos van
-   ``None`` (nunca un error); sin respuesta del puerto, igual. **Sin** auditoría propia.
+   ``None`` (nunca un error); sin respuesta del puerto, igual. **Sin** auditoría propia. De la
+   misma versión salen el código de la cámara y el título del estándar de cada foto (O-76).
 
 **A lo sumo tres llamadas a U-03** por detalle (NFR-LAZ-03): ``state_at``, ``standard_version``
 y ``nodes_by_zone``, una vez cada una y nunca dentro de un bucle. La ocupación unipersonal, el
@@ -76,7 +78,7 @@ import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
 
 from sqlalchemy import text
@@ -154,8 +156,9 @@ __all__ = [
     "applied_treatment",
     "classification_history",
     "finding_detail",
-    "finding_photo_view",
     "photo_key",
+    "photo_order",
+    "segment_photos",
     "standard_text_sha256",
 ]
 
@@ -166,6 +169,7 @@ oculta los demás: sus identificadores siguen en ``episode.segment_record_ids``.
 
 _READ: Final = PermissionKey.FINDINGS_READ
 _MILLISECOND: Final = timedelta(milliseconds=1)
+_NO_FRAME: Final = datetime.min.replace(tzinfo=UTC)
 _log = get_logger("loop.detail")
 
 _CONTROLLED_RISK: Final = "controlled_risk_classification"
@@ -359,16 +363,24 @@ class FindingPhotoView:
     photo_id: uuid.UUID
     photo_index: int
     photo_role: str
+    segment_index: int
     classified_as: str
     camera_id: uuid.UUID | None
+    camera_code: str | None
+    """El código de la cámara en la versión del catálogo del registro; ``None`` sin ella."""
     frame_at: datetime | None
     family: str
     standard_id: uuid.UUID
     standard_version: int
+    standard_title_es: str | None
+    """El título del estándar citado en esa misma versión del catálogo; ``None`` sin ella."""
     max_confidence: float
     started_at: datetime
     ended_at: datetime
     episode_duration_ms: int
+    """Del inicio al cierre del tramo: puede incluir la espera antes de cerrar (O-76)."""
+    condition_duration_ms: int | None
+    """Lo que el registro declara con la condición cierta; ``None`` si no lo trae."""
     received_at: datetime
     expires_at: datetime | None
     has_image: bool
@@ -391,7 +403,7 @@ class RecordView:
     signals: tuple[SignalView, ...]
     clips: tuple[ClipView, ...]
     photos: tuple[FindingPhotoView, ...] = ()
-    """Las fotos ``productive`` de este registro y su tramo, por ``photo_index`` (A-128)."""
+    """Las fotos ``productive`` de este registro y su tramo, en el orden de ``photo_order``."""
     process_context: ProcessContextView | None = None
     """Los valores de proceso del tramo con su nombre (A-129); ``None`` si el registro no los
     trae."""
@@ -796,25 +808,46 @@ class TimePresenter(Protocol):
     def optional(self, moment: Any) -> datetime | None: ...
 
 
-def finding_photo_view(photo: FindingPhoto, shown: TimePresenter) -> FindingPhotoView:
+def _condition_duration(document: Mapping[str, Any]) -> int | None:
+    value = document.get("condition_duration_ms")
+    return value if type(value) is int and value >= 0 else None
+
+
+def finding_photo_view(
+    photo: FindingPhoto,
+    shown: TimePresenter,
+    document: Mapping[str, Any],
+    declared: DeclaredCatalogVersion | None,
+    *,
+    segment_index: int,
+) -> FindingPhotoView:
     """La foto con sus marcas presentadas por ``shown`` (agregadas en zona unipersonal; también
-    ``expires_at``, que con la retención configurada delataría ``received_at``). La duración del
-    tramo, como ``total_episode_duration_ms`` del episodio, va exacta."""
+    ``expires_at``, que con la retención configurada delataría ``received_at``). Las duraciones del
+    tramo, como las del episodio, van exactas; la de la condición sale de ``document``, el registro
+    del tramo. El código de la cámara y el título del estándar, de ``declared``."""
     duration = (photo.ended_at - photo.started_at) // _MILLISECOND
     return FindingPhotoView(
         photo_id=photo.photo_id,
         photo_index=photo.photo_index,
         photo_role=photo.photo_role,
+        segment_index=segment_index,
         classified_as=photo.classified_as,
         camera_id=photo.camera_id,
+        camera_code=None if declared is None else declared.camera_code(photo.camera_id),
         frame_at=shown.optional(photo.frame_at),
         family=photo.family,
         standard_id=photo.standard_id,
         standard_version=photo.standard_version,
+        standard_title_es=(
+            None
+            if declared is None
+            else declared.standard_title(photo.standard_id, photo.standard_version)
+        ),
         max_confidence=photo.max_confidence,
         started_at=shown(photo.started_at),
         ended_at=shown(photo.ended_at),
         episode_duration_ms=max(int(duration), 0),
+        condition_duration_ms=_condition_duration(document),
         received_at=shown(photo.received_at),
         expires_at=shown.optional(photo.expires_at),
         has_image=photo.has_image,
@@ -824,17 +857,42 @@ def finding_photo_view(photo: FindingPhoto, shown: TimePresenter) -> FindingPhot
     )
 
 
-def _photos(
-    document: object,
+class _Framed(Protocol):
+    """Lo que ``photo_order`` mira de una foto ya presentada."""
+
+    @property
+    def frame_at(self) -> datetime | None: ...
+    @property
+    def photo_index(self) -> int: ...
+    @property
+    def photo_id(self) -> uuid.UUID: ...
+
+
+def photo_order(photo: _Framed) -> tuple[bool, datetime, int, str]:
+    """La única regla del orden de las fotos de un tramo (O-77): por la hora del cuadro **tal como
+    se presenta** y, si empata, por ``photo_index``; sin hora, al final. La consola no reordena.
+
+    En zona unipersonal las horas llegan agregadas (BR-LAZ-06): dentro de una ventana empatan y
+    manda ``photo_index``. Ordenar por la hora exacta diría ahí cuándo fue la ``peak``."""
+    moment = photo.frame_at
+    return (moment is None, moment or _NO_FRAME, photo.photo_index, str(photo.photo_id))
+
+
+def segment_photos(
+    document: Mapping[str, Any],
     photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]],
     shown: TimePresenter,
+    declared: DeclaredCatalogVersion | None,
 ) -> tuple[FindingPhotoView, ...]:
+    """Las fotos del tramo del registro ``document``, en el orden de ``photo_order``."""
     key = photo_key(document)
-    found = () if key is None else photos.get(key, ())
-    return tuple(
-        finding_photo_view(photo, shown)
-        for photo in sorted(found, key=lambda p: (p.photo_index, str(p.photo_id)))
+    if key is None:
+        return ()
+    found = (
+        finding_photo_view(photo, shown, document, declared, segment_index=key.segment_index)
+        for photo in photos.get(key, ())
     )
+    return tuple(sorted(found, key=photo_order))
 
 
 def _record(
@@ -872,7 +930,7 @@ def _record(
             )
             for evidence in record.evidences
         ),
-        photos=_photos(document, photos, shown),
+        photos=segment_photos(document, photos, shown, declared),
         process_context=process_context_view(
             document.get("process_context"),
             declared,
