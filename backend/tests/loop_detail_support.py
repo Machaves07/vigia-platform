@@ -144,11 +144,18 @@ class DetailPorts(InstrumentedPorts):
         return dataclasses.replace(found, status=GateStatus(self.gate_status))
 
     async def estado_en(
-        self, context: ScopeContext, zone_id: uuid.UUID, instant: datetime
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        instant: datetime,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageStatus:
         if self._failed("estado_en"):
             raise PortUnavailable("estado_en")
-        return await super().estado_en(context, zone_id, instant)
+        return await super().estado_en(
+            context, zone_id, instant, statement_timeout=statement_timeout
+        )
 
     async def standard_version(self, *args: Any) -> Any:
         if self._failed("standard_version"):

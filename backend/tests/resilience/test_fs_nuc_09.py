@@ -275,7 +275,15 @@ def test_fs_nuc_09_node_clock_skewed_ten_minutes(site: Site) -> None:
         opened_at = T0 + timedelta(minutes=10 + run.random.randint(0, 10))
         closed_at = opened_at + timedelta(minutes=30)
         events = _skewed_pair(run.random.getrandbits(32), place, opened_at, closed_at)
-        event_ids = [_write(site, "observability_event_received", event) for event in events]
+        event_ids = [
+            _write(
+                site,
+                "observability_event_received",
+                event,
+                occurred_at=datetime.fromisoformat(event["started_at"]),
+            )
+            for event in events
+        ]
         # La plataforma deja de oír al nodo: mudo desde su último latido, con su reloj.
         heartbeat = T0 + timedelta(minutes=90)
         mute = _write(

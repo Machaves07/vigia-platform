@@ -37,7 +37,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from vigia_contracts.models import api
@@ -250,12 +250,17 @@ class InstrumentedPorts:
     # --- CoveragePort -------------------------------------------------------------------------
 
     async def estado_en(
-        self, context: ScopeContext, zone_id: uuid.UUID, instant: datetime
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        instant: datetime,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageStatus:
         self._count("estado_en")
         if self.wrapped is not None:
             status: CoverageStatus = await self.wrapped.coverage.estado_en(
-                context, zone_id, instant
+                context, zone_id, instant, statement_timeout=statement_timeout
             )
             return status
         state = CoverageState.NOT_OBSERVABLE

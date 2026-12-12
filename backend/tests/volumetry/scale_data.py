@@ -613,7 +613,7 @@ class ScaleWriter:
                                 opened_event_id=opener,
                             ),
                             source_key=str(event_id),
-                            occurred_at=received,
+                            occurred_at=opened_at,
                         )
                     )
             for _ in range(self.rates.communication_pairs):

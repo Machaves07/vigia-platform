@@ -20,8 +20,9 @@ de ``ledger.ledger_record`` (``observability_event_received``, ``gate_state_chan
 ``identity.zone_node_assignment`` y de ``ledger.communication_state``. De la historia se carga solo
 lo que puede influir en el periodo: por sujeto, el último inicio de tramo anterior a ``from`` y
 los del periodo con sus cierres; por capa de plataforma, la última declaración anterior y las del
-periodo. Para elegir los eventos se recorre la historia de la zona una vez, con coste lineal (ver
-las sentencias). Sin caché: un cierre huérfano tardío puede cambiar un periodo ya consultado y la
+periodo. Para un **periodo** se recorre la historia de la zona una vez, con coste lineal; para un
+**instante**, solo los eventos entre él y el iniciador de zona que rige (O-79; ver las
+sentencias). Sin caché: un cierre huérfano tardío puede cambiar un periodo ya consultado y la
 verdad es siempre el expediente.
 
 **Alcance.** La seguridad a nivel de fila limita a la organización del contexto; además la zona
@@ -42,7 +43,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
 
 from pydantic import JsonValue
@@ -129,7 +130,12 @@ class CoveragePort(Protocol):
     ) -> CoverageTimeline: ...
 
     async def estado_en(
-        self, context: ScopeContext, zone_id: uuid.UUID, instant: datetime
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        instant: datetime,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageStatus: ...
 
 
@@ -137,6 +143,9 @@ class CoveragePort(Protocol):
 #
 # Las marcas se truncan al milisegundo en la base igual que en la composición, para que los
 # límites y los desempates por ``(marca, identificador)`` coincidan.
+
+_STATEMENT_TIMEOUT: Final = text("SELECT set_config('statement_timeout', :milliseconds, true)")
+"""``SET LOCAL``: se deshace con la transacción y la conexión vuelve al pool como estaba."""
 
 _ZONE: Final = text(
     "SELECT z.plant_id FROM identity.zone AS z"
@@ -296,31 +305,100 @@ _OBSERVABILITY_IN_PERIOD: Final = text(
     " AS f LEFT JOIN events AS e ON true"
 )
 
+# El iniciador de zona que rige en un instante, **sin releer la historia** (O-79: 217 011 eventos de
+# una zona, casi todos de ``signal_reader``, costaban 8 s por detalle de hallazgo).
+#
+# Se apoya en que ``occurred_at`` de estos registros **es** su ``started_at``, que es lo que escribe
+# ``fleet.application.ingest``, su único escritor (nunca nulo). Así el índice
+# ``ledger_record_zone_type_occurred`` da el orden, y los filtros sobre ``content_json``, que bajo
+# la seguridad a nivel de fila no pueden ser condición de índice, solo se evalúan en los eventos
+# recorridos:
+#
+# - ``walk`` recorre hacia atrás desde el instante, en tandas de 64 eventos, y para en la tanda que
+#   tiene un iniciador de la zona. La tanda se corta por la marca del evento 64, no por el propio
+#   evento: los empatados con él entran en la misma tanda. Un solo recorrido con ``LIMIT 1`` sobre
+#   el filtro no vale: el planificador no sabe lo selectivo que es un filtro sobre
+#   ``content_json``, calcula que tendrá que leerlo todo y lee y ordena la historia. Por lo mismo
+#   se ejecuta tras ``_INDEX_ORDER``: con muchas organizaciones calcula menos de 64 filas para la
+#   zona y también ordenaría la historia en vez de seguir el índice.
+# - ``chosen`` desempata por ``event_id`` entre los iniciadores de ese mismo milisegundo.
+# - Un cierre es huérfano si la clave de idempotencia de su apertura (``source_key`` =
+#   ``event_id``) no lleva a una apertura **de la zona**: una lectura por clave primaria por cierre,
+#   llegue cuando llegue la apertura. La subconsulta es escalar para que nunca pase a una tabla hash
+#   sobre toda la organización.
+# - Los cierres de la apertura elegida llevan su mismo ``started_at`` (aunque lleguen meses
+#   después), así que están entre ``chosen`` y el instante: el tramo ya recorrido. Por eso también
+#   se ve todo cierre que empiece después que su apertura y pueda terminar el tramo antes del
+#   instante (``started_at <= ended_at <= instante``). Solo quedan fuera los que digan empezar antes
+#   que su apertura (incoherente) o después del instante (no cambia el estado: solo faltaría su
+#   registro en ``source_record_ids``); ni el nodo ni los generadores de U-01 los producen.
+#
+# Lo leído son los eventos entre el iniciador y el instante (y lo que falte de su tanda), no los
+# anteriores ni los posteriores.
+_INDEX_ORDER: Final = text(
+    "SELECT set_config('enable_sort', 'off', true), set_config('jit', 'off', true)"
+)
+"""``SET LOCAL``: el orden lo da el índice y no una ordenación. Sin ``jit``, porque el planificador
+penaliza con un coste enorme la ordenación que sí hace falta (el desempate, de unas filas) y por ese
+coste compilaría la sentencia, que tarda segundos."""
+
 _ZONE_STARTER_AT: Final = text(
-    "WITH ev AS MATERIALIZED ("
-    " SELECT r.record_id, r.received_at,"
-    " r.content_json ->> 'event_id' AS event_key,"
-    " r.content_json ->> 'opened_event_id' AS opened_key,"
-    " r.content_json ->> 'phase' AS phase,"
-    " r.content_json -> 'subject' AS subject,"
-    " CAST(r.content_json ->> 'started_at' AS timestamptz) AS started_at"
+    "WITH RECURSIVE walk AS ("
+    " SELECT CAST(:instant AS timestamptz) + interval '1 millisecond' AS reached_at,"
+    " CAST(NULL AS timestamptz) AS found_at"
+    " UNION ALL"
+    " SELECT b.reached_at, (SELECT max(r.occurred_at) FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= b.reached_at AND r.occurred_at < w.reached_at"
+    " AND r.content_json -> 'subject' ->> 'kind' = 'zone'"
+    " AND (r.content_json ->> 'phase' = 'opened' OR (SELECT o.record_id"
+    " FROM ledger.record_source_key AS k JOIN ledger.ledger_record AS o"
+    " ON o.record_id = k.record_id AND o.received_at = k.received_at"
+    " WHERE k.organization_id = :organization_id"
+    " AND k.record_type = 'observability_event_received'"
+    " AND k.source_key = r.content_json ->> 'opened_event_id'"
+    " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
+    " AND o.record_type = 'observability_event_received'"
+    " AND o.content_json ->> 'phase' = 'opened') IS NULL))"
+    " FROM walk AS w CROSS JOIN LATERAL (SELECT min(n.occurred_at) AS reached_at"
+    " FROM (SELECT r.occurred_at FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received' AND r.occurred_at < w.reached_at"
+    " ORDER BY r.occurred_at DESC LIMIT 64) AS n) AS b"
+    " WHERE w.found_at IS NULL AND b.reached_at IS NOT NULL),"
+    " latest AS MATERIALIZED ("
+    " SELECT date_trunc('milliseconds', max(found_at)) AS started_ms FROM walk),"
+    " chosen AS MATERIALIZED ("
+    " SELECT r.record_id, r.content_json"
     " FROM ledger.ledger_record AS r"
     " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
-    " AND r.record_type = 'observability_event_received'),"
-    " opened AS (SELECT DISTINCT event_key FROM ev WHERE phase = 'opened'),"
-    " marked AS (SELECT ev.*, (ev.phase = 'opened' OR o.event_key IS NULL) AS starter"
-    " FROM ev LEFT JOIN opened AS o ON o.event_key = ev.opened_key),"
-    " chosen AS (SELECT record_id, received_at, event_key, phase FROM marked"
-    " WHERE starter AND subject ->> 'kind' = 'zone'"
-    " AND date_trunc('milliseconds', started_at) <= CAST(:instant AS timestamptz)"
-    " ORDER BY date_trunc('milliseconds', started_at) DESC, CAST(event_key AS uuid) DESC"
-    " LIMIT 1),"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= (SELECT started_ms FROM latest)"
+    " AND r.occurred_at < (SELECT started_ms FROM latest) + interval '1 millisecond'"
+    " AND r.content_json -> 'subject' ->> 'kind' = 'zone'"
+    " AND (r.content_json ->> 'phase' = 'opened' OR (SELECT o.record_id"
+    " FROM ledger.record_source_key AS k JOIN ledger.ledger_record AS o"
+    " ON o.record_id = k.record_id AND o.received_at = k.received_at"
+    " WHERE k.organization_id = :organization_id"
+    " AND k.record_type = 'observability_event_received'"
+    " AND k.source_key = r.content_json ->> 'opened_event_id'"
+    " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
+    " AND o.record_type = 'observability_event_received'"
+    " AND o.content_json ->> 'phase' = 'opened') IS NULL)"
+    " ORDER BY CAST(r.content_json ->> 'event_id' AS uuid) DESC LIMIT 1),"
     " picked AS ("
-    " SELECT record_id, received_at FROM chosen"
+    " SELECT record_id, content_json FROM chosen"
     " UNION ALL"
-    " SELECT e.record_id, e.received_at FROM ev AS e"
-    " JOIN chosen AS c ON c.phase = 'opened' AND e.opened_key = c.event_key"
-    " WHERE e.phase = 'closed'),"
+    " SELECT r.record_id, r.content_json FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= (SELECT started_ms FROM latest)"
+    " AND r.occurred_at < CAST(:instant AS timestamptz) + interval '1 millisecond'"
+    " AND r.content_json ->> 'phase' = 'closed'"
+    " AND r.content_json ->> 'opened_event_id'"
+    " = (SELECT c.content_json ->> 'event_id' FROM chosen AS c"
+    " WHERE c.content_json ->> 'phase' = 'opened')),"
     " events AS (SELECT r.record_id,"
     " CAST(r.content_json ->> 'event_id' AS uuid) AS event_id,"
     " r.content_json -> 'subject' ->> 'kind' AS subject_kind,"
@@ -333,12 +411,12 @@ _ZONE_STARTER_AT: Final = text(
     " CAST(r.content_json ->> 'opened_event_id' AS uuid) AS opened_event_id,"
     " CAST(r.content_json -> 'node_time' -> 'clock' ->> 'offset_ms' AS bigint)"
     " AS clock_offset_ms"
-    " FROM picked AS p JOIN ledger.ledger_record AS r"
-    " ON r.record_id = p.record_id AND r.received_at = p.received_at"
+    " FROM picked AS r)"
+    " SELECT f.first_report_at, e.* FROM (SELECT (SELECT r.occurred_at"
+    " FROM ledger.ledger_record AS r"
     " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
-    " AND r.record_type = 'observability_event_received')"
-    " SELECT f.first_report_at, e.* FROM (SELECT min(started_at) AS first_report_at FROM ev)"
-    " AS f LEFT JOIN events AS e ON true"
+    " AND r.record_type = 'observability_event_received' AND r.occurred_at IS NOT NULL"
+    " ORDER BY r.occurred_at LIMIT 1) AS first_report_at) AS f LEFT JOIN events AS e ON true"
 )
 
 
@@ -532,9 +610,19 @@ class CoverageService:
         )
 
     async def estado_en(
-        self, context: ScopeContext, zone_id: uuid.UUID, instant: datetime
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        instant: datetime,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageStatus:
-        """El compuesto de la zona en ``instant``; escribe una entrada ``coverage_read``."""
+        """El compuesto de la zona en ``instant``; escribe una entrada ``coverage_read``.
+
+        Con ``statement_timeout``, la sentencia que lo supere la cancela el servidor y sale
+        ``TemporarilyUnavailable``: la transacción, que es solo de esta consulta, se revierte sin
+        entrada de auditoría y la conexión vuelve sana al pool.
+        """
         context = _require_context(context)
         zone = _zone_id(zone_id)
         moment = _instant(instant)
@@ -545,6 +633,9 @@ class CoverageService:
             "instant": moment,
         }
         async with self._database.transaction(context) as transaction:
+            if statement_timeout is not None:
+                milliseconds = max(1, statement_timeout // timedelta(milliseconds=1))
+                await transaction.execute(_STATEMENT_TIMEOUT, {"milliseconds": str(milliseconds)})
             plant_id = await self._visible_zone(transaction, context, zone)
             if plant_id is None:
                 await self._audited(transaction, context, filters, None, None, 0)
@@ -630,6 +721,7 @@ class CoverageService:
                     for row in await self._rows(transaction, _COMMUNICATION_AT, node)
                 )
         gates = tuple(_gate(row) for row in await self._rows(transaction, _GATE_AT, parameters))
+        await transaction.execute(_INDEX_ORDER)
         observability, first_report_at = _events(
             await self._rows(transaction, _ZONE_STARTER_AT, parameters)
         )

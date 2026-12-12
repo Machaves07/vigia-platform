@@ -34,6 +34,7 @@ from typing import Any, Literal
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from sqlalchemy import text
 from vigia_contracts.models.common import UUID, Timestamp
 from vigia_contracts.models.observability_event import ObservabilityEventRecord
 
@@ -42,6 +43,7 @@ from tests.identity_db import MigratedDatabase, migrated_database, seed_identity
 from tests.integration.conftest import PostgresEndpoint
 from tests.properties.coverage_strategies import NODES, Scenario, at, coverage_inputs, ms_of
 from tests.writer_support import Fault, WriterEnvironment, unit_context, writer_environment
+from vigia_platform.ledger.application import coverage as coverage_module
 from vigia_platform.ledger.application.coverage import (
     CoverageInputInvalid,
     CoveragePeriod,
@@ -63,6 +65,7 @@ from vigia_platform.ledger.domain.coverage import (
     state_at,
 )
 from vigia_platform.ledger.registry import ChainLevel, ContentModel, RecordType
+from vigia_platform.shared.clock import SystemClock
 from vigia_platform.shared.context import (
     Actor,
     ActorKind,
@@ -361,6 +364,16 @@ def _event_document(
     return document
 
 
+def _write_event(environment: Environment, zone: Zone, event: ObservabilityInput) -> uuid.UUID:
+    """Como la ingesta: ``occurred_at`` es el ``started_at`` del evento (O-79)."""
+    return _write(
+        environment,
+        "observability_event_received",
+        _event_document(environment, zone, event),
+        occurred_at=event.started_at,
+    )
+
+
 def _non_overlapping(rows: Sequence[AssignmentInput], unit: int) -> list[AssignmentInput]:
     """La base admite un solo nodo por zona y periodo: se quedan las que no se solapan."""
     kept: list[AssignmentInput] = []
@@ -423,9 +436,7 @@ def store(environment: Environment, scenario: Scenario) -> tuple[Zone, CoverageI
             opened_event_id=None if opener is None else event_ids.get(opener, uuid7()),
             clock_offset_ms=event.clock_offset_ms or 0,
         )
-        record_id = _write(
-            environment, "observability_event_received", _event_document(environment, zone, stored)
-        )
+        record_id = _write_event(environment, zone, stored)
         observability.append(replace(stored, record_id=record_id))
 
     return zone, CoverageInputs(
@@ -524,7 +535,7 @@ def test_estado_en_uses_the_projection_or_the_history(environment: Environment) 
         at(0),
         clock_offset_ms=0,
     )
-    _write(environment, "observability_event_received", _event_document(environment, zone, opened))
+    _write_event(environment, zone, opened)
     context = whole(environment)
     expected = {
         1_000: ("observable", (), None),
@@ -597,7 +608,7 @@ def test_borders_of_estado_en_through_the_database(environment: Environment) -> 
         at(2_500),
         clock_offset_ms=0,
     )
-    _write(environment, "observability_event_received", _event_document(environment, zone, opened))
+    _write_event(environment, zone, opened)
     closed = replace(
         opened,
         event_id=uuid7(),
@@ -607,7 +618,7 @@ def test_borders_of_estado_en_through_the_database(environment: Environment) -> 
         ended_at=at(3_000),
         opened_event_id=opened.event_id,
     )
-    _write(environment, "observability_event_received", _event_document(environment, zone, closed))
+    _write_event(environment, zone, closed)
     context = whole(environment)
 
     # Compuerta en ``a``: el primer milisegundo del periodo ya es productivo (sin reporte del nodo
@@ -806,6 +817,38 @@ def test_the_audit_entry_is_in_the_same_transaction_as_the_reads(
     assert len(entries(environment)) == before + 1
 
 
+def test_a_slow_statement_is_cancelled_at_the_given_timeout_and_leaves_nothing_behind(
+    environment: Environment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O-79: con ``statement_timeout`` el servidor corta la sentencia; no queda ni transacción a
+    medias, ni entrada de auditoría, ni el tope puesto en la conexión que vuelve al pool."""
+    zone: Zone = environment.run(_insert_zone(environment))
+    context = whole(environment)
+    before = len(entries(environment))
+    limit = timedelta(milliseconds=200)
+    with monkeypatch.context() as patched:
+        patched.setattr(coverage_module, "_ZONE_STARTER_AT", text("SELECT pg_sleep(5)"))
+        started = SystemClock().monotonic()
+        with pytest.raises(TemporarilyUnavailable):
+            environment.run(
+                environment.coverage.estado_en(
+                    context, zone.zone_id, at(0), statement_timeout=limit
+                )
+            )
+        assert SystemClock().monotonic() - started < 4
+    assert len(entries(environment)) == before
+    environment.run(
+        environment.coverage.estado_en(context, zone.zone_id, at(0), statement_timeout=limit)
+    )
+    assert len(entries(environment)) == before + 1
+
+    async def settings_of_the_pool() -> set[str]:
+        async with environment.env.database.transaction(context) as transaction:
+            return {(await transaction.execute(text("SHOW statement_timeout"))).scalar_one()}
+
+    assert environment.run(settings_of_the_pool()) != {"200ms"}
+
+
 def test_gate_modes_and_assignment_gaps_through_the_database(environment: Environment) -> None:
     zone: Zone = environment.run(_insert_zone(environment))
     first, second = zone.nodes
@@ -853,7 +896,7 @@ def test_gate_modes_and_assignment_gaps_through_the_database(environment: Enviro
         at(0),
         clock_offset_ms=0,
     )
-    _write(environment, "observability_event_received", _event_document(environment, zone, event))
+    _write_event(environment, zone, event)
     timeline = environment.run(
         environment.coverage.linea_de_tiempo(
             whole(environment), zone.zone_id, CoveragePeriod(at(0), at(8_000))
