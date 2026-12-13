@@ -69,6 +69,7 @@ from vigia_platform.fleet.application.zone_indicators import CLOSED_GRACE, FALLB
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound, decide
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.writer import LedgerDatabase
+from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -298,15 +299,20 @@ def _with_findings(
     observations: Mapping[uuid.UUID, Sequence[ObservationInput]],
     spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
 ) -> dict[uuid.UUID, int]:
-    """La ventana de cada zona: la de su marca de hoy o la de un hallazgo del periodo, la mayor."""
+    """La ventana de cada zona: la de su marca de hoy o la de un hallazgo del periodo, la mayor.
+
+    Cuenta el hallazgo cuya **ventana** toca el periodo, no solo su hora: si la ventana cruza
+    medianoche, los dos días salen agregados. Con la hora, el día anterior saldría al minuto y
+    restarlo diría en qué parte de la ventana ocurrió (BR-LAZ-06)."""
     windows = dict(marks)
     for zone, found in observations.items():
         since, until = spans[zone]
         for each in found:
             if (
                 each.window_minutes is not None
-                and each.started_at < until
-                and (each.ended_at > since or each.started_at >= since)
+                and bucket_start(each.started_at, each.window_minutes) < until
+                and bucket_start(each.ended_at, each.window_minutes) + each.window_minutes * MINUTE
+                > since
             ):
                 windows[zone] = max(windows.get(zone, 0), each.window_minutes)
     return windows
@@ -462,9 +468,9 @@ class MeasuredExposure:
         start = min(since for since, _ in spans.values())
         last = max(until for _, until in spans.values())
         # Primero las observaciones: sus marcas dicen qué zonas no pueden salir al minuto.
-        observations = await queries.observations(
-            rows, places, start, last + AGGREGATION_WINDOW_MAX * MINUTE
-        )
+        # Se leen también las de una ventana antes y otra después: la suya puede tocar el periodo.
+        margin = AGGREGATION_WINDOW_MAX * MINUTE
+        observations = await queries.observations(rows, places, start - margin, last + margin)
         windows = _with_findings(marks, observations, spans)
         # Una ventana unipersonal es del día en que empieza: se lee hasta que termina la última.
         end = max(until + windows.get(zone, 0) * MINUTE for zone, (_, until) in spans.items())

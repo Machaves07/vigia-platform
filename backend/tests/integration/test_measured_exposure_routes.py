@@ -550,6 +550,29 @@ def test_a_marked_finding_of_the_next_day_does_not_group_the_day_before(stack: F
     assert [each["single_occupancy"] for each in served] == [False, True, False]
 
 
+@pytest.mark.parametrize("marked", [120, 480, 47])
+def test_the_window_of_a_marked_finding_that_crosses_midnight_groups_both_days(
+    stack: FleetStack, marked: int
+) -> None:
+    """``m_marca_por_la_hora``: a las 00:05, con una ventana que empieza el día anterior. La
+    observación sale en el día de su ventana, y los dos días, agregados: comparar el uno con el otro
+    no dice de qué lado de la medianoche ocurrió."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 5, 7_000)
+    _observation(stack, place, zone, 5.0, 5.5, marked=marked)
+    who = _coordinator(stack, place)
+    before = place.day - dt.timedelta(days=1)
+    (eve,) = _get(stack, who, before, zone=zone).json()["zones"]
+    (same,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    (both,) = _get(stack, who, before, place.day, zone=zone).json()["zones"]
+
+    assert [each["single_occupancy"] for each in (eve, same, both)] == [True, True, True]
+    assert [len(each["days"][0]["observations"]) for each in (eve, same)] == [1, 0]
+    assert [each["totals"]["measured_ms"] for each in (eve, same, both)] == [7_000, 0, 7_000]
+    assert both["days"] == [eve["days"][0], same["days"][0]]
+
+
 def test_the_widest_window_applies_when_the_zone_and_the_finding_differ(stack: FleetStack) -> None:
     """``m_ventana_de_la_zona``: con la ventana menor se sabría más de lo que el hallazgo admite."""
     place = _place(stack, single=True)

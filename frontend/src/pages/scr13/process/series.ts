@@ -110,10 +110,12 @@ export type StripState = 'asserted' | 'deasserted' | 'changing' | 'no_data' | 'f
  */
 export function signalState(slot: Slot, code: string, widthMinutes: number): StripState {
   if (slot.future) return 'future';
-  const signal = slot.point?.signals.find((entry) => entry.signal_code === code);
-  if (signal === undefined) return 'no_data';
+  const { point } = slot;
+  const signal = point?.signals.find((entry) => entry.signal_code === code);
+  if (point === null || signal === undefined) return 'no_data';
   if (signal.changes > 0) return 'changing';
-  const width = widthMinutes * MINUTE_MS;
+  // En una ventana de varios minutos pueden faltar algunos: solo cuenta lo que llegó.
+  const width = Math.min(widthMinutes, point.minutes_received) * MINUTE_MS;
   if (signal.invalid_ms >= width) return 'no_data';
   if (signal.asserted_ms === 0) return 'deasserted';
   return signal.asserted_ms + signal.invalid_ms < width ? 'changing' : 'asserted';

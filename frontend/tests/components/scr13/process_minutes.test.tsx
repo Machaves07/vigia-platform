@@ -307,11 +307,12 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
   it('m_cambio_tapado: pasó de sí a no con un segundo sin lectura en medio: cambió', () => {
     const [first] = minuteSeries(POPE).points;
     if (first === undefined) throw new Error('Serie vacía');
-    const slot = (asserted_ms: number, invalid_ms: number) => ({
+    const slot = (asserted_ms: number, invalid_ms: number, minutes_received = 1) => ({
       startMs: 0,
       future: false,
       point: {
         ...first,
+        minutes_received,
         signals: [
           {
             signal_code: 'S',
@@ -330,7 +331,12 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(signalState(slot(59_516, 484), 'S', 1)).toBe('asserted');
     expect(signalState(slot(0, 484), 'S', 1)).toBe('deasserted');
     expect(signalState(slot(0, 60_000), 'S', 1)).toBe('no_data');
-    expect(signalState(slot(60_000, 0), 'S', 2)).toBe('changing');
+    expect(signalState(slot(60_000, 0, 2), 'S', 2)).toBe('changing');
+    // m_ventana_con_cortes: de una ventana de 60 minutos llegaron 50; los otros 10 no cambian nada.
+    const received = 50 * 60_000;
+    expect(signalState(slot(received, 0, 50), 'S', 60)).toBe('asserted');
+    expect(signalState(slot(0, received, 50), 'S', 60)).toBe('no_data');
+    expect(signalState(slot(0, 0, 50), 'S', 60)).toBe('deasserted');
   });
 
   it('m_umbral_en_la_primera: el umbral va en la variable que lee la misma fuente que la energía', async () => {
