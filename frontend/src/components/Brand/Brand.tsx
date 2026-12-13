@@ -1,13 +1,13 @@
 /**
- * Marca AngeLIA: su logo (la figura completa en su recuadro azul, A-140) y el nombre, con «LIA» en
- * el color de acento.
+ * Marca AngeLIA: su cara en un círculo azul y el nombre, con «LIA» en el color de acento. A este
+ * tamaño la figura completa del logo no se distingue (A-140): va donde hay espacio, como el acceso.
  *
- * El logo es decorativo (`alt=""`): el nombre accesible lo da el texto, que sigue siendo el de
+ * La cara es decorativa (`alt=""`): el nombre accesible lo da el texto, que sigue siendo el de
  * `common.app_name`. El archivo sale de `@marca`, así que un despliegue puede poner el suyo.
  */
 import type { ReactNode } from 'react';
 
-import logo from '@marca/angelia-logo.svg';
+import face from '@marca/angelia-observa.svg';
 import { text } from '@/texts';
 
 import styles from './Brand.module.css';
@@ -26,11 +26,11 @@ export function BrandName(): ReactNode {
   );
 }
 
-/** Logo y nombre en una línea (cabecera). */
+/** Cara y nombre en una línea (cabecera). */
 export function Brand(): ReactNode {
   return (
     <span className={styles.brand}>
-      <img className={styles.logo} src={logo} alt="" width="44" height="44" />
+      <img className={styles.face} src={face} alt="" width="44" height="44" />
       <BrandName />
     </span>
   );
