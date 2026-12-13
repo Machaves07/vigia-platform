@@ -126,11 +126,19 @@ def test_a_token_round_trips_to_the_same_grant() -> None:
 
 
 segments = st.from_regex(r"[a-z0-9][a-z0-9-]{0,11}", fullmatch=True)
+# Concesiones válidas: sin las claves de ``ca/``, que el relevo nunca sirve aunque el token sea
+# auténtico. El prefijo va escrito aquí, no tomado del producto: si se rechazara otro, estas
+# propiedades lo dirían.
+object_keys = (
+    st.lists(segments, min_size=1, max_size=6)
+    .map("/".join)
+    .filter(lambda key: not key.startswith("ca/"))
+)
 grants = st.builds(
-    lambda parts, version, method, expires: grant(
-        key="/".join(parts), version_id=version, method=method, expires_at_ms=expires
+    lambda key, version, method, expires: grant(
+        key=key, version_id=version, method=method, expires_at_ms=expires
     ),
-    st.lists(segments, min_size=1, max_size=6),
+    object_keys,
     st.one_of(st.none(), st.text(alphabet="abcdefXYZ0123456789", min_size=1, max_size=32)),
     st.sampled_from(list(RelayMethod)),
     st.integers(min_value=1_768_478_400_001, max_value=1_900_000_000_000),
