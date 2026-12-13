@@ -32,8 +32,10 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 52
-"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0052`` (las alarmas de
+MINIMUM_SCHEMA_VERSION: Final = 54
+"""Versión mínima del esquema que exige el código de esta imagen: ``nuc_0054`` (la tabla
+``ledger.observability_subject_hour``, con la que ``GET /zones/{id}/coverage`` localiza el último
+tramo de cada sujeto, O-90), que incluye ``gob_0052`` (las alarmas de
 señal ``signal_stuck`` y ``signal_unhealthy``, la columna ``fleet_alarm.signal_code`` y la ranura
 por zona y señal, que escriben ``evaluate_signal_alarms`` y leen las alarmas, TASK-629), que
 incluye ``gob_0051`` (el horario de
