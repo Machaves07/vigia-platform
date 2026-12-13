@@ -1101,7 +1101,10 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     "SUP-U05-27": frozenset({("POST", "/accreditation/monthly-packages/{package_id}/commitments")}),
     "SUP-U05-28": frozenset({("PATCH", "/accreditation/commitments/{commitment_id}")}),
     "SUP-U05-29": frozenset({("GET", "/accreditation/commitments")}),
-    "SUP-U05-30": frozenset({("GET", "/accreditation/metrics")}),
+    # A-139: la exposición medida del día es otra lectura de las métricas, con su misma clave.
+    "SUP-U05-30": frozenset(
+        {("GET", "/accreditation/metrics"), ("GET", "/accreditation/measured-exposure")}
+    ),
     "SUP-U05-31": frozenset({("GET", "/accreditation/exposure")}),
     "SUP-U05-32": frozenset({("GET", "/accreditation/adoption")}),
     "SUP-U05-33": frozenset({("GET", "/notifications")}),
@@ -1137,7 +1140,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 50 rutas declaradas y 50 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 51 rutas declaradas y 51 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(
