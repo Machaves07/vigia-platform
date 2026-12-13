@@ -15,12 +15,12 @@ import type {
   MeasuredZone,
   MinuteState,
 } from '@/ports/scr13Measured';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import type { Span } from './DayChart';
 import { clockAt, counted, duration, edgeAt, fill } from './format';
 import type { Filter, Order } from './location';
 import { StateIcon, stateName } from './marks';
-import { ScrollBox } from './ScrollBox';
 import styles from './metrics.module.css';
 
 const FILTERS: readonly Filter[] = [

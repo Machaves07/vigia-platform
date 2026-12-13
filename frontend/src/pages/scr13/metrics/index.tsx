@@ -454,8 +454,9 @@ function Metrics(): ReactNode {
   const left = [...unsaved].findLast(
     ([id, { draft }]) => id !== place.review && draft.reason.trim() !== '',
   );
-  const notes = (
-    <>
+  // Pegadas arriba: al volver, el día baja solo hasta la observación.
+  const notes = (answer !== null || left !== undefined) && (
+    <div className={styles.notices}>
       {answer !== null && (
         <Suspense fallback={null}>
           <Registered
@@ -481,7 +482,7 @@ function Metrics(): ReactNode {
           </Link>
         </p>
       )}
-    </>
+    </div>
   );
   if (place.review !== null && reviewed !== undefined) {
     const id = place.review;
@@ -522,7 +523,7 @@ function Metrics(): ReactNode {
             onAnswered={(written, next) => {
               setAnswer(written);
               if (next === null) close(id);
-              else review(next);
+              else if (next !== undefined) review(next);
             }}
             onStale={() => {
               void measured.refresh();

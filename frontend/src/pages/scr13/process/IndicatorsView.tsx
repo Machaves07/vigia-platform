@@ -30,6 +30,7 @@ import {
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { fill, minutes, number, percent } from './format';
@@ -192,58 +193,63 @@ function IndicatorsTable({
   });
   return (
     <>
-      <table className={styles.table} data-part="indicators">
-        <caption>{fill('scr13_process.indicators.table', { name: total })}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{text('scr13_process.indicators.period')}</th>
-            <th scope="col">{text('scr13_process.indicators.part')}</th>
-            <th scope="col">{text('scr13_process.indicators.minutes')}</th>
-            <th scope="col">{text('scr13_process.indicators.exposure')}</th>
-            <th scope="col">{text('scr13_process.indicators.controlled')}</th>
-            {codes.map((code) => (
-              <th key={code} scope="col">
-                {fill('scr13_process.indicators.availability', { code })}
-              </th>
-            ))}
-            {codes.map((code) => (
-              <th key={code} scope="col">
-                {fill('scr13_process.indicators.deasserts', { code })}
-              </th>
-            ))}
-            {conditions.map((id) => (
-              <th key={id} scope="col">
-                {fill('scr13_process.indicators.entries', { name: conditionName(id) })}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.groups.map((group) => {
-            const period = groupLabel(group, data.group_by);
-            const key = `${group.period}:${group.shift_label ?? ''}`;
-            return [
-              <tr key={key} data-part="group" data-period={group.period}>
-                <th scope="row">{period}</th>
-                <td>{text('scr13_process.indicators.total')}</td>
-                <TotalsCells totals={group.totals} codes={codes} conditions={conditions} />
-              </tr>,
-              ...group.parts.map((part) => (
-                <tr
-                  key={`${key}:${part.id}`}
-                  data-part="part"
-                  data-level={part.level}
-                  data-id={part.id}
-                >
+      <ScrollBox
+        label={fill('scr13_process.indicators.table', { name: total })}
+        className={styles.scroll}
+      >
+        <table className={styles.table} data-part="indicators">
+          <caption>{fill('scr13_process.indicators.table', { name: total })}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{text('scr13_process.indicators.period')}</th>
+              <th scope="col">{text('scr13_process.indicators.part')}</th>
+              <th scope="col">{text('scr13_process.indicators.minutes')}</th>
+              <th scope="col">{text('scr13_process.indicators.exposure')}</th>
+              <th scope="col">{text('scr13_process.indicators.controlled')}</th>
+              {codes.map((code) => (
+                <th key={code} scope="col">
+                  {fill('scr13_process.indicators.availability', { code })}
+                </th>
+              ))}
+              {codes.map((code) => (
+                <th key={code} scope="col">
+                  {fill('scr13_process.indicators.deasserts', { code })}
+                </th>
+              ))}
+              {conditions.map((id) => (
+                <th key={id} scope="col">
+                  {fill('scr13_process.indicators.entries', { name: conditionName(id) })}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.groups.map((group) => {
+              const period = groupLabel(group, data.group_by);
+              const key = `${group.period}:${group.shift_label ?? ''}`;
+              return [
+                <tr key={key} data-part="group" data-period={group.period}>
                   <th scope="row">{period}</th>
-                  <td>{name(part.id)}</td>
-                  <TotalsCells totals={part.totals} codes={codes} conditions={conditions} />
-                </tr>
-              )),
-            ];
-          })}
-        </tbody>
-      </table>
+                  <td>{text('scr13_process.indicators.total')}</td>
+                  <TotalsCells totals={group.totals} codes={codes} conditions={conditions} />
+                </tr>,
+                ...group.parts.map((part) => (
+                  <tr
+                    key={`${key}:${part.id}`}
+                    data-part="part"
+                    data-level={part.level}
+                    data-id={part.id}
+                  >
+                    <th scope="row">{period}</th>
+                    <td>{name(part.id)}</td>
+                    <TotalsCells totals={part.totals} codes={codes} conditions={conditions} />
+                  </tr>
+                )),
+              ];
+            })}
+          </tbody>
+        </table>
+      </ScrollBox>
       <MetricsChart
         title={text('scr13_process.indicators.chart')}
         valueLabel={text('scr13_process.indicators.exposure')}

@@ -6,6 +6,9 @@
 .section p {
   margin: 0;
 }
+.section > button {
+  justify-self: start;
+}
 /* Cada campo con su nombre encima y todos con la misma base. */
 .section form {
   display: flex;
@@ -26,10 +29,17 @@
   color: var(--color-text-muted);
   font-weight: 400;
 }
+/* `relative`: los textos ocultos de las franjas se recortan con ella y no ensanchan la página. */
 .figure {
+  position: relative;
   display: grid;
   gap: var(--space-2);
   margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+/* Una tabla ancha se desplaza en su caja, no con la página. */
+.scroll {
   max-width: 100%;
   overflow-x: auto;
 }

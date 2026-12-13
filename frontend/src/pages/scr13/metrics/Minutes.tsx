@@ -23,6 +23,11 @@ export interface MinutesProps {
 export function Minutes({ entry, ...session }: MinutesProps): ReactNode {
   const { zone, day, name } = entry;
   const [opened, setOpened] = useState(false);
+  const descriptions = new Map(
+    zone.signals.flatMap((signal) =>
+      signal.description_es === null ? [] : [[signal.signal_code, signal.description_es] as const],
+    ),
+  );
   return (
     <details
       className={`${styles.card ?? ''} ${styles.minutes ?? ''}`}
@@ -44,6 +49,7 @@ export function Minutes({ entry, ...session }: MinutesProps): ReactNode {
             day={day.day}
             timeZone={zone.timezone}
             windowMinutes={zone.single_occupancy ? zone.aggregation_minutes : null}
+            descriptions={descriptions}
           />
         </Suspense>
       )}

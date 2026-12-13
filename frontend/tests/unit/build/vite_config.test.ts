@@ -78,6 +78,9 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/pages/scr15/list/index.tsx', 'scr15'],
     // Métricas abre sin la biblioteca de gráficos de las vistas mensuales (A-139).
     ['/repo/frontend/src/pages/scr13/metrics/Day.tsx', 'metrics-day'],
+    ['/repo/frontend/src/ports/scr13Measured.ts', 'metrics-day'],
+    ['/repo/frontend/src/pages/scr13/metrics/review/Review.tsx', null],
+    ['/repo/frontend/src/pages/scr13/shared/ScrollBox.tsx', 'metrics-shared'],
     ['/repo/frontend/src/pages/scr13/ProgramPage.tsx', 'scr13'],
   ])('%s → %s', (id, chunk) => {
     expect(screenChunkName(id)).toBe(chunk);

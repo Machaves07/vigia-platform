@@ -15,6 +15,8 @@
  *   esa importación (`__vite__mapDeps`: JavaScript y CSS) y sus importaciones estáticas, menos lo
  *   que ya trae el paquete inicial. Es lo que el navegador descarga al abrir esa pantalla.
  *
+ * Falla además si un archivo exporta un nombre que no declara: el navegador no podría cargarlo.
+ *
  * Las importaciones se leen con el analizador de Vite (`parseAst`), no con expresiones regulares.
  * Falla cerrado: sin `dist/index.html`, con una referencia a un archivo que no existe o sin
  * ninguna porción de pantalla, termina en 2.
@@ -171,6 +173,44 @@ function stringLiteral(node) {
 }
 
 /**
+ * Un módulo que exporta un nombre que no declara es un error de sintaxis: el navegador no puede
+ * cargarlo, ni nada que lo importe. Pasa si la construcción parte una pantalla en dos archivos que se
+ * importan uno a otro, y ninguna otra comprobación abre `dist/`.
+ * @param {string} file
+ * @param {unknown} program
+ */
+function checkExports(file, program) {
+  /** @type {Set<unknown>} */
+  const declared = new Set();
+  /** @type {unknown[]} */
+  const exported = [];
+  walk(program, (node) => {
+    if (
+      node.type === 'VariableDeclarator' ||
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'ClassDeclaration'
+    ) {
+      walk(node.id, (inner) => {
+        if (inner.type === 'Identifier') declared.add(inner.name);
+      });
+    }
+    if (/^Import(?:Default|Namespace)?Specifier$/.test(String(node.type)) && isNode(node.local))
+      declared.add(node.local.name);
+    if (
+      node.type === 'ExportNamedDeclaration' &&
+      node.source === null &&
+      Array.isArray(node.specifiers)
+    ) {
+      for (const specifier of node.specifiers)
+        if (isNode(specifier) && isNode(specifier.local)) exported.push(specifier.local.name);
+    }
+  });
+  const missing = exported.find((name) => !declared.has(name));
+  if (missing !== undefined)
+    fail(`${file}: exporta «${String(missing)}» sin declararlo; el navegador no puede cargarlo.`);
+}
+
+/**
  * @param {string} file ruta relativa a `dist/`
  * @returns {Imports}
  */
@@ -183,6 +223,7 @@ function importsOf(file) {
   if (!file.endsWith('.js')) return imports;
   const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
   const program = parseAst(readFileSync(join(dist, file), 'utf8'));
+  checkExports(file, program);
 
   // Lista de precarga de Vite: `const __vite__mapDeps = (i, m = …, d = (m.f || (m.f = [...])))`.
   /** @type {string[]} */

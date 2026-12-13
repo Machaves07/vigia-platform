@@ -10,11 +10,11 @@ import {
   longDuration,
   percent,
   share,
-  signalName,
 } from '@/pages/scr13/metrics/format';
 import { isDay, readPlace, shiftDay, writePlace } from '@/pages/scr13/metrics/location';
 import { effectiveFilter } from '@/pages/scr13/metrics/ObservationList';
 import { startingZone, type ZoneDay } from '@/pages/scr13/metrics/phrases';
+import { signalName } from '@/pages/scr13/shared/signalName';
 import type { MeasuredMoment, MinuteState } from '@/ports/scr13Measured';
 import { invalidationTargets, SCREEN_RESOURCES } from '@/state/query/invalidation';
 import { measuredDay, measuredZone, type DayOptions } from '../support/measured';

@@ -214,6 +214,18 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(await axe(table)).toHaveNoViolations();
   });
 
+  it('sin catalog.read, los nombres son los que ya trae el día', async () => {
+    const f = await fixture(['metrics.read']);
+    const view = render(<MinuteHost descriptions={new Map([['DOOR-P1', 'Puerta (DI1)']])} />, {
+      wrapper: f.Wrapper,
+    });
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('[data-signal="DOOR-P1"] figcaption')?.firstChild?.textContent,
+      ).toBe('Puerta');
+    }, WAIT);
+  });
+
   it('m_hueco_como_cero: la cuadrícula deja el hueco en null y lo cuenta como hueco', () => {
     const series = minuteSeries(POPE);
     const range = localDay('2026-12-01', TZ);

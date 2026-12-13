@@ -270,7 +270,13 @@ function useSession() {
 }
 
 /** El minuto a minuto del 01-12 de una zona, como lo monta el Día de Métricas al abrirlo. */
-export function MinuteHost({ windowMinutes = null }: { readonly windowMinutes?: number | null }) {
+export function MinuteHost({
+  windowMinutes = null,
+  descriptions = new Map(),
+}: {
+  readonly windowMinutes?: number | null;
+  readonly descriptions?: ReadonlyMap<string, string>;
+}) {
   return (
     <MinuteView
       {...useSession()}
@@ -279,6 +285,7 @@ export function MinuteHost({ windowMinutes = null }: { readonly windowMinutes?: 
       day="2026-12-01"
       timeZone={TZ}
       windowMinutes={windowMinutes}
+      descriptions={descriptions}
     />
   );
 }

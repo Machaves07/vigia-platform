@@ -7,6 +7,7 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import { useState } from 'react';
 import { dateText } from '@/components/DateFields/parse';
+import { signalName } from '@/pages/scr13/shared/signalName';
 import {
   processClock,
   processPort,
@@ -15,8 +16,8 @@ import {
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
-import { signalName } from '../metrics/format';
 import { fill, number, seconds } from './format';
 import {
   BarFigure,
@@ -65,12 +66,14 @@ function MinuteSeriesView({
   nowMs,
   timeZone,
   facts,
+  descriptions,
 }: {
   readonly series: MinuteSeries;
   readonly range: Range;
   readonly nowMs: number;
   readonly timeZone: string;
   readonly facts: ZoneFacts | null;
+  readonly descriptions: ReadonlyMap<string, string>;
 }) {
   const [table, setTable] = useState(false);
   const width = series.aggregation_minutes;
@@ -90,7 +93,8 @@ function MinuteSeriesView({
     list.map((slot) => ({ x: x(slot), value: slot.point === null ? null : (pick(slot) ?? null) }));
   const threshold = facts?.runningThreshold ?? null;
   // El nombre del catálogo manda y el código va como detalle; sin descripción, el código.
-  const nameOf = (code: string) => signalName(facts?.descriptions.get(code) ?? null, code);
+  const nameOf = (code: string) =>
+    signalName(facts?.descriptions.get(code) ?? descriptions.get(code) ?? null, code);
   const heading = (code: string) => (
     <>
       {nameOf(code)}
@@ -204,90 +208,92 @@ function MinuteSeriesView({
         {text(table ? 'scr13_process.minute.hide_table' : 'scr13_process.minute.show_table')}
       </button>
       {table && (
-        <table className={styles.table} data-part="minute_table">
-          <caption>{text('scr13_process.minute.table')}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{text('scr13_process.minute.minute')}</th>
-              {valueKeys.map((key) => (
-                <th key={key} scope="col">
-                  {heading(key)}
-                </th>
-              ))}
-              <th scope="col">{text('scr13_process.minute.running')}</th>
-              {codes.map((code) => (
-                <th key={code} scope="col">
-                  {heading(code)}
-                </th>
-              ))}
-              <th scope="col">{text('scr13_process.minute.presence')}</th>
-              <th scope="col">{text('scr13_process.minute.presence_running')}</th>
-              {conditions.map((id) => (
-                <th key={id} scope="col">
-                  {fill('scr13_process.minute.condition', { name: conditionName(id) })}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {list
-              .filter((slot) => !slot.future)
-              .map((slot) => {
-                const point = slot.point;
-                const span = 3 + valueKeys.length + codes.length + conditions.length;
-                return (
-                  <tr key={slot.startMs} data-state={point === null ? 'no_data' : 'received'}>
-                    <th scope="row">{x(slot)}</th>
-                    {point === null ? (
-                      <td colSpan={span}>{text('scr13_process.minute.no_data')}</td>
-                    ) : (
-                      <>
-                        {valueKeys.map((key) => {
-                          const value = point.values[key];
-                          return (
-                            <td key={key}>
-                              {value === undefined
-                                ? text('scr13_process.minute.no_data')
-                                : number(value)}
-                            </td>
-                          );
-                        })}
-                        <td>
-                          {runningState(slot, width, facts?.energyCode ?? null) === 'no_data'
-                            ? text('scr13_process.minute.no_data')
-                            : fill('scr13_process.minute.seconds', {
-                                value: seconds(point.running_ms),
-                              })}
-                        </td>
-                        {codes.map((code) => {
-                          const signal = point.signals.find((s) => s.signal_code === code);
-                          if (signal === undefined)
-                            return <td key={code}>{text('scr13_process.minute.no_data')}</td>;
-                          const state = signalState(slot, code, width);
-                          return (
-                            <td key={code}>
-                              {fill('scr13_process.minute.signal_cell', {
-                                value: stateText(state),
-                                seconds: seconds(signal.asserted_ms),
-                              })}
-                              {signal.changes > 0 &&
-                                ` ${fill('scr13_process.minute.changes', { count: signal.changes })}`}
-                            </td>
-                          );
-                        })}
-                        <td>{seconds(point.presence_ms)}</td>
-                        <td>{seconds(point.presence_running_ms)}</td>
-                        {conditions.map((id) => {
-                          const found = point.conditions.find((c) => c.standard_id === id);
-                          return <td key={id}>{seconds(found?.true_ms ?? 0)}</td>;
-                        })}
-                      </>
-                    )}
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
+        <ScrollBox label={text('scr13_process.minute.table')} className={styles.scroll}>
+          <table className={styles.table} data-part="minute_table">
+            <caption>{text('scr13_process.minute.table')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{text('scr13_process.minute.minute')}</th>
+                {valueKeys.map((key) => (
+                  <th key={key} scope="col">
+                    {heading(key)}
+                  </th>
+                ))}
+                <th scope="col">{text('scr13_process.minute.running')}</th>
+                {codes.map((code) => (
+                  <th key={code} scope="col">
+                    {heading(code)}
+                  </th>
+                ))}
+                <th scope="col">{text('scr13_process.minute.presence')}</th>
+                <th scope="col">{text('scr13_process.minute.presence_running')}</th>
+                {conditions.map((id) => (
+                  <th key={id} scope="col">
+                    {fill('scr13_process.minute.condition', { name: conditionName(id) })}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list
+                .filter((slot) => !slot.future)
+                .map((slot) => {
+                  const point = slot.point;
+                  const span = 3 + valueKeys.length + codes.length + conditions.length;
+                  return (
+                    <tr key={slot.startMs} data-state={point === null ? 'no_data' : 'received'}>
+                      <th scope="row">{x(slot)}</th>
+                      {point === null ? (
+                        <td colSpan={span}>{text('scr13_process.minute.no_data')}</td>
+                      ) : (
+                        <>
+                          {valueKeys.map((key) => {
+                            const value = point.values[key];
+                            return (
+                              <td key={key}>
+                                {value === undefined
+                                  ? text('scr13_process.minute.no_data')
+                                  : number(value)}
+                              </td>
+                            );
+                          })}
+                          <td>
+                            {runningState(slot, width, facts?.energyCode ?? null) === 'no_data'
+                              ? text('scr13_process.minute.no_data')
+                              : fill('scr13_process.minute.seconds', {
+                                  value: seconds(point.running_ms),
+                                })}
+                          </td>
+                          {codes.map((code) => {
+                            const signal = point.signals.find((s) => s.signal_code === code);
+                            if (signal === undefined)
+                              return <td key={code}>{text('scr13_process.minute.no_data')}</td>;
+                            const state = signalState(slot, code, width);
+                            return (
+                              <td key={code}>
+                                {fill('scr13_process.minute.signal_cell', {
+                                  value: stateText(state),
+                                  seconds: seconds(signal.asserted_ms),
+                                })}
+                                {signal.changes > 0 &&
+                                  ` ${fill('scr13_process.minute.changes', { count: signal.changes })}`}
+                              </td>
+                            );
+                          })}
+                          <td>{seconds(point.presence_ms)}</td>
+                          <td>{seconds(point.presence_running_ms)}</td>
+                          {conditions.map((id) => {
+                            const found = point.conditions.find((c) => c.standard_id === id);
+                            return <td key={id}>{seconds(found?.true_ms ?? 0)}</td>;
+                          })}
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </ScrollBox>
       )}
     </div>
   );
@@ -301,6 +307,8 @@ export interface MinuteViewProps {
   readonly timeZone: string;
   /** El ancho de las ventanas si la zona sale agregada (BR-LAZ-06); `null` si va por minuto. */
   readonly windowMinutes: number | null;
+  /** Código → descripción de las señales que ya trae el día, si la sesión no lee el catálogo. */
+  readonly descriptions: ReadonlyMap<string, string>;
   readonly organizationId: string;
   readonly concession: string | null;
   readonly permissions: readonly string[];
@@ -313,6 +321,7 @@ export function MinuteView({
   day: localDate,
   timeZone,
   windowMinutes,
+  descriptions,
   organizationId,
   concession,
   permissions,
@@ -401,6 +410,7 @@ export function MinuteView({
             nowMs={processClock().now()}
             timeZone={timeZone}
             facts={zoneFacts}
+            descriptions={descriptions}
           />
         </>
       )}

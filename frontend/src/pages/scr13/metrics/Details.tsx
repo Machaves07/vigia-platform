@@ -1,7 +1,9 @@
 /** Lo que acompaña a las cifras del día: «Para tener en cuenta» y las tablas equivalentes. */
 import type { ReactNode } from 'react';
 
+import { signalName } from '@/pages/scr13/shared/signalName';
 import type { MeasuredCounts, MeasuredSpan } from '@/ports/scr13Measured';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import { isStill, movingGuards, thresholdText } from './DayChart';
 import {
@@ -13,12 +15,10 @@ import {
   edgeAt,
   fill,
   longDuration,
-  signalName,
   unitName,
 } from './format';
 import { stateName } from './marks';
 import type { ZoneDay } from './phrases';
-import { ScrollBox } from './ScrollBox';
 import styles from './metrics.module.css';
 
 const MINUTE = 60_000;

@@ -191,6 +191,23 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     expect(view.posted).toHaveLength(1);
   });
 
+  it('m_secuestra: irse a otra mientras se envía no la trae de vuelta', async () => {
+    const view = await scene({ route: reviewing(1) });
+    await ready(view, 1);
+    respond(view);
+    fireEvent.click(submit(view));
+    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[0]));
+    await ready(view, 0);
+    await shown(view, 'registered');
+    expect(view.posted).toHaveLength(1);
+    // Un rato después sigue donde la persona la dejó, y la siguiente no se ha pedido.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+    expect(search().get('ver')).toBe(findingId(0));
+    expect(view.asked.detail).toEqual([findingId(1), findingId(0)]);
+  });
+
   it('m_aviso_despues: cambiar una respuesta avisa de que suspende el lazo antes de registrar', async () => {
     const view = await scene({ route: reviewing(2) });
     await ready(view, 2);

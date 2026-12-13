@@ -7,6 +7,7 @@
  */
 import { memo, useId, useState, type ReactNode } from 'react';
 
+import { signalName } from '@/pages/scr13/shared/signalName';
 import type {
   MeasuredDay,
   MeasuredObservation,
@@ -34,17 +35,7 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
-import {
-  clockAt,
-  conjunction,
-  counted,
-  decimal,
-  duration,
-  edgeAt,
-  fill,
-  signalName,
-  unitName,
-} from './format';
+import { clockAt, conjunction, counted, decimal, duration, edgeAt, fill, unitName } from './format';
 import { Mark, stateName } from './marks';
 import styles from './metrics.module.css';
 

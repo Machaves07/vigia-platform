@@ -77,8 +77,11 @@ export interface ReviewProps {
   readonly onDraft: (draft: Draft, time: string) => void;
   readonly onMove: (id: string) => void;
   readonly onClose: () => void;
-  /** Registrada: `next` es la siguiente por revisar, o `null` para volver al día. */
-  readonly onAnswered: (answer: Answered, next: string | null) => void;
+  /**
+   * Registrada: `next` es la siguiente por revisar, `null` para volver al día, o `undefined` si la
+   * persona ya se fue a otro sitio mientras se enviaba: allí se queda.
+   */
+  readonly onAnswered: (answer: Answered, next: string | null | undefined) => void;
   /** El día descargado ya no dice lo mismo que el servidor. */
   readonly onStale: () => void;
 }
@@ -134,6 +137,14 @@ export default function Review(props: ReviewProps): ReactNode {
   useEffect(() => {
     if (differs) stale.current();
   }, [differs]);
+
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   // Al abrirla, arriba y con el foco en el panel: las teclas ya responden.
   useEffect(() => {
@@ -209,7 +220,7 @@ export default function Review(props: ReviewProps): ReactNode {
             time,
             left,
           },
-          standing.reclassification ? null : nextPending(entry, id),
+          !here.current ? undefined : standing.reclassification ? null : nextPending(entry, id),
         );
       },
       (code) => {
