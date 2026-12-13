@@ -1,6 +1,375 @@
-/** Métricas y exposición del programa por zona y periodo. */
-import { ProgramPage } from '../ProgramPage';
+/**
+ * SCR-13 `metrics` · Métricas de un golpe de vista (A-139; BR-APP-28, UI-23): una sola pantalla que
+ * va de lo general a lo específico: las zonas de cada nodo, una zona y sus observaciones.
+ *
+ * - La zona, el periodo y el día van en la dirección (`location.ts`): «atrás» funciona y, al volver
+ *   de una observación, se vuelve al mismo punto.
+ * - El servidor suma y reparte (`GET /accreditation/measured-exposure`); aquí solo se muestra.
+ * - «Mes» conserva las vistas mensuales de siempre: métricas del programa, exposición confirmada con
+ *   su cobertura y uso del panel. Quien solo tiene `exposure.read` entra por ahí.
+ * - Sin nombres de personas ni de turnos: las franjas son horas.
+ */
+import { formatInTimeZone } from 'date-fns-tz';
+import { useMemo, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 
-export default function Page() {
-  return <ProgramPage />;
+import { ZoneOptions } from '@/components/AreaFilter/AreaFilter';
+import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
+import { ScreenState } from '@/pages/shared/ScreenState';
+import {
+  measuredClock,
+  measuredPort,
+  readDay,
+  type HierarchyNode,
+  type HierarchyPlant,
+  type Measured,
+  type MeasuredObservation,
+} from '@/ports/scr13Measured';
+import { metricsFailure } from '@/ports/scr13Metrics';
+import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUiSession } from '@/state/session';
+import { text } from '@/texts';
+import { ProgramPage } from '../ProgramPage';
+import { Day } from './Day';
+import { fill, longDay } from './format';
+import { readPlace, shiftDay, writePlace, type Place } from './location';
+import { observationPath } from './ObservationList';
+import type { ZoneDay } from './phrases';
+import { Summary, type NodeDay } from './Summary';
+import styles from './metrics.module.css';
+
+/** Con más zonas, los botones no caben: se eligen en una lista agrupada por área. */
+const MOST_BUTTONS = 4;
+
+function failureOf(error: Error): 'error' | 'unavailable' | 'not_available_in_scope' {
+  const failure = metricsFailure(error);
+  return failure === 'not_computable' ? 'error' : failure;
+}
+
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  readonly label: string;
+  readonly options: readonly { readonly id: T; readonly name: string }[];
+  readonly value: T;
+  readonly onPick: (id: T) => void;
+}): ReactNode {
+  return (
+    <div className={styles.segmented} role="group" aria-label={label}>
+      {options.map(({ id, name }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={id === value}
+          data-option={id}
+          onClick={() => {
+            onPick(id);
+          }}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Planta › Área › Todas las zonas › Zona. */
+function Trail({
+  plants,
+  zoneId,
+  overview,
+}: {
+  readonly plants: readonly HierarchyPlant[];
+  readonly zoneId: string | null;
+  readonly overview: string;
+}): ReactNode {
+  const plant =
+    plants.find((each) => each.zones.some((zone) => zone.zone_id === zoneId)) ??
+    (plants.length === 1 ? plants[0] : undefined);
+  const zone = plant?.zones.find((each) => each.zone_id === zoneId);
+  const area = plant?.areas.find((each) => each.area_id === zone?.area_id);
+  return (
+    <nav className={styles.trail} aria-label={text('scr13_day.trail')}>
+      <ol>
+        {plant !== undefined && <li>{plant.name}</li>}
+        {area !== undefined && <li>{area.name}</li>}
+        <li>
+          {zoneId === null ? (
+            <b aria-current="page">{text('scr13_day.all_zones')}</b>
+          ) : (
+            <Link to={overview}>{text('scr13_day.all_zones')}</Link>
+          )}
+        </li>
+        {zoneId !== null && (
+          <li>
+            <b aria-current="page">{zone?.name ?? text('scr13_day.zone')}</b>
+          </li>
+        )}
+      </ol>
+    </nav>
+  );
+}
+
+/** Las zonas de la respuesta con su nombre, agrupadas por nodo. */
+function nodesOf(
+  data: Measured,
+  plants: readonly HierarchyPlant[],
+  nodes: readonly HierarchyNode[],
+): readonly NodeDay[] {
+  const names = new Map(
+    plants.flatMap((plant) => plant.zones.map((zone) => [zone.zone_id, zone.name] as const)),
+  );
+  const entries = new Map<string, ZoneDay>();
+  for (const zone of data.zones) {
+    const day = zone.days[0];
+    if (day !== undefined)
+      entries.set(zone.zone_id, {
+        zone,
+        day,
+        name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
+      });
+  }
+  return data.nodes.map((node) => ({
+    node,
+    name: nodes.find((each) => each.node_id === node.node_id)?.code ?? null,
+    zones: node.zone_ids.flatMap((id) => entries.get(id) ?? []),
+  }));
+}
+
+function Metrics(): ReactNode {
+  const { principal } = useUiSession();
+  const organizationId = principal?.organization.organization_id ?? '';
+  const concession = principal?.concession_id ?? null;
+  const permissions = principal?.effective_permissions ?? [];
+  const canMeasure = permissions.includes('metrics.read');
+  const canClassify = permissions.includes('findings.classify');
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const read = readPlace(params);
+  const place: Place = canMeasure ? read : { ...read, view: 'month' };
+
+  const hierarchy = useScreenQuery({
+    key: screenKey({
+      screen: 'scr13',
+      operation: 'GET /hierarchy',
+      scope: organizationId,
+      concession,
+    }),
+    policy: policyFor('GET /hierarchy'),
+    read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
+  });
+  const plants = useMemo(() => hierarchy.data?.plants ?? [], [hierarchy.data]);
+  const zones = plants.flatMap((plant) => plant.zones);
+  const timeZone =
+    plants.find((plant) => plant.zones.some((zone) => zone.zone_id === place.zoneId))?.timezone ??
+    plants.find((plant) => plant.zones.length > 0)?.timezone ??
+    'UTC';
+  const today = formatInTimeZone(measuredClock().now(), timeZone, 'yyyy-MM-dd');
+  const day = place.day === null || place.day > today ? today : place.day;
+
+  const measured = useScreenQuery({
+    key: screenKey({
+      screen: 'scr13',
+      operation: 'GET /accreditation/measured-exposure',
+      scope: organizationId,
+      concession,
+      params: { day, zone_id: place.zoneId },
+    }),
+    policy: policyFor('GET /accreditation/measured-exposure'),
+    enabled: hierarchy.data !== undefined && zones.length > 0 && place.view === 'day',
+    read: ({ signal }) => readDay(day, place.zoneId, signal),
+  });
+  const entries = useMemo(
+    () =>
+      measured.data === undefined
+        ? []
+        : nodesOf(measured.data, plants, hierarchy.data?.nodes ?? []),
+    [measured.data, plants, hierarchy.data],
+  );
+
+  /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
+  const go = (next: Partial<Place>, replace = false) => {
+    setParams(writePlace({ ...place, day, observation: null, ...next }), {
+      replace,
+      preventScrollReset: replace,
+    });
+  };
+  const pathOf = (next: Partial<Place>) =>
+    `/metrics?${writePlace({ ...place, day, observation: null, ...next }).toString()}`;
+  const open = (observation: MeasuredObservation) => {
+    const path = observationPath(observation, canClassify);
+    if (path === null) return;
+    // La dirección se queda con la observación: «atrás» vuelve a este mismo punto.
+    void navigate(pathOf({ observation: observation.finding_state_id }), {
+      replace: true,
+      preventScrollReset: true,
+    });
+    void navigate(path);
+  };
+
+  const zoneName = zones.find((zone) => zone.zone_id === place.zoneId)?.name;
+  const where =
+    place.zoneId === null ? text('scr13_day.all_zones') : (zoneName ?? text('scr13_day.zone'));
+  const controls = (
+    <>
+      <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
+      <div className={styles.controls}>
+        {place.view === 'day' &&
+          zones.length > 1 &&
+          (zones.length <= MOST_BUTTONS ? (
+            <Segmented
+              label={text('scr13_day.zone')}
+              options={[
+                { id: '', name: text('scr13_day.all_zones') },
+                ...zones.map((zone) => ({ id: zone.zone_id, name: zone.name })),
+              ]}
+              value={place.zoneId ?? ''}
+              onPick={(id) => {
+                go({ zoneId: id === '' ? null : id });
+              }}
+            />
+          ) : (
+            <select
+              className={styles.picker}
+              aria-label={text('scr13_day.zone')}
+              value={place.zoneId ?? ''}
+              onChange={(event) => {
+                go({ zoneId: event.target.value === '' ? null : event.target.value });
+              }}
+            >
+              <option value="">{text('scr13_day.all_zones')}</option>
+              <ZoneOptions plants={plants} />
+            </select>
+          ))}
+        {canMeasure && (
+          <Segmented
+            label={text('scr13_day.period')}
+            options={[
+              { id: 'day', name: text('scr13_day.view_day') },
+              { id: 'month', name: text('scr13_day.view_month') },
+            ]}
+            value={place.view}
+            onPick={(view) => {
+              go({ view });
+            }}
+          />
+        )}
+        {place.view === 'day' && (
+          <div className={styles.segmented}>
+            <button
+              type="button"
+              aria-label={text('scr13_day.previous_day')}
+              data-part="previous_day"
+              onClick={() => {
+                go({ day: shiftDay(day, -1) });
+              }}
+            >
+              ‹
+            </button>
+            <span className={styles.date} data-part="day" aria-live="polite">
+              {longDay(day)}
+            </span>
+            <button
+              type="button"
+              aria-label={text('scr13_day.next_day')}
+              data-part="next_day"
+              disabled={day >= today}
+              onClick={() => {
+                go({ day: shiftDay(day, 1) });
+              }}
+            >
+              ›
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  if (place.view === 'month')
+    return (
+      <ProgramPage
+        key={place.zoneId ?? ''}
+        {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
+        {...(canMeasure && hierarchy.data !== undefined ? { header: controls } : {})}
+      />
+    );
+
+  let body: ReactNode;
+  const entry = entries
+    .flatMap((each) => each.zones)
+    .find(({ zone }) => zone.zone_id === place.zoneId);
+  if (hierarchy.error !== null) body = <ScreenState state={failureOf(hierarchy.error)} />;
+  else if (hierarchy.data !== undefined && zones.length === 0)
+    body = <ScreenState state="empty" message={text('scr13_day.no_zones')} />;
+  else if (measured.error !== null) body = <ScreenState state={failureOf(measured.error)} />;
+  else if (measured.data === undefined) body = <ScreenState state="loading" />;
+  else if (place.zoneId === null)
+    body = (
+      <Summary
+        nodes={entries}
+        today={today}
+        canClassify={canClassify}
+        zonePath={(zoneId) => pathOf({ zoneId })}
+        onZone={(zoneId) => {
+          go({ zoneId });
+        }}
+        onOpen={(_zoneId, observation) => {
+          open(observation);
+        }}
+      />
+    );
+  else if (entry !== undefined)
+    body = (
+      <Day
+        key={`${place.zoneId}:${day}`}
+        entry={entry}
+        today={today}
+        place={place}
+        canClassify={canClassify}
+        onFilter={(filter) => {
+          go({ filter }, true);
+        }}
+        onOrder={(order) => {
+          go({ order }, true);
+        }}
+        onOpen={open}
+      />
+    );
+
+  return (
+    <main className={styles.page}>
+      <h1 className={styles.hidden}>
+        {fill('scr13_day.heading', { place: where, day: longDay(day) })}
+      </h1>
+      {controls}
+      {body}
+      {measured.data !== undefined && (
+        <footer className={styles.foot}>
+          <p data-part="usage_notice">{measured.data.usage_notice_es}</p>
+          <RefreshIndicator
+            clock={measuredClock()}
+            fetchedAt={measured.fetchedAt}
+            isFetching={measured.isFetching}
+            refreshPolicy="on_demand"
+            onRefresh={() => {
+              void measured.refresh();
+            }}
+          />
+        </footer>
+      )}
+    </main>
+  );
+}
+
+export default function Page(): ReactNode {
+  const { principal } = useUiSession();
+  return (
+    <Metrics
+      key={`${principal?.organization.organization_id ?? ''}:${principal?.concession_id ?? ''}`}
+    />
+  );
 }

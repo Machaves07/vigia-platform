@@ -332,7 +332,11 @@ function Results({
   );
 }
 
-function Selection({ weekly }: { readonly weekly: boolean }) {
+function Selection({
+  weekly,
+  initialZone,
+  header,
+}: Required<Pick<ProgramPageProps, 'weekly'>> & ProgramPageProps) {
   const { principal } = useUiSession();
   const organizationId = principal?.organization.organization_id ?? '';
   const concession = principal?.concession_id ?? null;
@@ -365,7 +369,11 @@ function Selection({ weekly }: { readonly weekly: boolean }) {
   // resumen del gerente parte del mes de la semana anterior (las cifras son mensuales).
   const initial = defaultPeriod(plants, openedAt, weekly);
   const allZones = plants.flatMap((entry) => entry.zones);
-  const preset = (weekly || allZones.length === 1) && !touched ? initial?.zoneId : undefined;
+  const linked = allZones.find((zone) => zone.zone_id === initialZone)?.zone_id;
+  const preset =
+    (weekly || linked !== undefined || allZones.length === 1) && !touched
+      ? (linked ?? initial?.zoneId)
+      : undefined;
   const shownZone = preset ?? zoneId;
   const timeZone =
     plants.find((entry) => entry.zones.some((zone) => zone.zone_id === shownZone))?.timezone ??
@@ -387,6 +395,7 @@ function Selection({ weekly }: { readonly weekly: boolean }) {
   };
   return (
     <main className={styles.page}>
+      {header}
       <h1>{text(weekly ? 'scr13.weekly' : 'scr13.title')}</h1>
       <Link to={weekly ? '/metrics' : '/metrics/weekly'}>
         {text(weekly ? 'scr13.title' : 'scr13.weekly')}
@@ -490,12 +499,21 @@ function Selection({ weekly }: { readonly weekly: boolean }) {
   );
 }
 
-export function ProgramPage({ weekly = false }: { readonly weekly?: boolean }) {
+export interface ProgramPageProps {
+  readonly weekly?: boolean;
+  /** La zona con la que se llega (de la dirección de Métricas): se consulta sin volver a elegirla. */
+  readonly initialZone?: string;
+  /** Los controles de Métricas, encima del título. */
+  readonly header?: ReactNode;
+}
+
+export function ProgramPage({ weekly = false, ...rest }: ProgramPageProps) {
   const { principal } = useUiSession();
   return (
     <Selection
       key={`${principal?.organization.organization_id ?? ''}:${principal?.concession_id ?? ''}`}
       weekly={weekly}
+      {...rest}
     />
   );
 }

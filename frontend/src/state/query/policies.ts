@@ -87,6 +87,8 @@ const POLICY_KINDS = {
   'GET /accreditation/exposure': 'reference',
   'GET /accreditation/adoption': 'reference',
   'GET /accreditation/metrics': 'reference',
+  // La exposición medida de un día (A-139): se vuelve a pedir al clasificar una observación.
+  'GET /accreditation/measured-exposure': 'reference',
   'GET /.well-known/vigia-checkpoint-keys': 'reference',
   'GET /.well-known/vigia-verifier': 'reference',
 

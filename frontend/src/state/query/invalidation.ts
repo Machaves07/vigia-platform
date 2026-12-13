@@ -70,7 +70,8 @@ export const SCREEN_RESOURCES: ScreenGraph = {
   scr10: ['review_queue', 'findings'],
   scr11: ['root_cause', 'findings'],
   scr12: ['monthly_packages', 'commitments'],
-  scr13: ['metrics', 'commitments', 'coverage'],
+  // El día de una zona enseña sus observaciones y cómo quedaron clasificadas (A-139).
+  scr13: ['metrics', 'commitments', 'coverage', 'findings', 'classifications'],
   scr14: ['exports'],
   scr15: ['notifications', 'notification_preferences'],
   scr16: ['transparency', 'gates'],

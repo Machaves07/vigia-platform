@@ -1,0 +1,258 @@
+/** El día de una zona (A-139): la frase, las cifras, el gráfico con su lista y lo que hay que saber. */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+
+import { Angelia } from '@/components/Angelia/Angelia';
+import type { MeasuredObservation, MinuteState } from '@/ports/scr13Measured';
+import { text } from '@/texts';
+import { DayChart, type Span } from './DayChart';
+import { countsText, DayTables, missing, Notes } from './Details';
+import { clockAt, counted, duration, fill, longDuration, percent, share } from './format';
+import type { Filter, Order, Place } from './location';
+import { Breakdown, Legend, stateName, STATES } from './marks';
+import { ObservationList, observationPath } from './ObservationList';
+import { zoneSpeech, type Speech, type ZoneDay } from './phrases';
+import styles from './metrics.module.css';
+
+const MINUTE = 60_000;
+
+/** AngeLIA dice lo importante, aconseja y ofrece un solo botón. */
+export function Say({
+  speech,
+  to,
+  pending,
+  onReview,
+}: {
+  readonly speech: Speech;
+  /** La primera por revisar, si la hay y la sesión puede clasificar. */
+  readonly to?: string | null;
+  readonly pending?: number;
+  readonly onReview?: () => void;
+}): ReactNode {
+  return (
+    <section className={styles.say} aria-label={text('scr13_day.say.label')} data-part="say">
+      <Angelia gesture="observes" />
+      <p>
+        <span>{speech.said}</span>
+        {speech.advice !== null && <small>{speech.advice}</small>}
+      </p>
+      {to != null && pending !== undefined && pending > 0 && (
+        <Link
+          className={styles.primary}
+          to={to}
+          data-part="review"
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onReview?.();
+          }}
+        >
+          {counted('scr13_day.review', pending)} ›
+        </Link>
+      )}
+    </section>
+  );
+}
+
+export function Card({
+  id,
+  title,
+  value,
+  children,
+}: {
+  readonly id: string;
+  readonly title: string;
+  readonly value: string;
+  readonly children?: ReactNode;
+}): ReactNode {
+  return (
+    <section className={styles.card} aria-label={title} data-card={id}>
+      <p className={styles.cardTitle}>{title}</p>
+      <p className={styles.value}>{value}</p>
+      {children}
+    </section>
+  );
+}
+
+/** La primera observación por revisar, en orden de hora. */
+export function firstPending({ day }: ZoneDay): MeasuredObservation | null {
+  return day.observations.find((each) => each.state === 'pending') ?? null;
+}
+
+function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
+  const { zone, day } = entry;
+  const { totals, counts } = day;
+  const received = totals.minutes_received > 0;
+  const registers = day.observations.length > 0 || (received && day.active.length > 0);
+  const longest = day.longest_moment === null ? undefined : day.moments[day.longest_moment];
+  const cuts = missing(totals);
+  return (
+    <div className={styles.five}>
+      <Card
+        id="exposure"
+        title={text('scr13_day.card.exposure')}
+        value={received ? duration(totals.exposure_ms) : '—'}
+      >
+        <Breakdown totals={totals} />
+      </Card>
+      <Card id="ratio" title={text('scr13_day.card.ratio')} value={percent(totals.exposure_ratio)}>
+        <p className={styles.muted}>
+          {totals.exposure_ratio === null
+            ? text(received ? 'scr13_day.card.not_running' : 'scr13_day.no_data')
+            : `${fill('scr13_day.card.of_running', { running: longDuration(totals.running_ms) })} ${fill(
+                'scr13_day.card.per_hour',
+                {
+                  seconds: (totals.exposure_ratio * 3600).toLocaleString('es-CO', {
+                    maximumFractionDigits: 1,
+                  }),
+                },
+              )}`}
+        </p>
+      </Card>
+      <Card
+        id="observations"
+        title={text('scr13_day.card.observations')}
+        value={registers ? String(counts.registered) : '—'}
+      >
+        <p className={styles.muted}>
+          {registers
+            ? countsText(counts) || text('scr13_day.say.none_to_review')
+            : text(received ? 'scr13_day.card.inactive' : 'scr13_day.no_data')}
+        </p>
+        {counts.controlled > 0 && (
+          <p className={styles.muted}>
+            {fill('scr13_day.card.also_controlled', { count: counts.controlled })}
+          </p>
+        )}
+      </Card>
+      <Card
+        id="longest"
+        title={text('scr13_day.card.longest')}
+        value={longest === undefined ? '—' : duration(longest.measured_ms)}
+      >
+        <p className={styles.muted}>
+          {longest === undefined
+            ? text(received ? 'scr13_day.card.no_exposure' : 'scr13_day.no_data')
+            : fill('scr13_day.card.longest_at', {
+                time: clockAt(day.start, longest.from, zone.timezone),
+                state: stateName(longest.state).toLocaleLowerCase('es-CO'),
+              })}
+        </p>
+      </Card>
+      <Card
+        id="minutes"
+        title={text('scr13_day.card.minutes')}
+        value={share(totals.minutes_received, totals.minutes_expected)}
+      >
+        <p className={styles.muted}>
+          {cuts === 0
+            ? text('scr13_day.card.no_cuts')
+            : day.gaps.length === 0
+              ? fill('scr13_day.card.missing', { missing: longDuration(cuts * MINUTE) })
+              : counted('scr13_day.card.cuts', day.gaps.length, {
+                  missing: longDuration(cuts * MINUTE),
+                })}
+        </p>
+      </Card>
+    </div>
+  );
+}
+
+/** Los estados que dibuja el gráfico del día. */
+export function statesOf(entries: readonly ZoneDay[]): readonly MinuteState[] {
+  const found = new Set(
+    entries.flatMap(({ day }) => [
+      ...day.presence.map((point) => point.state),
+      ...day.observations.map((each) => each.state),
+    ]),
+  );
+  return STATES.filter((state) => found.has(state));
+}
+
+export function Day({
+  entry,
+  today,
+  place,
+  canClassify,
+  onFilter,
+  onOrder,
+  onOpen,
+}: {
+  readonly entry: ZoneDay;
+  readonly today: string;
+  readonly place: Place;
+  readonly canClassify: boolean;
+  readonly onFilter: (filter: Filter) => void;
+  readonly onOrder: (order: Order) => void;
+  readonly onOpen: (observation: MeasuredObservation) => void;
+}): ReactNode {
+  const { zone, day } = entry;
+  const [fromChart, setFromChart] = useState<number | null>(null);
+  const [fromList, setFromList] = useState<number | null>(null);
+  const [visible, setVisible] = useState<Span | null>(null);
+  const showVisible = useCallback((next: Span | null) => {
+    setVisible((last) => (last?.[0] === next?.[0] && last?.[1] === next?.[1] ? last : next));
+  }, []);
+  const graph = useRef<HTMLElement>(null);
+  const index = day.observations.findIndex(
+    (each) => each.finding_state_id !== null && each.finding_state_id === place.observation,
+  );
+  const returned = index === -1 ? null : index;
+  // Al volver de una observación, el gráfico y su lista quedan juntos a la vista.
+  useEffect(() => {
+    if (returned !== null) graph.current?.scrollIntoView({ block: 'start' });
+  }, [returned]);
+  const opens = day.observations.some((each) => each.finding_state_id !== null);
+  const first = canClassify ? firstPending(entry) : null;
+  return (
+    <>
+      <Say
+        speech={zoneSpeech(entry, today, canClassify)}
+        to={first === null ? null : observationPath(first, true)}
+        pending={day.counts.pending}
+        onReview={() => {
+          if (first !== null) onOpen(first);
+        }}
+      />
+      <Cards entry={entry} />
+      <section
+        className={styles.card}
+        aria-labelledby="scr13-chart"
+        ref={graph}
+        data-part="day_chart"
+      >
+        <div className={styles.head}>
+          <div>
+            <h2 id="scr13-chart">{text('scr13_day.chart.title')}</h2>
+            {opens && <p className={styles.muted}>{text('scr13_day.chart.hint')}</p>}
+          </div>
+          <Legend states={statesOf([entry])} />
+        </div>
+        <DayChart
+          zone={zone}
+          day={day}
+          marked={fromList ?? returned}
+          visible={visible}
+          onPoint={setFromChart}
+          onOpen={opens ? onOpen : undefined}
+        />
+      </section>
+      <ObservationList
+        zone={zone}
+        day={day}
+        filter={place.filter}
+        order={place.order}
+        canClassify={canClassify}
+        pointed={fromChart}
+        returned={returned}
+        onFilter={onFilter}
+        onOrder={onOrder}
+        onPoint={setFromList}
+        onVisible={showVisible}
+        onOpen={onOpen}
+      />
+      <Notes entry={entry} />
+      <DayTables entry={entry} />
+    </>
+  );
+}
