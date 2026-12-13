@@ -44,6 +44,7 @@ from vigia_platform.accreditation.events import register_accreditation_event_typ
 from vigia_platform.accreditation.export.download import ExportDownloads
 from vigia_platform.accreditation.export.request import ExportRequests
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.monthly.audit import SampleAuditService
 from vigia_platform.accreditation.monthly.commitments import CommitmentService
@@ -97,6 +98,7 @@ from vigia_platform.notifications.preferences import NotificationPreferences
 from vigia_platform.notifications.reader import NotificationReader
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext
+from vigia_platform.shared.cpu_pool import get_cpu_pool
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.outbox.publish import OutboxPort
 from vigia_platform.shared.outbox.registries import EventTypeRegistry
@@ -365,6 +367,13 @@ def _accreditation(services: LazServices) -> Mapping[str, object]:
                 storage=FakeSigner(services.clock),
             ),
             exposure=_exposure(services),  # TASK-322
+            measured=MeasuredExposure(  # A-139
+                database=services.database,
+                authorizer=services.authorizer,
+                catalog=catalog_query_ports(services.database).catalog,
+                clock=services.clock,
+                pool=get_cpu_pool(),
+            ),
             metrics=ProgramMetricsService(
                 database=services.database,
                 authorizer=services.authorizer,
@@ -970,6 +979,18 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             ),
         ),
     ),
+    # A-139: la exposición medida de una zona de B responde igual que la de una inexistente.
+    (
+        ("GET", "/accreditation/measured-exposure"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                "/accreditation/measured-exposure",
+                params={"zone_id": str(i.zone), "from": "2026-01-05", "to": "2026-01-05"},
+            ),
+        ),
+    ),
     (
         ("GET", "/accreditation/metrics"),
         Case(
@@ -1082,7 +1103,10 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     "SUP-U05-27": frozenset({("POST", "/accreditation/monthly-packages/{package_id}/commitments")}),
     "SUP-U05-28": frozenset({("PATCH", "/accreditation/commitments/{commitment_id}")}),
     "SUP-U05-29": frozenset({("GET", "/accreditation/commitments")}),
-    "SUP-U05-30": frozenset({("GET", "/accreditation/metrics")}),
+    # A-139: la exposición medida del día es otra lectura de las métricas, con su misma clave.
+    "SUP-U05-30": frozenset(
+        {("GET", "/accreditation/metrics"), ("GET", "/accreditation/measured-exposure")}
+    ),
     "SUP-U05-31": frozenset({("GET", "/accreditation/exposure")}),
     "SUP-U05-32": frozenset({("GET", "/accreditation/adoption")}),
     "SUP-U05-33": frozenset({("GET", "/notifications")}),
@@ -1118,7 +1142,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 50 rutas declaradas y 50 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 51 rutas declaradas y 51 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(

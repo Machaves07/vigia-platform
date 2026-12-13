@@ -3255,6 +3255,23 @@
       }
     },
     {
+      "operationId": "get_measured_exposure_accreditation_measured_exposure_get",
+      "method": "get",
+      "path": "/accreditation/measured-exposure",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/MeasuredExposureOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "list_notifications_notifications_get",
       "method": "get",
       "path": "/notifications",
@@ -12143,6 +12160,843 @@
         "second_factor_enrolled"
       ]
     },
+    "MeasuredBandOut": {
+      "properties": {
+        "from": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "exposure_ms"
+      ]
+    },
+    "MeasuredCountsOut": {
+      "properties": {
+        "registered": {
+          "type": "integer"
+        },
+        "reviewed": {
+          "type": "integer"
+        },
+        "confirmed": {
+          "type": "integer"
+        },
+        "pending": {
+          "type": "integer"
+        },
+        "false_alarm": {
+          "type": "integer"
+        },
+        "authorized": {
+          "type": "integer"
+        },
+        "controlled": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "registered",
+        "reviewed",
+        "confirmed",
+        "pending",
+        "false_alarm",
+        "authorized",
+        "controlled"
+      ]
+    },
+    "MeasuredDayOut": {
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "integer"
+        },
+        "elapsed_minutes": {
+          "type": "integer"
+        },
+        "totals": {
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        },
+        "active": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          },
+          "type": "array"
+        },
+        "hours": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredHourOut"
+          },
+          "type": "array"
+        },
+        "bands": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredBandOut"
+          },
+          "type": "array"
+        },
+        "gaps": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          },
+          "type": "array"
+        },
+        "running": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          },
+          "type": "array"
+        },
+        "stops": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredStopOut"
+          },
+          "type": "array"
+        },
+        "presence": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredPresenceOut"
+          },
+          "type": "array"
+        },
+        "moments": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredMomentOut"
+          },
+          "type": "array"
+        },
+        "exposure_moments": {
+          "type": "integer"
+        },
+        "longest_moment": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MeasuredSpeedOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signals": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/MeasuredSignalOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observations": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredObservationOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "day",
+        "start",
+        "minutes",
+        "elapsed_minutes",
+        "totals",
+        "counts",
+        "active",
+        "hours",
+        "bands",
+        "gaps",
+        "running",
+        "stops",
+        "presence",
+        "moments",
+        "exposure_moments",
+        "longest_moment",
+        "speed",
+        "signals",
+        "observations"
+      ]
+    },
+    "MeasuredExposureOut": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "usage_notice_es": {
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredNodeOut"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredZoneOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "usage_notice_es",
+        "nodes",
+        "zones"
+      ]
+    },
+    "MeasuredHourOut": {
+      "properties": {
+        "hour": {
+          "type": "integer"
+        },
+        "minutes_expected": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        },
+        "confirmed_ms": {
+          "type": "integer"
+        },
+        "pending_ms": {
+          "type": "integer"
+        },
+        "controlled_ms": {
+          "type": "integer"
+        },
+        "unobserved_ms": {
+          "type": "integer"
+        },
+        "false_alarm_ms": {
+          "type": "integer"
+        },
+        "authorized_ms": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "hour",
+        "minutes_expected",
+        "minutes_received",
+        "running_ms",
+        "exposure_ms",
+        "confirmed_ms",
+        "pending_ms",
+        "controlled_ms",
+        "unobserved_ms",
+        "false_alarm_ms",
+        "authorized_ms"
+      ]
+    },
+    "MeasuredMachineOut": {
+      "properties": {
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MeasuredSpeedVariableOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "threshold",
+        "unit",
+        "speed"
+      ]
+    },
+    "MeasuredMomentOut": {
+      "properties": {
+        "from": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "integer"
+        },
+        "measured_ms": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/components/schemas/MinuteState"
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "measured_ms",
+        "entries",
+        "state",
+        "observation"
+      ]
+    },
+    "MeasuredNodeOut": {
+      "properties": {
+        "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "zone_ids": {
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": "array"
+        },
+        "totals": {
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        },
+        "top_zone_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "top_zone_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "node_id",
+        "zone_ids",
+        "totals",
+        "counts",
+        "top_zone_id",
+        "top_zone_share"
+      ]
+    },
+    "MeasuredObservationOut": {
+      "properties": {
+        "finding_state_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "ended_at": {
+          "type": "string"
+        },
+        "condition_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/components/schemas/MinuteState"
+        },
+        "lifecycle_state": {
+          "type": "string"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "standard_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "standard_version": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_state_id",
+        "at",
+        "started_at",
+        "ended_at",
+        "condition_ms",
+        "exposure_ms",
+        "state",
+        "lifecycle_state",
+        "closed",
+        "standard_id",
+        "standard_version"
+      ]
+    },
+    "MeasuredPresenceOut": {
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "measured_ms": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/components/schemas/MinuteState"
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "at",
+        "measured_ms",
+        "entries",
+        "state",
+        "observation"
+      ]
+    },
+    "MeasuredSignalDeclarationOut": {
+      "properties": {
+        "signal_code": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "description_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_code",
+        "role",
+        "description_es"
+      ]
+    },
+    "MeasuredSignalOut": {
+      "properties": {
+        "signal_code": {
+          "type": "string"
+        },
+        "asserted_ms": {
+          "type": "integer"
+        },
+        "valid_ms": {
+          "type": "integer"
+        },
+        "changes": {
+          "type": "integer"
+        },
+        "active": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_code",
+        "asserted_ms",
+        "valid_ms",
+        "changes",
+        "active"
+      ]
+    },
+    "MeasuredSpanOut": {
+      "properties": {
+        "from": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "MeasuredSpeedOut": {
+      "properties": {
+        "start": {
+          "type": "integer"
+        },
+        "step_minutes": {
+          "type": "integer"
+        },
+        "values": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "running_mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "start",
+        "step_minutes",
+        "values",
+        "running_mean"
+      ]
+    },
+    "MeasuredSpeedVariableOut": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "code",
+        "unit",
+        "maximum"
+      ]
+    },
+    "MeasuredStopOut": {
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "at",
+        "duration_ms"
+      ]
+    },
+    "MeasuredTotalsOut": {
+      "properties": {
+        "minutes_expected": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "measured_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        },
+        "exposure_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confirmed_ms": {
+          "type": "integer"
+        },
+        "pending_ms": {
+          "type": "integer"
+        },
+        "controlled_ms": {
+          "type": "integer"
+        },
+        "unobserved_ms": {
+          "type": "integer"
+        },
+        "false_alarm_ms": {
+          "type": "integer"
+        },
+        "authorized_ms": {
+          "type": "integer"
+        },
+        "stopped_presence_ms": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "minutes_expected",
+        "minutes_received",
+        "running_ms",
+        "measured_ms",
+        "exposure_ms",
+        "exposure_ratio",
+        "confirmed_ms",
+        "pending_ms",
+        "controlled_ms",
+        "unobserved_ms",
+        "false_alarm_ms",
+        "authorized_ms",
+        "stopped_presence_ms"
+      ]
+    },
+    "MeasuredZoneOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "single_occupancy": {
+          "type": "boolean"
+        },
+        "aggregation_minutes": {
+          "type": "integer"
+        },
+        "standard_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MeasuredMachineOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSignalDeclarationOut"
+          },
+          "type": "array"
+        },
+        "totals": {
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        },
+        "days": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredDayOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "plant_id",
+        "node_id",
+        "timezone",
+        "single_occupancy",
+        "aggregation_minutes",
+        "standard_es",
+        "machine",
+        "signals",
+        "totals",
+        "counts",
+        "days"
+      ]
+    },
     "MetricKey": {
       "type": "string",
       "enum": [
@@ -12540,6 +13394,17 @@
         "changes",
         "asserted_running_ms",
         "deasserts_while_running"
+      ]
+    },
+    "MinuteState": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "pending",
+        "controlled",
+        "unobserved",
+        "false_alarm",
+        "authorized"
       ]
     },
     "MonthlyPackageDownloadOut": {

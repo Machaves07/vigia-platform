@@ -50,6 +50,11 @@ function plant(timeZone: string, zones: readonly string[], code = 'P-SINT'): Pla
 }
 
 describe('SCR-13 periodo por defecto (VIG-369)', () => {
+  it('una planta con una zona horaria que no existe no tumba la pantalla: cuenta en UTC', () => {
+    expect(plantMonth(Date.parse('2026-03-01T02:00:00Z'), 'Hora/Inventada')).toBe('2026-03');
+    expect(plantMonth(Date.parse('2026-03-01T02:00:00Z'), 'America/Bogota')).toBe('2026-02');
+  });
+
   it.each([
     // El nightly rojo: domingo 01-11-2026 en la planta; la semana anterior empieza el 25-10.
     ['2026-11-01T00:30:00', 'America/Bogota', '2026-10', '2026-11'],

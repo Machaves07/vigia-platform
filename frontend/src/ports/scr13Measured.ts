@@ -1,0 +1,67 @@
+/**
+ * Puerto de SCR-13 para la exposición medida por zona y día (A-139). El servidor suma, reparte y
+ * autoriza; la consola pide un día y lo muestra.
+ *
+ * Sin `zoneId`, las zonas que la sesión puede leer, agrupadas por nodo. Una respuesta de otro día o
+ * de otra zona no se pinta nunca.
+ */
+import type { components } from '@/client/schema';
+import { defineScreenPort } from './base';
+import { currentTransport } from './base/http';
+
+type Schemas = components['schemas'];
+
+export type Measured = Schemas['MeasuredExposureOut'];
+export type MeasuredNode = Schemas['MeasuredNodeOut'];
+export type MeasuredZone = Schemas['MeasuredZoneOut'];
+export type MeasuredDay = Schemas['MeasuredDayOut'];
+export type MeasuredTotals = Schemas['MeasuredTotalsOut'];
+export type MeasuredCounts = Schemas['MeasuredCountsOut'];
+export type MeasuredMoment = Schemas['MeasuredMomentOut'];
+export type MeasuredObservation = Schemas['MeasuredObservationOut'];
+export type MeasuredSpan = Schemas['MeasuredSpanOut'];
+export type MeasuredSignal = Schemas['MeasuredSignalOut'];
+/** Cómo cuenta un minuto con presencia en marcha, y el estado de una observación. */
+export type MinuteState = Schemas['MinuteState'];
+export type HierarchyPlant = Schemas['PlantView'];
+export type HierarchyNode = Schemas['NodeView'];
+
+export const measuredPort = defineScreenPort('SCR-13', {
+  hierarchy: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'hierarchy_hierarchy_get',
+    permission: 'session',
+  },
+  measured: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'get_measured_exposure_accreditation_measured_exposure_get',
+    permission: 'metrics.read',
+  },
+});
+
+export function measuredClock() {
+  return currentTransport().clock;
+}
+
+/** La exposición de un día local, de una zona o de todas las de la sesión. */
+export async function readDay(
+  day: string,
+  zoneId: string | null,
+  signal: AbortSignal,
+): Promise<Measured> {
+  const data = await measuredPort.measured.read(
+    { query: { from: day, to: day, ...(zoneId === null ? {} : { zone_id: zoneId }) } },
+    signal,
+  );
+  if (
+    data.from !== day ||
+    data.to !== day ||
+    data.zones.some((zone) => zone.days.length !== 1 || zone.days[0]?.day !== day)
+  )
+    throw new Error('Exposición de otro día.');
+  if (zoneId !== null && (data.zones.length !== 1 || data.zones[0]?.zone_id !== zoneId))
+    throw new Error('Exposición de otra zona.');
+  return data;
+}

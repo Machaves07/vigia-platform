@@ -94,7 +94,7 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
     31 * 86400_000,
   );
   await expect(page.getByRole('table', { name: 'Resumen del periodo' })).toBeVisible();
-  await page.goto('/metrics');
+  await page.goto('/metrics?v=mes');
   await expect(
     page.getByRole('heading', { name: 'Métricas del programa', exact: true }),
   ).toBeVisible();

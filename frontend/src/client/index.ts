@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 172 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 173 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -473,6 +473,10 @@ export const OPERATIONS = {
   get_exposure_accreditation_exposure_get: { method: 'get', path: '/accreditation/exposure' },
   get_adoption_accreditation_adoption_get: { method: 'get', path: '/accreditation/adoption' },
   metrics_accreditation_metrics_get: { method: 'get', path: '/accreditation/metrics' },
+  get_measured_exposure_accreditation_measured_exposure_get: {
+    method: 'get',
+    path: '/accreditation/measured-exposure',
+  },
   list_notifications_notifications_get: { method: 'get', path: '/notifications' },
   mark_notification_read_notifications__notification_id__read_post: {
     method: 'post',

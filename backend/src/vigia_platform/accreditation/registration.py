@@ -27,6 +27,7 @@ from fastapi import APIRouter
 from vigia_platform.accreditation.adapters.http.adoption_routes import adoption_router
 from vigia_platform.accreditation.adapters.http.export_routes import export_router
 from vigia_platform.accreditation.adapters.http.exposure_routes import exposure_router
+from vigia_platform.accreditation.adapters.http.measured_routes import measured_router
 from vigia_platform.accreditation.adapters.http.metrics_routes import metrics_router
 from vigia_platform.accreditation.adapters.http.monthly_routes import (
     MonthlyPackageReads,
@@ -74,6 +75,7 @@ from vigia_platform.accreditation.export.worker import (
     register_export_worker,
 )
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.metrics.task import (
     METRICS_MATERIALIZE,
@@ -369,6 +371,14 @@ def _accreditation_state(services: UnitServices) -> Mapping[str, object]:
                 configuration=PostgresLoopConfigurationRepository(services.database),
                 clock=services.clock,
             ),
+            # A-139: la exposición medida por zona y día, desde el minuto a minuto.
+            measured=MeasuredExposure(
+                database=services.database,
+                authorizer=services.authorizer,
+                catalog=catalog_query_ports(services.database).catalog,
+                clock=services.clock,
+                pool=services.require_cpu_pool(),
+            ),
         )
     }
 
@@ -379,6 +389,7 @@ ROUTERS: Final[tuple[Callable[[], APIRouter], ...]] = (
     exposure_router,
     adoption_router,  # TASK-323
     metrics_router,  # TASK-321
+    measured_router,  # A-139
 )
 """Fábricas de los enrutadores de ``/accreditation/*``."""
 

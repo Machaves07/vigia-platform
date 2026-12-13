@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from vigia_platform.accreditation.adapters.http.monthly_routes import MonthlyPackageReads
     from vigia_platform.accreditation.adoption.reads import AdoptionReads
     from vigia_platform.accreditation.exposure.service import ExposureService
+    from vigia_platform.accreditation.measured.service import MeasuredExposure
     from vigia_platform.accreditation.metrics.service import ProgramMetricsService
     from vigia_platform.accreditation.monthly.audit import SampleAuditService
     from vigia_platform.accreditation.monthly.commitments import CommitmentService
@@ -53,6 +54,8 @@ class AccreditationHttp:
     """``GET /accreditation/adoption`` (SUP-U05-32, TASK-323)."""
     metrics: ProgramMetricsService | None = None
     """``GET /accreditation/metrics`` (SUP-U05-30, TASK-321)."""
+    measured: MeasuredExposure | None = None
+    """``GET /accreditation/measured-exposure`` (A-139)."""
 
 
 def installed[T](service: T | None) -> T:

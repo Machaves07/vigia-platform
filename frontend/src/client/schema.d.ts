@@ -2668,6 +2668,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/accreditation/measured-exposure': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Exposición medida por zona y día, con su desglose y las observaciones del día */
+    get: operations['get_measured_exposure_accreditation_measured_exposure_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -6779,6 +6796,310 @@ export interface components {
       /** Second Factor Enrolled */
       second_factor_enrolled: boolean;
     };
+    /** MeasuredBandOut */
+    MeasuredBandOut: {
+      /** From */
+      from: number;
+      /** To */
+      to: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+    };
+    /** MeasuredCountsOut */
+    MeasuredCountsOut: {
+      /** Registered */
+      registered: number;
+      /** Reviewed */
+      reviewed: number;
+      /** Confirmed */
+      confirmed: number;
+      /** Pending */
+      pending: number;
+      /** False Alarm */
+      false_alarm: number;
+      /** Authorized */
+      authorized: number;
+      /** Controlled */
+      controlled: number;
+    };
+    /** MeasuredDayOut */
+    MeasuredDayOut: {
+      /** Day */
+      day: string;
+      /** Start */
+      start: string;
+      /** Minutes */
+      minutes: number;
+      /** Elapsed Minutes */
+      elapsed_minutes: number;
+      totals: components['schemas']['MeasuredTotalsOut'];
+      counts: components['schemas']['MeasuredCountsOut'];
+      /** Active */
+      active: components['schemas']['MeasuredSpanOut'][];
+      /** Hours */
+      hours: components['schemas']['MeasuredHourOut'][];
+      /** Bands */
+      bands: components['schemas']['MeasuredBandOut'][];
+      /** Gaps */
+      gaps: components['schemas']['MeasuredSpanOut'][];
+      /** Running */
+      running: components['schemas']['MeasuredSpanOut'][];
+      /** Stops */
+      stops: components['schemas']['MeasuredStopOut'][];
+      /** Presence */
+      presence: components['schemas']['MeasuredPresenceOut'][];
+      /** Moments */
+      moments: components['schemas']['MeasuredMomentOut'][];
+      /** Exposure Moments */
+      exposure_moments: number;
+      /** Longest Moment */
+      longest_moment: number | null;
+      speed: components['schemas']['MeasuredSpeedOut'] | null;
+      /** Signals */
+      signals: components['schemas']['MeasuredSignalOut'][] | null;
+      /** Observations */
+      observations: components['schemas']['MeasuredObservationOut'][];
+    };
+    /** MeasuredExposureOut */
+    MeasuredExposureOut: {
+      /** From */
+      from: string;
+      /** To */
+      to: string;
+      /** Usage Notice Es */
+      usage_notice_es: string;
+      /** Nodes */
+      nodes: components['schemas']['MeasuredNodeOut'][];
+      /** Zones */
+      zones: components['schemas']['MeasuredZoneOut'][];
+    };
+    /** MeasuredHourOut */
+    MeasuredHourOut: {
+      /** Hour */
+      hour: number;
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Unobserved Ms */
+      unobserved_ms: number;
+      /** False Alarm Ms */
+      false_alarm_ms: number;
+      /** Authorized Ms */
+      authorized_ms: number;
+    };
+    /** MeasuredMachineOut */
+    MeasuredMachineOut: {
+      /** Threshold */
+      threshold: number | null;
+      /** Unit */
+      unit: string | null;
+      speed: components['schemas']['MeasuredSpeedVariableOut'] | null;
+    };
+    /** MeasuredMomentOut */
+    MeasuredMomentOut: {
+      /** From */
+      from: number;
+      /** To */
+      to: number;
+      /** Measured Ms */
+      measured_ms: number;
+      /** Entries */
+      entries: number;
+      state: components['schemas']['MinuteState'];
+      /** Observation */
+      observation: number | null;
+    };
+    /**
+     * MeasuredNodeOut
+     * @description Las zonas de un nodo, sumadas. ``totals.running_ms`` es el mayor de las zonas y
+     *     ``totals.exposure_ratio`` se lee «hasta»: con personas en dos zonas a la vez, cuenta en cada
+     *     una. Los minutos son los de la zona con menos dato entre las que mandaron alguno. Las zonas sin
+     *     nodo (``node_id`` nulo) no son la misma máquina: con más de una con datos, no hay porcentaje.
+     */
+    MeasuredNodeOut: {
+      /** Node Id */
+      node_id: string | null;
+      /** Zone Ids */
+      zone_ids: string[];
+      totals: components['schemas']['MeasuredTotalsOut'];
+      counts: components['schemas']['MeasuredCountsOut'];
+      /** Top Zone Id */
+      top_zone_id: string | null;
+      /** Top Zone Share */
+      top_zone_share: number | null;
+    };
+    /** MeasuredObservationOut */
+    MeasuredObservationOut: {
+      /** Finding State Id */
+      finding_state_id: string | null;
+      /** At */
+      at: number;
+      /** Started At */
+      started_at: string;
+      /** Ended At */
+      ended_at: string;
+      /** Condition Ms */
+      condition_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number | null;
+      state: components['schemas']['MinuteState'];
+      /** Lifecycle State */
+      lifecycle_state: string;
+      /** Closed */
+      closed: boolean;
+      /**
+       * Standard Id
+       * Format: uuid
+       */
+      standard_id: string;
+      /** Standard Version */
+      standard_version: number;
+    };
+    /** MeasuredPresenceOut */
+    MeasuredPresenceOut: {
+      /** At */
+      at: number;
+      /** Measured Ms */
+      measured_ms: number;
+      /** Entries */
+      entries: number;
+      state: components['schemas']['MinuteState'];
+      /** Observation */
+      observation: number | null;
+    };
+    /** MeasuredSignalDeclarationOut */
+    MeasuredSignalDeclarationOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Role */
+      role: string;
+      /** Description Es */
+      description_es: string | null;
+    };
+    /** MeasuredSignalOut */
+    MeasuredSignalOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Asserted Ms */
+      asserted_ms: number;
+      /** Valid Ms */
+      valid_ms: number;
+      /** Changes */
+      changes: number;
+      /** Active */
+      active: components['schemas']['MeasuredSpanOut'][];
+    };
+    /**
+     * MeasuredSpanOut
+     * @description ``[from, to)`` en minutos desde el inicio del día local.
+     */
+    MeasuredSpanOut: {
+      /** From */
+      from: number;
+      /** To */
+      to: number;
+    };
+    /** MeasuredSpeedOut */
+    MeasuredSpeedOut: {
+      /** Start */
+      start: number;
+      /** Step Minutes */
+      step_minutes: number;
+      /** Values */
+      values: (number | null)[];
+      /** Running Mean */
+      running_mean: number | null;
+    };
+    /** MeasuredSpeedVariableOut */
+    MeasuredSpeedVariableOut: {
+      /** Code */
+      code: string;
+      /** Unit */
+      unit: string | null;
+      /** Maximum */
+      maximum: number | null;
+    };
+    /** MeasuredStopOut */
+    MeasuredStopOut: {
+      /** At */
+      at: number;
+      /** Duration Ms */
+      duration_ms: number;
+    };
+    /**
+     * MeasuredTotalsOut
+     * @description Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +
+     *     sin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman.
+     */
+    MeasuredTotalsOut: {
+      /** Minutes Expected */
+      minutes_expected: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Measured Ms */
+      measured_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Exposure Ratio */
+      exposure_ratio: number | null;
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Unobserved Ms */
+      unobserved_ms: number;
+      /** False Alarm Ms */
+      false_alarm_ms: number;
+      /** Authorized Ms */
+      authorized_ms: number;
+      /** Stopped Presence Ms */
+      stopped_presence_ms: number;
+    };
+    /** MeasuredZoneOut */
+    MeasuredZoneOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Node Id */
+      node_id: string | null;
+      /** Timezone */
+      timezone: string;
+      /** Single Occupancy */
+      single_occupancy: boolean;
+      /** Aggregation Minutes */
+      aggregation_minutes: number;
+      /** Standard Es */
+      standard_es: string | null;
+      machine: components['schemas']['MeasuredMachineOut'] | null;
+      /** Signals */
+      signals: components['schemas']['MeasuredSignalDeclarationOut'][];
+      totals: components['schemas']['MeasuredTotalsOut'];
+      counts: components['schemas']['MeasuredCountsOut'];
+      /** Days */
+      days: components['schemas']['MeasuredDayOut'][];
+    };
     /**
      * MetricKey
      * @description ``metric_key`` (RF-PLA-17, respuesta 14): ninguna mide productividad (P7).
@@ -6955,6 +7276,13 @@ export interface components {
       /** Deasserts While Running */
       deasserts_while_running: number;
     };
+    /**
+     * MinuteState
+     * @description Cómo cuenta un minuto con presencia en marcha.
+     * @enum {string}
+     */
+    MinuteState:
+      'confirmed' | 'pending' | 'controlled' | 'unobserved' | 'false_alarm' | 'authorized';
     /** MonthlyPackageDownloadOut */
     MonthlyPackageDownloadOut: {
       /**
@@ -16647,6 +16975,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MetricsOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  get_measured_exposure_accreditation_measured_exposure_get: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        zone_id?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MeasuredExposureOut'];
         };
       };
       /** @description Error genérico (ApiError) */

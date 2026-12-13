@@ -164,7 +164,14 @@ afterEach(() => {
 });
 export async function fixture(
   permissions = ['metrics.read', 'exposure.read', 'executive_summary.read', 'coverage.read'],
-  { timeZone = 'UTC', now = Date.parse('2026-01-15T12:00:00.000Z') } = {},
+  {
+    timeZone = 'UTC',
+    now = Date.parse('2026-01-15T12:00:00.000Z'),
+    // «Mes» conserva las vistas mensuales; el Día y el Resumen, en `measured_support`.
+    route = '/metrics?v=mes',
+    nodes = [] as readonly { readonly node_id: string; readonly code: string }[],
+    zones = [ZONE, OTHER] as readonly string[],
+  } = {},
 ) {
   const clock = new FakeClock(now);
   const connection = createPortConnection(clock);
@@ -201,7 +208,7 @@ export async function fixture(
             country: 'CO',
             status: 'active',
             data_region: 'co',
-            zones: [ZONE, OTHER].map((id, index) => ({
+            zones: zones.map((id, index) => ({
               zone_id: id,
               plant_id: PLANT,
               code: `Z-${String(index)}`,
@@ -210,7 +217,12 @@ export async function fixture(
             })),
           },
         ],
-        nodes: [],
+        nodes: nodes.map((node) => ({
+          ...node,
+          plant_id: PLANT,
+          status: 'enrolled',
+          live_view_local_url: null,
+        })),
       }),
     ),
     http.get(`${API}/accreditation/metrics`, () =>
@@ -235,7 +247,7 @@ export async function fixture(
     return (
       <SessionProvider store={session}>
         <ScreenQueryProvider cache={cache}>
-          <MemoryRouter>{children}</MemoryRouter>
+          <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
         </ScreenQueryProvider>
       </SessionProvider>
     );

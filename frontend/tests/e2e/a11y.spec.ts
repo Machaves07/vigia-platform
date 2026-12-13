@@ -75,6 +75,7 @@ function routes(world: World, role: Role): readonly string[] {
     case 'plant_manager':
       return [
         '/metrics',
+        '/metrics?v=mes',
         '/metrics/weekly',
         '/zones/monthly',
         `/zones/${zone}/monthly/${world.journeys.period}`,

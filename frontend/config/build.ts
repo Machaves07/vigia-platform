@@ -23,6 +23,8 @@ export const DEV_API_TARGET = 'http://localhost:8000';
 
 export type ApiMode = 'mock' | 'real';
 
+const METRICS_DAY_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/]/;
+
 const SCREEN_MODULE = /[\\/]src[\\/]pages[\\/](scr\d{2})[\\/](?!descriptor\.ts$)/;
 
 /**
@@ -39,9 +41,13 @@ const SHELL_SCREEN_MODULE =
  * `src/pages/scrNN/descriptor.ts` no es de la porción: la tabla de pantallas lo importa en el
  * paquete inicial y, dentro de la porción, arrastraría todas las pantallas al arranque (VIG-290).
  * Tampoco lo son los módulos de pantalla del armazón (`SHELL_SCREEN_MODULE`).
+ *
+ * La entrada de Métricas (`scr13/metrics`, A-139) va en su propia porción: dibuja sus gráficos sin
+ * Recharts, que solo usan las vistas mensuales y el minuto a minuto, y así no lo descarga.
  */
 export function screenChunkName(moduleId: string): string | null {
   if (SHELL_SCREEN_MODULE.test(moduleId)) return null;
+  if (METRICS_DAY_MODULE.test(moduleId)) return 'metrics-day';
   const match = SCREEN_MODULE.exec(moduleId);
   return match?.[1] ?? null;
 }

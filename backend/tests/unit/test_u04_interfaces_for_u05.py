@@ -496,6 +496,24 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/accreditation/measured-exposure"): (
+        "SUP-U05-30",
+        Difference(
+            design="§6.7 solo da el indicador mensual confirmado (SUP-U05-31)",
+            code="GET /accreditation/measured-exposure, metrics.read, zona",
+            reason=(
+                "A-139 (dueño, 2026-12-13): Métricas de un golpe de vista necesita la exposición "
+                "medida de cada día, con su desglose y las observaciones del día"
+            ),
+            note=(
+                "**Exposición medida** (SCR-13): U-04 sirve "
+                "`GET /accreditation/measured-exposure?from=&to=[&zone_id=]` (`metrics.read`, "
+                "zona; sin `zone_id`, las zonas de la sesión agrupadas por nodo; 31 días como "
+                "mucho). `finding_state_id` solo sale con `findings.read`. No sustituye a la "
+                "exposición confirmada de SUP-U05-31."
+            ),
+        ),
+    ),
 }
 
 _TREATMENT: Final = "/loop/zones/{zone_id}/standards/{standard_id}/treatment"
@@ -763,6 +781,11 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             # VIG-363: la zona del sujeto, que la ruta nombra por su identificador.
             assert scope == "zona"
             assert not SCOPE_PARAMETERS & set(parameters)
+            assert _KINDS[(method, path)] is Kind.RESOURCE
+        elif scope == "zona o planta":
+            # A-139: la exposición medida es de una zona o, sin ``zone_id``, de las de la sesión.
+            found = {name: parameters[name] for name in SCOPE_PARAMETERS & set(parameters)}
+            assert found == {"zone_id": False}
             assert _KINDS[(method, path)] is Kind.RESOURCE
         else:
             # TASK-586: el histórico de lo cerrado filtra por zona como la bandeja (SUP-U05-01):

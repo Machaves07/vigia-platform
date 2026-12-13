@@ -11,7 +11,14 @@ import { axe } from 'vitest-axe';
 import { descriptor } from '@/pages/scr13/descriptor';
 import Page from '@/pages/scr13/process';
 import { fill } from '@/pages/scr13/process/format';
-import { CLOSED_GRACE_MS, gaps, localDay, requestRange, slots } from '@/pages/scr13/process/series';
+import {
+  CLOSED_GRACE_MS,
+  gaps,
+  localDay,
+  requestRange,
+  signalState,
+  slots,
+} from '@/pages/scr13/process/series';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -188,6 +195,162 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(gaps(list, 1)).toEqual([
       { fromMs: DAY_START + 50 * MINUTE, toMs: DAY_START + 70 * MINUTE, minutes: 20 },
     ]);
+  });
+
+  it('m_fraccion_es_cambio: una fracción sin lectura no es un cambio; solo lo es `changes > 0`', async () => {
+    const f = await fixture();
+    const partial = { asserted_ms: 59_516, invalid_ms: 484, asserted_running_ms: 59_516 };
+    const points = minuteSeries(POPE).points.map((point, index) => ({
+      ...point,
+      // La marcha también llega recortada cuando falta un trozo de lectura.
+      running_ms: index === 20 ? 33_000 : 59_516,
+      signals: [
+        ...point.signals.map((signal) =>
+          signal.asserted_ms === 0
+            ? { ...signal, invalid_ms: 484 }
+            : { ...signal, ...partial, changes: index === 10 ? 2 : 0 },
+        ),
+        {
+          signal_code: 'RUNNING',
+          value_at_close: 'asserted',
+          deasserts_while_running: 0,
+          ...partial,
+          changes: index === 20 ? 2 : 0,
+        },
+      ],
+    }));
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, () =>
+        HttpResponse.json(minuteSeries(POPE, points)),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="strip"]')).not.toBeNull();
+    }, WAIT);
+    expect(strip(view.container, 'DOOR-P1').map((s) => s.state)).toEqual([
+      'deasserted',
+      'asserted',
+      'no_data',
+      'asserted',
+      'future',
+    ]);
+    const crane = strip(view.container, 'CRANE-AT-REST');
+    expect(crane.map((s) => s.state)).toEqual([
+      'asserted',
+      'changing',
+      'asserted',
+      'no_data',
+      'asserted',
+      'future',
+    ]);
+    expect(crane[1]).toEqual({
+      state: 'changing',
+      from: DAY_START + 10 * MINUTE,
+      to: DAY_START + 11 * MINUTE,
+    });
+    // La marcha usa la señal de energía: solo cambió el minuto 20.
+    const running = strip(view.container, text('scr13_process.minute.running'));
+    expect(running.filter((s) => s.state === 'changing')).toEqual([
+      { state: 'changing', from: DAY_START + 20 * MINUTE, to: DAY_START + 21 * MINUTE },
+    ]);
+  });
+
+  it('m_parada_sin_lectura: sin lectura válida de energía, el minuto es sin dato y no parada', async () => {
+    const f = await fixture();
+    const points = minuteSeries(POPE).points.map((point, index) => ({
+      ...point,
+      running_ms: index === 12 || index === 14 ? 0 : 60_000,
+      signals: [
+        ...point.signals,
+        {
+          signal_code: 'RUNNING',
+          value_at_close: index === 14 ? 'deasserted' : 'asserted',
+          asserted_ms: index === 12 || index === 14 ? 0 : 60_000,
+          invalid_ms: index === 12 ? 60_000 : 0,
+          changes: 0,
+          asserted_running_ms: 0,
+          deasserts_while_running: 0,
+        },
+      ],
+    }));
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, () =>
+        HttpResponse.json(minuteSeries(POPE, points)),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="strip"]')).not.toBeNull();
+    }, WAIT);
+    const running = strip(view.container, text('scr13_process.minute.running'));
+    expect(running.slice(0, 5).map((s) => s.state)).toEqual([
+      'asserted',
+      'no_data',
+      'asserted',
+      'deasserted',
+      'asserted',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: text('scr13_process.minute.show_table') }));
+    const table = view.container.querySelector('[data-part="minute_table"]');
+    const columns = [...(table?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent);
+    const cell = (row: number) =>
+      table?.querySelectorAll('tbody tr')[row]?.children[
+        columns.indexOf(text('scr13_process.minute.running'))
+      ]?.textContent;
+    expect(cell(12)).toBe(text('scr13_process.minute.no_data'));
+    expect(cell(14)).toBe(fill('scr13_process.minute.seconds', { value: '0' }));
+  });
+
+  it('m_cambio_tapado: pasó de sí a no con un segundo sin lectura en medio: cambió', () => {
+    const [first] = minuteSeries(POPE).points;
+    if (first === undefined) throw new Error('Serie vacía');
+    const slot = (asserted_ms: number, invalid_ms: number, minutes_received = 1) => ({
+      startMs: 0,
+      future: false,
+      point: {
+        ...first,
+        minutes_received,
+        signals: [
+          {
+            signal_code: 'S',
+            value_at_close: 'deasserted' as const,
+            asserted_ms,
+            invalid_ms,
+            changes: 0,
+            asserted_running_ms: 0,
+            deasserts_while_running: 0,
+          },
+        ],
+      },
+    });
+    // 20 s sí, 1 s sin lectura y 39 s no: `changes` no lo cuenta.
+    expect(signalState(slot(20_000, 1_000), 'S', 1)).toBe('changing');
+    expect(signalState(slot(59_516, 484), 'S', 1)).toBe('asserted');
+    expect(signalState(slot(0, 484), 'S', 1)).toBe('deasserted');
+    expect(signalState(slot(0, 60_000), 'S', 1)).toBe('no_data');
+    expect(signalState(slot(60_000, 0, 2), 'S', 2)).toBe('changing');
+    // m_ventana_con_cortes: de una ventana de 60 minutos llegaron 50; los otros 10 no cambian nada.
+    const received = 50 * 60_000;
+    expect(signalState(slot(received, 0, 50), 'S', 60)).toBe('asserted');
+    expect(signalState(slot(0, received, 50), 'S', 60)).toBe('no_data');
+    expect(signalState(slot(0, 0, 50), 'S', 60)).toBe('deasserted');
+  });
+
+  it('m_umbral_en_la_primera: el umbral va en la variable que lee la misma fuente que la energía', async () => {
+    const f = await fixture();
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="line"]')).not.toBeNull();
+    }, WAIT);
+    const marked = [...view.container.querySelectorAll<HTMLElement>('[data-part="line"]')]
+      .filter((figure) => figure.querySelector('.recharts-reference-line') !== null)
+      .map((figure) => figure.querySelector('figcaption')?.textContent);
+    // La primera variable en orden alfabético es JUMBO-METERS; el umbral es de la velocidad.
+    expect(marked).toEqual(['SPEED']);
   });
 
   it('zona unipersonal: pide el rango alineado a su ventana y lo explica', async () => {

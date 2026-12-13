@@ -18,9 +18,10 @@ import {
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import { fill, number, seconds, validTimeZone } from './format';
+import { fill, number, seconds } from './format';
 import {
   BarFigure,
   LineFigure,
@@ -54,11 +55,18 @@ export interface ScopeProps {
   readonly permissions: readonly string[];
 }
 
-function runningState(slot: Slot, width: number): StripState {
+/**
+ * La marcha de una casilla. `running_ms` también queda corto cuando falta un trozo de lectura: si la
+ * serie trae la señal de energía del catálogo, es ella la que dice si hubo un cambio. Con esa señal
+ * sin ninguna lectura válida, un cero no es una parada: no se sabe.
+ */
+function runningState(slot: Slot, width: number, energyCode: string | null): StripState {
   if (slot.point === null) return slot.future ? 'future' : 'no_data';
   if (slot.point.running_ms >= width * MINUTE_MS) return 'asserted';
-  if (slot.point.running_ms === 0) return 'deasserted';
-  return 'changing';
+  const energy = slot.point.signals.some((signal) => signal.signal_code === energyCode);
+  if (energyCode !== null && energy) return signalState(slot, energyCode, width);
+  if (slot.point.running_ms > 0) return 'changing';
+  return energyCode === null ? 'deasserted' : 'no_data';
 }
 
 /** La serie dibujada: valores, franjas, presencia y su tabla equivalente. */
@@ -127,13 +135,13 @@ function MinuteSeriesView({
           {fill('scr13_process.minute.threshold', { value: threshold.value, unit: threshold.unit })}
         </p>
       )}
-      {valueKeys.map((key, index) => (
+      {valueKeys.map((key) => (
         <LineFigure
           key={key}
           title={key}
           data={chartOf((slot) => slot.point?.values[key])}
           threshold={
-            index === 0 && threshold !== null
+            threshold !== null && key === threshold.variable
               ? {
                   value: threshold.value,
                   label: fill('scr13_process.minute.threshold', {
@@ -149,7 +157,9 @@ function MinuteSeriesView({
       <StripLegend />
       <Strip
         title={text('scr13_process.minute.running')}
-        segments={segments(list, width, (slot) => runningState(slot, width))}
+        segments={segments(list, width, (slot) =>
+          runningState(slot, width, facts?.energyCode ?? null),
+        )}
         timeZone={timeZone}
       />
       {codes.map((code) => (
@@ -239,9 +249,11 @@ function MinuteSeriesView({
                           );
                         })}
                         <td>
-                          {fill('scr13_process.minute.seconds', {
-                            value: seconds(point.running_ms),
-                          })}
+                          {runningState(slot, width, facts?.energyCode ?? null) === 'no_data'
+                            ? text('scr13_process.minute.no_data')
+                            : fill('scr13_process.minute.seconds', {
+                                value: seconds(point.running_ms),
+                              })}
                         </td>
                         {codes.map((code) => {
                           const signal = point.signals.find((s) => s.signal_code === code);

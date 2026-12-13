@@ -36,7 +36,14 @@ const ENGLISH = new Set([
   'monday',
 ]);
 
-const PAGES = ['/findings', '/findings/labels', '/zones/monthly', '/metrics', '/notifications'];
+const PAGES = [
+  '/findings',
+  '/findings/labels',
+  '/zones/monthly',
+  '/metrics',
+  '/metrics?v=mes',
+  '/notifications',
+];
 
 async function audit(page: Page, path: string): Promise<void> {
   await page.goto(path);

@@ -27,5 +27,11 @@
   "labels.image_absent_reason.too_large": "La imagen superaba el tamaño máximo admitido",
   "labels.image_absent_reason.disk_pressure": "El nodo tenía poco espacio en disco",
   "labels.image_absent_reason.pending_cap": "El nodo había llegado al tope de fotos pendientes",
-  "labels.audit_operation.episode_photo_read": "Lectura de la foto de un episodio de puesta en marcha"
+  "labels.audit_operation.episode_photo_read": "Lectura de la foto de un episodio de puesta en marcha",
+  "labels.minute_state.confirmed": "Confirmada",
+  "labels.minute_state.pending": "Por revisar",
+  "labels.minute_state.controlled": "Riesgo controlado",
+  "labels.minute_state.unobserved": "Sin observación",
+  "labels.minute_state.false_alarm": "Falsa alarma",
+  "labels.minute_state.authorized": "Trabajo autorizado"
 }

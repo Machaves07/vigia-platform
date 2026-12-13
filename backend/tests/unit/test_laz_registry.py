@@ -49,6 +49,7 @@ from vigia_platform.accreditation.events import (
 )
 from vigia_platform.accreditation.export.download import ExportDownloads
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.task import METRICS_MATERIALIZE, METRICS_SCHEDULE
 from vigia_platform.accreditation.monthly.audit import SampleAuditService
 from vigia_platform.accreditation.monthly.commitments import CommitmentService
@@ -174,7 +175,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
     units = {unit.name: unit for unit in registered_units()}
     tasks = PeriodicTaskRegistry()
     consumers = ConsumerRegistry()
-    services = replace(_services(), evidence=Mock())
+    services = replace(_services(), evidence=Mock(), cpu_pool=Mock())
     for name in U04_UNITS:
         unit = units[name]
         routes = [
@@ -274,6 +275,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/accreditation/exposure"),
                 ("GET", "/accreditation/adoption"),
                 ("GET", "/accreditation/metrics"),
+                # A-139: la exposición medida por zona y día.
+                ("GET", "/accreditation/measured-exposure"),
             ]
             assert set(state) == {ACCREDITATION_STATE_KEY}
             http = state[ACCREDITATION_STATE_KEY]
@@ -283,6 +286,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             assert isinstance(http.sample_audit, SampleAuditService)
             assert isinstance(http.commitments, CommitmentService)
             assert isinstance(http.adoption, AdoptionReads)
+            assert isinstance(http.measured, MeasuredExposure)
             bare = unit.api_state(replace(services, evidence=None))[ACCREDITATION_STATE_KEY]
             assert isinstance(bare, AccreditationHttp) and bare.downloads is None
             # Sin depósito de evidencias, las escrituras de la revisión mensual siguen instaladas.
