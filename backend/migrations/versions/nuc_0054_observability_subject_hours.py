@@ -1,8 +1,8 @@
 """Qué sujetos reportaron en cada hora de una zona (O-90): la cobertura de todos los sujetos.
 
 Revisión nuc_0054, aditiva. ``GET /zones/{id}/coverage`` devuelve por defecto la capa del nodo de
-**todos** los sujetos, y para eso necesita el último tramo de cada uno anterior al periodo. Con
-217 000 eventos en la zona releía la historia entera y el tope de la base la cortaba (503).
+**todos** los sujetos, y para eso necesita el último tramo de cada uno anterior al periodo. Con un
+año de eventos en la zona releía la historia entera y el tope de la base la cortaba (503).
 
 **Por qué no basta un índice** sobre ``content_json -> 'subject'``: bajo la seguridad a nivel de
 fila una condición con ``->``, ``->>`` o la igualdad de ``jsonb`` no puede ser condición de índice
@@ -114,6 +114,8 @@ _SCHEMA: Final = (
             AND NEW.occurred_at IS NOT NULL AND NEW.content_json -> 'subject' IS NOT NULL)
         EXECUTE FUNCTION ledger.vigia_observability_subject_hour()
     """,
+    "ALTER TABLE ledger.ledger_record"
+    " ENABLE ALWAYS TRIGGER ledger_record_observability_subject_hour",
 )
 
 _FILL: Final = text(
