@@ -429,20 +429,26 @@ def _stops(minutes: Mapping[int, MinuteInput]) -> tuple[Stop, ...]:
     stops: list[Stop] = []
     current: tuple[int, int, bool] | None = None
     last = None
+    ran = False  # ¿estaba en marcha, sin un hueco desde entonces?
     for at in sorted(minutes):
         row = minutes[at]
         joined = last == at - 1
+        ran = ran and joined
         if row.stopped_ms > 0 and (row.stop_seen or (current is not None and joined)):
             if current is not None and joined:
                 current = (current[0], current[1] + row.stopped_ms, current[2])
             else:
                 if current is not None and current[2]:
                     stops.append(Stop(current[0], current[1]))
-                current = (at, row.stopped_ms, row.fell or joined)
+                current = (at, row.stopped_ms, row.fell or ran)
         elif current is not None:
             if current[2]:
                 stops.append(Stop(current[0], current[1]))
             current = None
+        if row.stopped_ms == 0:
+            ran = True
+        elif row.stop_seen:
+            ran = False
         last = at
     if current is not None and current[2]:
         stops.append(Stop(current[0], current[1]))

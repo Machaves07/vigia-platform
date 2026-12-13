@@ -310,6 +310,35 @@ def test_a_minute_without_proof_continues_a_stop_but_never_starts_one() -> None:
     assert [(stop.at, stop.duration_ms) for stop in inside.stops] == [(1, 68_500)]
 
 
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        # Ya estaba parada, el nodo cortó y volvió sin lectura: la bajada es la de antes.
+        ([(0, None), (1, 60_000)], [(1, 60_000)]),
+        # El día amanece parado y el primer minuto llega sin lectura.
+        ([], []),
+        # En marcha hasta el minuto sin lectura: se paró mientras tanto.
+        ([(7, None)], [(9, 120_000)]),
+    ],
+)
+def test_a_machine_already_stopped_does_not_fall_after_a_minute_without_reading(
+    before: list[tuple[int, int | None]], expected: list[tuple[int, int]]
+) -> None:
+    """``m_bajada_inventada``: el minuto sin prueba no dice que la máquina estuviera en marcha."""
+    found = report(
+        [
+            *(
+                minute(at) if halt is None else minute(at, running=0, stopped_ms=halt)
+                for at, halt in before
+            ),
+            minute(8, running=0, stopped_ms=58_500, stop_seen=False),
+            minute(9, running=0, stopped_ms=60_000),
+            minute(10, running=0, stopped_ms=60_000),
+        ]
+    )
+    assert [(stop.at, stop.duration_ms) for stop in found.stops] == expected
+
+
 def test_the_bands_cut_the_day_at_the_shift_starts_and_add_up() -> None:
     spans = band_spans((time(6), time(14), time(22)), DAY, BOGOTA)
     assert spans == ((0, 360), (360, 840), (840, 1_320), (1_320, 1_440))

@@ -787,10 +787,15 @@ def test_the_end_of_a_cut_without_reading_is_not_a_stop(stack: FleetStack) -> No
     back: dict[str, Any] = {"invalid": 1_500, "changes": 0, "close": "unknown"}
     _minute(stack, place, zone, 601, stopped=60_000, running=0, **back)
     _minute(stack, place, zone, 602)
+    # Dentro de una parada larga, un minuto así no la parte en dos.
+    for offset in (603, 604, 606):
+        _minute(stack, place, zone, offset, stopped=60_000, running=0, changes=0)
+    _minute(stack, place, zone, 605, stopped=60_000, running=0, **back)
+    _minute(stack, place, zone, 607)
     (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
         "days"
     ]
-    assert day["stops"] == []
+    assert day["stops"] == [{"at": 603, "duration_ms": 238_500}]
 
 
 def test_a_zone_that_was_never_activated_says_so(stack: FleetStack) -> None:

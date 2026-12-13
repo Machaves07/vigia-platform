@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
-import { counted, duration, fill, percent } from '@/pages/scr13/metrics/format';
+import { counted, duration, fill, longDuration, percent } from '@/pages/scr13/metrics/format';
 import type { Measured } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
@@ -546,24 +546,19 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     );
   });
 
-  it('m_marcha_a_medias: los minutos que llegaron a medias no son máquina parada', async () => {
+  it('m_marcha_a_medias: dice lo que midió en marcha, sin dar lo que falta por parada', async () => {
     const hour = 3_600_000;
-    for (const [stops, expected] of [
-      [[], text('scr13_day.notes.running_all')],
-      [
-        [{ at: 408, duration_ms: 27_000 }],
-        fill('scr13_day.notes.running_but', { stopped: duration(27_000) }),
-      ],
+    for (const [runningMs, expected] of [
+      [24 * hour, text('scr13_day.notes.running_all')],
+      [23.5 * hour, fill('scr13_day.notes.running_time', { running: longDuration(23.5 * hour) })],
     ] as const) {
       const view = await open({
         route: ZONE_DAY,
-        answer: () =>
-          measured([zoneDay(ZONE, { seen: SEEN, runningMs: 23.5 * hour, stops: [...stops] })]),
+        answer: () => measured([zoneDay(ZONE, { seen: SEEN, runningMs })]),
       });
       await shown(view.container, 'observations');
       const note = view.container.querySelector('[data-note="running"] div')?.childNodes;
-      const texts = [...(note ?? [])].map((node) => node.textContent);
-      expect(texts).toContain(expected);
+      expect([...(note ?? [])].map((node) => node.textContent)).toContain(expected);
       view.unmount();
     }
   });
