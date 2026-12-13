@@ -21,7 +21,7 @@ export const STATES: readonly MinuteState[] = [
 ];
 
 /** Lo que se midió y no suma en la exposición. */
-export const EXCLUDED: ReadonlySet<MinuteState> = new Set(['false_alarm', 'authorized']);
+const EXCLUDED: ReadonlySet<MinuteState> = new Set(['false_alarm', 'authorized']);
 
 export function stateName(state: MinuteState): string {
   return label('minute_state', state);

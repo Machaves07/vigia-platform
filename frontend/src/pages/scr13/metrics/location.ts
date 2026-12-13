@@ -8,7 +8,7 @@
  */
 import type { MinuteState } from '@/ports/scr13Measured';
 
-export type View = 'day' | 'month';
+type View = 'day' | 'month';
 export type Filter = 'all' | Exclude<MinuteState, 'unobserved'>;
 export type Order = 'hour' | 'longest';
 

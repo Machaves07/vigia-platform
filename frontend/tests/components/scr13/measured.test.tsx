@@ -271,7 +271,7 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
   it('el puntero sobre una marca señala su fila, la explica y la abre', async () => {
     const view = await open({ route: ZONE_DAY });
     const chart = await shown(view.container, 'day_chart');
-    const surface = part(chart, 'surface') as HTMLElement;
+    const surface = need(part(chart, 'surface'));
     // jsdom: la superficie mide 0 y empieza en 0, así que clientX es la distancia al eje.
     const clientX = (700.5 / 1440) * 866;
     fireEvent.pointerMove(surface, { clientX, clientY: 10 });

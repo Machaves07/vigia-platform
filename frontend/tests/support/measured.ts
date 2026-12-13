@@ -14,7 +14,7 @@ import type {
 
 export const MEASURED_DAY = '2026-03-10';
 /** Las 00:00 de ese día en Bogotá. */
-export const MEASURED_START = '2026-03-10T05:00:00.000Z';
+const MEASURED_START = '2026-03-10T05:00:00.000Z';
 export const NOTICE = 'Texto fijo sintético de uso de la exposición medida.';
 const STANDARD = '0190a1b2-0000-7000-8000-0000000000c1';
 
