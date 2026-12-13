@@ -335,7 +335,7 @@ const Layer = memo(function Layer({ zone, day, scale, bottom }: LayerProps): Rea
   );
 });
 
-function Frame({
+function Outline({
   scale,
   span,
   part,
@@ -464,7 +464,7 @@ export function DayChart({
               rx={2.5}
             />
           )}
-          {framed !== null && <Frame scale={scale} span={spanOf(day, framed)} part="framed" />}
+          {framed !== null && <Outline scale={scale} span={spanOf(day, framed)} part="framed" />}
           {pointer !== null && (
             <line
               className={styles.cursor}

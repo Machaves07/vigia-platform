@@ -6,7 +6,8 @@
  *   un parámetro de la lista cerrada (identificadores UUID, el mes `AAAA-MM` y el token opaco de
  *   la invitación); ninguna lleva consulta ni fragmento.
  * - Enlaces internos: con cada pantalla pintada con los datos de MSW, todo enlace del propio
- *   origen apunta a una ruta declarada con parámetros de esa forma, sin consulta y como mucho con
+ *   origen apunta a una ruta declarada con parámetros de esa forma, sin consulta (salvo Métricas,
+ *   que lleva su zona, su periodo y su día con valores de una lista cerrada, A-139) y como mucho con
  *   el ancla de un elemento de la página (`#sessions`); o a una lectura `GET` de la API (el
  *   documento del acta) con identificadores UUID.
  * - Título: ningún archivo de `src/` escribe `document.title` ni pinta `<title>`; el de
@@ -45,6 +46,17 @@ const PARAM_FORMS: Readonly<Record<string, RegExp>> = {
   // Token opaco del enlace de invitación (BR-APP-18): base64url, sin datos de la persona.
   token: /^[A-Za-z0-9_-]{16,512}$/,
 };
+/** Consulta admitida por ruta: cada parámetro con su forma cerrada, nunca texto libre. */
+const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
+  '/metrics': {
+    z: UUID,
+    v: /^mes$/,
+    d: /^\d{4}-\d{2}-\d{2}$/,
+    f: /^(?:pending|confirmed|false_alarm|authorized|controlled)$/,
+    o: /^largo$/,
+    obs: UUID,
+  },
+};
 const STATIC_SEGMENT = /^[a-z][a-z0-9-]*$/;
 
 const TEMPLATES: readonly string[] = SCREENS.flatMap((screen) =>
@@ -78,6 +90,12 @@ function declared(path: string): boolean {
   return TEMPLATES.some((template) => matches(path, template, (name) => PARAM_FORMS[name]));
 }
 
+/** ¿La consulta de `url` solo lleva parámetros de la lista cerrada de su ruta? */
+function closedSearch(url: URL): boolean {
+  const forms = SEARCH_FORMS[url.pathname] ?? {};
+  return [...url.searchParams].every(([name, value]) => forms[name]?.test(value) === true);
+}
+
 /** ¿`path` es una lectura de la API con identificadores UUID? */
 function apiRead(path: string): boolean {
   return API_READS.some((template) => matches(path, template, () => UUID));
@@ -107,6 +125,12 @@ describe('NFR-APP-32: rutas declaradas', () => {
     expect(declared('/findings/Juan%20P%C3%A9rez')).toBe(false);
     expect(declared('/zones/0190a1b2-1111-7000-8000-000000000001/monthly/septiembre')).toBe(false);
     expect(declared('/otra/ruta')).toBe(false);
+    const zone = '0190a1b2-1111-7000-8000-000000000001';
+    const search = (path: string) => closedSearch(new URL(path, location.origin));
+    expect(search(`/metrics?z=${zone}&d=2026-01-01`)).toBe(true);
+    expect(search('/metrics?z=Juan')).toBe(false);
+    expect(search('/metrics?q=texto')).toBe(false);
+    expect(search(`/findings?z=${zone}`)).toBe(false);
     expect(apiRead('/commissioning-records/0190a1b2-7777-7000-8000-000000000001/document')).toBe(
       true,
     );
@@ -142,7 +166,7 @@ describe(
         .map((anchor) => new URL(anchor.getAttribute('href') ?? '', location.href))
         .filter((url) => url.origin === location.origin);
       for (const url of links) {
-        expect(url.search, url.href).toBe('');
+        expect(closedSearch(url), url.href).toBe(true);
         // Solo anclas a un elemento de la propia página (`#sessions`), nunca un dato.
         expect(url.hash, url.href).toMatch(/^(?:#[A-Za-z0-9_-]{1,80})?$/);
         if (url.pathname === '/') continue;

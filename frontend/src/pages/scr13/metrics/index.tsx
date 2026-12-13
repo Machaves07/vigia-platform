@@ -10,7 +10,7 @@
  * - Sin nombres de personas ni de turnos: las franjas son horas.
  */
 import { formatInTimeZone } from 'date-fns-tz';
-import { useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
@@ -29,7 +29,6 @@ import { metricsFailure } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
-import { ProgramPage } from '../ProgramPage';
 import { Day } from './Day';
 import { fill, longDay } from './format';
 import { readPlace, shiftDay, writePlace, type Place } from './location';
@@ -37,6 +36,11 @@ import { observationPath } from './ObservationList';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
+
+/** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
+const ProgramPage = lazy(async () => ({
+  default: (await import('../ProgramPage')).ProgramPage,
+}));
 
 /** Con más zonas, los botones no caben: se eligen en una lista agrupada por área. */
 const MOST_BUTTONS = 4;
@@ -291,11 +295,13 @@ function Metrics(): ReactNode {
 
   if (place.view === 'month')
     return (
-      <ProgramPage
-        key={place.zoneId ?? ''}
-        {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
-        {...(canMeasure && hierarchy.data !== undefined ? { header: controls } : {})}
-      />
+      <Suspense fallback={<ScreenState state="loading" />}>
+        <ProgramPage
+          key={place.zoneId ?? ''}
+          {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
+          {...(canMeasure && hierarchy.data !== undefined ? { header: controls } : {})}
+        />
+      </Suspense>
     );
 
   let body: ReactNode;
