@@ -175,7 +175,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
     units = {unit.name: unit for unit in registered_units()}
     tasks = PeriodicTaskRegistry()
     consumers = ConsumerRegistry()
-    services = replace(_services(), evidence=Mock())
+    services = replace(_services(), evidence=Mock(), cpu_pool=Mock())
     for name in U04_UNITS:
         unit = units[name]
         routes = [

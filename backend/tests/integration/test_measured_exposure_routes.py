@@ -8,7 +8,8 @@ episodios, de las compuertas y del horario se siembran directamente (como superu
   alarmas salen aparte;
 - **Permisos y aislamiento**: zona de otra organización o fuera de alcance, ``not_found``; sin
   ``zone_id``, solo las zonas de la sesión; ``finding_state_id`` es ``null`` sin ``findings.read``;
-- **Unipersonal**: en sus ventanas, sin bajadas, señales ni vínculos;
+- **Unipersonal**: en sus ventanas, sin bajadas, señales ni vínculos, también por la marca de un
+  hallazgo del periodo aunque la zona ya no la tenga;
 - **Tope**: 31 días, y ``to`` anterior a ``from`` es ``invalid_request``.
 
 Solo datos generados.
@@ -16,8 +17,10 @@ Solo datos generados.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -30,6 +33,7 @@ import pytest
 from tests.authz_support import Site
 from tests.fleet_http_support import FleetStack, fleet_stack
 from tests.integration.conftest import PostgresEndpoint
+from vigia_platform.accreditation.adapters.http import measured_routes
 from vigia_platform.accreditation.adapters.http.services import (
     ACCREDITATION_STATE_KEY,
     AccreditationHttp,
@@ -42,6 +46,7 @@ from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 from vigia_platform.identity.authz.authorize import decide
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.shared.context import Role, ScopeLevel
+from vigia_platform.shared.cpu_pool import CpuPool
 
 pytestmark = pytest.mark.integration
 
@@ -82,11 +87,13 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[FleetStack]:
     with fleet_stack(postgres_endpoint, "measured") as built:
         catalog = PostgresCatalogQuery(built.database)
         clock = built.authz.sessions.clock
+        pool = CpuPool(clock, max_workers=2)
         measured = MeasuredExposure(
             database=built.database,
             authorizer=built.authz.authorizer,
             catalog=catalog,
             clock=clock,
+            pool=pool,
         )
         setattr(built.app.state, ACCREDITATION_STATE_KEY, AccreditationHttp(measured=measured))
         setattr(
@@ -99,7 +106,10 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[FleetStack]:
                 clock=clock,
             ),
         )
-        yield built
+        try:
+            yield built
+        finally:
+            pool.shutdown()
 
 
 @dataclass(frozen=True)
@@ -116,7 +126,13 @@ class Place:
         return start + dt.timedelta(minutes=minute)
 
 
-def _place(stack: FleetStack, *, single: bool = False, activated: bool = True) -> Place:
+def _place(
+    stack: FleetStack,
+    *,
+    single: bool = False,
+    gates: tuple[str, ...] = ("mounting", "usage"),
+    window: int = 60,
+) -> Place:
     """Una planta con tres zonas: la 0 y la 1 en un nodo, la 2 sin nodo, todas con su catálogo."""
     site = stack.site(plants=1, zones=3)
     plant = next(iter(site.plants))
@@ -152,14 +168,15 @@ def _place(stack: FleetStack, *, single: bool = False, activated: bool = True) -
             " catalog_version, issued_at, issued_by, role_in_use, reason_es, changed_fields,"
             " payload, envelope, single_occupancy, aggregation_window_minutes, ledger_record_id)"
             " VALUES ($1, $2, $3, 1, $4, $5, 'administrator', 'Catálogo sintético de la zona',"
-            " ARRAY['standards'], $6, '{}', $7, 60, gen_random_uuid())",
+            " ARRAY['standards'], $6, '{}', $7, $8, gen_random_uuid())",
             *common,
             old,
             operator,
             json.dumps(CATALOG),
             single and index == 0,
+            window,
         )
-        for gate in ("mounting", "usage") if activated else ("mounting",):
+        for gate in gates:
             stack.execute(
                 "INSERT INTO catalog.gate_state_history (organization_id, plant_id, zone_id, gate,"
                 " status, effective_from, decided_by, ledger_record_id, record_id)"
@@ -185,9 +202,11 @@ def _minute(
     stopped: int = 0,
     speed: float = 120.0,
     guard: int = 0,
+    guard_changes: int = 0,
+    node: uuid.UUID | None = None,
 ) -> None:
     moment = place.at(offset)
-    common = (place.site.organization_id, place.plant, zone, place.node, moment)
+    common = (place.site.organization_id, place.plant, zone, node or place.node, moment)
     stack.execute(
         "INSERT INTO fleet.zone_minute (organization_id, plant_id, zone_id, node_id, minute,"
         " row_id, received_at, catalog_version, running_ms, presence_ms, presence_running_ms,"
@@ -199,7 +218,10 @@ def _minute(
         1 if presence else 0,
         json.dumps({"METROS": 9_000.0, "VEL": speed}),
     )
-    signals = ((RUN, "RUN", 60_000 - stopped, 2 if stopped else 0), (GUARD, "GUARDA-1", guard, 0))
+    signals = (
+        (RUN, "RUN", 60_000 - stopped, 2 if stopped else 0),
+        (GUARD, "GUARDA-1", guard, guard_changes),
+    )
     for signal_id, code, asserted, changes in signals:
         stack.execute(
             "INSERT INTO fleet.zone_minute_signal (organization_id, plant_id, zone_id, node_id,"
@@ -223,8 +245,11 @@ def _observation(
     end: float,
     outcome: str | None = None,
     lifecycle: str = "received",
+    *,
+    marked: int | None = None,
 ) -> uuid.UUID:
-    """Un episodio con su fila de estado; devuelve ``finding_state_id``."""
+    """Un episodio con su fila de estado; devuelve ``finding_state_id``. ``marked``: la ventana con
+    que la zona era unipersonal al ocurrir."""
     episode, state = uuid.uuid4(), uuid.uuid4()
     common = (place.site.organization_id, place.plant, zone)
     stack.execute(
@@ -247,10 +272,11 @@ def _observation(
         " subject_kind, subject_id, anchor_record_id, family, tier, standard_id,"
         " standard_version, lifecycle_state, current_classification_outcome,"
         " classification_count, observability_state_at_event, zone_gate_status_at_event,"
-        " single_occupancy_zone, occurred_at_exact, occurred_at_bucket, last_event_id,"
-        " last_record_id, projection_updated_at, projection_digest)"
+        " single_occupancy_zone, aggregation_window_minutes, occurred_at_exact,"
+        " occurred_at_bucket, last_event_id, last_record_id, projection_updated_at,"
+        " projection_digest)"
         " VALUES ($1, $2, $3, $4, 'finding', $5, gen_random_uuid(), 'coexistence', 'tier_1', $6,"
-        " 1, $7, $8, $9, 'observable', 'approved', false, $10, $10, gen_random_uuid(),"
+        " 1, $7, $8, $9, 'observable', 'approved', $11, $12, $10, $10, gen_random_uuid(),"
         " gen_random_uuid(), $10, repeat('a', 64))",
         state,
         *common,
@@ -260,6 +286,8 @@ def _observation(
         outcome,
         0 if outcome is None else 1,
         place.at(start),
+        marked is not None,
+        marked or 60,
     )
     return state
 
@@ -391,6 +419,24 @@ def test_the_zones_come_grouped_by_node_and_an_empty_one_is_not_hidden(stack: Fl
     assert lonely["totals"]["exposure_ratio"] is None
 
 
+def test_zones_without_a_node_come_without_a_joint_ratio(stack: FleetStack) -> None:
+    """``m_sin_nodo_junto``: no son la misma máquina."""
+    place = _place(stack)
+    stack.execute(
+        "UPDATE identity.zone_node_assignment SET unassigned_at = $2 WHERE plant_id = $1",
+        place.plant,
+        place.at(0),
+    )
+    _minute(stack, place, place.zones[0], 10, 30_000)
+    _minute(stack, place, place.zones[1], 10, 12_000)
+    (loose,) = _get(stack, _coordinator(stack, place), place.day).json()["nodes"]
+    assert (loose["node_id"], len(loose["zone_ids"])) == (None, 3)
+    assert loose["totals"]["exposure_ratio"] is None
+    assert loose["totals"]["exposure_ms"] == 42_000
+    # Los minutos, de las que mandaron alguno: la muda no los deja en cero.
+    assert loose["totals"]["minutes_received"] == 1
+
+
 def test_a_session_of_one_zone_sees_only_that_zone(stack: FleetStack) -> None:
     place = _place(stack)
     who = _coordinator(stack, place, place.zones[1])
@@ -461,8 +507,214 @@ def test_a_single_occupancy_zone_comes_out_in_windows(stack: FleetStack) -> None
     assert all(o["exposure_ms"] is None for o in day["observations"])
 
 
+@pytest.mark.parametrize(("marked", "window"), [(60, 600), (120, 540)])
+def test_a_finding_marked_as_single_occupancy_never_comes_out_with_its_time(
+    stack: FleetStack, marked: int, window: int
+) -> None:
+    """``m_marca_del_hallazgo``: la zona ya no es unipersonal, pero lo era cuando ocurrió
+    (BR-LAZ-06). Toda la zona sale en ventanas en esa respuesta, no solo su observación."""
+    place = _place(stack)
+    zone, other = place.zones[:2]
+    _seeded(stack, place, zone)
+    _seeded(stack, place, other)
+    _observation(stack, place, zone, 603.2, 603.8, marked=marked)
+    who = _coordinator(stack, place)
+
+    for response in (_get(stack, who, place.day, zone=zone), _get(stack, who, place.day)):
+        served = next(z for z in response.json()["zones"] if z["zone_id"] == str(zone))
+        (day,) = served["days"]
+        assert (served["single_occupancy"], served["aggregation_minutes"]) == (True, marked)
+        assert {p["at"] for p in day["presence"]} == {window}
+        assert {o["at"] for o in day["observations"]} == {window}
+        assert len(day["observations"]) == 3
+        assert all(o["started_at"].endswith(":00:00.000Z") for o in day["observations"])
+        assert (day["stops"], day["signals"], day["bands"], served["signals"]) == ([], [], [], [])
+        assert day["totals"]["measured_ms"] == 17_000
+    # La otra zona no lleva la marca, y otro día de la misma tampoco.
+    both = _get(stack, who, place.day).json()["zones"]
+    assert [z["single_occupancy"] for z in both if z["zone_id"] != str(zone)] == [False, False]
+    before = _get(stack, who, place.day - dt.timedelta(days=1), zone=zone).json()["zones"][0]
+    assert before["single_occupancy"] is False
+
+
+def test_a_marked_finding_of_the_next_day_does_not_group_the_day_before(stack: FleetStack) -> None:
+    """``m_marca_de_otro_dia``: de madrugada se lee algo más allá del día, por si hay ventanas."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _observation(stack, place, zone, 100.0, 101.0, marked=60)
+    who = _coordinator(stack, place)
+    served = [
+        _get(stack, who, place.day + dt.timedelta(days=days), zone=zone).json()["zones"][0]
+        for days in (-1, 0, 1)
+    ]
+    assert [each["single_occupancy"] for each in served] == [False, True, False]
+
+
+def test_the_widest_window_applies_when_the_zone_and_the_finding_differ(stack: FleetStack) -> None:
+    """``m_ventana_de_la_zona``: con la ventana menor se sabría más de lo que el hallazgo admite."""
+    place = _place(stack, single=True)
+    zone = place.zones[0]
+    _seeded(stack, place, zone)
+    _observation(stack, place, zone, 603.2, 603.8, marked=480)
+    who = _coordinator(stack, place)
+    (served,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    assert served["aggregation_minutes"] == 480
+    # Las ventanas de 480 minutos empiezan a las 03:00, 11:00 y 19:00 de Bogotá.
+    assert {o["at"] for o in served["days"][0]["observations"]} == {180}
+
+
+def test_a_window_that_crosses_midnight_comes_out_whole_in_its_day(stack: FleetStack) -> None:
+    """``m_ventana_cortada``: la de las 19:00 a las 03:00 es del día en que empieza, con los minutos
+    de después de medianoche, y del siguiente no sale."""
+    place = _place(stack, single=True, window=480)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 1_200, 1_000)
+    _minute(stack, place, zone, 1_500, 2_000)
+    who = _coordinator(stack, place)
+    (day,) = _get(stack, who, place.day, zone=zone).json()["zones"][0]["days"]
+    assert [(p["at"], p["measured_ms"]) for p in day["presence"]] == [(1_140, 3_000)]
+    after = _get(stack, who, place.day + dt.timedelta(days=1), zone=zone)
+    assert after.json()["zones"][0]["totals"]["measured_ms"] == 0
+
+
+def test_a_window_is_served_an_hour_after_it_closes(stack: FleetStack) -> None:
+    """``m_sin_margen``: con la ventana recién cerrada, dos peticiones seguidas se restan y dan el
+    minuto que llegó tarde (``CLOSED_GRACE``)."""
+    place = _place(stack, single=True)
+    zone = place.zones[0]
+    now = stack.authz.now()
+    recent = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=1)
+    today = dataclasses.replace(place, day=recent.astimezone(BOGOTA).date())
+    offset = (recent - today.at(0)) // dt.timedelta(minutes=1)
+    _minute(stack, today, zone, offset + 5, 7_000)
+    _minute(stack, today, zone, offset - 120 + 5, 4_000)
+    who = _coordinator(stack, place)
+
+    def served() -> dict[int, int]:
+        (found,) = _get(stack, who, today.day, zone=zone).json()["zones"][0]["days"]
+        return {p["at"]: p["measured_ms"] for p in found["presence"]}
+
+    assert offset not in served()
+    # La de dos horas antes ya pasó su margen (si todavía es del mismo día local).
+    assert served() == ({offset - 120: 4_000} if offset >= 120 else {})
+
+
+def test_an_episode_that_crosses_midnight_owns_its_minutes_on_both_days(stack: FleetStack) -> None:
+    """``m_solo_los_que_empiezan``: la consulta trae también el que empezó el día anterior."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, -1, 3_000)
+    _minute(stack, place, zone, 1, 5_000)
+    _observation(stack, place, zone, -2.0, 3.0, "confirmed")
+    who = _coordinator(stack, place)
+    for day, measured in ((place.day, 5_000), (place.day - dt.timedelta(days=1), 3_000)):
+        totals = _get(stack, who, day, zone=zone).json()["zones"][0]["totals"]
+        assert (totals["confirmed_ms"], totals["unobserved_ms"]) == (measured, 0)
+
+
+def test_the_same_minute_from_two_nodes_is_added(stack: FleetStack) -> None:
+    """``m_dos_nodos_el_mayor``: al cambiar de nodo, cada uno vio una parte del minuto."""
+    place = _place(stack)
+    zone = place.zones[0]
+    second = uuid.uuid4()
+    stack.execute(
+        "INSERT INTO identity.node_identity (node_id, organization_id, plant_id, code, status,"
+        " created_at) VALUES ($1, $2, $3, $4, 'enrolled', $5)",
+        second,
+        place.site.organization_id,
+        place.plant,
+        f"ND-{second.hex[:12].upper()}",
+        place.at(0),
+    )
+    _minute(stack, place, zone, 600, 10_000, running=20_000)
+    _minute(stack, place, zone, 600, 4_000, running=30_000, node=second)
+    totals = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "totals"
+    ]
+    assert (totals["measured_ms"], totals["running_ms"]) == (14_000, 50_000)
+    assert totals["minutes_received"] == 1
+
+
+def test_the_hours_are_those_of_the_plant(stack: FleetStack) -> None:
+    """``m_hora_corrida``: lo medido a las 10:00 es de la hora 10."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _seeded(stack, place, zone)
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert [hour["hour"] for hour in day["hours"]] == list(range(24))
+    assert {h["hour"]: h["exposure_ms"] for h in day["hours"] if h["minutes_received"]} == {
+        10: 12_000
+    }
+    assert {hour["minutes_expected"] for hour in day["hours"]} == {60}
+
+
+def test_the_catalog_is_the_one_in_force_on_that_day(stack: FleetStack) -> None:
+    """``m_catalogo_de_ahora``: un umbral cambiado después no reescribe lo que ya pasó."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 600, 1_000)
+    newer = json.loads(json.dumps(CATALOG))
+    newer["signals"][0]["analog_threshold"]["asserted_above"] = 80.0
+    newer["standards"][0]["declared_text"] = "Estándar sintético posterior."
+    stack.execute(
+        "INSERT INTO catalog.zone_catalog_version (organization_id, plant_id, zone_id,"
+        " catalog_version, issued_at, issued_by, role_in_use, reason_es, changed_fields,"
+        " payload, envelope, single_occupancy, aggregation_window_minutes, ledger_record_id)"
+        " VALUES ($1, $2, $3, 2, $4, $5, 'administrator', 'Otro catálogo sintético de la zona',"
+        " ARRAY['standards'], $6, '{}', false, 60, gen_random_uuid())",
+        place.site.organization_id,
+        place.plant,
+        zone,
+        place.at(3 * 1_440),
+        stack.authz.operator_id,
+        json.dumps(newer),
+    )
+    who = _coordinator(stack, place)
+    (then,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    (later,) = _get(stack, who, place.day + dt.timedelta(days=5), zone=zone).json()["zones"]
+    assert (then["machine"]["threshold"], later["machine"]["threshold"]) == (50.0, 80.0)
+    assert then["standard_es"] == CATALOG["standards"][0]["declared_text"]
+
+
+def test_a_zone_is_active_only_with_its_mounting_and_its_usage(stack: FleetStack) -> None:
+    """``m_activa_sin_montaje``: con el uso aprobado y el montaje desde las 08:00, desde ahí."""
+    place = _place(stack, gates=("usage",))
+    zone = place.zones[0]
+    _minute(stack, place, zone, 10, 4_000)
+    stack.execute(
+        "INSERT INTO catalog.gate_state_history (organization_id, plant_id, zone_id, gate,"
+        " status, effective_from, decided_by, ledger_record_id, record_id)"
+        " VALUES ($1, $2, $3, 'mounting', 'approved', $4, $5, gen_random_uuid(),"
+        " gen_random_uuid())",
+        place.site.organization_id,
+        place.plant,
+        zone,
+        place.at(480),
+        stack.authz.operator_id,
+    )
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert day["active"] == [{"from": 480, "to": 1_440}]
+
+
+def test_only_the_energy_signal_stops_the_machine(stack: FleetStack) -> None:
+    """``m_bajada_de_otra_señal``: un resguardo que se abre y se cierra no es una bajada."""
+    place = _place(stack)
+    zone = place.zones[0]
+    for offset in (600, 601, 602):
+        _minute(stack, place, zone, offset, guard=30_000, guard_changes=2)
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert day["stops"] == []
+    assert day["signals"][0]["changes"] == 6
+
+
 def test_a_zone_that_was_never_activated_says_so(stack: FleetStack) -> None:
-    place = _place(stack, activated=False)
+    place = _place(stack, gates=("mounting",))
     zone = place.zones[0]
     _minute(stack, place, zone, 10, 4_000)
     (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
@@ -489,9 +741,45 @@ def test_the_range_goes_up_to_31_days_and_without_signals_after_a_week(stack: Fl
     assert (too_long.status_code, too_long.json()["code"]) == (400, "period_too_long")
 
 
+def test_the_minutes_at_the_edge_of_each_read_are_not_lost(stack: FleetStack) -> None:
+    """``m_tramo_con_hueco``: un mes se lee por tramos de dos días de una zona; el primer y el
+    último minuto de cada uno también cuentan, una vez."""
+    place = _place(stack)
+    zone = place.zones[0]
+    for offset in (-1, 0, 1_439, 1_440, 2 * 1_440 - 1, 2 * 1_440, 4 * 1_440):
+        _minute(stack, place, zone, offset, 1_000)
+    last = place.day + dt.timedelta(days=4)
+    response = _get(stack, _coordinator(stack, place), place.day, last, zone)
+    totals = response.json()["zones"][0]["totals"]
+    assert (totals["minutes_received"], totals["measured_ms"]) == (6, 6_000)
+
+
+def test_the_calculation_never_runs_in_the_event_loop(
+    stack: FleetStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``m_calculo_en_el_bucle``: la misma API atiende a los nodos, y un mes la pararía casi un
+    segundo. El cálculo de cada zona y la respuesta van al pool de CPU."""
+    place = _place(stack)
+    threads: list[str] = []
+
+    def noted(function: Any) -> Any:
+        def call(*args: Any, **more: Any) -> Any:
+            threads.append(threading.current_thread().name)
+            return function(*args, **more)
+
+        return call
+
+    monkeypatch.setattr(measured_service, "day_report", noted(measured_service.day_report))
+    monkeypatch.setattr(measured_routes, "measured_view", noted(measured_routes.measured_view))
+    assert _get(stack, _coordinator(stack, place), place.day).status_code == 200
+    assert len(threads) == 4
+    assert all(name.startswith("vigia-cpu") for name in threads)
+
+
 def test_too_many_zones_for_a_long_period_is_period_too_long(
     stack: FleetStack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert measured_service.MAX_ZONE_DAYS == 62
     place = _place(stack)
     monkeypatch.setattr(measured_service, "MAX_ZONE_DAYS", 5)
     who = _coordinator(stack, place)

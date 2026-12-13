@@ -377,6 +377,7 @@ def _accreditation_state(services: UnitServices) -> Mapping[str, object]:
                 authorizer=services.authorizer,
                 catalog=catalog_query_ports(services.database).catalog,
                 clock=services.clock,
+                pool=services.require_cpu_pool(),
             ),
         )
     }

@@ -98,6 +98,7 @@ from vigia_platform.notifications.preferences import NotificationPreferences
 from vigia_platform.notifications.reader import NotificationReader
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext
+from vigia_platform.shared.cpu_pool import get_cpu_pool
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.outbox.publish import OutboxPort
 from vigia_platform.shared.outbox.registries import EventTypeRegistry
@@ -371,6 +372,7 @@ def _accreditation(services: LazServices) -> Mapping[str, object]:
                 authorizer=services.authorizer,
                 catalog=catalog_query_ports(services.database).catalog,
                 clock=services.clock,
+                pool=get_cpu_pool(),
             ),
             metrics=ProgramMetricsService(
                 database=services.database,

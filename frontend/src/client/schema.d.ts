@@ -6924,7 +6924,8 @@ export interface components {
      * MeasuredNodeOut
      * @description Las zonas de un nodo, sumadas. ``totals.running_ms`` es el mayor de las zonas y
      *     ``totals.exposure_ratio`` se lee «hasta»: con personas en dos zonas a la vez, cuenta en cada
-     *     una.
+     *     una. Los minutos son los de la zona con menos dato entre las que mandaron alguno. Las zonas sin
+     *     nodo (``node_id`` nulo) no son la misma máquina: con más de una con datos, no hay porcentaje.
      */
     MeasuredNodeOut: {
       /** Node Id */

@@ -14,7 +14,8 @@ en la auditoría: son datos de máquina agregados, como las métricas.
 - ``signals``: por señal y día local, sus sumas y sus tramos activos, ya agrupados en la base: el
   minuto a minuto de las señales es lo que más pesa.
 - ``observations``: los episodios de ``loop.episode`` que tocan el periodo, con la última
-  clasificación de su hallazgo. Sin fila de estado todavía, cuenta como por revisar: nunca se omite.
+  clasificación de su hallazgo y, si la zona era unipersonal cuando ocurrió, su ventana. Sin fila
+  de estado todavía, cuenta como por revisar: nunca se omite.
 - ``active``: cuándo estuvo activa cada zona: montaje **y** uso aprobados (``productive``).
 """
 
@@ -24,7 +25,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -34,6 +35,9 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState, SubjectKind
 from vigia_platform.shared.db import ReadRows
 
 __all__ = ["MeasuredQueries", "SignalDay", "ZonePlace"]
+
+SLICE_ROWS: Final = 2_880
+"""Minutos de cada lectura (los de dos zonas en un día): convertirlos ocupa menos de 20 ms."""
 
 _PLACES: Final = text(
     "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone, a.node_id"
@@ -97,7 +101,9 @@ _SIGNALS: Final = text(
 _OBSERVATIONS: Final = text(
     "SELECT e.zone_id, fs.finding_state_id, e.started_at, e.ended_at,"
     " e.total_condition_duration_ms, e.standard_id, e.standard_version, fs.lifecycle_state,"
-    " fs.current_classification_outcome"
+    " fs.current_classification_outcome,"
+    " CASE WHEN fs.single_occupancy_zone THEN fs.aggregation_window_minutes END"
+    " AS window_minutes"
     " FROM loop.episode AS e"
     " LEFT JOIN loop.finding_state AS fs ON fs.organization_id = e.organization_id"
     " AND fs.plant_id = e.plant_id AND fs.zone_id = e.zone_id"
@@ -198,7 +204,26 @@ class MeasuredQueries:
         start: datetime,
         end: datetime,
     ) -> dict[uuid.UUID, list[MinuteInput]]:
-        """Los minutos de las zonas de ``speed_codes`` en ``[start, end)``."""
+        """Los minutos de las zonas de ``speed_codes`` en ``[start, end)``, leídos por tramos de
+        ``SLICE_ROWS``: entre uno y otro, el bucle de eventos atiende a los demás."""
+        result: dict[uuid.UUID, list[MinuteInput]] = {zone: [] for zone in speed_codes}
+        step = timedelta(minutes=max(1, SLICE_ROWS // len(speed_codes)))
+        since = start
+        while since < end:
+            until = min(end, since + step)
+            await self._minutes(rows, speed_codes, energy_codes, since, until, result)
+            since = until
+        return result
+
+    async def _minutes(
+        self,
+        rows: ReadRows,
+        speed_codes: Mapping[uuid.UUID, str | None],
+        energy_codes: Mapping[uuid.UUID, Sequence[str]],
+        start: datetime,
+        end: datetime,
+        result: Mapping[uuid.UUID, list[MinuteInput]],
+    ) -> None:
         zones = list(speed_codes)
         stopped: dict[tuple[str, datetime], tuple[int, bool]] = {}
         energy = {(str(zone), code) for zone, codes in energy_codes.items() for code in codes}
@@ -220,7 +245,6 @@ class MeasuredQueries:
                     max(halt, int(row.stopped_ms)),
                     fell or bool(row.fell),
                 )
-        result: dict[uuid.UUID, list[MinuteInput]] = {zone: [] for zone in zones}
         by_text = {str(zone): result[zone] for zone in zones}
         for row in await rows(
             _MINUTES,
@@ -245,7 +269,6 @@ class MeasuredQueries:
                     fell=fell,
                 )
             )
-        return result
 
     async def signals(
         self,
@@ -315,6 +338,7 @@ class MeasuredQueries:
                         FindingLifecycleState.RECEIVED.value if state is None else state
                     ),
                     outcome=row.current_classification_outcome,
+                    window_minutes=row.window_minutes,
                 )
             )
         return result

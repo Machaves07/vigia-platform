@@ -11,7 +11,7 @@
 - ``finding_state_id`` es ``null`` si la sesión no tiene ``findings.read`` en esa zona;
 - una zona unipersonal sale agregada a su ventana: ``aggregation_minutes``, sin bajadas, señales,
   franjas ni el vínculo de cada minuto con su observación (BR-LAZ-06 y 122);
-- ``400 period_too_long`` con más de 31 días (o de 310 zonas por día); ``400 invalid_request`` con
+- ``400 period_too_long`` con más de 31 días (o de 62 zonas por día); ``400 invalid_request`` con
   un día mal escrito o ``to`` anterior a ``from``;
 - ``404 not_found`` si la zona no existe o está fuera del alcance (nunca ``403``), y si la sesión
   no puede leer ninguna.
@@ -241,7 +241,8 @@ class MeasuredZoneOut(_Strict):
 class MeasuredNodeOut(_Strict):
     """Las zonas de un nodo, sumadas. ``totals.running_ms`` es el mayor de las zonas y
     ``totals.exposure_ratio`` se lee «hasta»: con personas en dos zonas a la vez, cuenta en cada
-    una."""
+    una. Los minutos son los de la zona con menos dato entre las que mandaron alguno. Las zonas sin
+    nodo (``node_id`` nulo) no son la misma máquina: con más de una con datos, no hay porcentaje."""
 
     node_id: uuid.UUID | None
     zone_ids: tuple[uuid.UUID, ...]
@@ -449,6 +450,10 @@ def measured_view(report: MeasuredReport) -> MeasuredExposureOut:
     )
 
 
+def _body(report: MeasuredReport) -> bytes:
+    return measured_view(report).model_dump_json(by_alias=True).encode()
+
+
 def _date(value: str) -> date:
     try:
         day = date.fromisoformat(value)
@@ -466,18 +471,16 @@ def measured_router() -> APIRouter:
     @router.get(
         MEASURED_PATH,
         dependencies=[requires(_READ), Depends(exact_query("from", "to", "zone_id"))],
-        response_model_by_alias=True,
+        response_model=MeasuredExposureOut,
         summary="Exposición medida por zona y día, con su desglose y las observaciones del día",
     )
     async def get_measured_exposure(
         request: Request,
-        response: Response,
         services: Services,
         from_: Annotated[str, Query(alias="from", pattern=_DAY_PATTERN)],
         to: Annotated[str, Query(pattern=_DAY_PATTERN)],
         zone_id: uuid.UUID | None = None,
-    ) -> MeasuredExposureOut:
-        no_store(response)
+    ) -> Response:
         measured = installed(services.measured)
         try:
             report = await measured.report(
@@ -490,6 +493,9 @@ def measured_router() -> APIRouter:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
         except MeasuredPeriodTooLong:
             raise ApiError(ApiErrorCode.PERIOD_TOO_LONG) from None
-        return measured_view(report)
+        # Un mes de dos zonas son 3 MB: montarlo y escribirlo tampoco ocupa el bucle de eventos.
+        response = Response(await measured.pool.run(_body, report), media_type="application/json")
+        no_store(response)
+        return response
 
     return router

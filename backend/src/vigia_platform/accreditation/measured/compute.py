@@ -51,6 +51,7 @@ __all__ = [
     "DEFAULT_BAND_STARTS",
     "MEASURED_NOTICE_ES",
     "MINUTE",
+    "RECEIVE_GRACE",
     "SPEED_STEP_MINUTES",
     "Band",
     "Counts",
@@ -79,6 +80,8 @@ __all__ = [
 MINUTE: Final = timedelta(minutes=1)
 _HALF: Final = timedelta(seconds=30)
 _ZERO: Final = timedelta(0)
+RECEIVE_GRACE: Final = timedelta(minutes=2)
+"""Un minuto se espera cuando terminó hace este tiempo: antes todavía está de camino."""
 SPEED_STEP_MINUTES: Final = 5
 """La velocidad sale como la media de cada 5 minutos (o de la ventana, si es unipersonal)."""
 DEFAULT_BAND_STARTS: Final = (time(0), time(6), time(12), time(18))
@@ -153,6 +156,8 @@ class ObservationInput:
     standard_version: int
     lifecycle_state: str
     outcome: str | None
+    window_minutes: int | None = None
+    """Si la zona era unipersonal cuando ocurrió, la ventana con que se marcó su hallazgo."""
 
     @property
     def state(self) -> MinuteState:
@@ -317,6 +322,7 @@ class DayReport:
     minutes: int
     """Lo que dura el día: 1 440, o 1 380 o 1 500 en un cambio de hora."""
     elapsed_minutes: int
+    """Hasta dónde se espera algún dato: lo demás no ha pasado o aún está de camino."""
     totals: Totals
     counts: Counts
     active: tuple[Span, ...]
@@ -529,25 +535,25 @@ def day_report(
     single = window_minutes is not None
     width = window_minutes or 1
     length = _offset(end, start)
-    until = min(end, now)
     since = max(start, created_at)
 
     def slot(moment: datetime) -> datetime:
         return bucket_start(moment, width) if single else moment
 
-    # Las casillas que se esperan: cada minuto empezado, o cada ventana cerrada y con su margen.
+    # Las casillas que se esperan: cada minuto terminado, o cada ventana cerrada, y con su margen.
     if single:
         first = slot(since)
         first = first if first >= since else first + timedelta(minutes=width)
         closed = closed_before if closed_before is not None else now
+        settled = _offset(slot(closed), start)
         expected = [
             _offset(moment, start)
             for moment in _steps(first, end, width)
             if moment + timedelta(minutes=width) <= closed
         ]
     else:
-        begin = -(-(since - start) // MINUTE)
-        expected = list(range(begin, max(begin, -(-(until - start) // MINUTE))))
+        settled = _offset(now - RECEIVE_GRACE, start)
+        expected = list(range(-(-(since - start) // MINUTE), min(length, settled)))
     servable = set(expected) if single else None
 
     received: dict[int, MinuteInput] = {}
@@ -558,6 +564,10 @@ def day_report(
             continue
         received[_offset(row.minute, start)] = row
         slots[at] = slots.get(at, 0) + row.running_ms
+    if not single:
+        # Un minuto que llegó antes de su margen también cuenta: nunca hay más recibidos.
+        expected = sorted({*expected, *slots})
+        settled = max(settled, max(slots, default=-1) + 1)
 
     mine = [
         o
@@ -626,7 +636,7 @@ def day_report(
         day=day,
         start=start,
         minutes=length,
-        elapsed_minutes=max(0, min(length, -(-(until - start) // MINUTE))),
+        elapsed_minutes=max(0, min(length, settled)),
         totals=total.totals(),
         counts=Counts(**tally),
         active=_clipped(active, start, end),
@@ -673,7 +683,8 @@ class NodeTotals:
 
     totals: Totals
     """Las sumas; ``running_ms``, el **mayor** de las zonas, y los minutos esperados y recibidos,
-    los de la zona con **menos** dato (nunca la suma: es la misma máquina y el mismo día)."""
+    los de la zona con **menos** dato (nunca la suma: es la misma máquina y el mismo día) entre las
+    que mandaron alguno: una zona muda no dice cuánto se sabe de las demás."""
     counts: Counts
     exposure_ratio: float | None
     top_zone: int | None
@@ -688,13 +699,15 @@ def _received_share(totals: Totals) -> float:
     return totals.minutes_received / totals.minutes_expected
 
 
-def node_totals(zones: Sequence[tuple[Totals, Counts]]) -> NodeTotals:
-    """El total de las zonas de un nodo (ver el módulo)."""
+def node_totals(zones: Sequence[tuple[Totals, Counts]], *, same_machine: bool = True) -> NodeTotals:
+    """El total de las zonas de un nodo (ver el módulo). Las zonas **sin** nodo no miden la misma
+    máquina (``same_machine`` falso): con más de una con datos, no hay porcentaje conjunto."""
     summed = sum((totals for totals, _ in zones), Totals())
     counts = sum((found for _, found in zones), Counts())
     if not zones:
         return NodeTotals(summed, counts, None, None, None)
-    worst = min((totals for totals, _ in zones), key=_received_share)
+    heard = [totals for totals, _ in zones if totals.minutes_received > 0]
+    worst = min(heard or [totals for totals, _ in zones], key=_received_share)
     running = max(totals.running_ms for totals, _ in zones)
     values = {f.name: getattr(summed, f.name) for f in fields(Totals)}
     values.update(
@@ -702,7 +715,7 @@ def node_totals(zones: Sequence[tuple[Totals, Counts]]) -> NodeTotals:
         minutes_expected=worst.minutes_expected,
         minutes_received=worst.minutes_received,
     )
-    share = ratio(summed.exposure_ms, running)
+    share = ratio(summed.exposure_ms, running) if same_machine or len(heard) < 2 else None
     top = max(range(len(zones)), key=lambda index: (zones[index][0].exposure_ms, -index))
     part = ratio(zones[top][0].exposure_ms, summed.exposure_ms)
     return NodeTotals(

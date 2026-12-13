@@ -205,6 +205,29 @@ def test_the_node_adds_the_zones_over_the_longest_running_time() -> None:
     assert (node.counts.registered, node.counts.controlled) == (1, 2)
 
 
+def test_a_silent_zone_does_not_take_the_data_from_the_others() -> None:
+    """``m_muda_manda``: una zona que no mandó nada pondría «Minutos con dato 0 %» al nodo."""
+    heard = Totals(pending_ms=1_000, running_ms=9_000, minutes_expected=10, minutes_received=9)
+    worse = Totals(running_ms=9_000, minutes_expected=10, minutes_received=8)
+    silent = Totals(minutes_expected=10)
+    node = node_totals([(heard, Counts()), (silent, Counts()), (worse, Counts())])
+    assert (node.totals.minutes_received, node.totals.minutes_expected) == (8, 10)
+    alone = node_totals([(silent, Counts()), (silent, Counts())])
+    assert (alone.totals.minutes_received, alone.totals.minutes_expected) == (0, 10)
+
+
+def test_zones_without_a_node_have_no_joint_ratio() -> None:
+    """``m_sin_nodo_junto``: no son la misma máquina, así que su marcha no es un denominador común.
+    Con una sola que mandó datos, el porcentaje es el suyo."""
+    first = Totals(pending_ms=10_000, running_ms=100_000, minutes_expected=9, minutes_received=9)
+    apart = node_totals([(first, Counts()), (first, Counts())], same_machine=False)
+    assert (apart.exposure_ratio, apart.totals.exposure_ms) == (None, 20_000)
+    assert apart.top_share == pytest.approx(0.5)
+    silent = Totals(minutes_expected=9)
+    one = node_totals([(first, Counts()), (silent, Counts())], same_machine=False)
+    assert one.exposure_ratio == pytest.approx(0.1)
+
+
 def test_the_node_ratio_never_goes_over_one_and_is_none_without_running_time() -> None:
     full = Totals(pending_ms=100_000, running_ms=100_000)
     assert node_totals([(full, Counts()), (full, Counts())]).exposure_ratio == 1.0
@@ -222,14 +245,38 @@ def test_the_gaps_are_the_expected_minutes_that_did_not_arrive() -> None:
     assert found.running == ((0, 100), (130, 700), (701, 1_440))
 
 
-def test_what_has_not_happened_yet_is_not_a_gap() -> None:
-    found = report([minute(0), minute(1)], now=at(2.5))
-    assert (found.elapsed_minutes, found.totals.minutes_expected) == (3, 3)
-    assert found.gaps == ((2, 3),)
+def test_a_minute_is_expected_two_minutes_after_it_ends() -> None:
+    """``m_minuto_en_curso``: el minuto que corre, o el que acaba de terminar, todavía no puede
+    haber llegado: contarlo pondría un corte a diario, aunque no falte nada."""
+    found = report([minute(m) for m in range(600)], now=at(602.9))
+    assert (found.totals.minutes_expected, found.totals.minutes_received) == (600, 600)
+    assert (found.elapsed_minutes, found.gaps) == (600, ())
+    late = report([minute(m) for m in range(600)], now=at(603))
+    assert (late.totals.minutes_expected, late.gaps) == (601, ((600, 601),))
+
+
+def test_a_minute_that_arrived_early_never_goes_over_the_expected_ones() -> None:
+    """``m_mas_de_cien``: el que llega dentro del margen cuenta como recibido y como esperado."""
+    found = report([minute(0), minute(1), minute(3)], now=at(4.5))
+    assert (found.totals.minutes_expected, found.totals.minutes_received) == (3, 3)
+    assert (found.elapsed_minutes, found.gaps) == (4, ())
+    assert sum(hour.totals.minutes_expected for hour in found.hours) == 3
+
+
+def test_at_the_start_of_the_day_nothing_is_expected() -> None:
+    """``m_medianoche_sin_datos``: a las 00:00 no hay ningún minuto que eche en falta."""
+    for now in (0.0, 0.5, 2.9):
+        found = report([], now=at(now))
+        assert (found.totals.minutes_expected, found.elapsed_minutes, found.gaps) == (0, 0, ())
+
+
+def test_the_day_before_its_zone_existed_has_passed_anyway() -> None:
+    found = report([], created_at=at(1_500), now=AFTER)
+    assert (found.totals.minutes_expected, found.elapsed_minutes) == (0, 1_440)
 
 
 def test_nothing_is_expected_before_the_zone_existed() -> None:
-    found = report([minute(600)], created_at=at(599.5), now=at(602))
+    found = report([minute(600)], created_at=at(599.5), now=at(604))
     assert found.totals.minutes_expected == 2
     assert found.gaps == ((601, 602),)
 
@@ -376,7 +423,7 @@ def test_an_open_window_is_not_served_yet() -> None:
     """``m_ventana_abierta``: pedirla mientras crece daría por diferencia el minuto."""
     found = _single(now=at(179.9))
     assert found.totals.measured_ms == 7_000
-    assert found.totals.minutes_expected == 120
+    assert (found.totals.minutes_expected, found.elapsed_minutes) == (120, 120)
     assert {p.at for p in found.presence} == {0, 60}
 
 
