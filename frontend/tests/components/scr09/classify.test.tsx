@@ -244,6 +244,47 @@ describe('SCR-09 clasificación', { timeout: 40_000 }, () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('AngeLIA: la respuesta llega marcada y nada se registra hasta dar categoría y motivo', async () => {
+    const { bodies } = loopServer([], 'received');
+    await renderScreen('classify', { navigation: { answer: 'false_positive' } });
+    const user = await load();
+    const radio = screen.getByRole<HTMLInputElement>('radio', {
+      name: label('classification_outcome', 'false_positive'),
+    });
+    expect(radio.checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: text('scr09.classify.submit') }));
+    expect(bodies).toHaveLength(0);
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: text('scr09.classify.reason_category') }),
+      'reflection_or_glare',
+    );
+    await user.type(screen.getByRole('textbox', { name: REASON_NAME }), REASON);
+    await user.click(screen.getByRole('button', { name: text('scr09.classify.submit') }));
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    }, WAIT);
+    expect(bodies[0]).toMatchObject({
+      outcome: 'false_positive',
+      reason_category: 'reflection_or_glare',
+    });
+  });
+
+  it('AngeLIA: una reclasificación no hereda la respuesta de la navegación', async () => {
+    loopServer([classification(1)], 'open');
+    await renderScreen('classify', { navigation: { answer: 'false_positive' } });
+    await userEvent
+      .setup()
+      .click(
+        await screen.findByRole(
+          'button',
+          { name: text('scr09.classify.open_reclassification') },
+          WAIT,
+        ),
+      );
+    const form = await screen.findByRole('form', { name: text('scr09.classify.form') }, WAIT);
+    expect(form.querySelectorAll('input[name="outcome"]:checked')).toHaveLength(0);
+  });
+
   it('VIG-365: la reclasificación se abre a propósito, limpia y con su aviso (BR-LAZ-24)', async () => {
     loopServer([classification(1)], 'open');
     const { container } = await renderScreen('classify');

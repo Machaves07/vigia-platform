@@ -105,6 +105,7 @@ describe('SCR-08 inicio del coordinador (VIG-365)', { timeout: 40_000 }, () => {
       (section) => section.getAttribute('aria-label'),
     );
     expect(order).toEqual([
+      text('scr08.home.greeting.label'),
       text('scr08.home.urgent'),
       text('scr08.home.coverage'),
       text('scr08.home.new_table'),

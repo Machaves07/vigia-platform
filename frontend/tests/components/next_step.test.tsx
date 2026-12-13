@@ -15,7 +15,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { NEXT_STEP, nextStep, type StepAccess } from '@/pages/shared/nextStep';
-import { NextStepPanel } from '@/pages/shared/NextStepPanel';
+import { NextStepPanel, requestedAnswer } from '@/pages/shared/NextStepPanel';
+import { OUTCOMES } from '@/ports/scr09Classify';
 import { text } from '@/texts';
 
 interface Transition {
@@ -172,7 +173,6 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
   const path = (tail: string) => `/findings/${FINDING}/${tail}`;
 
   it.each([
-    ['received', [['classify', path('classify'), 'true']]],
     ['in_review', [['review_queue', '/review-queue', 'true']]],
     [
       'open',
@@ -214,6 +214,54 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
       );
     }
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('sin clasificar: AngeLIA pregunta, con las tres salidas a la vista y una sola principal', async () => {
+    const { container } = renderPanel('received');
+    expect(controls(container)).toEqual([
+      ['classify', path('classify'), 'true'],
+      ['classify', path('classify'), null],
+      ['classify', path('classify'), null],
+    ]);
+    const answers = [...container.querySelectorAll('[data-answer]')];
+    expect(answers.map((node) => node.getAttribute('data-answer'))).toEqual([
+      'confirmed',
+      'false_positive',
+      'authorized_operation',
+    ]);
+    // Las mismas salidas que admite el formulario, ni una más ni una menos.
+    expect(answers.map((node) => node.getAttribute('data-answer')).sort()).toEqual(
+      [...OUTCOMES].sort(),
+    );
+    expect(answers.map((node) => node.textContent)).toEqual([
+      text('next_step.question.confirmed'),
+      text('next_step.question.false_positive'),
+      text('next_step.question.authorized_operation'),
+    ]);
+    expect(
+      screen
+        .getByRole('region', { name: text('next_step.question.title') })
+        .getAttribute('data-part'),
+    ).toBe('next_step');
+    // La cara es decorativa: no añade nada al nombre accesible.
+    expect(container.querySelector('img')?.getAttribute('alt')).toBe('');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('sin permiso para clasificar, AngeLIA no pregunta', () => {
+    const { container } = renderPanel('received', { permissions: new Set(['findings.read']) });
+    expect(container.querySelector('[data-part="next_step"]')).toBeNull();
+  });
+
+  it.each([
+    [{ answer: 'false_positive' }, 'false_positive'],
+    [{ answer: 'inventada' }, ''],
+    [{ answer: null }, ''],
+    [{ reclassify: true }, ''],
+    [null, ''],
+    ['confirmed', ''],
+  ])('la respuesta que trae la navegación %j se lee como «%s»', (state, expected) => {
+    expect(requestedAnswer(state)).toBe(expected);
   });
 
   it('cerrado: la reapertura es lo único y no hay «Más acciones»', () => {

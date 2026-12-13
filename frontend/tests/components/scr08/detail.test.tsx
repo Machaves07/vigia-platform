@@ -386,8 +386,8 @@ describe('SCR-08 detalle del hallazgo', { timeout: 60_000 }, () => {
 
   /** [acceso, href, principal] de cada control del panel «Siguiente paso», en orden. */
   function panelControls() {
-    const panel = screen.getByRole('region', { name: text('next_step.title') });
-    return [...panel.querySelectorAll('[data-access]')].map((node) => [
+    const panel = document.querySelector('[data-part="next_step"]');
+    return [...(panel?.querySelectorAll('[data-access]') ?? [])].map((node) => [
       node.getAttribute('data-access'),
       node.getAttribute('href'),
       node.getAttribute('data-primary'),
@@ -399,7 +399,12 @@ describe('SCR-08 detalle del hallazgo', { timeout: 60_000 }, () => {
     {
       state: 'received',
       kind: 'finding',
-      expected: (id: string) => [['classify', `/findings/${id}/classify`]],
+      // «¿Pasó de verdad?»: las tres salidas abren el mismo formulario.
+      expected: (id: string) =>
+        ['confirmed', 'false_positive', 'authorized_operation'].map(() => [
+          'classify',
+          `/findings/${id}/classify`,
+        ]),
     },
     {
       state: 'open',

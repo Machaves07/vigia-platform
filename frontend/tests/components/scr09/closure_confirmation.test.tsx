@@ -497,6 +497,7 @@ describe(
         ],
       });
       expect(document.activeElement).toBe(region.querySelector('[data-part="ended_summary"]'));
+      expect(region.querySelector('img')?.getAttribute('data-gesture')).toBe('celebrates');
       expect(await axe(container)).toHaveNoViolations();
     });
 

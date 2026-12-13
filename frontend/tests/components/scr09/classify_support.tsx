@@ -135,7 +135,12 @@ export async function renderScreen(
   screen: 'classify' | 'loop',
   {
     permissions = ['findings.read', 'findings.classify', 'actions.manage', 'hierarchy.read'],
-  }: { permissions?: string[] } = {},
+    navigation,
+  }: {
+    permissions?: string[];
+    /** Estado de la navegación con el que se llega a la pantalla. */
+    navigation?: unknown;
+  } = {},
 ) {
   const clock = new FakeClock(Date.parse(INSTANT));
   const connection = createPortConnection(clock);
@@ -206,7 +211,7 @@ export async function renderScreen(
   const view = render(
     <SessionProvider store={session}>
       <ScreenQueryProvider cache={cache}>
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter initialEntries={[{ pathname: path, state: navigation }]}>
           <Routes>
             <Route path={`/findings/:finding_state_id/${screen}`} element={element} />
           </Routes>

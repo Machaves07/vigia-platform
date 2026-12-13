@@ -126,8 +126,8 @@ function auditedRoutes(
     {
       path: `/findings/${selected.closure}/loop`,
       button: null,
-      // Lo que se ofrece depende del estado (VIG-365); el panel «Siguiente paso» está en todos.
-      content: 'Siguiente paso',
+      // El título del panel depende del estado (VIG-365); las acciones comprometidas están en todos.
+      content: 'Acciones comprometidas',
     },
     {
       path: `/findings/${selected.closure}/loop/closure`,

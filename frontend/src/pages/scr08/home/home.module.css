@@ -125,3 +125,32 @@
 .rowAction {
   font-weight: 600;
 }
+
+/* AngeLIA habla: la cara, la frase y un solo botón. */
+.greeting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-5);
+  align-items: center;
+  margin-block: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface);
+}
+
+.greetingWords {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.greetingWords p {
+  margin: 0;
+}
+
+.greetingTitle {
+  color: var(--color-action);
+  font-family: var(--font-family-title);
+  font-size: var(--font-size-heading);
+  font-weight: 800;
+}

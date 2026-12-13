@@ -84,7 +84,7 @@
   "scr09.closure.repeat_confirm": "Registrar otra igual",
   "scr09.closure.repeat_cancel": "No registrar",
   "scr09.closure.ended.label": "Estado del lazo",
-  "scr09.closure.ended.just_closed": "Cierre firmado y registrado en el expediente.",
+  "scr09.closure.ended.just_closed": "Gracias: la mejora quedó firmada y registrada en el expediente.",
   "scr09.closure.ended.closed": "Lazo cerrado",
   "scr09.closure.ended.discarded": "Hallazgo descartado",
   "scr09.closure.ended.unclosable": "Lazo declarado incerrable",
