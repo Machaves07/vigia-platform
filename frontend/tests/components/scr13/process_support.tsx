@@ -104,11 +104,18 @@ export function catalogVersion(
         {
           code: 'RUNNING',
           role: 'energy',
+          source: { reader: 'sint', channel: 0 },
           ...(threshold
             ? { analog_threshold: { unit: 'm_min', asserted_above: 100, scale: {} } }
             : {}),
         },
       ],
+      process_context: {
+        variables: [
+          { code: 'JUMBO-METERS', kind: 'analog', source: { reader: 'sint', channel: 1 } },
+          { code: 'SPEED', kind: 'analog', source: { reader: 'sint', channel: 0 } },
+        ],
+      },
     },
   };
 }

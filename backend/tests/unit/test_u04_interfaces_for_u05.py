@@ -525,6 +525,24 @@ PLAN_ROUTES: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/accreditation/measured-exposure"): (
+        "metrics.read",
+        Difference(
+            design="§6.7 solo da el indicador mensual confirmado (SUP-U05-31)",
+            code="GET /accreditation/measured-exposure, metrics.read, zona",
+            reason=(
+                "A-139 (dueño, 2026-12-13): Métricas de un golpe de vista necesita la exposición "
+                "medida de cada día, con su desglose y las observaciones del día"
+            ),
+            note=(
+                "**Exposición medida** (SCR-13): U-04 sirve "
+                "`GET /accreditation/measured-exposure?from=&to=[&zone_id=]` (`metrics.read`, "
+                "zona; sin `zone_id`, las zonas de la sesión agrupadas por nodo; 31 días como "
+                "mucho). `finding_state_id` solo sale con `findings.read`. No sustituye a la "
+                "exposición confirmada de SUP-U05-31."
+            ),
+        ),
+    ),
     ("PUT", _TREATMENT): (
         "catalog.manage",
         Difference(

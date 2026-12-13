@@ -102,8 +102,15 @@ export interface ZoneFacts {
   readonly standards: ReadonlyMap<string, string>;
   /** Códigos de las señales con rol `guard` (van primero: P1 y el resguardo). */
   readonly guardCodes: ReadonlySet<string>;
+  /** Código de la señal con rol `energy`: la que dice si la máquina está en marcha. */
+  readonly energyCode: string | null;
   /** Umbral de marcha declarado en la señal de energía (`analog_threshold`, v1.7.0), si lo hay. */
-  readonly runningThreshold: { readonly value: number; readonly unit: string } | null;
+  readonly runningThreshold: {
+    readonly value: number;
+    readonly unit: string;
+    /** La variable analógica que lee la misma fuente que la señal: a la que se le aplica. */
+    readonly variable: string | null;
+  } | null;
 }
 
 function record(value: unknown): Readonly<Record<string, unknown>> | null {
@@ -114,6 +121,25 @@ function record(value: unknown): Readonly<Record<string, unknown>> | null {
 
 function shortText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' && value.length <= 200 ? value : null;
+}
+
+/** La variable analógica del contexto de proceso que lee `source` (mismo lector y mismo canal). */
+function variableOf(catalog: Readonly<Record<string, unknown>> | null, source: unknown) {
+  const wanted = record(source);
+  const variables = record(catalog?.process_context)?.variables;
+  if (wanted === null || !Array.isArray(variables)) return null;
+  for (const raw of variables) {
+    const variable = record(raw);
+    const own = record(variable?.source);
+    if (
+      variable?.kind === 'analog' &&
+      own !== null &&
+      own.reader === wanted.reader &&
+      own.channel === wanted.channel
+    )
+      return shortText(variable.code);
+  }
+  return null;
 }
 
 /**
@@ -131,11 +157,13 @@ export function zoneFacts(version: CatalogVersion, zoneId: string): ZoneFacts {
     if (id !== null && title !== null) standards.set(id, title);
   }
   const guardCodes = new Set<string>();
+  let energyCode: string | null = null;
   let runningThreshold: ZoneFacts['runningThreshold'] = null;
   for (const raw of Array.isArray(catalog?.signals) ? catalog.signals : []) {
     const signal = record(raw);
     const code = shortText(signal?.code);
     if (code !== null && signal?.role === 'guard') guardCodes.add(code);
+    if (signal?.role === 'energy') energyCode = code;
     const threshold = record(signal?.analog_threshold);
     const above = threshold?.asserted_above;
     const unit = shortText(threshold?.unit);
@@ -145,7 +173,7 @@ export function zoneFacts(version: CatalogVersion, zoneId: string): ZoneFacts {
       Number.isFinite(above) &&
       unit !== null
     )
-      runningThreshold = { value: above, unit };
+      runningThreshold = { value: above, unit, variable: variableOf(catalog, signal.source) };
   }
   return {
     zoneId,
@@ -153,6 +181,7 @@ export function zoneFacts(version: CatalogVersion, zoneId: string): ZoneFacts {
     windowMinutes: version.aggregation_window_minutes,
     standards,
     guardCodes,
+    energyCode,
     runningThreshold,
   };
 }

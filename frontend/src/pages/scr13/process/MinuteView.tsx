@@ -54,11 +54,16 @@ export interface ScopeProps {
   readonly permissions: readonly string[];
 }
 
-function runningState(slot: Slot, width: number): StripState {
+/**
+ * La marcha de una casilla. `running_ms` también queda corto cuando falta un trozo de lectura: si la
+ * serie trae la señal de energía del catálogo, es ella la que dice si hubo un cambio.
+ */
+function runningState(slot: Slot, width: number, energyCode: string | null): StripState {
   if (slot.point === null) return slot.future ? 'future' : 'no_data';
   if (slot.point.running_ms >= width * MINUTE_MS) return 'asserted';
   if (slot.point.running_ms === 0) return 'deasserted';
-  return 'changing';
+  const energy = slot.point.signals.some((signal) => signal.signal_code === energyCode);
+  return energyCode !== null && energy ? signalState(slot, energyCode, width) : 'changing';
 }
 
 /** La serie dibujada: valores, franjas, presencia y su tabla equivalente. */
@@ -127,13 +132,13 @@ function MinuteSeriesView({
           {fill('scr13_process.minute.threshold', { value: threshold.value, unit: threshold.unit })}
         </p>
       )}
-      {valueKeys.map((key, index) => (
+      {valueKeys.map((key) => (
         <LineFigure
           key={key}
           title={key}
           data={chartOf((slot) => slot.point?.values[key])}
           threshold={
-            index === 0 && threshold !== null
+            threshold !== null && key === threshold.variable
               ? {
                   value: threshold.value,
                   label: fill('scr13_process.minute.threshold', {
@@ -149,7 +154,9 @@ function MinuteSeriesView({
       <StripLegend />
       <Strip
         title={text('scr13_process.minute.running')}
-        segments={segments(list, width, (slot) => runningState(slot, width))}
+        segments={segments(list, width, (slot) =>
+          runningState(slot, width, facts?.energyCode ?? null),
+        )}
         timeZone={timeZone}
       />
       {codes.map((code) => (

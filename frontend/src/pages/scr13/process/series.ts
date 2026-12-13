@@ -102,16 +102,18 @@ export function gaps(list: readonly Slot[], widthMinutes: number): readonly Gap[
 
 export type StripState = 'asserted' | 'deasserted' | 'changing' | 'no_data' | 'future';
 
-/** El estado de una señal 0/1 en una casilla: 1 todo el tiempo, 0 todo el tiempo, cambió o sin dato. */
+/**
+ * El estado de una señal 0/1 en una casilla: 1, 0, cambió o sin dato. Solo `changes > 0` es un cambio:
+ * una fracción de la casilla sin lectura (`invalid_ms`) acorta `asserted_ms`, pero no dice que la
+ * señal se haya movido.
+ */
 export function signalState(slot: Slot, code: string, widthMinutes: number): StripState {
   if (slot.future) return 'future';
   const signal = slot.point?.signals.find((entry) => entry.signal_code === code);
   if (signal === undefined) return 'no_data';
-  const span = widthMinutes * MINUTE_MS;
-  if (signal.invalid_ms >= span) return 'no_data';
-  if (signal.asserted_ms >= span) return 'asserted';
-  if (signal.asserted_ms === 0 && signal.invalid_ms === 0) return 'deasserted';
-  return 'changing';
+  if (signal.changes > 0) return 'changing';
+  if (signal.invalid_ms >= widthMinutes * MINUTE_MS) return 'no_data';
+  return signal.asserted_ms > 0 ? 'asserted' : 'deasserted';
 }
 
 export interface Segment {
