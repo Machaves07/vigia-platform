@@ -531,6 +531,7 @@
   fill: var(--color-text);
 }
 
+/* Esquinas rectas: algunos equipos sin tarjeta gráfica pierden el arco de las redondeadas. */
 .frame {
   fill: none;
   stroke: var(--color-text);

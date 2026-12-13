@@ -352,7 +352,6 @@ function Frame({
       y={PEOPLE - 4}
       width={Math.max(17, scale.x(span[1]) - scale.x(span[0]) + 16)}
       height={PEOPLE_HEIGHT + 6}
-      rx={4}
     />
   );
 }
