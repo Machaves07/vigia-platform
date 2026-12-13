@@ -50,7 +50,7 @@ describe('carpeta de la marca', () => {
   });
 
   it('el icono de index.html sale de la misma carpeta', () => {
-    const html = '<link rel="icon" href="/src/marca/icono.svg" />';
+    const html = '<link rel="icon" href="/src/marca/angelia-observa.svg" />';
     const transform = () => {
       const hook = brandIcon(root).transformIndexHtml;
       if (typeof hook !== 'object') throw new Error('Se esperaba un gancho con orden.');
@@ -61,7 +61,7 @@ describe('carpeta de la marca', () => {
     for (const name of ['a.svg', 'cliente.ts']) {
       writeFileSync(join(root, LOCAL_BRAND_DIRECTORY, name), '');
     }
-    expect(transform()).toBe('<link rel="icon" href="/marca-local/icono.svg" />');
+    expect(transform()).toBe('<link rel="icon" href="/marca-local/angelia-observa.svg" />');
   });
 
   it('git ignora marca-local/ y la marca del repositorio no trae firma de cliente', () => {
