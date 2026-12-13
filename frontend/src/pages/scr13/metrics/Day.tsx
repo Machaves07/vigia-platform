@@ -151,7 +151,11 @@ function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
       >
         <p className={styles.muted}>
           {cuts === 0
-            ? text('scr13_day.card.no_cuts')
+            ? text(
+                totals.minutes_expected === 0
+                  ? 'scr13_day.card.not_expected'
+                  : 'scr13_day.card.no_cuts',
+              )
             : day.gaps.length === 0
               ? fill('scr13_day.card.missing', { missing: longDuration(cuts * MINUTE) })
               : counted('scr13_day.card.cuts', day.gaps.length, {

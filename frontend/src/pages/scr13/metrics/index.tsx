@@ -10,7 +10,7 @@
  * - Sin nombres de personas ni de turnos: las franjas son horas.
  */
 import { formatInTimeZone } from 'date-fns-tz';
-import { lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
@@ -32,7 +32,7 @@ import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { Day } from './Day';
 import { fill, longDay } from './format';
-import { readPlace, shiftDay, writePlace, type Place } from './location';
+import { FIRST_DAY, readPlace, shiftDay, writePlace, type Place } from './location';
 import { observationPath } from './ObservationList';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
@@ -43,7 +43,10 @@ const ProgramPage = lazy(async () => ({
   default: (await import('../ProgramPage')).ProgramPage,
 }));
 
-/** Con más zonas, los botones no caben: se eligen en una lista agrupada por área. */
+/**
+ * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
+ * pocas, y las demás en una lista agrupada por área.
+ */
 const MOST_BUTTONS = 4;
 
 function failureOf(error: Error): 'error' | 'unavailable' | 'not_available_in_scope' {
@@ -78,6 +81,75 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+interface Pickable {
+  readonly plants: readonly HierarchyPlant[];
+  readonly zoneId: string | null;
+  /** Las zonas con datos ese día; `null` si no se sabe. */
+  readonly heard: ReadonlySet<string> | null;
+  readonly onPick: (zoneId: string | null) => void;
+}
+
+/** «Todas las zonas» y cada una: en botones, en una lista, o las que tienen datos en botones. */
+function ZonePicker({ plants, zoneId, heard, onPick }: Pickable): ReactNode {
+  const zones = plants.flatMap((plant) => plant.zones);
+  const many = zones.length > MOST_BUTTONS;
+  // La elegida, siempre: aunque ese día no tenga datos.
+  const shown = many
+    ? zones.filter(
+        ({ zone_id: id }) => heard?.has(id) === true || (heard !== null && id === zoneId),
+      )
+    : zones;
+  const pick = (value: string) => {
+    onPick(value === '' ? null : value);
+  };
+  if (shown.length === 0 || shown.length > MOST_BUTTONS)
+    return (
+      <select
+        className={styles.picker}
+        aria-label={text('scr13_day.zone')}
+        value={zoneId ?? ''}
+        onChange={(event) => {
+          pick(event.target.value);
+        }}
+      >
+        <option value="">{text('scr13_day.all_zones')}</option>
+        <ZoneOptions plants={plants} />
+      </select>
+    );
+  const others = fill('scr13_day.other_zones', { count: zones.length - shown.length });
+  return (
+    <>
+      <Segmented
+        label={text('scr13_day.zone')}
+        options={[
+          { id: '', name: text('scr13_day.all_zones') },
+          ...shown.map((zone) => ({ id: zone.zone_id, name: zone.name })),
+        ]}
+        value={zoneId ?? ''}
+        onPick={pick}
+      />
+      {shown.length < zones.length && (
+        <select
+          className={styles.picker}
+          aria-label={others}
+          value=""
+          onChange={(event) => {
+            pick(event.target.value);
+          }}
+        >
+          <option value="">{others}</option>
+          <ZoneOptions
+            plants={plants.map((plant) => ({
+              ...plant,
+              zones: plant.zones.filter((zone) => !shown.includes(zone)),
+            }))}
+          />
+        </select>
+      )}
+    </>
   );
 }
 
@@ -137,11 +209,18 @@ function nodesOf(
         name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
       });
   }
-  return data.nodes.map((node) => ({
-    node,
-    name: nodes.find((each) => each.node_id === node.node_id)?.code ?? null,
-    zones: node.zone_ids.flatMap((id) => entries.get(id) ?? []),
-  }));
+  const loose = data.nodes.filter((node) => node.node_id === null).length;
+  return data.nodes.map((node) => {
+    const plant = plants.find((each) =>
+      each.zones.some((zone) => zone.zone_id === node.zone_ids[0]),
+    );
+    return {
+      node,
+      name: nodes.find((each) => each.node_id === node.node_id)?.code ?? null,
+      plant: node.node_id === null && loose > 1 ? (plant?.name ?? null) : null,
+      zones: node.zone_ids.flatMap((id) => entries.get(id) ?? []),
+    };
+  });
 }
 
 function Metrics(): ReactNode {
@@ -175,18 +254,35 @@ function Metrics(): ReactNode {
   const today = formatInTimeZone(measuredClock().now(), timeZone, 'yyyy-MM-dd');
   const day = place.day === null || place.day > today ? today : place.day;
 
-  const measured = useScreenQuery({
+  const request = (zoneId: string | null, enabled: boolean) => ({
     key: screenKey({
-      screen: 'scr13',
+      screen: 'scr13' as const,
       operation: 'GET /accreditation/measured-exposure',
       scope: organizationId,
       concession,
-      params: { day, zone_id: place.zoneId },
+      params: { day, zone_id: zoneId },
     }),
     policy: policyFor('GET /accreditation/measured-exposure'),
-    enabled: hierarchy.data !== undefined && zones.length > 0 && place.view === 'day',
-    read: ({ signal }) => readDay(day, place.zoneId, signal),
+    enabled: enabled && place.view === 'day',
+    read: ({ signal }: { readonly signal: AbortSignal }) => readDay(day, zoneId, signal),
   });
+  const measured = useScreenQuery(request(place.zoneId, zones.length > 0));
+  // Con muchas zonas, la lectura del Resumen (la misma de su caché) dice cuáles tienen datos.
+  const overview = useScreenQuery(request(null, zones.length > MOST_BUTTONS));
+  const heard = useMemo(
+    () =>
+      overview.data === undefined
+        ? null
+        : new Set(
+            overview.data.zones
+              .filter((zone) => zone.totals.minutes_received > 0)
+              .map((zone) => zone.zone_id),
+          ),
+    [overview.data],
+  );
+  // Mientras carga otro día se conservan las del último: los botones no parpadean.
+  const [lastHeard, setLastHeard] = useState(heard);
+  if (heard !== null && heard !== lastHeard) setLastHeard(heard);
   const entries = useMemo(
     () =>
       measured.data === undefined
@@ -219,33 +315,16 @@ function Metrics(): ReactNode {
     <>
       <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
       <div className={styles.controls}>
-        {place.view === 'day' &&
-          zones.length > 1 &&
-          (zones.length <= MOST_BUTTONS ? (
-            <Segmented
-              label={text('scr13_day.zone')}
-              options={[
-                { id: '', name: text('scr13_day.all_zones') },
-                ...zones.map((zone) => ({ id: zone.zone_id, name: zone.name })),
-              ]}
-              value={place.zoneId ?? ''}
-              onPick={(id) => {
-                go({ zoneId: id === '' ? null : id });
-              }}
-            />
-          ) : (
-            <select
-              className={styles.picker}
-              aria-label={text('scr13_day.zone')}
-              value={place.zoneId ?? ''}
-              onChange={(event) => {
-                go({ zoneId: event.target.value === '' ? null : event.target.value });
-              }}
-            >
-              <option value="">{text('scr13_day.all_zones')}</option>
-              <ZoneOptions plants={plants} />
-            </select>
-          ))}
+        {place.view === 'day' && zones.length > 1 && (
+          <ZonePicker
+            plants={plants}
+            zoneId={place.zoneId}
+            heard={heard ?? (overview.error === null ? lastHeard : null)}
+            onPick={(zoneId) => {
+              go({ zoneId });
+            }}
+          />
+        )}
         {canMeasure && (
           <Segmented
             label={text('scr13_day.period')}
@@ -265,6 +344,7 @@ function Metrics(): ReactNode {
               type="button"
               aria-label={text('scr13_day.previous_day')}
               data-part="previous_day"
+              disabled={day <= FIRST_DAY}
               onClick={() => {
                 go({ day: shiftDay(day, -1) });
               }}

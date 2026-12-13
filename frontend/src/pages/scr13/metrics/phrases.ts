@@ -58,18 +58,24 @@ function aboutActivation({ zone, day }: ZoneDay): string | null {
   return null;
 }
 
-/** Ninguna zona mandó un solo minuto ese día. */
+/**
+ * Ninguna zona mandó un solo minuto ese día. Si tampoco se esperaba ninguno (el día empieza, o la
+ * zona aún no existía), no falta nada: no se habla de la conexión.
+ */
 export function silentSpeech(zones: readonly ZoneDay[], today: string): Speech {
   const [first] = zones;
+  const day = first?.day.day ?? today;
+  const expected = zones.some((zone) => zone.day.totals.minutes_expected > 0);
+  const key = expected ? 'no_data' : day === today ? 'too_soon' : 'too_early';
   return {
-    said: fill('scr13_day.say.no_data', {
+    said: fill(`scr13_day.say.${key}`, {
       place:
         zones.length === 1 && first !== undefined
           ? first.name
           : fill('scr13_day.place.zones', { count: zones.length }),
-      when: when(first?.day.day ?? today, today),
+      when: when(day, today),
     }),
-    advice: text('scr13_day.say.no_data_hint'),
+    advice: text(`scr13_day.say.${key}_hint`),
   };
 }
 
@@ -117,6 +123,7 @@ export function startingZone(zones: readonly ZoneDay[]): ZoneDay | null {
   );
 }
 
+/** Lo que dice de un nodo: `zones`, las que mandaron datos; `place`, cómo se llaman juntas. */
 export function nodeSpeech(
   node: MeasuredNode,
   zones: readonly ZoneDay[],
@@ -146,21 +153,19 @@ export function nodeSpeech(
           zone: top.name,
         })}`
       : null;
-  const said = createElement(
-    Fragment,
-    null,
-    rich(several ? 'scr13_day.say.node' : 'scr13_day.say.node_single', values),
-    share,
-  );
+  // Las zonas sin nodo no son la misma máquina: no hay porcentaje conjunto.
+  const joint = node.totals.exposure_ratio !== null;
+  const key = !several ? 'node_single' : joint ? 'node' : 'node_apart';
+  const said = createElement(Fragment, null, rich(`scr13_day.say.${key}`, values), share);
   if (zones.every(({ day: each }) => each.active.length === 0))
     return { said, advice: text('scr13_day.say.zones_inactive') };
   const start = startingZone(zones);
   if (start === null || !canClassify) return { said, advice: aboutReview(node.counts, false) };
   const uncontrolled =
     several && start.day.totals.controlled_ms === 0 && start.zone.zone_id !== node.top_zone_id;
-  const key = uncontrolled ? 'scr13_day.say.start_with_uncontrolled' : 'scr13_day.say.start_with';
+  const advice = uncontrolled ? 'start_with_uncontrolled' : 'start_with';
   return {
     said,
-    advice: `${fill(key, { zone: start.name })} ${counted('scr13_day.say.left', start.day.counts.pending)}`,
+    advice: `${fill(`scr13_day.say.${advice}`, { zone: start.name })} ${counted('scr13_day.say.left', start.day.counts.pending)}`,
   };
 }

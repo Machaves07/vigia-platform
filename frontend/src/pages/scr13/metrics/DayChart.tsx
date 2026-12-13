@@ -10,6 +10,7 @@ import { memo, useId, useState, type ReactNode } from 'react';
 import type {
   MeasuredDay,
   MeasuredObservation,
+  MeasuredSignal,
   MeasuredSpan,
   MeasuredZone,
 } from '@/ports/scr13Measured';
@@ -49,13 +50,21 @@ const NARROW_BAND = 92;
 
 export type Span = readonly [number, number];
 
+/**
+ * ¿Marcó la señal lo mismo en todo lo que tiene lectura? `changes` solo cuenta los pasos entre dos
+ * lecturas válidas seguidas: si se movió durante un corte, vale cero y aun así se movió.
+ */
+export function isStill({ changes, asserted_ms, valid_ms }: MeasuredSignal): boolean {
+  return changes === 0 && (asserted_ms === 0 || asserted_ms === valid_ms);
+}
+
 /** Las señales de resguardo que dicen algo en el gráfico: las que se movieron ese día. */
 export function movingGuards(zone: MeasuredZone, day: MeasuredDay) {
   return zone.signals
     .filter((signal) => signal.role === 'guard')
     .flatMap((signal) => {
       const found = day.signals?.find((each) => each.signal_code === signal.signal_code);
-      return found === undefined || found.changes === 0
+      return found === undefined || isStill(found)
         ? []
         : [{ ...found, name: signalName(signal.description_es, signal.signal_code) }];
     });

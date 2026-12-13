@@ -20,6 +20,8 @@ export interface NodeDay {
   readonly node: MeasuredNode;
   /** El código del nodo, o `null` si la zona no tiene ninguno asignado. */
   readonly name: string | null;
+  /** La planta, si hay zonas sin nodo en más de una. */
+  readonly plant: string | null;
   readonly zones: readonly ZoneDay[];
 }
 
@@ -34,9 +36,10 @@ interface Actions {
 const registers = ({ day }: ZoneDay) => day.active.length > 0 || day.observations.length > 0;
 
 function nodeTitle(entry: NodeDay): string {
-  return entry.name === null
+  if (entry.name !== null) return fill('scr13_day.node', { node: entry.name });
+  return entry.plant === null
     ? text('scr13_day.no_node')
-    : fill('scr13_day.node', { node: entry.name });
+    : fill('scr13_day.no_node_in', { plant: entry.plant });
 }
 
 function ZoneCard({
@@ -112,16 +115,20 @@ function NodeSummary({
   const { node, zones } = entry;
   const { today, canClassify, zonePath, onZone, onOpen } = actions;
   const { totals, counts } = node;
-  const several = zones.length > 1;
+  // Las cifras son de las que mandaron datos; las demás se dicen aparte.
+  const heard = zones.filter(({ day }) => day.totals.minutes_received > 0);
+  const silent = zones.length - heard.length;
+  const several = heard.length > 1;
+  const apart = several && node.node_id === null;
   // Sin título de nodo, los de sus zonas suben un nivel.
   const Heading = titled ? 'h3' : 'h2';
-  const only = zones[0]?.name ?? '';
+  const only = heard[0]?.name ?? '';
   const place = !several
     ? only
     : titled && entry.name !== null
       ? fill('scr13_day.place.node', { node: entry.name })
-      : fill(all ? 'scr13_day.place.zones' : 'scr13_day.place.zones_with_data', {
-          count: zones.length,
+      : fill(all && silent === 0 ? 'scr13_day.place.zones' : 'scr13_day.place.zones_with_data', {
+          count: heard.length,
         });
   const start = canClassify ? startingZone(zones) : null;
   const first = start === null ? null : firstPending(start);
@@ -134,7 +141,7 @@ function NodeSummary({
     >
       {titled && <h2 className={styles.nodeTitle}>{nodeTitle(entry)}</h2>}
       <Say
-        speech={nodeSpeech(node, zones, place, today, canClassify)}
+        speech={nodeSpeech(node, heard, place, today, canClassify)}
         to={first === null ? null : observationPath(first, true)}
         pending={start?.day.counts.pending ?? 0}
         onReview={() => {
@@ -146,7 +153,7 @@ function NodeSummary({
           id="exposure"
           title={
             several
-              ? fill('scr13_day.card.exposure_sum', { count: zones.length })
+              ? fill('scr13_day.card.exposure_sum', { count: heard.length })
               : text('scr13_day.card.exposure')
           }
           value={duration(totals.exposure_ms)}
@@ -164,7 +171,7 @@ function NodeSummary({
         >
           <p className={styles.muted}>
             {totals.exposure_ratio === null
-              ? text('scr13_day.card.not_running')
+              ? text(apart ? 'scr13_day.card.no_joint' : 'scr13_day.card.not_running')
               : `${fill('scr13_day.card.of_running', { running: longDuration(totals.running_ms) })}${
                   several ? ` ${text('scr13_day.card.overlap')}` : ''
                 }`}
@@ -198,6 +205,11 @@ function NodeSummary({
                 : 'scr13_day.card.no_cuts',
             )}
           </p>
+          {silent > 0 && (
+            <p className={styles.muted} data-part="silent_zones">
+              {counted('scr13_day.card.silent', silent)}
+            </p>
+          )}
         </Card>
       </div>
       <div className={styles.zoneCards}>
@@ -240,7 +252,7 @@ export function Summary({
       )}
       {measured.map((entry) => (
         <NodeSummary
-          key={entry.node.node_id ?? 'none'}
+          key={entry.node.node_id ?? entry.node.zone_ids[0]}
           entry={entry}
           titled={measured.length > 1}
           all={silent.length === 0}

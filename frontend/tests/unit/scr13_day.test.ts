@@ -16,6 +16,7 @@ import { isDay, readPlace, shiftDay, writePlace } from '@/pages/scr13/metrics/lo
 import { effectiveFilter } from '@/pages/scr13/metrics/ObservationList';
 import { startingZone, type ZoneDay } from '@/pages/scr13/metrics/phrases';
 import type { MeasuredMoment, MinuteState } from '@/ports/scr13Measured';
+import { invalidationTargets, SCREEN_RESOURCES } from '@/state/query/invalidation';
 import { measuredDay, measuredZone, type DayOptions } from '../support/measured';
 
 const ZONE = '0190a1b2-0000-7000-8000-000000000031';
@@ -41,6 +42,19 @@ describe('la dirección', () => {
     });
   });
 
+  it('m_dia_remoto: un día fuera de lo razonable no es válido', () => {
+    const days = [
+      '0000-01-01',
+      '0001-01-01',
+      '1999-12-31',
+      '2020-01-01',
+      '2100-01-01',
+      '9999-12-31',
+    ];
+    expect(days.map(isDay)).toEqual([false, false, false, true, false, false]);
+    expect(readPlace(new URLSearchParams('d=0000-01-01')).day).toBeNull();
+  });
+
   it('camina por el calendario', () => {
     expect([isDay('2028-02-29'), isDay('2026-02-29'), isDay('26-1-1')]).toEqual([
       true,
@@ -53,6 +67,19 @@ describe('la dirección', () => {
     ]);
     expect(longDay('2026-03-10')).toBe('martes 10 de marzo');
   });
+});
+
+describe('al volver de clasificar', () => {
+  it.each(['findings', 'classifications'] as const)(
+    'm_cifra_vieja: cambiar %s vuelve a pedir Métricas',
+    (resource) => {
+      const { screens } = invalidationTargets(SCREEN_RESOURCES, {
+        screen: 'scr15',
+        resources: [resource],
+      });
+      expect(screens.has('scr13')).toBe(true);
+    },
+  );
 });
 
 describe('el formato', () => {

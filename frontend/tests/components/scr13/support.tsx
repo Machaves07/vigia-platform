@@ -170,6 +170,7 @@ export async function fixture(
     // «Mes» conserva las vistas mensuales; el Día y el Resumen, en `measured_support`.
     route = '/metrics?v=mes',
     nodes = [] as readonly { readonly node_id: string; readonly code: string }[],
+    zones = [ZONE, OTHER] as readonly string[],
   } = {},
 ) {
   const clock = new FakeClock(now);
@@ -207,7 +208,7 @@ export async function fixture(
             country: 'CO',
             status: 'active',
             data_region: 'co',
-            zones: [ZONE, OTHER].map((id, index) => ({
+            zones: zones.map((id, index) => ({
               zone_id: id,
               plant_id: PLANT,
               code: `Z-${String(index)}`,

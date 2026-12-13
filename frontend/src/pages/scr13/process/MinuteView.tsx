@@ -57,14 +57,16 @@ export interface ScopeProps {
 
 /**
  * La marcha de una casilla. `running_ms` también queda corto cuando falta un trozo de lectura: si la
- * serie trae la señal de energía del catálogo, es ella la que dice si hubo un cambio.
+ * serie trae la señal de energía del catálogo, es ella la que dice si hubo un cambio. Con esa señal
+ * sin ninguna lectura válida, un cero no es una parada: no se sabe.
  */
 function runningState(slot: Slot, width: number, energyCode: string | null): StripState {
   if (slot.point === null) return slot.future ? 'future' : 'no_data';
   if (slot.point.running_ms >= width * MINUTE_MS) return 'asserted';
-  if (slot.point.running_ms === 0) return 'deasserted';
   const energy = slot.point.signals.some((signal) => signal.signal_code === energyCode);
-  return energyCode !== null && energy ? signalState(slot, energyCode, width) : 'changing';
+  if (energyCode !== null && energy) return signalState(slot, energyCode, width);
+  if (slot.point.running_ms > 0) return 'changing';
+  return energyCode === null ? 'deasserted' : 'no_data';
 }
 
 /** La serie dibujada: valores, franjas, presencia y su tabla equivalente. */
@@ -247,9 +249,11 @@ function MinuteSeriesView({
                           );
                         })}
                         <td>
-                          {fill('scr13_process.minute.seconds', {
-                            value: seconds(point.running_ms),
-                          })}
+                          {runningState(slot, width, facts?.energyCode ?? null) === 'no_data'
+                            ? text('scr13_process.minute.no_data')
+                            : fill('scr13_process.minute.seconds', {
+                                value: seconds(point.running_ms),
+                              })}
                         </td>
                         {codes.map((code) => {
                           const signal = point.signals.find((s) => s.signal_code === code);

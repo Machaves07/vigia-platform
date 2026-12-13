@@ -5,8 +5,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { Route, Routes, useLocation } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Route, Routes, useLocation, useNavigate } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
@@ -48,45 +48,71 @@ function Where(): ReactNode {
   return <output data-testid="where">{`${pathname}${search}`}</output>;
 }
 
+/** Otra pantalla, con el «atrás» del navegador. */
+function Elsewhere(): ReactNode {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigate(-1);
+      }}
+    >
+      {'atrás'}
+    </button>
+  );
+}
+
 function where(): URL {
   return new URL(screen.getByTestId('where').textContent, API);
 }
 
+type Answer = Measured | Response;
+
 interface Scene {
   readonly route?: string;
   readonly permissions?: readonly string[];
-  readonly answer?: (zoneId: string | null, day: string) => Measured;
+  readonly answer?: (zoneId: string | null, day: string) => Answer | Promise<Answer>;
+  readonly zones?: readonly string[];
+  readonly now?: number;
 }
 
 const zoneDay = (zoneId: string, options: DayOptions, node: string | null = NODE) =>
   measuredZone(zoneId, measuredDay(options), { node_id: node });
 
-async function open({ route = '', permissions = COORDINATOR, answer }: Scene) {
+async function open({
+  route = '',
+  permissions = COORDINATOR,
+  answer,
+  zones = [ZONE, OTHER],
+  now = NOW,
+}: Scene) {
   const f = await fixture([...permissions], {
     timeZone: 'America/Bogota',
-    now: NOW,
+    now,
     route: `/metrics${route}`,
     nodes: [{ node_id: NODE, code: 'NODO-1' }],
+    zones,
   });
   const asked: URL[] = [];
   server.use(
-    http.get(`${API}/accreditation/measured-exposure`, ({ request }) => {
+    http.get(`${API}/accreditation/measured-exposure`, async ({ request }) => {
       const url = new URL(request.url);
       asked.push(url);
       const zoneId = url.searchParams.get('zone_id');
       const day = url.searchParams.get('from') ?? '';
-      return HttpResponse.json(
+      const given =
         answer === undefined
           ? measured([zoneDay(zoneId ?? ZONE, { seen: SEEN, day })])
-          : answer(zoneId, day),
-      );
+          : await answer(zoneId, day);
+      return given instanceof Response ? given : HttpResponse.json(given);
     }),
   );
   const view = render(
     <>
       <Routes>
         <Route path="/metrics" element={<Page />} />
-        <Route path="*" element={<p>{'otra pantalla'}</p>} />
+        <Route path="*" element={<Elsewhere />} />
       </Routes>
       <Where />
     </>,
@@ -119,6 +145,21 @@ const card = (container: ParentNode, id: string) =>
   container.querySelector<HTMLElement>(`[data-card="${id}"]`);
 const value = (container: ParentNode, id: string) =>
   card(container, id)?.querySelector('p + p')?.textContent;
+
+/** Las celdas de una hora en la tabla con ese título. */
+function hourly(container: ParentNode, caption: string): (hour: string) => readonly string[] {
+  const table = need(
+    [...container.querySelectorAll('table')].find(
+      (each) => each.caption?.textContent === text(caption),
+    ),
+  );
+  return (hour) => {
+    const row = [...table.querySelectorAll('tbody tr')].find(
+      (each) => each.querySelector('th')?.textContent === hour,
+    );
+    return [...need(row).querySelectorAll('td')].map((cell) => cell.textContent);
+  };
+}
 
 const ZONE_DAY = `?z=${ZONE}&d=${MEASURED_DAY}`;
 
@@ -220,6 +261,19 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(returned.map((row) => row.dataset.at)).toEqual(['700']);
     expect(document.activeElement).toBe(returned[0]?.querySelector('a'));
     expect(part(back.container, 'framed')).not.toBeNull();
+  });
+
+  it('m_atras_sin_fila: «atrás» vuelve a la misma fila, con el foco, el filtro y sin pedir otra vez', async () => {
+    const view = await open({ route: `${ZONE_DAY}&f=pending` });
+    await shown(view.container, 'observations');
+    fireEvent.click(need(rows(view.container)[1]?.querySelector('a')));
+    fireEvent.click(await screen.findByRole('button', { name: 'atrás' }, WAIT));
+    await shown(view.container, 'observations');
+    expect(where().search).toBe(`${ZONE_DAY}&f=pending&obs=${findingId(3)}`);
+    const returned = rows(view.container).filter((row) => row.dataset.returned === 'true');
+    expect(returned.map((row) => row.dataset.at)).toEqual(['700']);
+    expect(document.activeElement).toBe(returned[0]?.querySelector('a'));
+    expect(view.asked).toHaveLength(1);
   });
 
   it('AngeLIA ofrece un botón: la primera por revisar', async () => {
@@ -325,6 +379,46 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
+  it('m_medianoche_sin_datos: al empezar el día no culpa a la conexión', async () => {
+    const view = await open({
+      route: `?z=${ZONE}`,
+      now: Date.parse('2026-03-11T05:01:00.000Z'),
+      answer: (zoneId, day) =>
+        measured([zoneDay(zoneId ?? ZONE, { day, elapsed: 0, runningMs: 0 })]),
+    });
+    const say = await shown(view.container, 'say');
+    expect(say.querySelector('span')?.textContent).toBe(
+      fill('scr13_day.say.too_soon', { place: NORTH, when: text('scr13_day.when.today') }),
+    );
+    expect(say.querySelector('small')?.textContent).toBe(text('scr13_day.say.too_soon_hint'));
+    expect(value(view.container, 'minutes')).toBe('—');
+    expect(card(view.container, 'minutes')?.querySelector('p:last-child')?.textContent).toBe(
+      text('scr13_day.card.not_expected'),
+    );
+  });
+
+  it('m_minutos_siempre_cien: «Minutos con dato» y la tabla por hora dicen lo que faltó', async () => {
+    const gap = [[60, 132]] as const;
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId) => measured([zoneDay(zoneId ?? ZONE, { gaps: gap })]),
+    });
+    await shown(view.container, 'tables');
+    expect(value(view.container, 'minutes')).toBe('95\u00a0%');
+    const hour = hourly(view.container, 'scr13_day.tables.hours');
+    expect(hour('00:00')).toEqual([
+      fill('scr13_day.tables.received_of', { received: 60, expected: 60 }),
+      duration(3_600_000),
+      duration(0),
+    ]);
+    // «0 s» diría que se midió y no hubo nadie.
+    expect(hour('01:00')).toEqual([
+      fill('scr13_day.tables.received_of', { received: 0, expected: 60 }),
+      text('scr13_day.no_data'),
+      text('scr13_day.no_data'),
+    ]);
+  });
+
   it('P2: sin exposición habla solo de los minutos con dato', async () => {
     const view = await open({
       route: ZONE_DAY,
@@ -419,7 +513,11 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
                 state: states[index % 4] ?? 'pending',
                 seconds: 1 + (index % 40),
               })),
-              signals: [signal('GUARDA-1', 500, 2), signal('GUARDA-2', 0, 0), signal('AUX', 9, 0)],
+              signals: [
+                signal('GUARDA-1', 500, 2),
+                signal('GUARDA-2', 0, 0),
+                signal('AUX', 1_000, 0),
+              ],
             }),
             {
               signals: [
@@ -446,6 +544,30 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect([...(title('signals_on') ?? [])].at(-2)?.textContent).toBe(
       counted('scr13_day.notes.signals', 1, { names: 'Puerta' }),
     );
+  });
+
+  it('m_quieta_por_cambios: 10 h puesta de 23 h con dato se movió, aunque no conste ningún cambio', async () => {
+    // Los cambios solo se cuentan entre lecturas válidas seguidas: pasó en un hueco.
+    const moved = {
+      signal_code: 'GUARDA-1',
+      asserted_ms: 36_000_000,
+      valid_ms: 82_800_000,
+      changes: 0,
+      active: [{ from: 0, to: 600 }],
+    };
+    const view = await open({
+      route: ZONE_DAY,
+      answer: () =>
+        measured([
+          measuredZone(ZONE, measuredDay({ seen: SEEN, signals: [moved] }), {
+            signals: [{ signal_code: 'GUARDA-1', role: 'guard', description_es: 'Tope puesto' }],
+          }),
+        ]),
+    });
+    await shown(view.container, 'observations');
+    expect(view.container.querySelectorAll('[data-part="guard"]')).toHaveLength(1);
+    expect(view.container.querySelector('[data-note="signals_on"]')).toBeNull();
+    expect(view.container.querySelector('[data-note="signals_off"]')).toBeNull();
   });
 
   it('una respuesta de otro día o de otra zona no se pinta', async () => {
@@ -571,6 +693,52 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
     expect(cards[1]?.querySelector(':scope > p:last-child')?.textContent).toBe(
       text('scr13_day.card.zone_no_data'),
     );
+    // m_muda_suma: la cifra es de la única que mandó datos, y se dice cuántas no mandaron.
+    expect(card(same.container, 'exposure')?.getAttribute('aria-label')).toBe(
+      text('scr13_day.card.exposure'),
+    );
+    expect(value(same.container, 'ratio')).toBe(percent(70_000 / 86_400_000));
+    expect(value(same.container, 'minutes')).toBe('100\u00a0%');
+    expect(
+      card(same.container, 'minutes')?.querySelector('[data-part="silent_zones"]')?.textContent,
+    ).toBe(counted('scr13_day.card.silent', 1));
+    const hour = hourly(same.container, 'scr13_day.tables.zones');
+    expect(hour('03:00')).toEqual([duration(0), text('scr13_day.no_data')]);
+  });
+
+  it('m_sin_nodo_junto: las zonas sin nodo no tienen porcentaje conjunto', async () => {
+    const view = await open({
+      answer: (_zoneId, day) =>
+        measured([
+          zoneDay(ZONE, { seen: SEEN, day }, null),
+          zoneDay(OTHER, { seen: SEEN, day }, null),
+        ]),
+    });
+    await shown(view.container, 'node');
+    expect(value(view.container, 'ratio')).toBe('—');
+    expect(card(view.container, 'ratio')?.querySelector('p:last-child')?.textContent).toBe(
+      text('scr13_day.card.no_joint'),
+    );
+    expect(value(view.container, 'exposure')).toBe(duration(140_000));
+    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(
+      `${duration(140_000)} de exposición`,
+    );
+    expect(part(view.container, 'say')?.querySelectorAll('b')).toHaveLength(1);
+  });
+
+  it('m_clave_repetida: dos plantas con zonas sin nodo son dos grupos', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const view = await open({
+      answer: (_zoneId, day) =>
+        measured([
+          zoneDay(ZONE, { seen: SEEN, day }, null),
+          { ...zoneDay(OTHER, { seen: SEEN, day }, null), plant_id: ZONE },
+        ]),
+    });
+    await shown(view.container, 'node');
+    expect(view.container.querySelectorAll('[data-part="node"]')).toHaveLength(2);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it('con varios nodos, cada uno lleva su título y sus cifras', async () => {
@@ -588,6 +756,152 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
     // Una sola zona: su porcentaje es exacto, no «hasta».
     expect(value(need(nodes[0]), 'ratio')).toBe(percent(70_000 / 86_400_000));
     expect(await axe(view.container)).toHaveNoViolations();
+  });
+});
+
+describe('Métricas · elegir la zona cuando hay muchas', { timeout: 60_000 }, () => {
+  const ZONES = [1, 2, 3, 4, 5].map(
+    (index) => `0190a1b2-5555-7000-8000-00000000000${String(index)}`,
+  );
+  const id = (index: number) => ZONES[index - 1] ?? '';
+  const name = (index: number) => `Zona sintética ${String(index)}`;
+  const empty = { gaps: [[0, 1440]] as const, runningMs: 0 };
+  /** Las zonas `heard` con datos; las demás, mudas y en otros nodos. */
+  const plant =
+    (...heard: readonly number[]) =>
+    (zoneId: string | null, day: string) =>
+      measured(
+        ZONES.filter((each) => zoneId === null || each === zoneId).map((each) =>
+          heard.includes(ZONES.indexOf(each) + 1)
+            ? zoneDay(each, { seen: SEEN, day })
+            : zoneDay(each, { ...empty, day }, null),
+        ),
+      );
+  const picker = () => screen.queryByRole('combobox', { name: text('scr13_day.zone') });
+  const buttons = () => {
+    const group = screen.queryByRole('group', { name: text('scr13_day.zone') });
+    return group === null
+      ? null
+      : within(group)
+          .getAllByRole('button')
+          .map((button) => [button.textContent, button.getAttribute('aria-pressed')]);
+  };
+  const others = (count: number) =>
+    screen.queryByRole('combobox', { name: fill('scr13_day.other_zones', { count }) });
+
+  it('m_mudas_con_boton: las que tienen datos van en botones y las demás, en su lista', async () => {
+    const view = await open({ zones: ZONES, answer: plant(1, 3) });
+    await shown(view.container, 'node');
+    expect(buttons()).toEqual([
+      [text('scr13_day.all_zones'), 'true'],
+      [name(1), 'false'],
+      [name(3), 'false'],
+    ]);
+    expect(picker()).toBeNull();
+    const list = need(others(3));
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([fill('scr13_day.other_zones', { count: 3 }), name(2), name(4), name(5)]);
+    expect(view.asked).toHaveLength(1);
+    expect(await axe(view.container)).toHaveNoViolations();
+
+    fireEvent.change(list, { target: { value: id(4) } });
+    await waitFor(() => {
+      expect(where().searchParams.get('z')).toBe(id(4));
+    }, WAIT);
+    expect(buttons()).toEqual([
+      [text('scr13_day.all_zones'), 'false'],
+      [name(1), 'false'],
+      [name(3), 'false'],
+      [name(4), 'true'],
+    ]);
+    expect(others(2)).not.toBeNull();
+  });
+
+  it('m_elegida_sin_boton: la zona muda que viene en la dirección tiene su botón marcado', async () => {
+    const view = await open({
+      zones: ZONES,
+      route: `?z=${id(2)}&d=${MEASURED_DAY}`,
+      answer: plant(1, 3),
+    });
+    await waitFor(() => {
+      expect(buttons()).toEqual([
+        [text('scr13_day.all_zones'), 'false'],
+        [name(1), 'false'],
+        [name(2), 'true'],
+        [name(3), 'false'],
+      ]);
+    }, WAIT);
+    expect(others(2)).not.toBeNull();
+    // La del día de la zona y la del Resumen, que queda lista para «Todas las zonas».
+    expect(view.asked.map((url) => url.searchParams.get('zone_id')).sort()).toEqual([id(2), null]);
+    fireEvent.click(screen.getByRole('button', { name: text('scr13_day.all_zones') }));
+    await shown(view.container, 'node');
+    expect(view.asked).toHaveLength(2);
+  });
+
+  it('m_fallo_sin_lista: si el Resumen falla, el desplegable de siempre con todas', async () => {
+    const view = await open({
+      zones: ZONES,
+      route: `?z=${id(1)}&d=${MEASURED_DAY}`,
+      answer: (zoneId, day) =>
+        zoneId === null ? apiError('period_too_long', 400) : plant(1, 3)(zoneId, day),
+    });
+    await shown(view.container, 'observations');
+    await waitFor(() => {
+      expect(view.asked.some((url) => url.searchParams.get('zone_id') === null)).toBe(true);
+    }, WAIT);
+    expect(within(need(picker())).getAllByRole('option')).toHaveLength(6);
+    expect((picker() as HTMLSelectElement).value).toBe(id(1));
+    expect(buttons()).toBeNull();
+  });
+
+  it('con más de cuatro con datos, o con ninguna, también el desplegable', async () => {
+    const all = await open({ zones: ZONES, answer: plant(1, 2, 3, 4, 5) });
+    await shown(all.container, 'node');
+    expect(picker()).not.toBeNull();
+    expect(buttons()).toBeNull();
+    all.unmount();
+    const none = await open({ zones: ZONES, answer: plant() });
+    await shown(none.container, 'silent');
+    expect(picker()).not.toBeNull();
+  });
+
+  it('m_parpadeo: al cambiar de día conserva los botones mientras carga', async () => {
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const view = await open({
+      zones: ZONES,
+      route: `?d=${MEASURED_DAY}`,
+      answer: async (zoneId, day) => {
+        if (day === MEASURED_DAY) return plant(1, 3)(zoneId, day);
+        await late;
+        return plant(1, 2)(zoneId, day);
+      },
+    });
+    await shown(view.container, 'node');
+    fireEvent.click(need(part(view.container, 'previous_day')));
+    await waitFor(() => {
+      expect(view.asked).toHaveLength(2);
+    }, WAIT);
+    expect(
+      buttons()
+        ?.map(([label]) => label)
+        .slice(1),
+    ).toEqual([name(1), name(3)]);
+    expect(picker()).toBeNull();
+    release();
+    await waitFor(() => {
+      expect(
+        buttons()
+          ?.map(([label]) => label)
+          .slice(1),
+      ).toEqual([name(1), name(2)]);
+    }, WAIT);
   });
 });
 

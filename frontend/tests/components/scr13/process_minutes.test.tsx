@@ -11,7 +11,14 @@ import { axe } from 'vitest-axe';
 import { descriptor } from '@/pages/scr13/descriptor';
 import Page from '@/pages/scr13/process';
 import { fill } from '@/pages/scr13/process/format';
-import { CLOSED_GRACE_MS, gaps, localDay, requestRange, slots } from '@/pages/scr13/process/series';
+import {
+  CLOSED_GRACE_MS,
+  gaps,
+  localDay,
+  requestRange,
+  signalState,
+  slots,
+} from '@/pages/scr13/process/series';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -248,6 +255,82 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(running.filter((s) => s.state === 'changing')).toEqual([
       { state: 'changing', from: DAY_START + 20 * MINUTE, to: DAY_START + 21 * MINUTE },
     ]);
+  });
+
+  it('m_parada_sin_lectura: sin lectura válida de energía, el minuto es sin dato y no parada', async () => {
+    const f = await fixture();
+    const points = minuteSeries(POPE).points.map((point, index) => ({
+      ...point,
+      running_ms: index === 12 || index === 14 ? 0 : 60_000,
+      signals: [
+        ...point.signals,
+        {
+          signal_code: 'RUNNING',
+          value_at_close: index === 14 ? 'deasserted' : 'asserted',
+          asserted_ms: index === 12 || index === 14 ? 0 : 60_000,
+          invalid_ms: index === 12 ? 60_000 : 0,
+          changes: 0,
+          asserted_running_ms: 0,
+          deasserts_while_running: 0,
+        },
+      ],
+    }));
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, () =>
+        HttpResponse.json(minuteSeries(POPE, points)),
+      ),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await consultMinutes();
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-part="strip"]')).not.toBeNull();
+    }, WAIT);
+    const running = strip(view.container, text('scr13_process.minute.running'));
+    expect(running.slice(0, 5).map((s) => s.state)).toEqual([
+      'asserted',
+      'no_data',
+      'asserted',
+      'deasserted',
+      'asserted',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: text('scr13_process.minute.show_table') }));
+    const table = view.container.querySelector('[data-part="minute_table"]');
+    const columns = [...(table?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent);
+    const cell = (row: number) =>
+      table?.querySelectorAll('tbody tr')[row]?.children[
+        columns.indexOf(text('scr13_process.minute.running'))
+      ]?.textContent;
+    expect(cell(12)).toBe(text('scr13_process.minute.no_data'));
+    expect(cell(14)).toBe(fill('scr13_process.minute.seconds', { value: '0' }));
+  });
+
+  it('m_cambio_tapado: pasó de sí a no con un segundo sin lectura en medio: cambió', () => {
+    const [first] = minuteSeries(POPE).points;
+    if (first === undefined) throw new Error('Serie vacía');
+    const slot = (asserted_ms: number, invalid_ms: number) => ({
+      startMs: 0,
+      future: false,
+      point: {
+        ...first,
+        signals: [
+          {
+            signal_code: 'S',
+            value_at_close: 'deasserted' as const,
+            asserted_ms,
+            invalid_ms,
+            changes: 0,
+            asserted_running_ms: 0,
+            deasserts_while_running: 0,
+          },
+        ],
+      },
+    });
+    // 20 s sí, 1 s sin lectura y 39 s no: `changes` no lo cuenta.
+    expect(signalState(slot(20_000, 1_000), 'S', 1)).toBe('changing');
+    expect(signalState(slot(59_516, 484), 'S', 1)).toBe('asserted');
+    expect(signalState(slot(0, 484), 'S', 1)).toBe('deasserted');
+    expect(signalState(slot(0, 60_000), 'S', 1)).toBe('no_data');
+    expect(signalState(slot(60_000, 0), 'S', 2)).toBe('changing');
   });
 
   it('m_umbral_en_la_primera: el umbral va en la variable que lee la misma fuente que la energía', async () => {

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { MeasuredCounts, MeasuredSpan } from '@/ports/scr13Measured';
 import { text } from '@/texts';
-import { movingGuards, thresholdText } from './DayChart';
+import { isStill, movingGuards, thresholdText } from './DayChart';
 import {
   clockAt,
   conjunction,
@@ -50,7 +50,7 @@ interface Note {
 function stillSignals({ zone, day }: ZoneDay, on: boolean): readonly string[] {
   return zone.signals.flatMap((signal) => {
     const found = day.signals?.find((each) => each.signal_code === signal.signal_code);
-    if (found === undefined || found.changes > 0 || found.valid_ms === 0) return [];
+    if (found === undefined || found.valid_ms === 0 || !isStill(found)) return [];
     return found.asserted_ms > 0 === on
       ? [signalName(signal.description_es, signal.signal_code)]
       : [];
@@ -229,6 +229,13 @@ function Tables({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
+/** Lo medido en una hora, o «Sin dato»: un cero diría que se miró y no hubo nada. */
+const hourValue = (
+  hour: { readonly minutes_received: number } | undefined,
+  measured: string,
+): string =>
+  hour === undefined || hour.minutes_received === 0 ? text('scr13_day.no_data') : measured;
+
 const hourText = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 /** Todo lo que dibuja el gráfico del día, en tablas. */
@@ -275,8 +282,8 @@ export function DayTables({ entry }: { readonly entry: ZoneDay }): ReactNode {
             received: hour.minutes_received,
             expected: hour.minutes_expected,
           }),
-          longDuration(hour.running_ms),
-          duration(hour.exposure_ms),
+          hourValue(hour, longDuration(hour.running_ms)),
+          hourValue(hour, duration(hour.exposure_ms)),
         ])}
       />
       <Table
@@ -302,9 +309,7 @@ export function ZonesTable({ zones }: { readonly zones: readonly ZoneDay[] }): R
           hourText(hour),
           ...zones.map(({ day }) => {
             const found = day.hours.find((each) => each.hour === hour);
-            return found === undefined || found.minutes_received === 0
-              ? text('scr13_day.no_data')
-              : duration(found.exposure_ms);
+            return hourValue(found, duration(found?.exposure_ms ?? 0));
           }),
         ])}
       />

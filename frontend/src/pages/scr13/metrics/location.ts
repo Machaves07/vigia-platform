@@ -33,9 +33,13 @@ const FILTERS: readonly Filter[] = [
   'controlled',
 ];
 
-/** ¿Es `value` un día del calendario? `2026-02-30` no lo es. */
+/** Entre qué días se puede pedir: fuera, ni había zonas ni el calendario da un día anterior. */
+export const FIRST_DAY = '2020-01-01';
+const LAST_DAY = '2099-12-31';
+
+/** ¿Es `value` un día del calendario que se pueda pedir? `2026-02-30` no lo es. */
 export function isDay(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < FIRST_DAY || value > LAST_DAY) return false;
   const at = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value;
 }

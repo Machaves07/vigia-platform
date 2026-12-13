@@ -20,6 +20,7 @@ export type MeasuredCounts = Schemas['MeasuredCountsOut'];
 export type MeasuredMoment = Schemas['MeasuredMomentOut'];
 export type MeasuredObservation = Schemas['MeasuredObservationOut'];
 export type MeasuredSpan = Schemas['MeasuredSpanOut'];
+export type MeasuredSignal = Schemas['MeasuredSignalOut'];
 /** Cómo cuenta un minuto con presencia en marcha, y el estado de una observación. */
 export type MinuteState = Schemas['MinuteState'];
 export type HierarchyPlant = Schemas['PlantView'];

@@ -206,22 +206,27 @@ export function measuredZone(
 /** La respuesta con `zones`, agrupadas por su nodo como hace el servidor. */
 export function measured(zones: readonly MeasuredZone[]): Measured {
   const day = zones[0]?.days[0]?.day ?? MEASURED_DAY;
-  const nodes = [...new Set(zones.map((zone) => zone.node_id))];
+  // Las zonas sin nodo, un grupo por planta.
+  const groups = new Map(
+    zones.map((zone) => [`${zone.plant_id}:${zone.node_id ?? ''}`, zone] as const),
+  );
   return {
     from: day,
     to: day,
     usage_notice_es: NOTICE,
-    nodes: nodes.map((nodeId) => {
-      const own = zones.filter((zone) => zone.node_id === nodeId);
+    nodes: [...groups.values()].map(({ node_id: nodeId, plant_id: plantId }) => {
+      const own = zones.filter((zone) => zone.node_id === nodeId && zone.plant_id === plantId);
       const add = (key: Exclude<keyof MeasuredTotals, 'exposure_ratio'>) =>
         own.reduce((sum, zone) => sum + zone.totals[key], 0);
       const count = (key: keyof MeasuredCounts) =>
         own.reduce((sum, zone) => sum + zone.counts[key], 0);
       const running = Math.max(...own.map((zone) => zone.totals.running_ms));
       const exposure = add('exposure_ms');
-      const least = [...own].sort(
+      const heard = own.filter((zone) => zone.totals.minutes_received > 0);
+      const least = [...(heard.length === 0 ? own : heard)].sort(
         (a, b) => a.totals.minutes_received - b.totals.minutes_received,
       )[0];
+      const joint = running > 0 && (nodeId !== null || heard.length < 2);
       const top = [...own].sort((a, b) => b.totals.exposure_ms - a.totals.exposure_ms)[0];
       return {
         node_id: nodeId,
@@ -232,7 +237,7 @@ export function measured(zones: readonly MeasuredZone[]): Measured {
           running_ms: running,
           measured_ms: add('measured_ms'),
           exposure_ms: exposure,
-          exposure_ratio: running === 0 ? null : exposure / running,
+          exposure_ratio: joint ? exposure / running : null,
           confirmed_ms: add('confirmed_ms'),
           pending_ms: add('pending_ms'),
           controlled_ms: add('controlled_ms'),
