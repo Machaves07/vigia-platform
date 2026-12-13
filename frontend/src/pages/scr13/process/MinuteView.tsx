@@ -18,9 +18,10 @@ import {
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import { fill, number, seconds, validTimeZone } from './format';
+import { fill, number, seconds } from './format';
 import {
   BarFigure,
   LineFigure,

@@ -3,11 +3,12 @@
  * de negocio es el de la zona horaria de la planta, nunca el de UTC ni el del navegador.
  */
 import { formatInTimeZone } from 'date-fns-tz';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import type { Plant } from '@/ports/scr13Metrics';
 
 /** El mes de la planta en el instante `nowMs`, como `yyyy-MM`. */
 export function plantMonth(nowMs: number, timeZone: string): string {
-  return formatInTimeZone(nowMs, timeZone, 'yyyy-MM');
+  return formatInTimeZone(nowMs, validTimeZone(timeZone) ? timeZone : 'UTC', 'yyyy-MM');
 }
 
 /**

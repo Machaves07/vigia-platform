@@ -16,6 +16,7 @@ import {
 import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText, monthText } from '@/components/DateFields/parse';
 import { MetricsChart } from '@/components/MetricsChart/MetricsChart';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import {
   processClock,
   processPort,
@@ -30,7 +31,7 @@ import {
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
-import { fill, minutes, number, percent, validTimeZone } from './format';
+import { fill, minutes, number, percent } from './format';
 import type { ScopeProps } from './MinuteView';
 import { ProblemOr } from './Problem';
 import { signalCodes } from './series';

@@ -11,11 +11,12 @@
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { lazy, Suspense, useMemo, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import {
   measuredClock,
   measuredPort,
@@ -150,9 +151,9 @@ function Metrics(): ReactNode {
   const permissions = principal?.effective_permissions ?? [];
   const canMeasure = permissions.includes('metrics.read');
   const canClassify = permissions.includes('findings.classify');
-  const [params, setParams] = useSearchParams();
+  const { search } = useLocation();
   const navigate = useNavigate();
-  const read = readPlace(params);
+  const read = readPlace(new URLSearchParams(search));
   const place: Place = canMeasure ? read : { ...read, view: 'month' };
 
   const hierarchy = useScreenQuery({
@@ -167,10 +168,10 @@ function Metrics(): ReactNode {
   });
   const plants = useMemo(() => hierarchy.data?.plants ?? [], [hierarchy.data]);
   const zones = plants.flatMap((plant) => plant.zones);
-  const timeZone =
-    plants.find((plant) => plant.zones.some((zone) => zone.zone_id === place.zoneId))?.timezone ??
-    plants.find((plant) => plant.zones.length > 0)?.timezone ??
-    'UTC';
+  const declared =
+    plants.find((plant) => plant.zones.some((zone) => zone.zone_id === place.zoneId)) ??
+    plants.find((plant) => plant.zones.length > 0);
+  const timeZone = validTimeZone(declared?.timezone) ? declared.timezone : 'UTC';
   const today = formatInTimeZone(measuredClock().now(), timeZone, 'yyyy-MM-dd');
   const day = place.day === null || place.day > today ? today : place.day;
 
@@ -194,15 +195,12 @@ function Metrics(): ReactNode {
     [measured.data, plants, hierarchy.data],
   );
 
-  /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
-  const go = (next: Partial<Place>, replace = false) => {
-    setParams(writePlace({ ...place, day, observation: null, ...next }), {
-      replace,
-      preventScrollReset: replace,
-    });
-  };
   const pathOf = (next: Partial<Place>) =>
     `/metrics?${writePlace({ ...place, day, observation: null, ...next }).toString()}`;
+  /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
+  const go = (next: Partial<Place>, replace = false) => {
+    void navigate(pathOf(next), { replace, preventScrollReset: replace });
+  };
   const open = (observation: MeasuredObservation) => {
     const path = observationPath(observation, canClassify);
     if (path === null) return;
