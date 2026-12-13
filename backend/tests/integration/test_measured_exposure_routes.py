@@ -200,11 +200,13 @@ def _minute(
     *,
     running: int = 60_000,
     stopped: int = 0,
+    missing: int = 0,
     speed: float = 120.0,
     guard: int = 0,
     guard_changes: int = 0,
     node: uuid.UUID | None = None,
 ) -> None:
+    """``missing``: lo que no llegó de un minuto a medias, que el nodo no dice en ningún campo."""
     moment = place.at(offset)
     common = (place.site.organization_id, place.plant, zone, node or place.node, moment)
     stack.execute(
@@ -219,7 +221,7 @@ def _minute(
         json.dumps({"METROS": 9_000.0, "VEL": speed}),
     )
     signals = (
-        (RUN, "RUN", 60_000 - stopped, 2 if stopped else 0),
+        (RUN, "RUN", 60_000 - stopped - missing, 2 if stopped else 0),
         (GUARD, "GUARDA-1", guard, guard_changes),
     )
     for signal_id, code, asserted, changes in signals:
@@ -227,13 +229,14 @@ def _minute(
             "INSERT INTO fleet.zone_minute_signal (organization_id, plant_id, zone_id, node_id,"
             " minute, row_id, received_at, signal_id, signal_code, value_at_close, asserted_ms,"
             " invalid_ms, changes, asserted_running_ms, deasserts_while_running)"
-            " VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $5, $6, $7, 'asserted', $8, 0, $9,"
+            " VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $5, $6, $7, $10, $8, 0, $9,"
             " 0, 0)",
             *common,
             signal_id,
             code,
             asserted,
             changes,
+            "asserted" if asserted else "deasserted",
         )
 
 
@@ -734,6 +737,24 @@ def test_only_the_energy_signal_stops_the_machine(stack: FleetStack) -> None:
     ]
     assert day["stops"] == []
     assert day["signals"][0]["changes"] == 6
+
+
+def test_a_minute_that_came_in_part_is_not_a_stop_nor_a_move(stack: FleetStack) -> None:
+    """``m_minuto_a_medias``: el nodo cortó y volvió. Del minuto llegaron 46 s con la máquina en
+    marcha y el resguardo puesto: no es una bajada, y el resguardo no se movió."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 600, guard=60_000)
+    _minute(stack, place, zone, 601, missing=14_000, running=46_000, guard=46_000)
+    _minute(stack, place, zone, 603, missing=41_000, running=19_000, guard=19_000)
+    _minute(stack, place, zone, 604, guard=60_000)
+    _minute(stack, place, zone, 605, stopped=27_000, running=33_000, guard=60_000)
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert day["stops"] == [{"at": 605, "duration_ms": 27_000}]
+    (guard,) = day["signals"]
+    assert (guard["asserted_ms"], guard["valid_ms"], guard["changes"]) == (245_000, 245_000, 0)
 
 
 def test_a_zone_that_was_never_activated_says_so(stack: FleetStack) -> None:

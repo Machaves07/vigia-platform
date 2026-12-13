@@ -69,6 +69,9 @@ _MINUTES: Final = text(
 # Un cambio con el cierre en parada, o más de uno: la señal cayó dentro del minuto. La señal se
 # filtra con una lista y no uniendo: así la base descarta las demás antes de evaluar la seguridad a
 # nivel de fila, que es lo que más cuesta en un mes.
+#
+# Que falten segundos no prueba una parada: cuando el nodo corta y vuelve, el minuto llega a medias,
+# sin ``invalid_ms``. La prueba es un cambio contado o que la señal terminara el minuto en parada.
 _STOPPED: Final = text(
     "SELECT s.zone_id, s.signal_code, s.minute,"
     " max(60000 - s.invalid_ms - s.asserted_ms) AS stopped_ms,"
@@ -78,16 +81,20 @@ _STOPPED: Final = text(
     " AND s.zone_id = ANY(CAST(:zone_ids AS uuid[]))"
     " AND s.signal_code = ANY(CAST(:signal_codes AS text[]))"
     " AND s.minute >= :start AND s.minute < :end AND s.asserted_ms + s.invalid_ms < 60000"
+    " AND (s.changes > 0 OR s.value_at_close = 'deasserted' OR s.asserted_ms = 0)"
     " GROUP BY s.zone_id, s.signal_code, s.minute"
 )
 # Una sola pasada por las filas de las señales, que son las que más pesan: cada grupo es un tramo de
 # minutos seguidos con la señal activa (islas: la diferencia entre el minuto y su posición es la
-# misma) o lo inactivo del día.
+# misma) o lo inactivo del día. De un minuto a medias con la señal activa solo cuenta lo que llegó:
+# si no, una señal quieta parecería haberse movido.
 _SIGNALS: Final = text(
     "SELECT zone_id, signal_code, day, active, sum(asserted_ms) AS asserted_ms,"
     " sum(valid_ms) AS valid_ms, sum(changes) AS changes, min(minute) AS since,"
     " max(minute) AS until FROM ("
-    " SELECT s.zone_id, s.signal_code, s.minute, s.asserted_ms, 60000 - s.invalid_ms AS valid_ms,"
+    " SELECT s.zone_id, s.signal_code, s.minute, s.asserted_ms,"
+    " CASE WHEN s.changes = 0 AND s.value_at_close = 'asserted' AND s.asserted_ms > 0"
+    " THEN s.asserted_ms ELSE 60000 - s.invalid_ms END AS valid_ms,"
     " s.changes, s.asserted_ms > 0 AS active, (s.minute AT TIME ZONE q.timezone)::date AS day,"
     " CASE WHEN s.asserted_ms > 0 THEN s.minute - interval '1 minute' * dense_rank()"
     " OVER (PARTITION BY s.zone_id, s.signal_code, s.asserted_ms > 0 ORDER BY s.minute) END"

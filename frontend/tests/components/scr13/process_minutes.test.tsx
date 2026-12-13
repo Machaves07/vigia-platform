@@ -307,7 +307,12 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
   it('m_cambio_tapado: pasó de sí a no con un segundo sin lectura en medio: cambió', () => {
     const [first] = minuteSeries(POPE).points;
     if (first === undefined) throw new Error('Serie vacía');
-    const slot = (asserted_ms: number, invalid_ms: number, minutes_received = 1) => ({
+    const slot = (
+      asserted_ms: number,
+      invalid_ms: number,
+      minutes_received = 1,
+      value_at_close: 'asserted' | 'deasserted' = 'deasserted',
+    ) => ({
       startMs: 0,
       future: false,
       point: {
@@ -316,7 +321,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         signals: [
           {
             signal_code: 'S',
-            value_at_close: 'deasserted' as const,
+            value_at_close,
             asserted_ms,
             invalid_ms,
             changes: 0,
@@ -332,6 +337,8 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(signalState(slot(0, 484), 'S', 1)).toBe('deasserted');
     expect(signalState(slot(0, 60_000), 'S', 1)).toBe('no_data');
     expect(signalState(slot(60_000, 0, 2), 'S', 2)).toBe('changing');
+    // m_minuto_a_medias: el nodo cortó; del minuto llegaron 46 s, todos en «sí».
+    expect(signalState(slot(46_876, 0, 1, 'asserted'), 'S', 1)).toBe('asserted');
     // m_ventana_con_cortes: de una ventana de 60 minutos llegaron 50; los otros 10 no cambian nada.
     const received = 50 * 60_000;
     expect(signalState(slot(received, 0, 50), 'S', 60)).toBe('asserted');

@@ -104,9 +104,9 @@ export type StripState = 'asserted' | 'deasserted' | 'changing' | 'no_data' | 'f
 
 /**
  * El estado de una señal 0/1 en una casilla: 1, 0, cambió o sin dato. Cambió si `changes > 0`, que
- * solo cuenta pasos entre lecturas válidas seguidas, o si estuvo activa solo en **parte** de lo que
- * tiene lectura. Una fracción sin lectura (`invalid_ms`) acorta `asserted_ms`, pero no dice que la
- * señal se haya movido.
+ * solo cuenta pasos entre lecturas válidas seguidas, o si estuvo activa un rato y terminó en 0. Que
+ * falten segundos no dice que se haya movido: los quita una lectura perdida (`invalid_ms`) o un
+ * minuto que llegó a medias porque el nodo cortó y volvió, y eso no lo dice ningún campo.
  */
 export function signalState(slot: Slot, code: string, widthMinutes: number): StripState {
   if (slot.future) return 'future';
@@ -118,6 +118,7 @@ export function signalState(slot: Slot, code: string, widthMinutes: number): Str
   const width = Math.min(widthMinutes, point.minutes_received) * MINUTE_MS;
   if (signal.invalid_ms >= width) return 'no_data';
   if (signal.asserted_ms === 0) return 'deasserted';
+  if (signal.value_at_close === 'asserted') return 'asserted';
   return signal.asserted_ms + signal.invalid_ms < width ? 'changing' : 'asserted';
 }
 
