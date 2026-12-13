@@ -1,0 +1,489 @@
+"""Ruta de la exposición medida por zona y día (A-139; BR-APP-28, BR-LAZ-06 y 116 a 123).
+
+``GET /accreditation/measured-exposure?from=AAAA-MM-DD&to=AAAA-MM-DD[&zone_id=…]``
+(``metrics.read``, zona): de una zona, o de todas las que la sesión puede leer, agrupadas por nodo.
+
+- ``200``: por zona y día local, la exposición total con su desglose, los minutos con dato, la
+  máquina (tramos en marcha, bajadas y velocidad), las señales de resguardo, los minutos con
+  presencia, sus momentos y las observaciones del día en todos los estados. Las horas del día van en
+  **minutos desde el inicio del día local** (``start``), y las sumas, en milisegundos: la consola
+  solo las muestra;
+- ``finding_state_id`` es ``null`` si la sesión no tiene ``findings.read`` en esa zona;
+- una zona unipersonal sale agregada a su ventana: ``aggregation_minutes``, sin bajadas, señales,
+  franjas ni el vínculo de cada minuto con su observación (BR-LAZ-06 y 122);
+- ``400 period_too_long`` con más de 31 días (o de 310 zonas por día); ``400 invalid_request`` con
+  un día mal escrito o ``to`` anterior a ``from``;
+- ``404 not_found`` si la zona no existe o está fuera del alcance (nunca ``403``), y si la sesión
+  no puede leer ninguna.
+
+``Cache-Control: no-store``. Ningún nombre de persona, cuadrilla ni turno: las franjas son horas.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from typing import Annotated, Final
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from vigia_platform.accreditation.adapters.http.services import (
+    AccreditationHttp,
+    accreditation_http,
+    installed,
+)
+from vigia_platform.accreditation.measured.compute import (
+    Counts,
+    DayReport,
+    MinuteState,
+    ObservationReport,
+    Totals,
+)
+from vigia_platform.accreditation.measured.service import (
+    Machine,
+    MeasuredPeriodInvalid,
+    MeasuredPeriodTooLong,
+    MeasuredReport,
+    ZoneReport,
+)
+from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.ledger.adapters.http.services import exact_query, no_store
+from vigia_platform.shared.api.declarations import requires
+from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
+from vigia_platform.shared.api.middleware import request_context
+from vigia_platform.shared.signing.keys import format_timestamp
+
+__all__ = ["MEASURED_PATH", "MeasuredExposureOut", "measured_router", "measured_view"]
+
+MEASURED_PATH: Final = "/accreditation/measured-exposure"
+_READ: Final = PermissionKey.METRICS_READ.value
+_DAY_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+_FIRST_YEAR: Final = 1970
+_LAST_YEAR: Final = 9000
+
+Services = Annotated[AccreditationHttp, Depends(accreditation_http)]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class MeasuredTotalsOut(_Strict):
+    """Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +
+    sin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman."""
+
+    minutes_expected: int
+    minutes_received: int
+    running_ms: int
+    measured_ms: int
+    """Todo lo medido con la máquina en marcha, con lo que no suma."""
+    exposure_ms: int
+    exposure_ratio: float | None
+    """``exposure_ms / running_ms``; ``null`` sin marcha (nunca 0 ni 100 %)."""
+    confirmed_ms: int
+    pending_ms: int
+    controlled_ms: int
+    unobserved_ms: int
+    false_alarm_ms: int
+    authorized_ms: int
+    stopped_presence_ms: int
+    """Presencia con la máquina parada: no es exposición."""
+
+
+class MeasuredCountsOut(_Strict):
+    registered: int
+    """Las observaciones sin contar las de riesgo controlado."""
+    reviewed: int
+    confirmed: int
+    pending: int
+    false_alarm: int
+    authorized: int
+    controlled: int
+
+
+class MeasuredHourOut(_Strict):
+    hour: int
+    minutes_expected: int
+    minutes_received: int
+    running_ms: int
+    exposure_ms: int
+    confirmed_ms: int
+    pending_ms: int
+    controlled_ms: int
+    unobserved_ms: int
+    false_alarm_ms: int
+    authorized_ms: int
+
+
+class MeasuredSpanOut(_Strict):
+    """``[from, to)`` en minutos desde el inicio del día local."""
+
+    from_: int = Field(serialization_alias="from")
+    to: int
+
+
+class MeasuredBandOut(MeasuredSpanOut):
+    exposure_ms: int
+
+
+class MeasuredStopOut(_Strict):
+    at: int
+    duration_ms: int
+
+
+class MeasuredPresenceOut(_Strict):
+    at: int
+    measured_ms: int
+    entries: int
+    state: MinuteState
+    observation: int | None
+    """Su posición en ``observations`` del mismo día."""
+
+
+class MeasuredMomentOut(MeasuredSpanOut):
+    measured_ms: int
+    entries: int
+    state: MinuteState
+    observation: int | None
+
+
+class MeasuredSpeedOut(_Strict):
+    start: int
+    step_minutes: int
+    values: tuple[float | None, ...]
+
+
+class MeasuredSignalOut(_Strict):
+    signal_code: str
+    asserted_ms: int
+    valid_ms: int
+    changes: int
+    active: tuple[MeasuredSpanOut, ...]
+    """Los tramos activos; solo en las señales de resguardo."""
+
+
+class MeasuredObservationOut(_Strict):
+    finding_state_id: uuid.UUID | None
+    at: int
+    started_at: str
+    ended_at: str
+    condition_ms: int
+    exposure_ms: int | None
+    """Lo medido en los minutos que le pertenecen; ``null`` en una zona unipersonal."""
+    state: MinuteState
+    lifecycle_state: str
+    closed: bool
+    """¿La acción está cerrada con firma?"""
+    standard_id: uuid.UUID
+    standard_version: int
+
+
+class MeasuredDayOut(_Strict):
+    day: str
+    start: str
+    minutes: int
+    elapsed_minutes: int
+    totals: MeasuredTotalsOut
+    counts: MeasuredCountsOut
+    active: tuple[MeasuredSpanOut, ...]
+    """Cuándo estuvo activa la zona (montaje y uso aprobados)."""
+    hours: tuple[MeasuredHourOut, ...]
+    bands: tuple[MeasuredBandOut, ...]
+    gaps: tuple[MeasuredSpanOut, ...]
+    running: tuple[MeasuredSpanOut, ...]
+    stops: tuple[MeasuredStopOut, ...]
+    presence: tuple[MeasuredPresenceOut, ...]
+    moments: tuple[MeasuredMomentOut, ...]
+    exposure_moments: int
+    longest_moment: int | None
+    speed: MeasuredSpeedOut | None
+    signals: tuple[MeasuredSignalOut, ...] | None
+    """``null`` en un periodo de más de 7 días: no se leen."""
+    observations: tuple[MeasuredObservationOut, ...]
+
+
+class MeasuredSpeedVariableOut(_Strict):
+    code: str
+    unit: str | None
+    maximum: float | None
+
+
+class MeasuredMachineOut(_Strict):
+    threshold: float | None
+    unit: str | None
+    speed: MeasuredSpeedVariableOut | None
+
+
+class MeasuredSignalDeclarationOut(_Strict):
+    signal_code: str
+    role: str
+    description_es: str | None
+
+
+class MeasuredZoneOut(_Strict):
+    zone_id: uuid.UUID
+    plant_id: uuid.UUID
+    node_id: uuid.UUID | None
+    timezone: str
+    single_occupancy: bool
+    aggregation_minutes: int
+    standard_es: str | None
+    machine: MeasuredMachineOut | None
+    signals: tuple[MeasuredSignalDeclarationOut, ...]
+    totals: MeasuredTotalsOut
+    counts: MeasuredCountsOut
+    days: tuple[MeasuredDayOut, ...]
+
+
+class MeasuredNodeOut(_Strict):
+    """Las zonas de un nodo, sumadas. ``totals.running_ms`` es el mayor de las zonas y
+    ``totals.exposure_ratio`` se lee «hasta»: con personas en dos zonas a la vez, cuenta en cada
+    una."""
+
+    node_id: uuid.UUID | None
+    zone_ids: tuple[uuid.UUID, ...]
+    totals: MeasuredTotalsOut
+    counts: MeasuredCountsOut
+    top_zone_id: uuid.UUID | None
+    top_zone_share: float | None
+
+
+class MeasuredExposureOut(_Strict):
+    from_: str = Field(serialization_alias="from")
+    to: str
+    nodes: tuple[MeasuredNodeOut, ...]
+    zones: tuple[MeasuredZoneOut, ...]
+
+
+def _totals(totals: Totals, ratio: float | None) -> MeasuredTotalsOut:
+    return MeasuredTotalsOut(
+        minutes_expected=totals.minutes_expected,
+        minutes_received=totals.minutes_received,
+        running_ms=totals.running_ms,
+        measured_ms=totals.measured_ms,
+        exposure_ms=totals.exposure_ms,
+        exposure_ratio=ratio,
+        confirmed_ms=totals.confirmed_ms,
+        pending_ms=totals.pending_ms,
+        controlled_ms=totals.controlled_ms,
+        unobserved_ms=totals.unobserved_ms,
+        false_alarm_ms=totals.false_alarm_ms,
+        authorized_ms=totals.authorized_ms,
+        stopped_presence_ms=totals.stopped_presence_ms,
+    )
+
+
+def _counts(counts: Counts) -> MeasuredCountsOut:
+    return MeasuredCountsOut(
+        registered=counts.registered,
+        reviewed=counts.reviewed,
+        confirmed=counts.confirmed,
+        pending=counts.pending,
+        false_alarm=counts.false_alarm,
+        authorized=counts.authorized,
+        controlled=counts.controlled,
+    )
+
+
+def _spans(spans: tuple[tuple[int, int], ...]) -> tuple[MeasuredSpanOut, ...]:
+    return tuple(MeasuredSpanOut(from_=low, to=high) for low, high in spans)
+
+
+def _observation(found: ObservationReport) -> MeasuredObservationOut:
+    return MeasuredObservationOut(
+        finding_state_id=found.finding_state_id,
+        at=found.at,
+        started_at=format_timestamp(found.started_at),
+        ended_at=format_timestamp(found.ended_at),
+        condition_ms=found.condition_ms,
+        exposure_ms=found.exposure_ms,
+        state=found.state,
+        lifecycle_state=found.lifecycle_state,
+        closed=found.closed,
+        standard_id=found.standard_id,
+        standard_version=found.standard_version,
+    )
+
+
+def _day(report: DayReport) -> MeasuredDayOut:
+    return MeasuredDayOut(
+        day=report.day.isoformat(),
+        start=format_timestamp(report.start),
+        minutes=report.minutes,
+        elapsed_minutes=report.elapsed_minutes,
+        totals=_totals(report.totals, report.totals.exposure_ratio),
+        counts=_counts(report.counts),
+        active=_spans(report.active),
+        hours=tuple(
+            MeasuredHourOut(
+                hour=found.hour,
+                minutes_expected=found.totals.minutes_expected,
+                minutes_received=found.totals.minutes_received,
+                running_ms=found.totals.running_ms,
+                exposure_ms=found.totals.exposure_ms,
+                confirmed_ms=found.totals.confirmed_ms,
+                pending_ms=found.totals.pending_ms,
+                controlled_ms=found.totals.controlled_ms,
+                unobserved_ms=found.totals.unobserved_ms,
+                false_alarm_ms=found.totals.false_alarm_ms,
+                authorized_ms=found.totals.authorized_ms,
+            )
+            for found in report.hours
+        ),
+        bands=tuple(
+            MeasuredBandOut(from_=band.span[0], to=band.span[1], exposure_ms=band.exposure_ms)
+            for band in report.bands
+        ),
+        gaps=_spans(report.gaps),
+        running=_spans(report.running),
+        stops=tuple(
+            MeasuredStopOut(at=stop.at, duration_ms=stop.duration_ms) for stop in report.stops
+        ),
+        presence=tuple(
+            MeasuredPresenceOut(
+                at=point.at,
+                measured_ms=point.measured_ms,
+                entries=point.entries,
+                state=point.state,
+                observation=point.observation,
+            )
+            for point in report.presence
+        ),
+        moments=tuple(
+            MeasuredMomentOut(
+                from_=moment.span[0],
+                to=moment.span[1],
+                measured_ms=moment.measured_ms,
+                entries=moment.entries,
+                state=moment.state,
+                observation=moment.observation,
+            )
+            for moment in report.moments
+        ),
+        exposure_moments=report.exposure_moments,
+        longest_moment=report.longest_moment,
+        speed=None
+        if report.speed is None
+        else MeasuredSpeedOut(
+            start=report.speed.start,
+            step_minutes=report.speed.step_minutes,
+            values=report.speed.values,
+        ),
+        signals=None
+        if report.signals is None
+        else tuple(
+            MeasuredSignalOut(
+                signal_code=signal.signal_code,
+                asserted_ms=signal.asserted_ms,
+                valid_ms=signal.valid_ms,
+                changes=signal.changes,
+                active=_spans(signal.spans),
+            )
+            for signal in report.signals
+        ),
+        observations=tuple(_observation(found) for found in report.observations),
+    )
+
+
+def _machine(machine: Machine) -> MeasuredMachineOut:
+    return MeasuredMachineOut(
+        threshold=machine.threshold,
+        unit=machine.unit,
+        speed=None
+        if machine.speed is None
+        else MeasuredSpeedVariableOut(
+            code=machine.speed.code, unit=machine.speed.unit, maximum=machine.speed.maximum
+        ),
+    )
+
+
+def _zone(zone: ZoneReport) -> MeasuredZoneOut:
+    return MeasuredZoneOut(
+        zone_id=zone.place.zone_id,
+        plant_id=zone.place.plant_id,
+        node_id=zone.place.node_id,
+        timezone=zone.place.timezone,
+        single_occupancy=zone.single_occupancy,
+        aggregation_minutes=zone.aggregation_minutes,
+        standard_es=zone.standard_es,
+        machine=None if zone.machine is None else _machine(zone.machine),
+        signals=tuple(
+            MeasuredSignalDeclarationOut(
+                signal_code=signal.signal_code,
+                role=signal.role,
+                description_es=signal.description_es,
+            )
+            for signal in zone.signals
+        ),
+        totals=_totals(zone.totals, zone.totals.exposure_ratio),
+        counts=_counts(zone.counts),
+        days=tuple(_day(report) for report in zone.days),
+    )
+
+
+def measured_view(report: MeasuredReport) -> MeasuredExposureOut:
+    return MeasuredExposureOut(
+        from_=report.first_day.isoformat(),
+        to=report.last_day.isoformat(),
+        nodes=tuple(
+            MeasuredNodeOut(
+                node_id=node.node_id,
+                zone_ids=node.zone_ids,
+                totals=_totals(node.totals.totals, node.totals.exposure_ratio),
+                counts=_counts(node.totals.counts),
+                top_zone_id=None
+                if node.totals.top_zone is None
+                else node.zone_ids[node.totals.top_zone],
+                top_zone_share=node.totals.top_share,
+            )
+            for node in report.nodes
+        ),
+        zones=tuple(_zone(zone) for zone in report.zones),
+    )
+
+
+def _date(value: str) -> date:
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
+    if not _FIRST_YEAR <= day.year <= _LAST_YEAR:
+        # En los bordes del calendario, el día siguiente o su inicio en UTC no existen.
+        raise ApiError(ApiErrorCode.INVALID_REQUEST)
+    return day
+
+
+def measured_router() -> APIRouter:
+    router = APIRouter(tags=["acreditación"])
+
+    @router.get(
+        MEASURED_PATH,
+        dependencies=[requires(_READ), Depends(exact_query("from", "to", "zone_id"))],
+        response_model_by_alias=True,
+        summary="Exposición medida por zona y día, con su desglose y las observaciones del día",
+    )
+    async def get_measured_exposure(
+        request: Request,
+        response: Response,
+        services: Services,
+        from_: Annotated[str, Query(alias="from", pattern=_DAY_PATTERN)],
+        to: Annotated[str, Query(pattern=_DAY_PATTERN)],
+        zone_id: uuid.UUID | None = None,
+    ) -> MeasuredExposureOut:
+        no_store(response)
+        measured = installed(services.measured)
+        try:
+            report = await measured.report(
+                request_context(request),
+                first_day=_date(from_),
+                last_day=_date(to),
+                zone_id=zone_id,
+            )
+        except MeasuredPeriodInvalid:
+            raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
+        except MeasuredPeriodTooLong:
+            raise ApiError(ApiErrorCode.PERIOD_TOO_LONG) from None
+        return measured_view(report)
+
+    return router
