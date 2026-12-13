@@ -30,7 +30,6 @@ import panel from '@/pages/shared/NextStepPanel.module.css';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import {
   CLASSIFICATION_REASON_LIMITS,
-  classifyPort,
   OUTCOMES,
   reasonCategories,
   type FindingDetail,
@@ -42,18 +41,15 @@ import {
   LoopNav,
   plantTimeZone,
   Result,
-  useAuditedRead,
   useLoopContext,
   useOpening,
   zoneName,
   type LoopContext,
 } from './common';
 import { FindingEvidence } from './Evidence';
+import { DETAIL, HISTORY, useFindingDetail, useFindingHistory } from './findingReads';
 import { ClassificationHistory } from './History';
 import { EMPTY_DRAFT, standingOf, useClassification, type Draft } from './useClassification';
-
-const DETAIL = 'GET /loop/findings/{finding_state_id}';
-const HISTORY = 'GET /loop/findings/{finding_state_id}/classifications';
 
 interface Written {
   readonly classification_id: string;
@@ -287,13 +283,8 @@ export default function Page() {
     openRequested(location.state, 'reclassify'),
   );
   const [formKey, setFormKey] = useState(0);
-  const path = { finding_state_id: context.findingId };
-  const detail = useAuditedRead(context, DETAIL, opening, (signal) =>
-    classifyPort.detail.read({ path }, signal),
-  );
-  const history = useAuditedRead(context, HISTORY, opening, (signal) =>
-    classifyPort.history.read({ path }, signal),
-  );
+  const detail = useFindingDetail(context, opening);
+  const history = useFindingHistory(context, opening);
   const timeZone = plantTimeZone(context, detail.data?.plant_id);
   const receipt = history.data?.classifications.find(
     (item) => item.classification_id === written?.classification_id,

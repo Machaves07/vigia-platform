@@ -5,16 +5,14 @@
 import { useState, type ReactNode } from 'react';
 
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
-import { Result, useAuditedRead, useOpening } from '@/pages/scr09/classify/common';
-import { classifyPort } from '@/ports/scr09Classify';
+import { Result, useOpening } from '@/pages/scr09/classify/common';
+import { useFindingHistory } from '@/pages/scr09/classify/findingReads';
 import { text } from '@/texts';
 import { counted, fill } from '../format';
 import { stateName } from '../marks';
 import { stateOfOutcome } from './queue';
 import type { Answered } from './Review';
 import styles from './review.module.css';
-
-const HISTORY = 'GET /loop/findings/{finding_state_id}/classifications';
 
 interface RegisteredProps {
   readonly answer: Answered;
@@ -58,12 +56,7 @@ export default function Registered(props: RegisteredProps): ReactNode {
 
 function Receipt({ answer, scope, concession }: RegisteredProps): ReactNode {
   const opening = useOpening();
-  const history = useAuditedRead(
-    { scope, concession, findingId: answer.id },
-    HISTORY,
-    opening,
-    (signal) => classifyPort.history.read({ path: { finding_state_id: answer.id } }, signal),
-  );
+  const history = useFindingHistory({ scope, concession, findingId: answer.id }, opening);
   const item = history.data?.classifications.find(
     (each) => each.classification_id === answer.classificationId,
   );

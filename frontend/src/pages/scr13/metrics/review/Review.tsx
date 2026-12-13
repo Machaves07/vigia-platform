@@ -25,7 +25,13 @@ import { Link } from 'react-router';
 import { Angelia } from '@/components/Angelia/Angelia';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
-import { useAuditedRead, useOpening } from '@/pages/scr09/classify/common';
+import { useOpening } from '@/pages/scr09/classify/common';
+import {
+  classifyClock,
+  loopFailure,
+  useFindingDetail,
+  type FindingDetail,
+} from '@/pages/scr09/classify/findingReads';
 import {
   EMPTY_DRAFT,
   standingOf,
@@ -35,12 +41,6 @@ import {
 import { ANSWERS, canTake } from '@/pages/shared/NextStepPanel';
 import { findingAccess } from '@/pages/shared/FindingActions';
 import { ScreenState } from '@/pages/shared/ScreenState';
-import {
-  classifyClock,
-  classifyPort,
-  loopFailure,
-  type FindingDetail,
-} from '@/ports/scr09Classify';
 import { text } from '@/texts';
 import { fill, longDay } from '../format';
 import { StateIcon, stateName } from '../marks';
@@ -51,8 +51,6 @@ import { answered, Question } from './Question';
 import { Queue } from './Queue';
 import { itemsOf, nextPending, pendingOf, stateOfOutcome, timeOf } from './queue';
 import styles from './review.module.css';
-
-const DETAIL = 'GET /loop/findings/{finding_state_id}';
 
 /** Lo que se acaba de registrar. */
 export interface Answered {
@@ -110,11 +108,9 @@ export default function Review(props: ReviewProps): ReactNode {
   const index = day.observations.findIndex((each) => each.finding_state_id === id);
   const observation = day.observations[index];
   const opening = useOpening();
-  const detail = useAuditedRead(
+  const detail = useFindingDetail(
     { scope: props.scope, concession: props.concession, findingId: id },
-    DETAIL,
     opening,
-    (signal) => classifyPort.detail.read({ path: { finding_state_id: id } }, signal),
     // Si no está en el día, o la sesión no puede leerla, no se pide: nada que auditar.
     observation !== undefined,
   );

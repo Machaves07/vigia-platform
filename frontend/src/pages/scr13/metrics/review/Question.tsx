@@ -7,13 +7,16 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { ReasonField } from '@/components/ReasonField/ReasonField';
 import { TextNotice } from '@/components/ReasonField/TextNotice';
+import {
+  CLASSIFICATION_REASON_LIMITS,
+  reasonCategories,
+} from '@/pages/scr09/classify/findingReads';
 import type {
   ClassificationWrite,
   Draft,
   Standing,
 } from '@/pages/scr09/classify/useClassification';
 import { ANSWERS, type Answer } from '@/pages/shared/NextStepPanel';
-import { CLASSIFICATION_REASON_LIMITS, reasonCategories } from '@/ports/scr09Classify';
 import { hasText, text } from '@/texts';
 import metrics from '../metrics.module.css';
 import styles from './review.module.css';

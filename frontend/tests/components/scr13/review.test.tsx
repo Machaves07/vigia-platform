@@ -156,7 +156,9 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     );
     expect(part(view, 'left')?.textContent).toBe(counted('scr13_review.left', 2));
     // El foco, en el panel de la nueva: otro Intro no registra nada.
-    expect(document.activeElement).toBe(part(view, 'panel'));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(part(view, 'panel'));
+    }, WAIT);
     // El comprobante, con el rol que dio el servidor, solo si se pide.
     expect(view.asked.history).toEqual([]);
     fireEvent.click(need(part(view, 'receipt_toggle')));
@@ -281,7 +283,9 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     // El filtro pedía las que faltan: ya no lo es, y aun así se ve.
     const row = one(view, '[data-index="3"]');
     expect([row.dataset.state, row.dataset.returned]).toEqual(['false_alarm', 'true']);
-    expect(document.activeElement).toBe(row.querySelector('a'));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(row.querySelector('a'));
+    }, WAIT);
     expect(part(view, 'progress')?.querySelector('b')?.textContent).toBe(
       fill('scr13_day.list.reviewed', { reviewed: 6, registered: 6 }),
     );
@@ -302,7 +306,9 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     expect(row.dataset.index).toBe('2');
     // La dirección del día guarda por dónde se entró: recargarla lleva a esa fila.
     expect(search().get('obs')).toBe(findingId(1));
-    expect(document.activeElement).toBe(row.querySelector('a'));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(row.querySelector('a'));
+    }, WAIT);
     expect(view.asked.day).toBe(1);
   });
 
@@ -313,7 +319,9 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     const pressed = () =>
       view.container.querySelector<HTMLElement>('[data-answer][aria-pressed="true"]')?.dataset
         .answer;
-    expect(document.activeElement).toBe(panel);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(panel);
+    }, WAIT);
     fireEvent.keyDown(document.body, { key: '1' });
     fireEvent.keyDown(need(part(view, 'next')), { key: '1' });
     fireEvent.keyDown(panel, { key: '1', ctrlKey: true });
