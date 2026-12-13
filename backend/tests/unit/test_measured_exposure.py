@@ -301,6 +301,15 @@ def test_a_stop_is_a_fall_seen_while_running() -> None:
     assert [(stop.at, stop.duration_ms) for stop in found.stops] == [(3, 75_000), (12, 3_000)]
 
 
+def test_a_minute_without_proof_continues_a_stop_but_never_starts_one() -> None:
+    """``m_parada_sin_prueba``: el nodo volvió de un corte al final del minuto y aún sin lectura."""
+    unproven = {"running": 0, "stopped_ms": 58_500, "stop_seen": False}
+    alone = report([minute(0), minute(1, **unproven), minute(2)])
+    assert alone.stops == ()
+    inside = report([minute(0), minute(1, stopped_ms=10_000), minute(2, **unproven), minute(3)])
+    assert [(stop.at, stop.duration_ms) for stop in inside.stops] == [(1, 68_500)]
+
+
 def test_the_bands_cut_the_day_at_the_shift_starts_and_add_up() -> None:
     spans = band_spans((time(6), time(14), time(22)), DAY, BOGOTA)
     assert spans == ((0, 360), (360, 840), (840, 1_320), (1_320, 1_440))

@@ -157,6 +157,7 @@
   "scr13_day.list.moments_label": "Lista de momentos",
   "scr13_day.notes.title": "Para tener en cuenta",
   "scr13_day.notes.running_all": "Máquina en marcha todo el tiempo con dato",
+  "scr13_day.notes.running_but": "Máquina en marcha todo el tiempo con dato, salvo {stopped}",
   "scr13_day.notes.running_part": "Máquina en marcha {running} de {received} con dato",
   "scr13_day.notes.running_none": "La máquina no estuvo en marcha en los minutos con dato",
   "scr13_day.notes.mean": "Velocidad media en marcha, {value}.",

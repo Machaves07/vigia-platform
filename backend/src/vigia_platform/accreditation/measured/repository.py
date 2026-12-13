@@ -72,10 +72,12 @@ _MINUTES: Final = text(
 #
 # Que falten segundos no prueba una parada: cuando el nodo corta y vuelve, el minuto llega a medias,
 # sin ``invalid_ms``. La prueba es un cambio contado o que la señal terminara el minuto en parada.
+# Sin ella, un minuto sin nada de marcha solo puede continuar una parada, no empezarla (``seen``).
 _STOPPED: Final = text(
     "SELECT s.zone_id, s.signal_code, s.minute,"
     " max(60000 - s.invalid_ms - s.asserted_ms) AS stopped_ms,"
-    " bool_or(s.changes > 1 OR (s.changes = 1 AND s.value_at_close = 'deasserted')) AS fell"
+    " bool_or(s.changes > 1 OR (s.changes = 1 AND s.value_at_close = 'deasserted')) AS fell,"
+    " bool_or(s.changes > 0 OR s.value_at_close = 'deasserted') AS seen"
     " FROM fleet.zone_minute_signal AS s"
     " WHERE s.organization_id = :organization_id"
     " AND s.zone_id = ANY(CAST(:zone_ids AS uuid[]))"
@@ -232,7 +234,7 @@ class MeasuredQueries:
         result: Mapping[uuid.UUID, list[MinuteInput]],
     ) -> None:
         zones = list(speed_codes)
-        stopped: dict[tuple[str, datetime], tuple[int, bool]] = {}
+        stopped: dict[tuple[str, datetime], tuple[int, bool, bool]] = {}
         energy = {(str(zone), code) for zone, codes in energy_codes.items() for code in codes}
         if energy:
             for row in await rows(
@@ -247,10 +249,11 @@ class MeasuredQueries:
                 zone = str(row.zone_id)
                 if (zone, str(row.signal_code)) not in energy:
                     continue  # el mismo código en otra zona, con otro papel
-                halt, fell = stopped.get((zone, row.minute), (0, False))
+                halt, fell, seen = stopped.get((zone, row.minute), (0, False, False))
                 stopped[(zone, row.minute)] = (
                     max(halt, int(row.stopped_ms)),
                     fell or bool(row.fell),
+                    seen or bool(row.seen),
                 )
         by_text = {str(zone): result[zone] for zone in zones}
         for row in await rows(
@@ -263,7 +266,7 @@ class MeasuredQueries:
             ),
         ):
             zone = str(row.zone_id)
-            halt, fell = stopped.get((zone, row.minute), (0, False))
+            halt, fell, seen = stopped.get((zone, row.minute), (0, False, True))
             by_text[zone].append(
                 MinuteInput(
                     minute=row.minute,
@@ -274,6 +277,7 @@ class MeasuredQueries:
                     speed=None if row.speed is None else float(row.speed),
                     stopped_ms=halt,
                     fell=fell,
+                    stop_seen=seen,
                 )
             )
 

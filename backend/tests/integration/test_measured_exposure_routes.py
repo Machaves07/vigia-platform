@@ -204,9 +204,13 @@ def _minute(
     speed: float = 120.0,
     guard: int = 0,
     guard_changes: int = 0,
+    invalid: int = 0,
+    changes: int | None = None,
+    close: str | None = None,
     node: uuid.UUID | None = None,
 ) -> None:
-    """``missing``: lo que no llegó de un minuto a medias, que el nodo no dice en ningún campo."""
+    """``missing``: lo que no llegó de un minuto a medias, que el nodo no dice en ningún campo.
+    ``invalid``, ``changes`` y ``close`` fijan lo mismo en las dos señales."""
     moment = place.at(offset)
     common = (place.site.organization_id, place.plant, zone, node or place.node, moment)
     stack.execute(
@@ -224,19 +228,20 @@ def _minute(
         (RUN, "RUN", 60_000 - stopped - missing, 2 if stopped else 0),
         (GUARD, "GUARDA-1", guard, guard_changes),
     )
-    for signal_id, code, asserted, changes in signals:
+    for signal_id, code, asserted, moved in signals:
         stack.execute(
             "INSERT INTO fleet.zone_minute_signal (organization_id, plant_id, zone_id, node_id,"
             " minute, row_id, received_at, signal_id, signal_code, value_at_close, asserted_ms,"
             " invalid_ms, changes, asserted_running_ms, deasserts_while_running)"
-            " VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $5, $6, $7, $10, $8, 0, $9,"
+            " VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), $5, $6, $7, $10, $8, $11, $9,"
             " 0, 0)",
             *common,
             signal_id,
             code,
             asserted,
-            changes,
-            "asserted" if asserted else "deasserted",
+            moved if changes is None else changes,
+            close or ("asserted" if asserted else "deasserted"),
+            invalid,
         )
 
 
@@ -755,6 +760,37 @@ def test_a_minute_that_came_in_part_is_not_a_stop_nor_a_move(stack: FleetStack) 
     assert day["stops"] == [{"at": 605, "duration_ms": 27_000}]
     (guard,) = day["signals"]
     assert (guard["asserted_ms"], guard["valid_ms"], guard["changes"]) == (245_000, 245_000, 0)
+
+
+def test_a_stop_hidden_by_a_lost_reading_is_still_a_stop(stack: FleetStack) -> None:
+    """``m_cierre_en_parada``: 20 s en marcha, 1 s sin lectura y 39 s parada, sin cambio contado. El
+    cierre lo prueba, y el resguardo, con la misma lectura, se movió."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 600, guard=60_000)
+    lost: dict[str, Any] = {"invalid": 1_000, "changes": 0, "close": "deasserted"}
+    _minute(stack, place, zone, 601, stopped=40_000, running=20_000, guard=20_000, **lost)
+    _minute(stack, place, zone, 602, guard=60_000)
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert day["stops"] == [{"at": 601, "duration_ms": 39_000}]
+    (guard,) = day["signals"]
+    assert (guard["asserted_ms"], guard["valid_ms"]) == (140_000, 179_000)
+
+
+def test_the_end_of_a_cut_without_reading_is_not_a_stop(stack: FleetStack) -> None:
+    """``m_parada_sin_prueba``: el nodo volvió al final del minuto, todavía sin lectura."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 600)
+    back: dict[str, Any] = {"invalid": 1_500, "changes": 0, "close": "unknown"}
+    _minute(stack, place, zone, 601, stopped=60_000, running=0, **back)
+    _minute(stack, place, zone, 602)
+    (day,) = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
+        "days"
+    ]
+    assert day["stops"] == []
 
 
 def test_a_zone_that_was_never_activated_says_so(stack: FleetStack) -> None:

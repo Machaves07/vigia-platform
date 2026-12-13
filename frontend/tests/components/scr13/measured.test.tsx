@@ -546,6 +546,28 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     );
   });
 
+  it('m_marcha_a_medias: los minutos que llegaron a medias no son máquina parada', async () => {
+    const hour = 3_600_000;
+    for (const [stops, expected] of [
+      [[], text('scr13_day.notes.running_all')],
+      [
+        [{ at: 408, duration_ms: 27_000 }],
+        fill('scr13_day.notes.running_but', { stopped: duration(27_000) }),
+      ],
+    ] as const) {
+      const view = await open({
+        route: ZONE_DAY,
+        answer: () =>
+          measured([zoneDay(ZONE, { seen: SEEN, runningMs: 23.5 * hour, stops: [...stops] })]),
+      });
+      await shown(view.container, 'observations');
+      const note = view.container.querySelector('[data-note="running"] div')?.childNodes;
+      const texts = [...(note ?? [])].map((node) => node.textContent);
+      expect(texts).toContain(expected);
+      view.unmount();
+    }
+  });
+
   it('m_quieta_por_cambios: 10 h puesta de 23 h con dato se movió, aunque no conste ningún cambio', async () => {
     // Los cambios solo se cuentan entre lecturas válidas seguidas: pasó en un hueco.
     const moved = {

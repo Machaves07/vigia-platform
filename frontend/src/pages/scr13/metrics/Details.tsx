@@ -91,11 +91,18 @@ export function notesOf(entry: ZoneDay): readonly Note[] {
             { threshold: threshold ?? '' },
           ),
     ].filter((hint) => hint !== null);
+    // En marcha en todos los minutos recibidos: si `running_ms` no llega al total es por los que
+    // llegaron a medias (el nodo cortó y volvió), no porque la máquina parara.
+    const throughout =
+      day.running.reduce((sum, { from, to }) => sum + to - from, 0) >= totals.minutes_received;
+    const stopped = day.stops.reduce((sum, stop) => sum + stop.duration_ms, 0);
     const running =
       totals.running_ms === 0
         ? text('scr13_day.notes.running_none')
-        : totals.running_ms >= received - MINUTE
-          ? text('scr13_day.notes.running_all')
+        : totals.running_ms >= received - MINUTE || (throughout && !zone.single_occupancy)
+          ? stopped === 0
+            ? text('scr13_day.notes.running_all')
+            : fill('scr13_day.notes.running_but', { stopped: duration(stopped) })
           : fill('scr13_day.notes.running_part', {
               running: longDuration(totals.running_ms),
               received: longDuration(received),
