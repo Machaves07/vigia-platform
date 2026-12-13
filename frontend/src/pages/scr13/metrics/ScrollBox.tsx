@@ -18,7 +18,7 @@ export function ScrollBox({
     <div
       className={className}
       ref={boxRef}
-      role="region"
+      role="group"
       aria-label={label}
       // Sin esto, quien no usa ratón no podría desplazarla (axe: scrollable-region-focusable).
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex

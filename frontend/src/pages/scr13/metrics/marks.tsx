@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import type { MeasuredTotals, MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
+import { label } from '@/texts/labels';
 import { duration, fill } from './format';
 import styles from './metrics.module.css';
 
@@ -23,7 +24,7 @@ export const STATES: readonly MinuteState[] = [
 export const EXCLUDED: ReadonlySet<MinuteState> = new Set(['false_alarm', 'authorized']);
 
 export function stateName(state: MinuteState): string {
-  return text(`scr13_day.state.${state}`);
+  return label('minute_state', state);
 }
 
 /** La marca de una observación, centrada en (`x`, `y`). */

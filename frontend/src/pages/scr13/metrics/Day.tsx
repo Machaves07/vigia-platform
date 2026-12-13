@@ -30,7 +30,12 @@ export function Say({
   readonly onReview?: () => void;
 }): ReactNode {
   return (
-    <section className={styles.say} aria-label={text('scr13_day.say.label')} data-part="say">
+    <div
+      className={styles.say}
+      role="group"
+      aria-label={text('scr13_day.say.label')}
+      data-part="say"
+    >
       <Angelia gesture="observes" />
       <p>
         <span>{speech.said}</span>
@@ -50,7 +55,7 @@ export function Say({
           {counted('scr13_day.review', pending)} ›
         </Link>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -66,11 +71,11 @@ export function Card({
   readonly children?: ReactNode;
 }): ReactNode {
   return (
-    <section className={styles.card} aria-label={title} data-card={id}>
+    <div className={styles.card} role="group" aria-label={title} data-card={id}>
       <p className={styles.cardTitle}>{title}</p>
       <p className={styles.value}>{value}</p>
       {children}
-    </section>
+    </div>
   );
 }
 

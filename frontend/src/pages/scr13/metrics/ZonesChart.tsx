@@ -77,7 +77,6 @@ const Layer = memo(function Layer({
         const base = rowBase(index);
         return (
           <g key={zone.zone_id} data-part="zone_row">
-            <title>{name}</title>
             <Unknown
               day={day}
               scale={scale}

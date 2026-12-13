@@ -41,9 +41,11 @@ function nodeTitle(entry: NodeDay): string {
 
 function ZoneCard({
   entry,
+  heading: Heading,
   zonePath,
 }: {
   readonly entry: ZoneDay;
+  readonly heading: 'h2' | 'h3';
   readonly zonePath: (zoneId: string) => string;
 }): ReactNode {
   const { zone, day, name } = entry;
@@ -63,7 +65,7 @@ function ZoneCard({
     <section className={styles.card} aria-labelledby={`scr13-${zone.zone_id}`} data-part="zone">
       <div className={styles.zoneHead}>
         <div>
-          <h3 id={`scr13-${zone.zone_id}`}>{name}</h3>
+          <Heading id={`scr13-${zone.zone_id}`}>{name}</Heading>
           {zone.standard_es !== null && <p className={styles.muted}>{zone.standard_es}</p>}
         </div>
         <Link
@@ -111,6 +113,8 @@ function NodeSummary({
   const { today, canClassify, zonePath, onZone, onOpen } = actions;
   const { totals, counts } = node;
   const several = zones.length > 1;
+  // Sin título de nodo, los de sus zonas suben un nivel.
+  const Heading = titled ? 'h3' : 'h2';
   const only = zones[0]?.name ?? '';
   const place = !several
     ? only
@@ -198,13 +202,13 @@ function NodeSummary({
       </div>
       <div className={styles.zoneCards}>
         {zones.map((zone) => (
-          <ZoneCard key={zone.zone.zone_id} entry={zone} zonePath={zonePath} />
+          <ZoneCard key={zone.zone.zone_id} entry={zone} heading={Heading} zonePath={zonePath} />
         ))}
       </div>
       <section className={styles.card} data-part="zones_chart">
         <div className={styles.head}>
           <div>
-            <h3>{counted('scr13_day.chart.zones_title', zones.length)}</h3>
+            <Heading>{counted('scr13_day.chart.zones_title', zones.length)}</Heading>
             <p className={styles.muted}>{text('scr13_day.chart.zones_hint')}</p>
           </div>
           <Legend states={statesOf(zones)} />

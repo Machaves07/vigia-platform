@@ -33,6 +33,7 @@ import {
   type ShellFixture,
 } from './appShell';
 import { esDate } from './dateFields';
+import { measured, measuredDay, measuredZone } from './measured';
 import { settle } from './queryCache';
 
 const WAIT = { timeout: 10_000 };
@@ -271,6 +272,17 @@ const TOUR_DATA: readonly HttpHandler[] = [
   http.get('/zones/:zone_id/catalog', () => HttpResponse.json(zoneCatalog())),
   loopFinding,
   ...programInScope,
+  // A-139: un día con su zona y el día pedido (el ejemplo generado trae otro y no se pinta).
+  http.get('/accreditation/measured-exposure', ({ request }) => {
+    const day = new URL(request.url).searchParams.get('from') ?? '';
+    const seen = [
+      { at: 60, state: 'pending', seconds: 12 },
+      { at: 600, state: 'confirmed', seconds: 5 },
+    ] as const;
+    return HttpResponse.json(
+      measured([measuredZone(PARAMS.zone_id ?? '', measuredDay({ day, seen }))]),
+    );
+  }),
 ];
 
 /** Jerarquía sintética con la planta y la zona de los parámetros de ruta. */

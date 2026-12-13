@@ -13,7 +13,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
-import { ZoneOptions } from '@/components/AreaFilter/AreaFilter';
+import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
@@ -82,7 +82,7 @@ function Trail({
   zoneId,
   overview,
 }: {
-  readonly plants: readonly HierarchyPlant[];
+  readonly plants: readonly AreaPlant[];
   readonly zoneId: string | null;
   readonly overview: string;
 }): ReactNode {
@@ -90,7 +90,7 @@ function Trail({
     plants.find((each) => each.zones.some((zone) => zone.zone_id === zoneId)) ??
     (plants.length === 1 ? plants[0] : undefined);
   const zone = plant?.zones.find((each) => each.zone_id === zoneId);
-  const area = plant?.areas.find((each) => each.area_id === zone?.area_id);
+  const area = plant?.areas?.find((each) => each.area_id === zone?.area_id);
   return (
     <nav className={styles.trail} aria-label={text('scr13_day.trail')}>
       <ol>

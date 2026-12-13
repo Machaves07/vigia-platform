@@ -293,21 +293,26 @@ function ObservationRow({
   const state = observation.closed ? text('scr13_day.state.closed') : stateName(observation.state);
   const exposure = observation.exposure_ms ?? 0;
   const length = exposure > 0 ? duration(exposure) : '—';
+  // Los espacios separan las columnas para quien las oye en vez de verlas.
   const content = (
     <>
-      <span className={styles.time}>{time}</span>
+      <span className={styles.time}>{time}</span>{' '}
       <span className={styles.length} aria-hidden="true">
         {share > 0 && (
           <span data-state={observation.state} style={{ width: `${String(share * 100)}%` }} />
         )}
       </span>
-      <span className={styles.amount}>{length}</span>
+      <span className={styles.amount}>{length}</span>{' '}
       <span className={styles.state}>
         <StateIcon state={observation.state} />
         {state}
-      </span>
+      </span>{' '}
       <span className={styles.action} data-strong={observation.state === 'pending' && canClassify}>
-        {path === null ? '' : `${actionText(observation, canClassify)} ›`}
+        {path !== null && (
+          <>
+            {actionText(observation, canClassify)} <span aria-hidden="true">›</span>
+          </>
+        )}
       </span>
     </>
   );
@@ -333,7 +338,6 @@ function ObservationRow({
       ) : (
         <Link
           to={path}
-          aria-label={`${fill('scr13_day.list.row', { time, duration: length, state })}. ${actionText(observation, canClassify)}`}
           {...point}
           onFocus={() => {
             onPoint(index);
