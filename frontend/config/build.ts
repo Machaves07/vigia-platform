@@ -47,7 +47,7 @@ const SHELL_SCREEN_MODULE =
  */
 export function screenChunkName(moduleId: string): string | null {
   if (SHELL_SCREEN_MODULE.test(moduleId)) return null;
-  if (METRICS_DAY_MODULE.test(moduleId)) return 'scr13-day';
+  if (METRICS_DAY_MODULE.test(moduleId)) return 'metrics-day';
   const match = SCREEN_MODULE.exec(moduleId);
   return match?.[1] ?? null;
 }
