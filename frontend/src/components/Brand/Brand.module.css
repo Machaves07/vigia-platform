@@ -5,22 +5,10 @@
   align-items: center;
 }
 
-.symbol {
+.logo {
   flex: none;
-  width: 2.25rem;
-  height: 2.25rem;
-}
-
-.left {
-  fill: var(--brand-deep);
-}
-
-.right {
-  fill: var(--brand-mid);
-}
-
-.light {
-  fill: var(--brand-light);
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 .name {
