@@ -91,15 +91,14 @@ export function notesOf(entry: ZoneDay): readonly Note[] {
             { threshold: threshold ?? '' },
           ),
     ].filter((hint) => hint !== null);
+    // Solo lo que se midió en marcha. Compararlo con los minutos recibidos diría que la máquina paró
+    // en los que llegaron a medias (el nodo cortó y volvió); las bajadas vistas van en la pista.
     const running =
       totals.running_ms === 0
         ? text('scr13_day.notes.running_none')
         : totals.running_ms >= received - MINUTE
           ? text('scr13_day.notes.running_all')
-          : fill('scr13_day.notes.running_part', {
-              running: longDuration(totals.running_ms),
-              received: longDuration(received),
-            });
+          : fill('scr13_day.notes.running_time', { running: longDuration(totals.running_ms) });
     add('running', false, running, hints.length === 0 ? null : hints.join(' '));
   }
   if (counts.pending > 0)

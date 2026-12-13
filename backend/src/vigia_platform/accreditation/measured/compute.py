@@ -142,6 +142,8 @@ class MinuteInput:
     """Lo que la señal de energía dijo «parada» en el minuto: ni en marcha ni sin lectura."""
     fell: bool = False
     """¿La señal de energía cayó dentro del minuto?"""
+    stop_seen: bool = True
+    """¿Hay prueba de la parada, o solo falta la lectura de marcha (el nodo volvía de un corte)?"""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -421,25 +423,32 @@ def band_spans(starts: Iterable[time], day: date, zone: ZoneInfo) -> tuple[Span,
 def _stops(minutes: Mapping[int, MinuteInput]) -> tuple[Stop, ...]:
     """Las bajadas: tramos seguidos con la máquina parada que empezaron estando en marcha.
 
-    Un día que amanece parado, o un arranque tras un hueco, no es una bajada: no se vio caer.
+    Un día que amanece parado, o un arranque tras un hueco, no es una bajada: no se vio caer. Un
+    minuto sin prueba de parada (``stop_seen``) continúa la que ya hay, pero no empieza otra.
     """
     stops: list[Stop] = []
     current: tuple[int, int, bool] | None = None
     last = None
+    ran = False  # ¿estaba en marcha, sin un hueco desde entonces?
     for at in sorted(minutes):
         row = minutes[at]
         joined = last == at - 1
-        if row.stopped_ms > 0:
+        ran = ran and joined
+        if row.stopped_ms > 0 and (row.stop_seen or (current is not None and joined)):
             if current is not None and joined:
                 current = (current[0], current[1] + row.stopped_ms, current[2])
             else:
                 if current is not None and current[2]:
                     stops.append(Stop(current[0], current[1]))
-                current = (at, row.stopped_ms, row.fell or joined)
+                current = (at, row.stopped_ms, row.fell or ran)
         elif current is not None:
             if current[2]:
                 stops.append(Stop(current[0], current[1]))
             current = None
+        if row.stopped_ms == 0:
+            ran = True
+        elif row.stop_seen:
+            ran = False
         last = at
     if current is not None and current[2]:
         stops.append(Stop(current[0], current[1]))

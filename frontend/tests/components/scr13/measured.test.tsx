@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
-import { counted, duration, fill, percent } from '@/pages/scr13/metrics/format';
+import { counted, duration, fill, longDuration, percent } from '@/pages/scr13/metrics/format';
 import type { Measured } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
@@ -544,6 +544,23 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect([...(title('signals_on') ?? [])].at(-2)?.textContent).toBe(
       counted('scr13_day.notes.signals', 1, { names: 'Puerta' }),
     );
+  });
+
+  it('m_marcha_a_medias: dice lo que midió en marcha, sin dar lo que falta por parada', async () => {
+    const hour = 3_600_000;
+    for (const [runningMs, expected] of [
+      [24 * hour, text('scr13_day.notes.running_all')],
+      [23.5 * hour, fill('scr13_day.notes.running_time', { running: longDuration(23.5 * hour) })],
+    ] as const) {
+      const view = await open({
+        route: ZONE_DAY,
+        answer: () => measured([zoneDay(ZONE, { seen: SEEN, runningMs })]),
+      });
+      await shown(view.container, 'observations');
+      const note = view.container.querySelector('[data-note="running"] div')?.childNodes;
+      expect([...(note ?? [])].map((node) => node.textContent)).toContain(expected);
+      view.unmount();
+    }
   });
 
   it('m_quieta_por_cambios: 10 h puesta de 23 h con dato se movió, aunque no conste ningún cambio', async () => {
