@@ -44,6 +44,7 @@ from vigia_platform.accreditation.events import register_accreditation_event_typ
 from vigia_platform.accreditation.export.download import ExportDownloads
 from vigia_platform.accreditation.export.request import ExportRequests
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.monthly.audit import SampleAuditService
 from vigia_platform.accreditation.monthly.commitments import CommitmentService
@@ -365,6 +366,12 @@ def _accreditation(services: LazServices) -> Mapping[str, object]:
                 storage=FakeSigner(services.clock),
             ),
             exposure=_exposure(services),  # TASK-322
+            measured=MeasuredExposure(  # A-139
+                database=services.database,
+                authorizer=services.authorizer,
+                catalog=catalog_query_ports(services.database).catalog,
+                clock=services.clock,
+            ),
             metrics=ProgramMetricsService(
                 database=services.database,
                 authorizer=services.authorizer,
@@ -967,6 +974,18 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
                 "GET",
                 "/accreditation/adoption",
                 params={"plant_id": str(i.plant), "from": "2026-01-01", "to": "2026-01-31"},
+            ),
+        ),
+    ),
+    # A-139: la exposición medida de una zona de B responde igual que la de una inexistente.
+    (
+        ("GET", "/accreditation/measured-exposure"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "GET",
+                "/accreditation/measured-exposure",
+                params={"zone_id": str(i.zone), "from": "2026-01-05", "to": "2026-01-05"},
             ),
         ),
     ),

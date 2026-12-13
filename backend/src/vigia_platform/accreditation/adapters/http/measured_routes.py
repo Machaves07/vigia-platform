@@ -34,6 +34,7 @@ from vigia_platform.accreditation.adapters.http.services import (
     installed,
 )
 from vigia_platform.accreditation.measured.compute import (
+    MEASURED_NOTICE_ES,
     Counts,
     DayReport,
     MinuteState,
@@ -152,6 +153,7 @@ class MeasuredSpeedOut(_Strict):
     start: int
     step_minutes: int
     values: tuple[float | None, ...]
+    running_mean: float | None
 
 
 class MeasuredSignalOut(_Strict):
@@ -252,6 +254,8 @@ class MeasuredNodeOut(_Strict):
 class MeasuredExposureOut(_Strict):
     from_: str = Field(serialization_alias="from")
     to: str
+    usage_notice_es: str
+    """Texto fijo de BR-LAZ-123."""
     nodes: tuple[MeasuredNodeOut, ...]
     zones: tuple[MeasuredZoneOut, ...]
 
@@ -369,6 +373,7 @@ def _day(report: DayReport) -> MeasuredDayOut:
             start=report.speed.start,
             step_minutes=report.speed.step_minutes,
             values=report.speed.values,
+            running_mean=report.speed.running_mean,
         ),
         signals=None
         if report.signals is None
@@ -426,6 +431,7 @@ def measured_view(report: MeasuredReport) -> MeasuredExposureOut:
     return MeasuredExposureOut(
         from_=report.first_day.isoformat(),
         to=report.last_day.isoformat(),
+        usage_notice_es=MEASURED_NOTICE_ES,
         nodes=tuple(
             MeasuredNodeOut(
                 node_id=node.node_id,

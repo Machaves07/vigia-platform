@@ -6196,6 +6196,49 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/accreditation/measured-exposure":
+    "get":
+      "tags":
+        - "acreditación"
+      "summary": "Exposición medida por zona y día, con su desglose y las observaciones del día"
+      "operationId": "get_measured_exposure_accreditation_measured_exposure_get"
+      "parameters":
+        - "name": "from"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "From"
+        - "name": "to"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "To"
+        - "name": "zone_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "format": "uuid"
+              - "type": "null"
+            "title": "Zone Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MeasuredExposureOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/notifications":
     "get":
       "tags":
@@ -13489,6 +13532,671 @@
         - "professional_license"
         - "second_factor_enrolled"
       "title": "MeResponse"
+    "MeasuredBandOut":
+      "properties":
+        "from":
+          "type": "integer"
+          "title": "From"
+        "to":
+          "type": "integer"
+          "title": "To"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+        - "exposure_ms"
+      "title": "MeasuredBandOut"
+    "MeasuredCountsOut":
+      "properties":
+        "registered":
+          "type": "integer"
+          "title": "Registered"
+        "reviewed":
+          "type": "integer"
+          "title": "Reviewed"
+        "confirmed":
+          "type": "integer"
+          "title": "Confirmed"
+        "pending":
+          "type": "integer"
+          "title": "Pending"
+        "false_alarm":
+          "type": "integer"
+          "title": "False Alarm"
+        "authorized":
+          "type": "integer"
+          "title": "Authorized"
+        "controlled":
+          "type": "integer"
+          "title": "Controlled"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "registered"
+        - "reviewed"
+        - "confirmed"
+        - "pending"
+        - "false_alarm"
+        - "authorized"
+        - "controlled"
+      "title": "MeasuredCountsOut"
+    "MeasuredDayOut":
+      "properties":
+        "day":
+          "type": "string"
+          "title": "Day"
+        "start":
+          "type": "string"
+          "title": "Start"
+        "minutes":
+          "type": "integer"
+          "title": "Minutes"
+        "elapsed_minutes":
+          "type": "integer"
+          "title": "Elapsed Minutes"
+        "totals":
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        "active":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          "type": "array"
+          "title": "Active"
+        "hours":
+          "items":
+            "$ref": "#/components/schemas/MeasuredHourOut"
+          "type": "array"
+          "title": "Hours"
+        "bands":
+          "items":
+            "$ref": "#/components/schemas/MeasuredBandOut"
+          "type": "array"
+          "title": "Bands"
+        "gaps":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          "type": "array"
+          "title": "Gaps"
+        "running":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          "type": "array"
+          "title": "Running"
+        "stops":
+          "items":
+            "$ref": "#/components/schemas/MeasuredStopOut"
+          "type": "array"
+          "title": "Stops"
+        "presence":
+          "items":
+            "$ref": "#/components/schemas/MeasuredPresenceOut"
+          "type": "array"
+          "title": "Presence"
+        "moments":
+          "items":
+            "$ref": "#/components/schemas/MeasuredMomentOut"
+          "type": "array"
+          "title": "Moments"
+        "exposure_moments":
+          "type": "integer"
+          "title": "Exposure Moments"
+        "longest_moment":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Longest Moment"
+        "speed":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredSpeedOut"
+            - "type": "null"
+        "signals":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredSignalOut"
+              "type": "array"
+            - "type": "null"
+          "title": "Signals"
+        "observations":
+          "items":
+            "$ref": "#/components/schemas/MeasuredObservationOut"
+          "type": "array"
+          "title": "Observations"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "day"
+        - "start"
+        - "minutes"
+        - "elapsed_minutes"
+        - "totals"
+        - "counts"
+        - "active"
+        - "hours"
+        - "bands"
+        - "gaps"
+        - "running"
+        - "stops"
+        - "presence"
+        - "moments"
+        - "exposure_moments"
+        - "longest_moment"
+        - "speed"
+        - "signals"
+        - "observations"
+      "title": "MeasuredDayOut"
+    "MeasuredExposureOut":
+      "properties":
+        "from":
+          "type": "string"
+          "title": "From"
+        "to":
+          "type": "string"
+          "title": "To"
+        "usage_notice_es":
+          "type": "string"
+          "title": "Usage Notice Es"
+        "nodes":
+          "items":
+            "$ref": "#/components/schemas/MeasuredNodeOut"
+          "type": "array"
+          "title": "Nodes"
+        "zones":
+          "items":
+            "$ref": "#/components/schemas/MeasuredZoneOut"
+          "type": "array"
+          "title": "Zones"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+        - "usage_notice_es"
+        - "nodes"
+        - "zones"
+      "title": "MeasuredExposureOut"
+    "MeasuredHourOut":
+      "properties":
+        "hour":
+          "type": "integer"
+          "title": "Hour"
+        "minutes_expected":
+          "type": "integer"
+          "title": "Minutes Expected"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "unobserved_ms":
+          "type": "integer"
+          "title": "Unobserved Ms"
+        "false_alarm_ms":
+          "type": "integer"
+          "title": "False Alarm Ms"
+        "authorized_ms":
+          "type": "integer"
+          "title": "Authorized Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "hour"
+        - "minutes_expected"
+        - "minutes_received"
+        - "running_ms"
+        - "exposure_ms"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "unobserved_ms"
+        - "false_alarm_ms"
+        - "authorized_ms"
+      "title": "MeasuredHourOut"
+    "MeasuredMachineOut":
+      "properties":
+        "threshold":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Threshold"
+        "unit":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Unit"
+        "speed":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredSpeedVariableOut"
+            - "type": "null"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "threshold"
+        - "unit"
+        - "speed"
+      "title": "MeasuredMachineOut"
+    "MeasuredMomentOut":
+      "properties":
+        "from":
+          "type": "integer"
+          "title": "From"
+        "to":
+          "type": "integer"
+          "title": "To"
+        "measured_ms":
+          "type": "integer"
+          "title": "Measured Ms"
+        "entries":
+          "type": "integer"
+          "title": "Entries"
+        "state":
+          "$ref": "#/components/schemas/MinuteState"
+        "observation":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Observation"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+        - "measured_ms"
+        - "entries"
+        - "state"
+        - "observation"
+      "title": "MeasuredMomentOut"
+    "MeasuredNodeOut":
+      "properties":
+        "node_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Node Id"
+        "zone_ids":
+          "items":
+            "type": "string"
+            "format": "uuid"
+          "type": "array"
+          "title": "Zone Ids"
+        "totals":
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        "top_zone_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Top Zone Id"
+        "top_zone_share":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Top Zone Share"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "node_id"
+        - "zone_ids"
+        - "totals"
+        - "counts"
+        - "top_zone_id"
+        - "top_zone_share"
+      "title": "MeasuredNodeOut"
+      "description": "Las zonas de un nodo, sumadas. ``totals.running_ms`` es el mayor de las zonas y\n``totals.exposure_ratio`` se lee «hasta»: con personas en dos zonas a la vez, cuenta en cada\nuna."
+    "MeasuredObservationOut":
+      "properties":
+        "finding_state_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Finding State Id"
+        "at":
+          "type": "integer"
+          "title": "At"
+        "started_at":
+          "type": "string"
+          "title": "Started At"
+        "ended_at":
+          "type": "string"
+          "title": "Ended At"
+        "condition_ms":
+          "type": "integer"
+          "title": "Condition Ms"
+        "exposure_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Exposure Ms"
+        "state":
+          "$ref": "#/components/schemas/MinuteState"
+        "lifecycle_state":
+          "type": "string"
+          "title": "Lifecycle State"
+        "closed":
+          "type": "boolean"
+          "title": "Closed"
+        "standard_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Standard Id"
+        "standard_version":
+          "type": "integer"
+          "title": "Standard Version"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "finding_state_id"
+        - "at"
+        - "started_at"
+        - "ended_at"
+        - "condition_ms"
+        - "exposure_ms"
+        - "state"
+        - "lifecycle_state"
+        - "closed"
+        - "standard_id"
+        - "standard_version"
+      "title": "MeasuredObservationOut"
+    "MeasuredPresenceOut":
+      "properties":
+        "at":
+          "type": "integer"
+          "title": "At"
+        "measured_ms":
+          "type": "integer"
+          "title": "Measured Ms"
+        "entries":
+          "type": "integer"
+          "title": "Entries"
+        "state":
+          "$ref": "#/components/schemas/MinuteState"
+        "observation":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Observation"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "at"
+        - "measured_ms"
+        - "entries"
+        - "state"
+        - "observation"
+      "title": "MeasuredPresenceOut"
+    "MeasuredSignalDeclarationOut":
+      "properties":
+        "signal_code":
+          "type": "string"
+          "title": "Signal Code"
+        "role":
+          "type": "string"
+          "title": "Role"
+        "description_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Description Es"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "signal_code"
+        - "role"
+        - "description_es"
+      "title": "MeasuredSignalDeclarationOut"
+    "MeasuredSignalOut":
+      "properties":
+        "signal_code":
+          "type": "string"
+          "title": "Signal Code"
+        "asserted_ms":
+          "type": "integer"
+          "title": "Asserted Ms"
+        "valid_ms":
+          "type": "integer"
+          "title": "Valid Ms"
+        "changes":
+          "type": "integer"
+          "title": "Changes"
+        "active":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSpanOut"
+          "type": "array"
+          "title": "Active"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "signal_code"
+        - "asserted_ms"
+        - "valid_ms"
+        - "changes"
+        - "active"
+      "title": "MeasuredSignalOut"
+    "MeasuredSpanOut":
+      "properties":
+        "from":
+          "type": "integer"
+          "title": "From"
+        "to":
+          "type": "integer"
+          "title": "To"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+      "title": "MeasuredSpanOut"
+      "description": "``[from, to)`` en minutos desde el inicio del día local."
+    "MeasuredSpeedOut":
+      "properties":
+        "start":
+          "type": "integer"
+          "title": "Start"
+        "step_minutes":
+          "type": "integer"
+          "title": "Step Minutes"
+        "values":
+          "items":
+            "anyOf":
+              - "type": "number"
+              - "type": "null"
+          "type": "array"
+          "title": "Values"
+        "running_mean":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Running Mean"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "start"
+        - "step_minutes"
+        - "values"
+        - "running_mean"
+      "title": "MeasuredSpeedOut"
+    "MeasuredSpeedVariableOut":
+      "properties":
+        "code":
+          "type": "string"
+          "title": "Code"
+        "unit":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Unit"
+        "maximum":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Maximum"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "code"
+        - "unit"
+        - "maximum"
+      "title": "MeasuredSpeedVariableOut"
+    "MeasuredStopOut":
+      "properties":
+        "at":
+          "type": "integer"
+          "title": "At"
+        "duration_ms":
+          "type": "integer"
+          "title": "Duration Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "at"
+        - "duration_ms"
+      "title": "MeasuredStopOut"
+    "MeasuredTotalsOut":
+      "properties":
+        "minutes_expected":
+          "type": "integer"
+          "title": "Minutes Expected"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "measured_ms":
+          "type": "integer"
+          "title": "Measured Ms"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+        "exposure_ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Exposure Ratio"
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "unobserved_ms":
+          "type": "integer"
+          "title": "Unobserved Ms"
+        "false_alarm_ms":
+          "type": "integer"
+          "title": "False Alarm Ms"
+        "authorized_ms":
+          "type": "integer"
+          "title": "Authorized Ms"
+        "stopped_presence_ms":
+          "type": "integer"
+          "title": "Stopped Presence Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "minutes_expected"
+        - "minutes_received"
+        - "running_ms"
+        - "measured_ms"
+        - "exposure_ms"
+        - "exposure_ratio"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "unobserved_ms"
+        - "false_alarm_ms"
+        - "authorized_ms"
+        - "stopped_presence_ms"
+      "title": "MeasuredTotalsOut"
+      "description": "Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +\nsin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman."
+    "MeasuredZoneOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "node_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Node Id"
+        "timezone":
+          "type": "string"
+          "title": "Timezone"
+        "single_occupancy":
+          "type": "boolean"
+          "title": "Single Occupancy"
+        "aggregation_minutes":
+          "type": "integer"
+          "title": "Aggregation Minutes"
+        "standard_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Standard Es"
+        "machine":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredMachineOut"
+            - "type": "null"
+        "signals":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSignalDeclarationOut"
+          "type": "array"
+          "title": "Signals"
+        "totals":
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        "days":
+          "items":
+            "$ref": "#/components/schemas/MeasuredDayOut"
+          "type": "array"
+          "title": "Days"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "plant_id"
+        - "node_id"
+        - "timezone"
+        - "single_occupancy"
+        - "aggregation_minutes"
+        - "standard_es"
+        - "machine"
+        - "signals"
+        - "totals"
+        - "counts"
+        - "days"
+      "title": "MeasuredZoneOut"
     "MetricKey":
       "type": "string"
       "enum":
@@ -13812,6 +14520,17 @@
         - "asserted_running_ms"
         - "deasserts_while_running"
       "title": "MinuteSignalOut"
+    "MinuteState":
+      "type": "string"
+      "enum":
+        - "confirmed"
+        - "pending"
+        - "controlled"
+        - "unobserved"
+        - "false_alarm"
+        - "authorized"
+      "title": "MinuteState"
+      "description": "Cómo cuenta un minuto con presencia en marcha."
     "MonthlyPackageDownloadOut":
       "properties":
         "plant_id":

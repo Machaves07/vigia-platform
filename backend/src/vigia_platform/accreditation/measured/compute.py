@@ -49,6 +49,7 @@ from vigia_platform.loop.domain.time_aggregation import bucket_start
 
 __all__ = [
     "DEFAULT_BAND_STARTS",
+    "MEASURED_NOTICE_ES",
     "MINUTE",
     "SPEED_STEP_MINUTES",
     "Band",
@@ -82,6 +83,12 @@ SPEED_STEP_MINUTES: Final = 5
 """La velocidad sale como la media de cada 5 minutos (o de la ventana, si es unipersonal)."""
 DEFAULT_BAND_STARTS: Final = (time(0), time(6), time(12), time(18))
 """Las franjas del día de una planta sin turnos configurados."""
+
+MEASURED_NOTICE_ES: Final = (
+    "Exposición: alguien dentro de la zona con la máquina en marcha. Es un hecho medido y un insumo"
+    " interno para priorizar mejoras; no es una meta ni mide el desempeño de nadie."
+)
+"""Texto fijo de BR-LAZ-123 para la exposición medida: acompaña a toda presentación (A-139)."""
 
 type Span = tuple[int, int]
 """``[desde, hasta)`` en minutos transcurridos desde el inicio del día."""
@@ -282,6 +289,8 @@ class SpeedSeries:
     step_minutes: int
     start: int
     values: tuple[float | None, ...]
+    running_mean: float | None
+    """La media de los minutos con la máquina en marcha."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,8 +462,11 @@ def _moments(points: Sequence[PresencePoint], width: int) -> tuple[Moment, ...]:
 
 def _speed(minutes: Mapping[int, MinuteInput], step: int, start: int) -> SpeedSeries | None:
     sums: dict[int, list[float]] = {}
+    running: list[float] = []
     for at, row in minutes.items():
         if row.speed is not None:
+            if row.running_ms > 0:
+                running.append(row.speed)
             found = sums.setdefault((at - start) // step, [0.0, 0.0])
             found[0] += row.speed
             found[1] += 1
@@ -467,6 +479,7 @@ def _speed(minutes: Mapping[int, MinuteInput], step: int, start: int) -> SpeedSe
             round(sums[index][0] / sums[index][1], 1) if index in sums else None
             for index in range(max(sums) + 1)
         ),
+        round(sum(running) / len(running), 1) if running else None,
     )
 
 

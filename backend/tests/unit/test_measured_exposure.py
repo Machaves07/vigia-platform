@@ -285,10 +285,13 @@ def test_a_day_with_a_clock_change_keeps_its_length_and_its_hours() -> None:
 
 
 def test_the_speed_is_the_mean_of_every_five_minutes() -> None:
-    found = report([minute(0, speed=100.0), minute(4, speed=101.0), minute(10, speed=90.0)])
+    found = report(
+        [minute(0, speed=100.0), minute(4, speed=101.0), minute(10, running=0, speed=90.0)]
+    )
     assert found.speed is not None
     assert (found.speed.start, found.speed.step_minutes) == (0, 5)
     assert found.speed.values == (100.5, None, 90.0)
+    assert found.speed.running_mean == 100.5
     assert report([minute(0)]).speed is None
 
 
