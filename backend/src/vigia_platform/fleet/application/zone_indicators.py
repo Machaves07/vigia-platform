@@ -22,7 +22,10 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
    cualquier minuto) y una ventana que no terminó al menos ``CLOSED_GRACE`` antes de ahora no se
    devuelve. Si el puerto no
    responde, se agrega con ``FALLBACK_WINDOW_MINUTES``: agregar de más es reversible, exponer de
-   menos no (PAT-LAZ-MAN-05).
+   menos no (PAT-LAZ-MAN-05). También la que hoy no lo es y lo era al ocurrir algún hallazgo de
+   los **días locales** que toca el intervalo, con la mayor de las ventanas: la misma regla que
+   ``GET /accreditation/measured-exposure``. Por días y no por el intervalo: los minutos de al
+   lado, al detalle, dirían por diferencia el del hallazgo.
 
 **Indicadores** (``indicators``, ``GET /indicators/shifts``): ``level`` (organización, planta,
 área o zona) e ``id``, ``[first_day, last_day]`` en días locales (366 como mucho) y ``group_by``:
@@ -53,6 +56,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final, NoReturn, Protocol
+from zoneinfo import ZoneInfo
 
 from vigia_platform.catalog.domain.ports import (
     PortLimitExceeded,
@@ -75,6 +79,7 @@ from vigia_platform.fleet.application.indicators import (
     aggregate,
     aligned,
     bucketed,
+    calendar_day_bounds,
     closed_rows,
     expected_minutes,
     select,
@@ -207,6 +212,16 @@ class _Scope:
     resource: Resource
 
 
+def _local_days(start: datetime, end: datetime, timezone: str) -> tuple[datetime, datetime]:
+    """Los días locales enteros que toca ``[start, end)``."""
+    zone = ZoneInfo(timezone)
+    last = end - timedelta(microseconds=1)
+    return (
+        calendar_day_bounds(start.astimezone(zone).date(), timezone)[0],
+        calendar_day_bounds(last.astimezone(zone).date(), timezone)[1],
+    )
+
+
 @repository
 class ZoneIndicators:
     """``GET /zones/{zone_id}/minutes`` y ``GET /indicators/shifts``."""
@@ -252,6 +267,14 @@ class ZoneIndicators:
             context, _KEY, Resource.zone(context.organization_id, place.plant_id, zone_id)
         )
         single, window = await self._occupancy(authorized, zone_id)
+        first, last = _local_days(start, end, place.timezone)
+
+        async def marked(rows: ReadRows) -> int | None:
+            return await queries.marked_window(rows, place, first, last)
+
+        widest = await self._database.read_many(authorized, marked)
+        if widest is not None:
+            single, window = True, max(widest, window if single else 0)
         if single and not (aligned(start, window) and aligned(end, window)):
             # BR-LAZ-06: con un intervalo libre, restar dos peticiones daría cualquier minuto.
             raise SeriesNotAligned("from y to deben ser inicios de la ventana de la zona")

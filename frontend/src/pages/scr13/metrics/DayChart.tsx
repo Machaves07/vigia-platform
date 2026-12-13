@@ -34,7 +34,17 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
-import { clockAt, counted, decimal, duration, edgeAt, fill, signalName, unitName } from './format';
+import {
+  clockAt,
+  conjunction,
+  counted,
+  decimal,
+  duration,
+  edgeAt,
+  fill,
+  signalName,
+  unitName,
+} from './format';
 import { Mark, stateName } from './marks';
 import styles from './metrics.module.css';
 
@@ -46,6 +56,10 @@ const MACHINE_HEIGHT = 44;
 const MACHINE_BASE = MACHINE + MACHINE_HEIGHT;
 const SIGNALS = MACHINE_BASE + 20;
 const SIGNAL_HEIGHT = 30;
+/** Con varias bajadas, su rótulo va en una línea propia debajo de las marcas. */
+const STOPS_HEIGHT = 18;
+const LETTER = 6.6;
+const MOST_TIMES = 5;
 const NARROW_BAND = 92;
 
 export type Span = readonly [number, number];
@@ -69,6 +83,9 @@ export function movingGuards(zone: MeasuredZone, day: MeasuredDay) {
         : [{ ...found, name: signalName(signal.description_es, signal.signal_code) }];
     });
 }
+
+/** Dónde empiezan las señales: más abajo si las bajadas necesitan su línea. */
+const signalsTop = (day: MeasuredDay) => SIGNALS + (day.stops.length > 1 ? STOPS_HEIGHT : 0);
 
 /** El umbral de marcha con su unidad («100 m/min»), o `null` si la señal no sale de una lectura. */
 export function thresholdText(zone: MeasuredZone): string | null {
@@ -142,12 +159,14 @@ function Machine({
   const stopText = () => {
     if (stop === undefined) return '';
     const key = `scr13_day.chart.${threshold === null ? 'stopped' : 'fell'}_${once ? 'once' : 'other'}`;
-    return fill(key, {
+    const times = day.stops.map((each) => clockAt(day.start, each.at, zone.timezone));
+    const all = fill(key, {
       threshold: threshold ?? '',
       time: clockAt(day.start, stop.at, zone.timezone),
       duration: duration(stop.duration_ms),
       count: day.stops.length,
     });
+    return once || times.length > MOST_TIMES ? all : `${all}: ${conjunction(times)}`;
   };
   const late = stop !== undefined && x(stop.at) > scale.width - 300;
   return (
@@ -196,7 +215,7 @@ function Machine({
           d={`M${String(x(each.at))} ${String(MACHINE_BASE + 3)}l5 8h-10z`}
         />
       ))}
-      {stop !== undefined && (
+      {stop !== undefined && once && (
         <text
           className={`${styles.strong ?? ''} ${styles.halo ?? ''}`}
           x={x(stop.at) + (late ? -9 : 9)}
@@ -206,6 +225,21 @@ function Machine({
         >
           {stopText()}
         </text>
+      )}
+      {day.stops.length > 1 && (
+        <>
+          {/* Sobre blanco: los cortes pasan por detrás. */}
+          <rect
+            className={styles.paper}
+            x={LEFT}
+            y={MACHINE_BASE + 14}
+            width={Math.min(scale.width - RIGHT - LEFT, stopText().length * LETTER + 8)}
+            height={STOPS_HEIGHT - 1}
+          />
+          <text className={styles.strong} x={LEFT + 4} y={MACHINE_BASE + 27} data-part="stops">
+            {stopText()}
+          </text>
+        </>
       )}
     </g>
   );
@@ -304,7 +338,7 @@ const Layer = memo(function Layer({ zone, day, scale, bottom }: LayerProps): Rea
       )}
       <Machine zone={zone} day={day} scale={scale} />
       {movingGuards(zone, day).map((signal, index) => {
-        const y = SIGNALS + index * SIGNAL_HEIGHT;
+        const y = signalsTop(day) + index * SIGNAL_HEIGHT;
         const label = twoLines(signal.name);
         return (
           <g key={signal.signal_code} data-part="guard">
@@ -394,7 +428,7 @@ export function DayChart({
   const [pointer, setPointer] = useState<Pointer | null>(null);
   const scale = scaleOf(width, day.minutes);
   const guards = movingGuards(zone, day).length;
-  const bottom = guards === 0 ? MACHINE_BASE + 18 : SIGNALS + guards * SIGNAL_HEIGHT - 6;
+  const bottom = signalsTop(day) + (guards === 0 ? -2 : guards * SIGNAL_HEIGHT - 6);
   // Sin franjas, el gráfico empieza más arriba.
   const skip = day.bands.length === 0 ? PEOPLE - 10 : 0;
   const height = bottom + 20 - skip;

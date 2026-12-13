@@ -119,7 +119,12 @@ export function signalState(slot: Slot, code: string, widthMinutes: number): Str
   if (signal.invalid_ms >= width) return 'no_data';
   if (signal.asserted_ms === 0) return 'deasserted';
   if (signal.value_at_close === 'asserted') return 'asserted';
-  return signal.asserted_ms + signal.invalid_ms < width ? 'changing' : 'asserted';
+  const short = width - signal.asserted_ms - signal.invalid_ms;
+  // Una ventana unipersonal no dice cómo terminó: lo que falte puede ser de los minutos que llegaron
+  // a medias, uno por cada corte, y cada corte se llevó además algún minuto entero.
+  const halves =
+    signal.value_at_close === null ? (widthMinutes - point.minutes_received + 1) * MINUTE_MS : 0;
+  return short > halves ? 'changing' : 'asserted';
 }
 
 export interface Segment {

@@ -311,7 +311,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
       asserted_ms: number,
       invalid_ms: number,
       minutes_received = 1,
-      value_at_close: 'asserted' | 'deasserted' = 'deasserted',
+      value_at_close: 'asserted' | 'deasserted' | null = 'deasserted',
     ) => ({
       startMs: 0,
       future: false,
@@ -344,6 +344,11 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     expect(signalState(slot(received, 0, 50), 'S', 60)).toBe('asserted');
     expect(signalState(slot(0, received, 50), 'S', 60)).toBe('no_data');
     expect(signalState(slot(0, 0, 50), 'S', 60)).toBe('deasserted');
+    // m_ventana_a_medias: en una unipersonal no llega el cierre; dos cortes, dos minutos a medias.
+    const halves = (minutes: number, short: number) => minutes * 60_000 - short;
+    expect(signalState(slot(halves(58, 26_000), 0, 58, null), 'S', 60)).toBe('asserted');
+    expect(signalState(slot(halves(60, 13_124), 0, 60, null), 'S', 60)).toBe('asserted');
+    expect(signalState(slot(20 * 60_000, 0, 58, null), 'S', 60)).toBe('changing');
   });
 
   it('m_umbral_en_la_primera: el umbral va en la variable que lee la misma fuente que la energía', async () => {

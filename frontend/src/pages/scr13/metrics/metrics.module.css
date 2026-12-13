@@ -474,6 +474,10 @@
   stroke-linejoin: round;
 }
 
+.paper {
+  fill: var(--color-surface);
+}
+
 .gridline {
   stroke: #e1e5ea;
 }

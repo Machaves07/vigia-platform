@@ -550,6 +550,48 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(view.container.querySelector('[data-note="signals_off"]')).toBeNull();
   });
 
+  it('m_bajadas_encima: varias bajadas se dicen en su línea, debajo de las marcas', async () => {
+    const stops = [883, 1051, 1074, 1257].map((at) => ({ at, duration_ms: 60_000 }));
+    const guard = {
+      signal_code: 'GUARDA-1',
+      asserted_ms: 500,
+      valid_ms: 1_000,
+      changes: 2,
+      active: [{ from: 10, to: 20 }],
+    };
+    const bottoms = async (count: number) => {
+      const view = await open({
+        route: ZONE_DAY,
+        answer: () =>
+          measured([
+            measuredZone(
+              ZONE,
+              measuredDay({ seen: SEEN, stops: stops.slice(0, count), signals: [guard] }),
+              { signals: [{ signal_code: 'GUARDA-1', role: 'guard', description_es: 'Tope' }] },
+            ),
+          ]),
+      });
+      const label = await shown(view.container, 'stops');
+      const track = need(part(view.container, 'guard')).querySelector('rect');
+      const found = {
+        text: label.textContent,
+        y: Number(label.getAttribute('y')),
+        guard: Number(track?.getAttribute('y')),
+      };
+      view.unmount();
+      return found;
+    };
+    const once = await bottoms(1);
+    const four = await bottoms(4);
+    expect(once.text).not.toContain('17:31');
+    expect(four.text).toBe(
+      `${fill('scr13_day.chart.fell_other', { threshold: '50 m/min', count: 4 })}: 14:43, 17:31, 17:54 y 20:57`,
+    );
+    // Las marcas acaban 11 px debajo de la línea; el rótulo mide 12.
+    expect(four.y - once.y).toBeGreaterThanOrEqual(12);
+    expect(four.guard).toBeGreaterThan(four.y);
+  });
+
   it('una respuesta de otro día o de otra zona no se pinta', async () => {
     const other = await open({
       route: ZONE_DAY,

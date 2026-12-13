@@ -545,6 +545,45 @@ def test_a_finding_marked_as_single_occupancy_never_comes_out_with_its_time(
     assert before["single_occupancy"] is False
 
 
+def test_the_minute_by_minute_follows_the_mark_of_its_findings_too(stack: FleetStack) -> None:
+    """``m_marca_en_los_minutos``: la misma regla en ``GET /zones/{zone_id}/minutes``. Cuenta el día
+    local entero: los minutos de al lado, al detalle, dirían por diferencia el del hallazgo."""
+    place = _place(stack)
+    zone, other = place.zones[:2]
+    for each in (zone, other):
+        _seeded(stack, place, each)
+    _observation(stack, place, zone, 603.2, 603.8, marked=60)
+    who = _coordinator(stack, place)
+
+    def ask(where: uuid.UUID, first: float, last: float) -> httpx.Response:
+        params = {"from": place.at(first).isoformat(), "to": place.at(last).isoformat()}
+        return stack.send(who, "GET", f"/zones/{where}/minutes", params=params)
+
+    served = ask(zone, 0, 1_440).json()
+    assert (served["single_occupancy"], served["aggregation_minutes"]) == (True, 60)
+    assert [point["minute"][-14:] for point in served["points"]] == ["T15:00:00.000Z"]
+    beside = ask(zone, 0, 603)
+    assert (beside.status_code, beside.json()["detail_code"]) == (
+        400,
+        "fleet_minutes_window_not_aligned",
+    )
+    # Ni la otra zona ni otro día de la misma llevan la marca.
+    assert ask(other, 0, 603).json()["aggregation_minutes"] == 1
+    assert ask(zone, -1_440, -700).json()["single_occupancy"] is False
+
+
+def test_the_minute_by_minute_uses_the_widest_window(stack: FleetStack) -> None:
+    place = _place(stack, single=True)
+    zone = place.zones[0]
+    _seeded(stack, place, zone)
+    _observation(stack, place, zone, 603.2, 603.8, marked=480)
+    params = {"from": place.at(180).isoformat(), "to": place.at(1_140).isoformat()}
+    served = stack.send(
+        _coordinator(stack, place), "GET", f"/zones/{zone}/minutes", params=params
+    ).json()
+    assert served["aggregation_minutes"] == 480
+
+
 def test_a_marked_finding_of_the_next_day_does_not_group_the_day_before(stack: FleetStack) -> None:
     """``m_marca_de_otro_dia``: de madrugada se lee algo más allá del día, por si hay ventanas."""
     place = _place(stack)
