@@ -458,7 +458,12 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     other.unmount();
     const late = await open({
       route: ZONE_DAY,
-      answer: () => measured([zoneDay(ZONE, { seen: SEEN, day: '2026-03-09' })]),
+      // Dice el día pedido, pero trae otro dentro.
+      answer: (_zoneId, day) => ({
+        ...measured([zoneDay(ZONE, { seen: SEEN, day: '2026-03-09' })]),
+        from: day,
+        to: day,
+      }),
     });
     await screen.findByRole('alert', {}, WAIT);
     expect(part(late.container, 'observations')).toBeNull();

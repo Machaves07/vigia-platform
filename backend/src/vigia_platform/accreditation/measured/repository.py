@@ -62,15 +62,19 @@ _MINUTES: Final = text(
     " WHERE m.organization_id = :organization_id AND m.minute >= :start AND m.minute < :end"
     " GROUP BY m.zone_id, m.minute"
 )
-# Un cambio con el cierre en parada, o más de uno: la señal cayó dentro del minuto.
+# Un cambio con el cierre en parada, o más de uno: la señal cayó dentro del minuto. La señal se
+# filtra con una lista y no uniendo: así la base descarta las demás antes de evaluar la seguridad a
+# nivel de fila, que es lo que más cuesta en un mes.
 _STOPPED: Final = text(
-    "SELECT s.zone_id, s.minute, max(60000 - s.invalid_ms - s.asserted_ms) AS stopped_ms,"
+    "SELECT s.zone_id, s.signal_code, s.minute,"
+    " max(60000 - s.invalid_ms - s.asserted_ms) AS stopped_ms,"
     " bool_or(s.changes > 1 OR (s.changes = 1 AND s.value_at_close = 'deasserted')) AS fell"
-    " FROM unnest(CAST(:zone_ids AS uuid[]), CAST(:signal_codes AS text[])) AS q(zone_id, code)"
-    " JOIN fleet.zone_minute_signal AS s ON s.zone_id = q.zone_id AND s.signal_code = q.code"
-    " WHERE s.organization_id = :organization_id AND s.minute >= :start AND s.minute < :end"
-    " AND s.asserted_ms + s.invalid_ms < 60000"
-    " GROUP BY s.zone_id, s.minute"
+    " FROM fleet.zone_minute_signal AS s"
+    " WHERE s.organization_id = :organization_id"
+    " AND s.zone_id = ANY(CAST(:zone_ids AS uuid[]))"
+    " AND s.signal_code = ANY(CAST(:signal_codes AS text[]))"
+    " AND s.minute >= :start AND s.minute < :end AND s.asserted_ms + s.invalid_ms < 60000"
+    " GROUP BY s.zone_id, s.signal_code, s.minute"
 )
 # Una sola pasada por las filas de las señales, que son las que más pesan: cada grupo es un tramo de
 # minutos seguidos con la señal activa (islas: la diferencia entre el minuto y su posición es la
@@ -197,18 +201,25 @@ class MeasuredQueries:
         """Los minutos de las zonas de ``speed_codes`` en ``[start, end)``."""
         zones = list(speed_codes)
         stopped: dict[tuple[str, datetime], tuple[int, bool]] = {}
-        pairs = [(zone, code) for zone, codes in energy_codes.items() for code in codes]
-        if pairs:
+        energy = {(str(zone), code) for zone, codes in energy_codes.items() for code in codes}
+        if energy:
             for row in await rows(
                 _STOPPED,
                 self._scope(
-                    zone_ids=[zone for zone, _ in pairs],
-                    signal_codes=[code for _, code in pairs],
+                    zone_ids=[zone for zone, codes in energy_codes.items() if codes],
+                    signal_codes=sorted({code for _, code in energy}),
                     start=start,
                     end=end,
                 ),
             ):
-                stopped[(str(row.zone_id), row.minute)] = (int(row.stopped_ms), bool(row.fell))
+                zone = str(row.zone_id)
+                if (zone, str(row.signal_code)) not in energy:
+                    continue  # el mismo código en otra zona, con otro papel
+                halt, fell = stopped.get((zone, row.minute), (0, False))
+                stopped[(zone, row.minute)] = (
+                    max(halt, int(row.stopped_ms)),
+                    fell or bool(row.fell),
+                )
         result: dict[uuid.UUID, list[MinuteInput]] = {zone: [] for zone in zones}
         by_text = {str(zone): result[zone] for zone in zones}
         for row in await rows(
