@@ -2,7 +2,8 @@
  * Dónde está la persona en Métricas, en la dirección: la zona, el periodo, el día, el filtro de la
  * lista y la observación de la que vuelve. Así «atrás» funciona y se vuelve al mismo punto.
  *
- * `?z=<zona>&v=mes&d=2026-03-10&f=pending&o=largo&obs=<observación>`. Lo que falta vale lo de
+ * `?z=<zona>&v=mes&d=2026-03-10&f=pending&o=largo&obs=<de la que vuelve>&ver=<la que se está
+ * viendo>`. Lo que falta vale lo de
  * siempre: todas las zonas, el día de hoy, todas las observaciones y por hora. Un valor que no se
  * entiende se ignora: nunca rompe la pantalla.
  */
@@ -21,6 +22,8 @@ export interface Place {
   readonly order: Order;
   /** La observación que se abrió desde aquí: al volver, la lista la enseña. */
   readonly observation: string | null;
+  /** La observación que se está viendo en lugar del día. */
+  readonly review: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,6 +66,7 @@ export function readPlace(params: URLSearchParams): Place {
     filter: FILTERS.find((candidate) => candidate === filter) ?? 'all',
     order: params.get('o') === 'largo' ? 'longest' : 'hour',
     observation: identifier(params.get('obs')),
+    review: identifier(params.get('ver')),
   };
 }
 
@@ -74,5 +78,6 @@ export function writePlace(place: Place): URLSearchParams {
   if (place.filter !== 'all') params.set('f', place.filter);
   if (place.order === 'longest') params.set('o', 'largo');
   if (place.observation !== null) params.set('obs', place.observation);
+  if (place.review !== null) params.set('ver', place.review);
   return params;
 }

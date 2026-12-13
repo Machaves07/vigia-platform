@@ -80,6 +80,8 @@ export interface PhotoSequencePlayerProps {
   readonly aggregated: boolean;
   readonly clock: Clock;
   readonly instant: InstantView;
+  /** Los datos de la foto, a su lado (por omisión) o plegados debajo. */
+  readonly facts?: 'beside' | 'folded';
 }
 
 function reducedMotion(): boolean {
@@ -141,6 +143,7 @@ export function PhotoSequencePlayer({
   aggregated,
   clock,
   instant,
+  facts = 'beside',
 }: PhotoSequencePlayerProps) {
   const [segmentIndex, setSegmentIndex] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -483,6 +486,7 @@ export function PhotoSequencePlayer({
   return metadata === undefined ? null : (
     <EpisodePhotoPanel
       mode="finding"
+      facts={facts}
       photo={metadata}
       segment={segment.segment}
       durationMs={metadata.episode_duration_ms}

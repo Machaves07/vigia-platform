@@ -23,7 +23,7 @@ export const DEV_API_TARGET = 'http://localhost:8000';
 
 export type ApiMode = 'mock' | 'real';
 
-const METRICS_DAY_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/]/;
+const METRICS_DAY_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/](review[\\/])?/;
 
 const SCREEN_MODULE = /[\\/]src[\\/]pages[\\/](scr\d{2})[\\/](?!descriptor\.ts$)/;
 
@@ -43,11 +43,13 @@ const SHELL_SCREEN_MODULE =
  * Tampoco lo son los módulos de pantalla del armazón (`SHELL_SCREEN_MODULE`).
  *
  * La entrada de Métricas (`scr13/metrics`, A-139) va en su propia porción: dibuja sus gráficos sin
- * Recharts, que solo usan las vistas mensuales y el minuto a minuto, y así no lo descarga.
+ * Recharts, que solo usan las vistas mensuales y el minuto a minuto, y así no lo descarga. La
+ * observación (`metrics/review`) trae la clasificación y las fotos: llega al abrir la primera.
  */
 export function screenChunkName(moduleId: string): string | null {
   if (SHELL_SCREEN_MODULE.test(moduleId)) return null;
-  if (METRICS_DAY_MODULE.test(moduleId)) return 'metrics-day';
+  const day = METRICS_DAY_MODULE.exec(moduleId);
+  if (day !== null) return day[1] === undefined ? 'metrics-day' : 'metrics-review';
   const match = SCREEN_MODULE.exec(moduleId);
   return match?.[1] ?? null;
 }

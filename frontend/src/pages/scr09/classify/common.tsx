@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { scopeOf } from '@/pages/shared/sessionScope';
 import { classifyPort, loopFailure, type Plant } from '@/ports/scr09Classify';
 import { policyFor, screenKey, useScreenQuery, type ReadOperation } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -10,12 +11,7 @@ import { text } from '@/texts';
 export function useLoopContext() {
   const { principal } = useUiSession();
   const { finding_state_id: findingId = '' } = useParams();
-  const scope = `${principal?.organization.organization_id ?? 'none'}:${
-    principal?.assignments
-      .map((a) => `${a.scope_level}:${a.scope_id}`)
-      .sort()
-      .join(',') ?? ''
-  }`;
+  const scope = scopeOf(principal);
   const concession = principal?.concession_id ?? null;
   const hierarchy = useScreenQuery({
     key: screenKey({ screen: 'scr09', operation: 'GET /hierarchy', scope, concession }),
@@ -62,10 +58,12 @@ export function useOpening(): number {
  * repite desde «Actualizar» o tras una escritura confirmada (`request()`), nunca sola.
  */
 export function useAuditedRead<T>(
-  context: LoopContext,
+  context: Pick<LoopContext, 'scope' | 'concession' | 'findingId'>,
   operation: ReadOperation,
   opening: number,
   read: (signal: AbortSignal) => Promise<T>,
+  /** Falso si al abrir ya se sabe que no hay nada que pedir. */
+  enabled = true,
 ) {
   const query = useScreenQuery({
     key: screenKey({
@@ -77,7 +75,7 @@ export function useAuditedRead<T>(
     }),
     policy: policyFor(operation),
     // Abrir la pantalla es la acción explícita que pide lo auditado (como el detalle).
-    enabled: true,
+    enabled,
     read: ({ signal }) => read(signal),
   });
   return {

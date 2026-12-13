@@ -172,7 +172,7 @@ export function Notes({ entry }: { readonly entry: ZoneDay }): ReactNode {
   );
 }
 
-function Table({
+export function Table({
   caption,
   head,
   rows,
@@ -217,7 +217,7 @@ function Table({
   );
 }
 
-function Tables({ children }: { readonly children: ReactNode }): ReactNode {
+export function Tables({ children }: { readonly children: ReactNode }): ReactNode {
   return (
     <details className={styles.tables} data-part="tables">
       <summary>{text('scr13_day.tables.show')}</summary>

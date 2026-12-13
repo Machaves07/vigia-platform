@@ -11,7 +11,6 @@ import { Card, firstPending, Say, statesOf } from './Day';
 import { countsText, ZonesTable } from './Details';
 import { counted, duration, fill, longDuration, percent, share } from './format';
 import { Breakdown, Legend } from './marks';
-import { observationPath } from './ObservationList';
 import { nodeSpeech, silentSpeech, startingZone, type ZoneDay } from './phrases';
 import { ZonesChart } from './ZonesChart';
 import styles from './metrics.module.css';
@@ -29,6 +28,7 @@ interface Actions {
   readonly today: string;
   readonly canClassify: boolean;
   readonly zonePath: (zoneId: string) => string;
+  readonly pathTo: (zoneId: string, observation: MeasuredObservation) => string | null;
   readonly onZone: (zoneId: string) => void;
   readonly onOpen: (zoneId: string, observation: MeasuredObservation) => void;
 }
@@ -113,7 +113,7 @@ function NodeSummary({
   readonly actions: Actions;
 }): ReactNode {
   const { node, zones } = entry;
-  const { today, canClassify, zonePath, onZone, onOpen } = actions;
+  const { today, canClassify, zonePath, pathTo, onZone, onOpen } = actions;
   const { totals, counts } = node;
   // Las cifras son de las que mandaron datos; las demás se dicen aparte.
   const heard = zones.filter(({ day }) => day.totals.minutes_received > 0);
@@ -142,7 +142,7 @@ function NodeSummary({
       {titled && <h2 className={styles.nodeTitle}>{nodeTitle(entry)}</h2>}
       <Say
         speech={nodeSpeech(node, heard, place, today, canClassify)}
-        to={first === null ? null : observationPath(first, true)}
+        to={start === null || first === null ? null : pathTo(start.zone.zone_id, first)}
         pending={start?.day.counts.pending ?? 0}
         onReview={() => {
           if (start !== null && first !== null) onOpen(start.zone.zone_id, first);

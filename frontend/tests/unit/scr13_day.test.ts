@@ -25,7 +25,7 @@ const plain = (value: string) => value.replaceAll(NBSP, ' ');
 
 describe('la dirección', () => {
   it('se lee y se escribe sin perder nada', () => {
-    const query = `z=${ZONE}&v=mes&d=2026-03-10&f=pending&o=largo&obs=${ZONE}`;
+    const query = `z=${ZONE}&v=mes&d=2026-03-10&f=pending&o=largo&obs=${ZONE}&ver=${ZONE}`;
     expect(writePlace(readPlace(new URLSearchParams(query))).toString()).toBe(query);
     expect(writePlace(readPlace(new URLSearchParams())).toString()).toBe('');
   });
@@ -39,6 +39,7 @@ describe('la dirección', () => {
       filter: 'all',
       order: 'hour',
       observation: null,
+      review: null,
     });
   });
 

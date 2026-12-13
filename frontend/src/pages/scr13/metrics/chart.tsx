@@ -30,7 +30,10 @@ export function scaleOf(width: number, minutes: number): Scale {
 }
 
 /** El ancho del contenedor, con un mínimo: en un teléfono el gráfico se desplaza a lo ancho. */
-export function useChartWidth(fallback = 1000): {
+export function useChartWidth(
+  fallback = 1000,
+  narrowest = NARROWEST,
+): {
   readonly box: RefObject<HTMLDivElement | null>;
   readonly width: number;
 } {
@@ -40,13 +43,13 @@ export function useChartWidth(fallback = 1000): {
     const element = box.current;
     if (element === null || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) setWidth(Math.max(NARROWEST, Math.round(entry.contentRect.width)));
+      if (entry !== undefined) setWidth(Math.max(narrowest, Math.round(entry.contentRect.width)));
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [narrowest]);
   return { box, width };
 }
 

@@ -15,7 +15,9 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
+import type { Draft } from '@/pages/scr09/classify/useClassification';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import {
   measuredClock,
@@ -33,8 +35,8 @@ import { text } from '@/texts';
 import { Day } from './Day';
 import { fill, longDay } from './format';
 import { FIRST_DAY, readPlace, shiftDay, writePlace, type Place } from './location';
-import { observationPath } from './ObservationList';
 import type { ZoneDay } from './phrases';
+import type { Answered } from './review/Review';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
 
@@ -42,6 +44,18 @@ import styles from './metrics.module.css';
 const ProgramPage = lazy(async () => ({
   default: (await import('../ProgramPage')).ProgramPage,
 }));
+
+/** La observación llega con las fotos y la clasificación al abrir la primera. */
+const Review = lazy(() => import('./review/Review'));
+const Registered = lazy(() => import('./review/Registered'));
+
+/** Lo escrito sin registrar en una observación, y cómo volver a ella. */
+interface Unsaved {
+  readonly draft: Draft;
+  readonly time: string;
+  readonly zoneId: string;
+  readonly day: string;
+}
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
@@ -291,21 +305,43 @@ function Metrics(): ReactNode {
     [measured.data, plants, hierarchy.data],
   );
 
+  /** La última observación que se abrió: al volver, la lista la enseña. */
+  const [seen, setSeen] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<Answered | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
+  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, Unsaved>>(new Map());
+
   const pathOf = (next: Partial<Place>) =>
-    `/metrics?${writePlace({ ...place, day, observation: null, ...next }).toString()}`;
+    `/metrics?${writePlace({ ...place, day, observation: null, review: null, ...next }).toString()}`;
   /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
   const go = (next: Partial<Place>, replace = false) => {
     void navigate(pathOf(next), { replace, preventScrollReset: replace });
+    setSeen(null);
+    setAnswer(null);
   };
-  const open = (observation: MeasuredObservation) => {
-    const path = observationPath(observation, canClassify);
-    if (path === null) return;
+  const pathTo = (zoneId: string, observation: MeasuredObservation) =>
+    observation.finding_state_id === null
+      ? null
+      : pathOf({ zoneId, review: observation.finding_state_id });
+  const open = (zoneId: string, observation: MeasuredObservation) => {
+    const id = observation.finding_state_id;
+    if (id === null) return;
     // La dirección se queda con la observación: «atrás» vuelve a este mismo punto.
-    void navigate(pathOf({ observation: observation.finding_state_id }), {
-      replace: true,
-      preventScrollReset: true,
-    });
-    void navigate(path);
+    void navigate(pathOf({ observation: id }), { replace: true, preventScrollReset: true });
+    void navigate(pathOf({ zoneId, review: id }));
+    setSeen(id);
+    setAnswer(null);
+    setAdjusting(false);
+  };
+  /** Pasar de una a otra no entra en el historial: «atrás» vuelve al día desde cualquiera. */
+  const review = (id: string, adjust = false) => {
+    void navigate(pathOf({ review: id }), { replace: true });
+    setSeen(id);
+    setAdjusting(adjust);
+  };
+  const close = (id: string) => {
+    void navigate(pathOf({ observation: id }), { replace: true });
+    setSeen(id);
   };
 
   const zoneName = zones.find((zone) => zone.zone_id === place.zoneId)?.name;
@@ -383,9 +419,102 @@ function Metrics(): ReactNode {
     );
 
   let body: ReactNode;
-  const entry = entries
-    .flatMap((each) => each.zones)
-    .find(({ zone }) => zone.zone_id === place.zoneId);
+  const inZone = (groups: readonly NodeDay[]) =>
+    groups.flatMap((each) => each.zones).find(({ zone }) => zone.zone_id === place.zoneId);
+  const entry = inZone(entries);
+  // Desde el Resumen ya se tiene el día de la zona: se enseña mientras llega el suyo.
+  const reviewed =
+    place.review === null || place.zoneId === null
+      ? undefined
+      : (entry ??
+        (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, []))));
+  const scope = scopeOf(principal);
+  const left = [...unsaved].findLast(
+    ([id, { draft }]) => id !== place.review && draft.reason.trim() !== '',
+  );
+  const notes = (
+    <>
+      {answer !== null && (
+        <Suspense fallback={null}>
+          <Registered
+            key={answer.classificationId}
+            answer={answer}
+            scope={scope}
+            concession={concession}
+            onChange={() => {
+              setAnswer(null);
+              review(answer.id, true);
+            }}
+          />
+        </Suspense>
+      )}
+      {left !== undefined && (
+        <p role="status" className={styles.unsaved} data-part="unsaved">
+          {fill('scr13_review.unsaved', { time: left[1].time })}{' '}
+          <Link
+            to={pathOf({ zoneId: left[1].zoneId, day: left[1].day, review: left[0] })}
+            replace={place.review !== null}
+          >
+            {text('scr13_review.unsaved.open')}
+          </Link>
+        </p>
+      )}
+    </>
+  );
+  if (place.review !== null && reviewed !== undefined) {
+    const id = place.review;
+    return (
+      <main className={styles.page}>
+        <h1 className={styles.hidden}>
+          {fill('scr13_day.heading', { place: where, day: longDay(day) })}
+        </h1>
+        <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
+        {notes}
+        <Suspense fallback={<ScreenState state="loading" />}>
+          <Review
+            key={id}
+            entry={reviewed}
+            id={id}
+            scope={scope}
+            concession={concession}
+            permissions={permissions}
+            draft={unsaved.get(id)?.draft ?? null}
+            adjusting={adjusting}
+            onDraft={(draft, time) => {
+              setUnsaved((last) => {
+                const next = new Map(last);
+                next.delete(id);
+                if (draft.outcome !== '')
+                  next.set(id, { draft, time, zoneId: reviewed.zone.zone_id, day });
+                return next;
+              });
+            }}
+            onMove={(next) => {
+              setAnswer(null);
+              review(next);
+            }}
+            onClose={() => {
+              setAnswer(null);
+              close(id);
+            }}
+            onAnswered={(written, next) => {
+              setAnswer(written);
+              if (next === null) close(id);
+              else review(next);
+            }}
+            onStale={() => {
+              void measured.refresh();
+            }}
+          />
+        </Suspense>
+        {measured.data !== undefined && (
+          <footer className={styles.foot}>
+            <p data-part="usage_notice">{measured.data.usage_notice_es}</p>
+          </footer>
+        )}
+      </main>
+    );
+  }
   if (hierarchy.error !== null) body = <ScreenState state={failureOf(hierarchy.error)} />;
   else if (hierarchy.data !== undefined && zones.length === 0)
     body = <ScreenState state="empty" message={text('scr13_day.no_zones')} />;
@@ -398,12 +527,11 @@ function Metrics(): ReactNode {
         today={today}
         canClassify={canClassify}
         zonePath={(zoneId) => pathOf({ zoneId })}
+        pathTo={pathTo}
         onZone={(zoneId) => {
           go({ zoneId });
         }}
-        onOpen={(_zoneId, observation) => {
-          open(observation);
-        }}
+        onOpen={open}
       />
     );
   else if (entry !== undefined)
@@ -412,7 +540,7 @@ function Metrics(): ReactNode {
         key={`${place.zoneId}:${day}`}
         entry={entry}
         today={today}
-        place={place}
+        place={{ ...place, observation: seen ?? place.observation }}
         canClassify={canClassify}
         onFilter={(filter) => {
           go({ filter }, true);
@@ -420,7 +548,10 @@ function Metrics(): ReactNode {
         onOrder={(order) => {
           go({ order }, true);
         }}
-        onOpen={open}
+        pathTo={(observation) => pathTo(entry.zone.zone_id, observation)}
+        onOpen={(observation) => {
+          open(entry.zone.zone_id, observation);
+        }}
       />
     );
 
@@ -430,6 +561,7 @@ function Metrics(): ReactNode {
         {fill('scr13_day.heading', { place: where, day: longDay(day) })}
       </h1>
       {controls}
+      {notes}
       {body}
       {measured.data !== undefined && (
         <footer className={styles.foot}>

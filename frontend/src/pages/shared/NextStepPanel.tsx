@@ -113,7 +113,7 @@ export function openRequested(state: unknown, key: 'action' | 'reclassify'): boo
 }
 
 /** Las salidas de la clasificación, en el orden en que AngeLIA las ofrece. */
-const ANSWERS = ['confirmed', 'false_positive', 'authorized_operation'] as const;
+export const ANSWERS = ['confirmed', 'false_positive', 'authorized_operation'] as const;
 
 export type Answer = (typeof ANSWERS)[number];
 

@@ -10,7 +10,7 @@ import { countsText, DayTables, missing, Notes } from './Details';
 import { clockAt, counted, duration, fill, longDuration, percent, share } from './format';
 import type { Filter, Order, Place } from './location';
 import { Breakdown, Legend, stateName, STATES } from './marks';
-import { ObservationList, observationPath } from './ObservationList';
+import { ObservationList } from './ObservationList';
 import { zoneSpeech, type Speech, type ZoneDay } from './phrases';
 import styles from './metrics.module.css';
 
@@ -183,6 +183,7 @@ export function Day({
   today,
   place,
   canClassify,
+  pathTo,
   onFilter,
   onOrder,
   onOpen,
@@ -193,6 +194,8 @@ export function Day({
   readonly canClassify: boolean;
   readonly onFilter: (filter: Filter) => void;
   readonly onOrder: (order: Order) => void;
+  /** La dirección de una observación, o `null` si la sesión no puede abrirla. */
+  readonly pathTo: (observation: MeasuredObservation) => string | null;
   readonly onOpen: (observation: MeasuredObservation) => void;
 }): ReactNode {
   const { zone, day } = entry;
@@ -217,7 +220,7 @@ export function Day({
     <>
       <Say
         speech={zoneSpeech(entry, today, canClassify)}
-        to={first === null ? null : observationPath(first, true)}
+        to={first === null ? null : pathTo(first)}
         pending={day.counts.pending}
         onReview={() => {
           if (first !== null) onOpen(first);
@@ -258,6 +261,7 @@ export function Day({
         onOrder={onOrder}
         onPoint={setFromList}
         onVisible={showVisible}
+        pathTo={pathTo}
         onOpen={onOpen}
       />
       <Notes entry={entry} />

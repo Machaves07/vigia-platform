@@ -20,10 +20,10 @@ import { useId, useState } from 'react';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { Link, useLocation } from 'react-router';
 import { canEnterGroup } from '@/app/navigation';
-import { ReasonField, reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
+import { ReasonField } from '@/components/ReasonField/ReasonField';
 import { TextNotice } from '@/components/ReasonField/TextNotice';
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
-import { FindingActions, findingAccess, RESUMING_STATE } from '@/pages/shared/FindingActions';
+import { FindingActions, findingAccess } from '@/pages/shared/FindingActions';
 import layout from '@/pages/shared/findingLayout.module.css';
 import { openRequested, requestedAnswer } from '@/pages/shared/NextStepPanel';
 import panel from '@/pages/shared/NextStepPanel.module.css';
@@ -31,15 +31,10 @@ import { PageRefresh } from '@/pages/shared/PageRefresh';
 import {
   CLASSIFICATION_REASON_LIMITS,
   classifyPort,
-  localFailure,
-  loopIsOpen,
   OUTCOMES,
   reasonCategories,
-  writeNotice,
-  type ClassificationBody,
   type FindingDetail,
 } from '@/ports/scr09Classify';
-import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { descriptor } from '../descriptor';
@@ -55,16 +50,10 @@ import {
 } from './common';
 import { FindingEvidence } from './Evidence';
 import { ClassificationHistory } from './History';
+import { EMPTY_DRAFT, standingOf, useClassification, type Draft } from './useClassification';
 
 const DETAIL = 'GET /loop/findings/{finding_state_id}';
 const HISTORY = 'GET /loop/findings/{finding_state_id}/classifications';
-
-const REASON_FIELDS: Readonly<Record<string, string>> = {
-  loop_reason_required: 'reason_text',
-  loop_reason_too_short: 'reason_text',
-  loop_blocked_vocabulary_term: 'reason_text',
-  loop_person_attribution_detected: 'reason_text',
-};
 
 interface Written {
   readonly classification_id: string;
@@ -87,26 +76,19 @@ function ClassifyForm({
   readonly onWritten: (written: Written) => void;
 }) {
   const formId = useId();
-  const [outcome, setOutcome] = useState(initialOutcome);
-  const [category, setCategory] = useState('');
-  const [reason, setReason] = useState('');
-  const [reinforced, setReinforced] = useState(false);
+  const [draft, setDraft] = useState<Draft>({ ...EMPTY_DRAFT, outcome: initialOutcome });
+  const { outcome, category, reason, reinforced } = draft;
   const reinforcedId = useId();
   const [showErrors, setShowErrors] = useState(false);
-  const mutation = useScreenMutation({
-    write: (body: ClassificationBody) =>
-      classifyPort.classify.write({ path: { finding_state_id: context.findingId }, body }),
-    invalidates: { screen: 'scr09', resources: ['classifications', 'findings'] },
-  });
-  const notice = writeNotice(mutation.error, REASON_FIELDS);
-  const local = localFailure(mutation.error);
+  const write = useClassification(context.findingId);
+  const { notice, local } = write;
+  const change = (next: Partial<Draft>) => {
+    write.reset();
+    setDraft((last) => ({ ...last, ...next }));
+  };
   const categories = reasonCategories(outcome);
-  // El estado del servidor dice si es una reclasificación (VIG-359): un hallazgo confirmado en la
-  // cola está abierto sin ninguna clasificación, y reclasificarlo exige el motivo reforzado.
-  const state = detail?.lifecycle_state ?? null;
-  const access = state === null ? null : findingAccess(state);
-  const reclassification = access === null ? previous > 0 : access.includes('reclassify');
-  const inReview = access?.includes('review_queue') ?? false;
+  const standing = standingOf(detail?.lifecycle_state ?? null, previous);
+  const { inReview, reclassification } = standing;
   const missing = showErrors && (outcome === '' || category === '');
   const formNotice = notice !== null && notice.field !== 'reason_text' ? notice : null;
   const described = [
@@ -121,32 +103,15 @@ function ClassifyForm({
       onSubmit={(event) => {
         event.preventDefault();
         setShowErrors(true);
-        if (
-          outcome === '' ||
-          category === '' ||
-          reasonIssueKey(reason, CLASSIFICATION_REASON_LIMITS, { loopText: true }) !== null
-        )
-          return;
-        void mutation
-          .run({
-            outcome,
-            reason_category: category,
-            reason_text: submittedText(reason),
-            reinforced_reason: reinforced,
-          })
-          .then((result) => {
-            setOutcome('');
-            setCategory('');
-            setReason('');
-            setReinforced(false);
-            setShowErrors(false);
-            onWritten({
-              classification_id: result.classification_id,
-              outcome: result.outcome,
-              sequence: result.sequence_in_subject,
-            });
-          })
-          .catch(() => undefined);
+        write.submit(draft, (result) => {
+          setDraft(EMPTY_DRAFT);
+          setShowErrors(false);
+          onWritten({
+            classification_id: result.classification_id,
+            outcome: result.outcome,
+            sequence: result.sequence_in_subject,
+          });
+        });
       }}
     >
       <h2>{text('scr09.classify.form')}</h2>
@@ -173,12 +138,12 @@ function ClassifyForm({
               previous > 0 ? 'scr09.classify.reclassification' : 'finding_journey.reclassification',
             )}
           </p>
-          {state !== null && loopIsOpen(state) && (
+          {standing.suspends && (
             <p role="note" data-part="suspends">
               {text('scr09.classify.suspends')}
             </p>
           )}
-          {state === RESUMING_STATE && (
+          {standing.resumes && (
             <p role="note" data-part="resumes">
               {text('finding_journey.resumes')}
             </p>
@@ -195,9 +160,7 @@ function ClassifyForm({
               value={value}
               checked={outcome === value}
               onChange={() => {
-                mutation.reset();
-                setOutcome(value);
-                setCategory('');
+                change({ outcome: value, category: '' });
               }}
             />
             {label('classification_outcome', value)}
@@ -211,8 +174,7 @@ function ClassifyForm({
           value={category}
           aria-invalid={missing && category === ''}
           onChange={(event) => {
-            mutation.reset();
-            setCategory(event.currentTarget.value);
+            change({ category: event.currentTarget.value });
           }}
         >
           <option value="">{text('scr09.classify.choose')}</option>
@@ -233,8 +195,7 @@ function ClassifyForm({
         showErrors={showErrors}
         notice={notice?.field === 'reason_text' ? notice : undefined}
         onChange={(value) => {
-          mutation.reset();
-          setReason(value);
+          change({ reason: value });
         }}
       />
       {reclassification && (
@@ -246,8 +207,7 @@ function ClassifyForm({
               checked={reinforced}
               aria-describedby={`${reinforcedId}-help`}
               onChange={(event) => {
-                mutation.reset();
-                setReinforced(event.currentTarget.checked);
+                change({ reinforced: event.currentTarget.checked });
               }}
             />
             {text('scr09.classify.reinforced')}
@@ -258,7 +218,7 @@ function ClassifyForm({
           </p>
         </div>
       )}
-      <button type="submit" disabled={mutation.status === 'pending'}>
+      <button type="submit" disabled={write.pending}>
         {text('scr09.classify.submit')}
       </button>
     </form>

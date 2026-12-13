@@ -55,6 +55,7 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     f: /^(?:pending|confirmed|false_alarm|authorized|controlled)$/,
     o: /^largo$/,
     obs: UUID,
+    ver: UUID,
   },
 };
 const STATIC_SEGMENT = /^[a-z][a-z0-9-]*$/;

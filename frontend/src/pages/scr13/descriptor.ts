@@ -51,4 +51,6 @@ export const descriptor: ScreenDescriptor = {
   home_for_roles: ['plant_manager'],
   home_group: 'weekly',
   device_classes: ['desktop'],
+  // Clasificar desde el día reutiliza la clasificación de SCR-09 y sus avisos (A-139).
+  texts_from: ['SCR-09'],
 };

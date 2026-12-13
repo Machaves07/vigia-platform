@@ -292,6 +292,14 @@
   font-size: var(--font-size-small);
 }
 
+.unsaved {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-left: 3px solid var(--measure-pending);
+  background: var(--color-surface);
+  font-size: var(--font-size-small);
+}
+
 /* --- Estados --- */
 .segments {
   display: flex;
