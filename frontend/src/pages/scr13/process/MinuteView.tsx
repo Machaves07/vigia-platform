@@ -1,26 +1,22 @@
 /**
- * Minuto a minuto de una zona (TASK-625; V3.3): un día de la planta como máximo, con los valores
+ * Minuto a minuto de una zona en un día (TASK-625; V3.3), dentro del Día de Métricas: los valores
  * del proceso como línea, cada señal 0/1 como franja y la presencia (total, en marcha y por
  * condición) como barras por minuto. Lo que no llegó es hueco, nunca cero (BR-CTR-52). En una zona
  * unipersonal el rango se alinea a su ventana (BR-LAZ-06) y se dice por qué.
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { useState } from 'react';
-import { ZoneOptions } from '@/components/AreaFilter/AreaFilter';
-import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText } from '@/components/DateFields/parse';
 import {
   processClock,
   processPort,
   readZoneFacts,
   type MinuteSeries,
-  type ProcessPlant,
   type ZoneFacts,
 } from '@/ports/scr13Process';
-import { ScreenState } from '@/pages/shared/ScreenState';
-import { validTimeZone } from '@/pages/shared/timeZone';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
+import { signalName } from '../metrics/format';
 import { fill, number, seconds } from './format';
 import {
   BarFigure,
@@ -47,13 +43,6 @@ import {
 import styles from './process.module.css';
 
 const MINUTE_MS = 60_000;
-
-export interface ScopeProps {
-  readonly plants: readonly ProcessPlant[];
-  readonly organizationId: string;
-  readonly concession: string | null;
-  readonly permissions: readonly string[];
-}
 
 /**
  * La marcha de una casilla. `running_ms` también queda corto cuando falta un trozo de lectura: si la
@@ -100,6 +89,19 @@ function MinuteSeriesView({
   const chartOf = (pick: (slot: Slot) => number | null | undefined): ChartPoint[] =>
     list.map((slot) => ({ x: x(slot), value: slot.point === null ? null : (pick(slot) ?? null) }));
   const threshold = facts?.runningThreshold ?? null;
+  // El nombre del catálogo manda y el código va como detalle; sin descripción, el código.
+  const nameOf = (code: string) => signalName(facts?.descriptions.get(code) ?? null, code);
+  const heading = (code: string) => (
+    <>
+      {nameOf(code)}
+      {nameOf(code) !== code && (
+        <>
+          {' '}
+          <small>{code}</small>
+        </>
+      )}
+    </>
+  );
   return (
     <div className={styles.section}>
       {series.minutes_received < series.minutes_expected && (
@@ -138,7 +140,8 @@ function MinuteSeriesView({
       {valueKeys.map((key) => (
         <LineFigure
           key={key}
-          title={key}
+          title={nameOf(key)}
+          code={key}
           data={chartOf((slot) => slot.point?.values[key])}
           threshold={
             threshold !== null && key === threshold.variable
@@ -165,7 +168,8 @@ function MinuteSeriesView({
       {codes.map((code) => (
         <Strip
           key={code}
-          title={code}
+          title={nameOf(code)}
+          code={code}
           segments={segments(list, width, (slot) => signalState(slot, code, width))}
           timeZone={timeZone}
         />
@@ -207,13 +211,13 @@ function MinuteSeriesView({
               <th scope="col">{text('scr13_process.minute.minute')}</th>
               {valueKeys.map((key) => (
                 <th key={key} scope="col">
-                  {key}
+                  {heading(key)}
                 </th>
               ))}
               <th scope="col">{text('scr13_process.minute.running')}</th>
               {codes.map((code) => (
                 <th key={code} scope="col">
-                  {code}
+                  {heading(code)}
                 </th>
               ))}
               <th scope="col">{text('scr13_process.minute.presence')}</th>
@@ -289,61 +293,66 @@ function MinuteSeriesView({
   );
 }
 
-interface Applied {
+export interface MinuteViewProps {
   readonly zoneId: string;
+  readonly zoneName: string;
+  /** El día local `aaaa-mm-dd`. */
   readonly day: string;
-  readonly revision: number;
+  readonly timeZone: string;
+  /** El ancho de las ventanas si la zona sale agregada (BR-LAZ-06); `null` si va por minuto. */
+  readonly windowMinutes: number | null;
+  readonly organizationId: string;
+  readonly concession: string | null;
+  readonly permissions: readonly string[];
 }
 
-function Results({
-  applied,
-  plant,
+/** El minuto a minuto de una zona en un día. Pide sus datos al montarse. */
+export function MinuteView({
+  zoneId,
   zoneName,
-  scope,
-}: {
-  readonly applied: Applied;
-  readonly plant: ProcessPlant;
-  readonly zoneName: string;
-  readonly scope: ScopeProps;
-}) {
-  const canCatalog = scope.permissions.includes('catalog.read');
+  day: localDate,
+  timeZone,
+  windowMinutes,
+  organizationId,
+  concession,
+  permissions,
+}: MinuteViewProps) {
+  const canCatalog = permissions.includes('catalog.read');
   const facts = useScreenQuery({
     key: screenKey({
       screen: 'scr13',
       operation: 'GET /zones/{zone_id}/catalog',
-      scope: scope.organizationId,
-      concession: scope.concession,
-      params: { zone_id: [applied.zoneId], use: 'process' },
+      scope: organizationId,
+      concession,
+      params: { zone_id: [zoneId], use: 'process' },
     }),
     policy: policyFor('GET /zones/{zone_id}/catalog'),
     enabled: canCatalog,
-    read: ({ signal }) => readZoneFacts([applied.zoneId], signal),
+    read: ({ signal }) => readZoneFacts([zoneId], signal),
   });
-  const zoneFacts = facts.data?.get(applied.zoneId) ?? null;
+  const zoneFacts = facts.data?.get(zoneId) ?? null;
   const ready = !canCatalog || facts.data !== undefined || facts.error !== null;
-  const day = localDay(applied.day, plant.timezone);
-  const range = requestRange(
-    day,
-    zoneFacts?.singleOccupancy === true ? zoneFacts.windowMinutes : null,
-  );
+  const day = localDay(localDate, timeZone);
+  const range = requestRange(day, windowMinutes);
   const from = new Date(range.fromMs).toISOString();
   const to = new Date(range.toMs).toISOString();
   const minutes = useScreenQuery({
     key: screenKey({
       screen: 'scr13',
       operation: 'GET /zones/{zone_id}/minutes',
-      scope: scope.organizationId,
-      concession: scope.concession,
-      params: { zone_id: applied.zoneId, from, to, revision: applied.revision },
+      scope: organizationId,
+      concession,
+      params: { zone_id: zoneId, from, to },
     }),
     policy: policyFor('GET /zones/{zone_id}/minutes'),
+    // Quien lo monta es el gesto que lo pide: pesa unos megabytes por día.
     enabled: ready,
     read: async ({ signal }) => {
       const data = await processPort.minutes.read(
-        { path: { zone_id: applied.zoneId }, query: { from, to } },
+        { path: { zone_id: zoneId }, query: { from, to } },
         signal,
       );
-      if (data.zone_id !== applied.zoneId) throw new Error('Serie de otra zona.');
+      if (data.zone_id !== zoneId) throw new Error('Serie de otra zona.');
       if (!Number.isInteger(data.aggregation_minutes) || data.aggregation_minutes <= 0)
         throw new Error('Serie con una ventana no válida.');
       if (
@@ -358,7 +367,7 @@ function Results({
   });
   const query: QueryState = ready ? minutes : { ...minutes, status: 'pending', isFetching: true };
   const aligned = range.fromMs !== day.fromMs || range.toMs !== day.toMs;
-  const stamp = (ms: number) => formatInTimeZone(ms, plant.timezone, 'dd/MM/yyyy HH:mm');
+  const stamp = (ms: number) => formatInTimeZone(ms, timeZone, 'dd/MM/yyyy HH:mm');
   return (
     <ProblemOr query={query} route="minutes">
       {minutes.data !== undefined && (
@@ -366,7 +375,7 @@ function Results({
           <p role="status" data-part="minute_status">
             {fill('scr13_process.minute.status', {
               zone: zoneName,
-              day: dateText(applied.day),
+              day: dateText(localDate),
               received: minutes.data.minutes_received,
               expected: minutes.data.minutes_expected,
             })}
@@ -390,83 +399,11 @@ function Results({
             series={minutes.data}
             range={range}
             nowMs={processClock().now()}
-            timeZone={plant.timezone}
+            timeZone={timeZone}
             facts={zoneFacts}
           />
         </>
       )}
     </ProblemOr>
-  );
-}
-
-export function MinuteView(scope: ScopeProps) {
-  const { plants } = scope;
-  const [zoneId, setZoneId] = useState('');
-  const firstZone = plants.find((plant) => plant.zones.length > 0);
-  const firstZoneTz = firstZone?.timezone;
-  const defaultZone = validTimeZone(firstZoneTz) ? firstZoneTz : 'UTC';
-  const today = formatInTimeZone(processClock().now(), defaultZone, 'yyyy-MM-dd');
-  const [day, setDay] = useState(today);
-  const [applied, setApplied] = useState<Applied | null>(null);
-  const plant = plants.find((entry) =>
-    entry.zones.some((zone) => zone.zone_id === applied?.zoneId),
-  );
-  const zoneName =
-    plant?.zones.find((zone) => zone.zone_id === applied?.zoneId)?.name ??
-    text('scr13_process.zone');
-  return (
-    <section className={styles.section} aria-labelledby="scr13-process-minute">
-      <h2 id="scr13-process-minute">{text('scr13_process.minute.title')}</h2>
-      <form
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (zoneId === '' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-          setApplied({ zoneId, day, revision: (applied?.revision ?? 0) + 1 });
-        }}
-      >
-        <label>
-          {text('scr13_process.zone')}
-          <select
-            name="minute_zone"
-            required
-            value={zoneId}
-            onChange={(event) => {
-              setZoneId(event.target.value);
-              setApplied(null);
-            }}
-          >
-            <option value="">{text('scr13_process.choose_zone')}</option>
-            <ZoneOptions plants={plants} />
-          </select>
-        </label>
-        <label>
-          {text('scr13_process.day')}
-          <DateInput
-            name="minute_day"
-            required
-            value={day}
-            onChange={(value) => {
-              setDay(value);
-              setApplied(null);
-            }}
-          />
-        </label>
-        <button type="submit">{text('scr13_process.minute.consult')}</button>
-      </form>
-      {applied === null || plant === undefined ? (
-        <p>{text('scr13_process.minute.not_requested')}</p>
-      ) : !validTimeZone(plant.timezone) ? (
-        <ScreenState state="error" />
-      ) : (
-        <Results
-          key={`${applied.zoneId}:${applied.day}:${String(applied.revision)}`}
-          applied={applied}
-          plant={plant}
-          zoneName={zoneName}
-          scope={scope}
-        />
-      )}
-    </section>
   );
 }

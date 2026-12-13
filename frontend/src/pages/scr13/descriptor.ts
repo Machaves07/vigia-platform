@@ -2,8 +2,9 @@
  * SCR-13 · Métricas, exposición y resumen del gerente (U-04), VIG-316. Grupos: `metrics` y
  * `weekly` (resumen semanal, inicio del gerente de planta). Claves de §6: `executive_summary.read`,
  * `metrics.read` y `exposure.read`. Cada grupo tiene su entrada en el menú con el nombre de su
- * página (VIG-363): el resumen del gerente deja de ser solo una dirección. `process` (TASK-625): el
- * minuto a minuto de una zona y los indicadores por turno, día y mes (`metrics.read`).
+ * página (VIG-363): el resumen del gerente deja de ser solo una dirección. `process` (TASK-625) ya no
+ * es una pantalla: su dirección lleva a Métricas, que tiene el minuto a minuto en el Día y los
+ * indicadores por turno, día y mes en Mes (A-139).
  */
 import type { ScreenDescriptor } from '@/app/descriptor';
 
@@ -35,7 +36,6 @@ export const descriptor: ScreenDescriptor = {
       paths: ['/metrics/process'],
       access: 'permission',
       required_permissions: ['metrics.read'],
-      menu: { title_text: 'navigation.menu.process' },
       load: () => import('./process'),
     },
   ],

@@ -24,12 +24,6 @@ export type ProcessPlant = components['schemas']['PlantView'];
 type CatalogVersion = components['schemas']['CatalogVersionOut'];
 
 export const processPort = defineScreenPort('SCR-13', {
-  hierarchy: {
-    kind: 'read',
-    status: 'fixed',
-    operationId: 'hierarchy_hierarchy_get',
-    permission: 'session',
-  },
   minutes: {
     kind: 'read',
     status: 'fixed',
@@ -98,6 +92,8 @@ export interface ZoneFacts {
   readonly singleOccupancy: boolean;
   /** Ancho de la ventana de la zona unipersonal (15 a 480 min). */
   readonly windowMinutes: number;
+  /** Código de una señal o variable → su descripción en el catálogo. */
+  readonly descriptions: ReadonlyMap<string, string>;
   /** `standard_id` → título del estándar. */
   readonly standards: ReadonlyMap<string, string>;
   /** Códigos de las señales con rol `guard` (van primero: P1 y el resguardo). */
@@ -156,6 +152,15 @@ export function zoneFacts(version: CatalogVersion, zoneId: string): ZoneFacts {
     const title = shortText(standard?.title_es);
     if (id !== null && title !== null) standards.set(id, title);
   }
+  const descriptions = new Map<string, string>();
+  const variables = record(catalog?.process_context)?.variables;
+  for (const raw of [catalog?.signals, variables].flatMap((list) =>
+    Array.isArray(list) ? (list as unknown[]) : [],
+  )) {
+    const code = shortText(record(raw)?.code);
+    const description = shortText(record(raw)?.description_es);
+    if (code !== null && description !== null) descriptions.set(code, description);
+  }
   const guardCodes = new Set<string>();
   let energyCode: string | null = null;
   let runningThreshold: ZoneFacts['runningThreshold'] = null;
@@ -179,6 +184,7 @@ export function zoneFacts(version: CatalogVersion, zoneId: string): ZoneFacts {
     zoneId,
     singleOccupancy: version.single_occupancy,
     windowMinutes: version.aggregation_window_minutes,
+    descriptions,
     standards,
     guardCodes,
     energyCode,

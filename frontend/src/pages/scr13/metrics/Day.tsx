@@ -10,6 +10,7 @@ import { countsText, DayTables, missing, Notes } from './Details';
 import { clockAt, counted, duration, fill, longDuration, percent, share } from './format';
 import type { Filter, Order, Place } from './location';
 import { Breakdown, Legend, stateName, STATES } from './marks';
+import { Minutes, type MinutesProps } from './Minutes';
 import { ObservationList } from './ObservationList';
 import { zoneSpeech, type Speech, type ZoneDay } from './phrases';
 import styles from './metrics.module.css';
@@ -183,6 +184,7 @@ export function Day({
   today,
   place,
   canClassify,
+  session,
   pathTo,
   onFilter,
   onOrder,
@@ -192,6 +194,7 @@ export function Day({
   readonly today: string;
   readonly place: Place;
   readonly canClassify: boolean;
+  readonly session: Omit<MinutesProps, 'entry'>;
   readonly onFilter: (filter: Filter) => void;
   readonly onOrder: (order: Order) => void;
   /** La dirección de una observación, o `null` si la sesión no puede abrirla. */
@@ -265,6 +268,7 @@ export function Day({
         onOpen={onOpen}
       />
       <Notes entry={entry} />
+      <Minutes entry={entry} {...session} />
       <DayTables entry={entry} />
     </>
   );

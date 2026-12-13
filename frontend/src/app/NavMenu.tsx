@@ -114,7 +114,7 @@ export const MENU_PROFILES: Readonly<Partial<Record<Role, readonly SectionSpec[]
     {
       id: 'plant',
       title_text: 'navigation.menu.group.plant',
-      slots: ['SCR-03:coverage', 'SCR-12:*', 'SCR-13:metrics', 'SCR-13:process', 'SCR-13:weekly'],
+      slots: ['SCR-03:coverage', 'SCR-12:*', 'SCR-13:metrics', 'SCR-13:weekly'],
     },
     {
       id: 'record',
@@ -126,7 +126,7 @@ export const MENU_PROFILES: Readonly<Partial<Record<Role, readonly SectionSpec[]
     {
       id: 'summary',
       title_text: 'navigation.menu.group.summary',
-      slots: ['SCR-13:weekly', 'SCR-13:metrics', 'SCR-13:process', 'SCR-12:*'],
+      slots: ['SCR-13:weekly', 'SCR-13:metrics', 'SCR-12:*'],
     },
     {
       id: 'tracking',
@@ -331,12 +331,37 @@ function SelectEntry({
   );
 }
 
-function Entry({ item, home }: { readonly item: NavItem; readonly home: HomeScreen | null }) {
+const under = (pathname: string, path: string) =>
+  pathname === path || pathname.startsWith(`${path}/`);
+
+/**
+ * ¿Es de otra entrada más específica la ruta de ahora? `/metrics/weekly` cuelga de `/metrics`: la
+ * marca «Resumen semanal» y no «Métricas». Una ruta de detalle sin entrada propia (`/findings/:id`)
+ * sigue marcando la suya.
+ */
+function covered(item: NavItem, items: readonly NavItem[], pathname: string): boolean {
+  return items.some(
+    (other) =>
+      other.path !== item.path && under(other.path, item.path) && under(pathname, other.path),
+  );
+}
+
+function Entry({
+  item,
+  items,
+  home,
+}: {
+  readonly item: NavItem;
+  readonly items: readonly NavItem[];
+  readonly home: HomeScreen | null;
+}) {
+  const { pathname } = useLocation();
   if (item.select !== undefined) return <SelectEntry item={{ ...item, select: item.select }} />;
   return (
     <NavLink
       className={() => styles.navLink}
       to={item.path}
+      end={covered(item, items, pathname)}
       data-screen={item.screen_id}
       data-group={item.group}
     >
@@ -359,6 +384,7 @@ function TabBar({
   readonly open: boolean;
   readonly onToggle: () => void;
 }) {
+  const { pathname } = useLocation();
   const { tabs, more } = tabItems(items, home);
   return (
     <nav className={styles.tabbar} aria-label={text('navigation.menu.tabs')}>
@@ -368,6 +394,7 @@ function TabBar({
             <NavLink
               className={() => styles.tab}
               to={item.path}
+              end={covered(item, items, pathname)}
               data-screen={item.screen_id}
               data-group={item.group}
             >
@@ -439,7 +466,7 @@ export function NavMenu({
           >
             {section.items.map((item) => (
               <li key={slotOf(item)}>
-                <Entry item={item} home={home} />
+                <Entry item={item} items={items} home={home} />
               </li>
             ))}
           </ul>

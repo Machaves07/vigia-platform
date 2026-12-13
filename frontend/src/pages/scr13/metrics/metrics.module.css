@@ -300,6 +300,14 @@
   font-size: var(--font-size-small);
 }
 
+.minutes > summary h2 {
+  display: inline;
+}
+
+.minutes[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
 /* --- Estados --- */
 .segments {
   display: flex;

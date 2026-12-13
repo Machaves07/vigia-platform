@@ -1,18 +1,30 @@
-.page {
-  display: grid;
-  gap: var(--space-4);
-}
-.page form,
-.page label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
 .section {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
+}
+.section p {
+  margin: 0;
+}
+/* Cada campo con su nombre encima y todos con la misma base. */
+.section form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+.section form > label,
+.section form > [data-part='area_filter'] {
+  display: grid;
+  flex: 0 1 13rem;
+  gap: var(--space-1);
+  justify-items: stretch;
+  min-width: 9.5rem;
+}
+.section figcaption small,
+.table th small {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 .figure {
   display: grid;

@@ -45,6 +45,11 @@ const ProgramPage = lazy(async () => ({
   default: (await import('../ProgramPage')).ProgramPage,
 }));
 
+/** Los indicadores del minuto a minuto, también solo en «Mes». */
+const IndicatorsView = lazy(async () => ({
+  default: (await import('../process/IndicatorsView')).IndicatorsView,
+}));
+
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
 const Review = lazy(() => import('./review/Review'));
 const Registered = lazy(() => import('./review/Registered'));
@@ -413,7 +418,24 @@ function Metrics(): ReactNode {
         <ProgramPage
           key={place.zoneId ?? ''}
           {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
-          {...(canMeasure && hierarchy.data !== undefined ? { header: controls } : {})}
+          {...(canMeasure && hierarchy.data !== undefined
+            ? {
+                header: controls,
+                footer: (
+                  <Suspense fallback={<ScreenState state="loading" />}>
+                    <IndicatorsView
+                      plants={plants}
+                      organizationId={organizationId}
+                      concession={concession}
+                      permissions={permissions}
+                      organizationTarget={hierarchy.data.organization.organization_id}
+                      organizationName={hierarchy.data.organization.name}
+                      initialZone={place.zoneId}
+                    />
+                  </Suspense>
+                ),
+              }
+            : {})}
         />
       </Suspense>
     );
@@ -542,6 +564,7 @@ function Metrics(): ReactNode {
         today={today}
         place={{ ...place, observation: seen ?? place.observation }}
         canClassify={canClassify}
+        session={{ organizationId, concession, permissions }}
         onFilter={(filter) => {
           go({ filter }, true);
         }}

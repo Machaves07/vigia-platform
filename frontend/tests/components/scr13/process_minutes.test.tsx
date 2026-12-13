@@ -8,8 +8,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
+import type { ComponentType } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { descriptor } from '@/pages/scr13/descriptor';
-import Page from '@/pages/scr13/process';
 import { fill } from '@/pages/scr13/process/format';
 import {
   CLOSED_GRACE_MS,
@@ -32,26 +33,11 @@ import {
   WAIT,
   catalogVersion,
   fixture,
+  MinuteHost,
   minuteSeries,
 } from './process_support';
 
 const MINUTE = 60_000;
-
-async function consultMinutes(zoneId = POPE) {
-  const heading = await screen.findByRole(
-    'heading',
-    { name: text('scr13_process.minute.title') },
-    WAIT,
-  );
-  const form = heading.parentElement;
-  if (form === null) throw new Error('Falta la sección.');
-  await within(form).findByRole('option', { name: 'Zona Azul Pope' }, WAIT);
-  fireEvent.change(within(form).getByLabelText(text('scr13_process.zone')), {
-    target: { value: zoneId },
-  });
-  fireEvent.click(within(form).getByRole('button', { name: text('scr13_process.minute.consult') }));
-  return form;
-}
 
 function strip(container: HTMLElement, title: string) {
   const found = [...container.querySelectorAll<HTMLElement>('[data-part="strip"]')].find(
@@ -66,17 +52,61 @@ function strip(container: HTMLElement, title: string) {
 }
 
 describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
-  it('la ruta exige metrics.read y está en el menú de métricas', () => {
+  it('la dirección antigua lleva a Métricas, con su permiso y sin entrada en el menú', async () => {
     const group = descriptor.route_groups.find((entry) => entry.id === 'process');
     expect(group?.paths).toEqual(['/metrics/process']);
     expect(group?.required_permissions).toEqual(['metrics.read']);
-    expect(group?.menu?.title_text).toBe('navigation.menu.process');
+    expect(group?.menu).toBeUndefined();
+    const loaded = (await group?.load()) as { readonly default: ComponentType };
+    render(
+      <MemoryRouter initialEntries={['/metrics/process']}>
+        <Routes>
+          <Route path="/metrics/process" element={<loaded.default />} />
+          <Route path="/metrics" element={<p data-testid="metrics" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('metrics')).toBeDefined();
+  });
+
+  it('los títulos llevan el nombre del catálogo, con el código como detalle', async () => {
+    const f = await fixture();
+    const version = catalogVersion(POPE);
+    server.use(
+      http.get(`${API}/zones/:zone_id/catalog`, () =>
+        HttpResponse.json({
+          ...version,
+          catalog: {
+            ...version.catalog,
+            signals: version.catalog.signals.map((signal) =>
+              signal.code === 'DOOR-P1'
+                ? { ...signal, description_es: 'Puerta de acceso cerrada (DI1)' }
+                : signal,
+            ),
+          },
+        }),
+      ),
+    );
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
+    const figure = await waitFor(() => {
+      const found = view.container.querySelector('[data-signal="DOOR-P1"]');
+      if (found === null) throw new Error('Sin franja');
+      return found;
+    }, WAIT);
+    expect(figure.querySelector('figcaption')?.firstChild?.textContent).toBe(
+      'Puerta de acceso cerrada',
+    );
+    expect(figure.querySelector('[data-part="code"]')?.textContent).toBe('DOOR-P1');
+    expect(figure.querySelector('ol')?.getAttribute('aria-label')).toBe('Puerta de acceso cerrada');
+    // Sin descripción, el código solo una vez.
+    expect(
+      view.container.querySelector('[data-signal="CRANE-AT-REST"] [data-part="code"]'),
+    ).toBeNull();
   });
 
   it('dibuja velocidad, franjas y presencia por condición; el hueco de 20 min es hueco y pasa axe', async () => {
     const f = await fixture();
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     const status = await screen.findByRole('status', {}, WAIT);
     await waitFor(() => {
       expect(view.container.querySelector('[data-part="minute_status"]')).not.toBeNull();
@@ -165,8 +195,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
 
   it('la tabla equivalente marca los 20 minutos sin dato como «sin dato», nunca como 0', async () => {
     const f = await fixture();
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     const toggle = await screen.findByRole(
       'button',
       { name: text('scr13_process.minute.show_table') },
@@ -224,8 +253,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         HttpResponse.json(minuteSeries(POPE, points)),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     await waitFor(() => {
       expect(view.container.querySelector('[data-part="strip"]')).not.toBeNull();
     }, WAIT);
@@ -280,8 +308,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         HttpResponse.json(minuteSeries(POPE, points)),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     await waitFor(() => {
       expect(view.container.querySelector('[data-part="strip"]')).not.toBeNull();
     }, WAIT);
@@ -353,8 +380,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
 
   it('m_umbral_en_la_primera: el umbral va en la variable que lee la misma fuente que la energía', async () => {
     const f = await fixture();
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     await waitFor(() => {
       expect(view.container.querySelector('[data-part="line"]')).not.toBeNull();
     }, WAIT);
@@ -380,8 +406,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         }),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost windowMinutes={480} />, { wrapper: f.Wrapper });
     await waitFor(() => {
       expect(view.container.querySelector('[data-part="single_occupancy"]')).not.toBeNull();
     }, WAIT);
@@ -423,8 +448,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         apiError('invalid_request', 400, { detailCode: 'fleet_minutes_window_not_aligned' }),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     const alert = await screen.findByRole('alert', {}, WAIT);
     expect(alert.dataset.problem).toBe('window_not_aligned');
     expect(alert.textContent).toBe(text('scr13_process.problem.window_not_aligned'));
@@ -435,8 +459,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
   it('más de 24 h: el límite se explica en lenguaje llano', async () => {
     const f = await fixture(READ);
     server.use(http.get(`${API}/zones/:zone_id/minutes`, () => apiError('period_too_long', 400)));
-    render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    render(<MinuteHost />, { wrapper: f.Wrapper });
     const alert = await screen.findByRole('alert', {}, WAIT);
     expect(alert.textContent).toBe(text('scr13_process.problem.period_too_long_minutes'));
   });
@@ -446,8 +469,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     server.use(
       http.get(`${API}/zones/:zone_id/minutes`, () => HttpResponse.json(minuteSeries(STANDARD))),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     await screen.findByRole('alert', {}, WAIT);
     expect(view.container.querySelector('[data-part="strip"]')).toBeNull();
   });
@@ -486,8 +508,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         HttpResponse.json({ ...minuteSeries(String(params.zone_id)), aggregation_minutes: 0 }),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
-    await consultMinutes();
+    const view = render(<MinuteHost />, { wrapper: f.Wrapper });
     await screen.findByRole('alert', {}, WAIT);
     expect(view.container.querySelector('[data-part="strip"]')).toBeNull();
   });

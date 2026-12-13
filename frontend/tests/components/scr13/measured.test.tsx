@@ -927,6 +927,49 @@ describe('Métricas · elegir la zona cuando hay muchas', { timeout: 60_000 }, (
   });
 });
 
+describe('Métricas · el minuto a minuto y los indicadores', { timeout: 60_000 }, () => {
+  it('m_minutos_sin_abrir: «Señales minuto a minuto» no pide nada hasta abrirlo', async () => {
+    const view = await open({ route: ZONE_DAY });
+    const asked: URL[] = [];
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, ({ request }) => {
+        asked.push(new URL(request.url));
+        return apiError('period_too_long', 400);
+      }),
+    );
+    await shown(view.container, 'observations');
+    const minutes = need(part(view.container, 'minutes')) as HTMLDetailsElement;
+    expect(minutes.open).toBe(false);
+    expect(minutes.previousElementSibling?.getAttribute('data-part')).toBe('notes');
+    expect(asked).toEqual([]);
+    minutes.open = true;
+    fireEvent(minutes, new Event('toggle'));
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    }, WAIT);
+    // La zona y el día de la dirección, sin formulario.
+    expect(asked[0]?.pathname).toBe(`/zones/${ZONE}/minutes`);
+    expect(asked[0]?.searchParams.get('from')).toBe('2026-03-10T05:00:00.000Z');
+    expect(asked[0]?.searchParams.get('to')).toBe('2026-03-11T05:00:00.000Z');
+    expect(minutes.querySelector('form')).toBeNull();
+  });
+
+  it('en Mes están los indicadores, con la zona elegida; sin metrics.read, no', async () => {
+    const view = await open({ route: `?z=${ZONE}&v=mes` });
+    const form = need(
+      (await screen.findByRole('heading', { name: text('scr13_process.indicators.title') }, WAIT))
+        .parentElement,
+    );
+    expect(form.querySelector<HTMLSelectElement>('[name="indicator_zone"]')?.value).toBe(ZONE);
+    view.unmount();
+    await open({ permissions: ['exposure.read'] });
+    await screen.findByRole('button', { name: text('scr13.consult') }, WAIT);
+    expect(
+      screen.queryByRole('heading', { name: text('scr13_process.indicators.title') }),
+    ).toBeNull();
+  });
+});
+
 describe('Métricas · «Mes» conserva las vistas mensuales', { timeout: 60_000 }, () => {
   it('se llega con la pestaña, con la zona ya elegida, y se vuelve al día', async () => {
     const view = await open({ route: ZONE_DAY });
@@ -936,8 +979,11 @@ describe('Métricas · «Mes» conserva las vistas mensuales', { timeout: 60_000
     expect(
       await screen.findByRole('heading', { name: text('scr13.title'), level: 1 }, WAIT),
     ).toBeDefined();
-    const zone = await screen.findByLabelText(text('scr13.zone'), {}, WAIT);
-    expect((zone as HTMLSelectElement).value).toBe(ZONE);
+    const zone = await waitFor(
+      () => need(view.container.querySelector<HTMLSelectElement>('select[name="zone"]')),
+      WAIT,
+    );
+    expect(zone.value).toBe(ZONE);
     fireEvent.click(screen.getByRole('button', { name: text('scr13_day.view_day') }));
     await shown(view.container, 'observations');
     expect(where().search).toBe(ZONE_DAY);

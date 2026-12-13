@@ -27,7 +27,7 @@ export function suggestionsOf(outcome: string): readonly string[] {
 }
 
 /** `reason` con la frase al final; si ya la tiene, igual. */
-export function withSuggestion(reason: string, suggestion: string): string {
+function withSuggestion(reason: string, suggestion: string): string {
   if (reason.includes(suggestion)) return reason;
   return reason.trim() === '' ? suggestion : `${reason.trimEnd()} ${suggestion}`;
 }
