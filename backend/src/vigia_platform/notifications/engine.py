@@ -271,7 +271,6 @@ class NotificationEngine:
         content = render(
             entry.template_key, facts_for(event.event_name, event.payload, timezone=timezone)
         )
-        link = await self._observation_link(event, transaction) or deep_link(event)
         provider_id = self._provider_organization_id
         rule = entry.recipients
         client_side = entry.audience is not NotificationAudience.PROVIDER and bool(
@@ -304,6 +303,9 @@ class NotificationEngine:
                 remote = found
             else:
                 local |= set(found)
+        if not local and not remote:
+            return 0
+        link = await self._observation_link(event, transaction) or deep_link(event)
         created = 0
         if remote:
             draft = _Draft(entry, event.event_id, urgency, None, None, content, link)
