@@ -422,7 +422,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     const resume = page.getByRole('button', { name: 'Continuar el análisis', exact: true });
     await expect(start.or(resume)).toBeVisible();
     await ((await start.isVisible()) ? start : resume).click();
-    await page.getByLabel('Respuesta 1', { exact: true }).fill(why);
+    await page.getByLabel('Respuesta 1 (Obligatorio)', { exact: true }).fill(why);
     await page.getByRole('button', { name: 'Guardar este porqué en el servidor' }).click();
     await expect(page.getByText('Porqué guardado en el servidor.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Pedir un borrador al asistente' }).click();
@@ -469,7 +469,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     };
     page.on('request', countStart);
     await saved.getByRole('button', { name: 'Continuar el análisis', exact: true }).click();
-    await expect(page.getByLabel('Respuesta 1', { exact: true })).toHaveValue(why);
+    await expect(page.getByLabel('Respuesta 1 (Obligatorio)', { exact: true })).toHaveValue(why);
     await expect(
       page.getByText('Borrador del asistente, requiere revisión', { exact: true }),
     ).toBeVisible({ timeout: 120_000 });
