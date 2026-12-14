@@ -6,7 +6,7 @@ import { axe } from 'vitest-axe';
 import { MemoryRouter, matchPath } from 'react-router';
 import { SCREENS } from '@/app/screens';
 import { NotificationView, notificationDestination } from '@/pages/scr15/NotificationView';
-import { originPlace, type Origin } from '@/pages/shared/observationOrigin';
+import { returnTo, type Origin } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
 import { settle } from '../../support/queryCache';
 import type { Notification } from '@/ports/scr15Notifications';
@@ -346,7 +346,7 @@ describe('SCR-15 · abrir la observación de un aviso (A-141)', { timeout: 60_00
         expect(router.state.location.pathname).toBe('/metrics');
       }, WAIT);
       const { origin } = router.state.location.state as { origin: Origin };
-      const place = originPlace(origin);
+      const place = returnTo(origin, 'una');
       expect(place.to).toBe('/notifications');
       await act(() =>
         way === 'atrás'

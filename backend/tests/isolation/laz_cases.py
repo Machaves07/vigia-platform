@@ -703,7 +703,12 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             lambda i: Call("GET", "/loop/closed-findings", params={"zone_id": str(i.zone)}),
         ),
     ),
-    # A-141: lo pendiente es del alcance de la sesión, sin identificador: nunca cuenta lo de B.
+    # A-141: el resumen del histórico y lo pendiente son del alcance de la sesión, sin
+    # identificador: nunca cuentan lo de B.
+    (
+        ("GET", "/loop/closed-findings/summary"),
+        Case(Kind.OWN, lambda i: Call("GET", "/loop/closed-findings/summary")),
+    ),
     (("GET", "/loop/pending"), Case(Kind.OWN, lambda i: Call("GET", "/loop/pending"))),
     # VIG-232 (TASK-342): el detalle y el historial de un hallazgo de B responden igual que los de
     # uno inexistente (not_found, nunca gate_state_unavailable ni una sección degradada); no se
@@ -1055,9 +1060,14 @@ Los demás RESOURCE deben alcanzar 2xx; ningún 404 ni 400 genérico satisface l
 LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     # TASK-586: el histórico de lo cerrado es otra lectura de la proyección de la bandeja
     # (listar_bandeja) con los dos estados que la bandeja no sirve.
-    # A-141: lo pendiente, contado, es otra lectura de la misma proyección.
+    # A-141: lo pendiente, contado, y el resumen del histórico son otras lecturas de la misma.
     "SUP-U05-01": frozenset(
-        {("GET", "/loop/findings"), ("GET", "/loop/closed-findings"), ("GET", "/loop/pending")}
+        {
+            ("GET", "/loop/findings"),
+            ("GET", "/loop/closed-findings"),
+            ("GET", "/loop/closed-findings/summary"),
+            ("GET", "/loop/pending"),
+        }
     ),
     # TASK-585: la ficha de vida es otra lectura del mismo detalle (ver_detalle_hallazgo).
     "SUP-U05-02": frozenset(

@@ -468,6 +468,27 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/loop/closed-findings/summary"): (
+        "SUP-U05-01",
+        Difference(
+            design="SUP-U05-01 solo con GET /loop/findings (los siete estados activos)",
+            code=(
+                "GET /loop/closed-findings y su resumen (cuántas por zona y estado, y las de "
+                "riesgo controlado por día), misma clave, alcance y filas"
+            ),
+            reason=(
+                "A-141: el «Historial» del coordinador enseña cuántas hay y agrupa por día las de "
+                "riesgo controlado, que son cientos; contarlas en la consola obligaba a traerlas "
+                "todas; PR-LAZ-62 lo cuenta como otra lectura de SUP-U05-01"
+            ),
+            note=(
+                "**Resumen del histórico** (SCR-08): además de `SUP-U05-01`, U-04 sirve "
+                "`GET /loop/closed-findings/summary` (`findings.read`, zona, solo `before`), con "
+                "los totales por zona y el riesgo controlado por día de la planta, sin auditoría "
+                "de consulta."
+            ),
+        ),
+    ),
     ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"): (
         "SUP-U05-02",
         Difference(
@@ -808,10 +829,10 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             found = {name: parameters[name] for name in SCOPE_PARAMETERS & set(parameters)}
             assert found == {"zone_id": False}
             assert _KINDS[(method, path)] is Kind.RESOURCE
-        elif path == "/loop/pending":
-            # A-141: las de la sesión, sin parámetros; su caso de aislamiento es ``OWN``.
+        elif path in ("/loop/pending", "/loop/closed-findings/summary"):
+            # A-141: las de la sesión, sin parámetro de alcance; su aislamiento es ``OWN``.
             assert scope == "zona"
-            assert not parameters
+            assert set(parameters) == ({"before"} if path.endswith("/summary") else set())
             assert _KINDS[(method, path)] is Kind.OWN
         else:
             # TASK-586: el histórico de lo cerrado filtra por zona como la bandeja (SUP-U05-01):

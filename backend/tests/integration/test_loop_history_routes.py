@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -48,7 +49,7 @@ from tests.api_support import World
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization, RealPorts, loop_world
 from tests.loop_detail_support import DetailEvidenceStore
-from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who
+from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, exact_marks
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.fleet.application.finding_photos import FindingPhotos
 from vigia_platform.fleet.application.inventory_read import FleetInventory
@@ -58,11 +59,15 @@ from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.coverage import CoverageService
 from vigia_platform.ledger.application.evidence_read import EvidenceService
 from vigia_platform.ledger.application.reader import LectorExpediente
-from vigia_platform.loop.adapters.http.history_routes import CLOSED_FINDINGS_PATH
+from vigia_platform.loop.adapters.http.history_routes import (
+    CLOSED_FINDINGS_PATH,
+    CLOSED_SUMMARY_PATH,
+)
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.adapters.http.timeline_routes import TIMELINE_PATH
 from vigia_platform.loop.adapters.postgres.history_query import (
     CLOSED_STATES,
+    CONTROLLED_DAYS,
     closed_findings_statement,
 )
 from vigia_platform.loop.adapters.postgres.inbox_query import InboxCursor, InboxFilters
@@ -81,6 +86,7 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN, bucket_start
 from vigia_platform.shared.api.middleware import ContextAuthorizer
 from vigia_platform.shared.context import Role, ScopeLevel
+from vigia_platform.shared.ids import uuid7_at
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
@@ -336,6 +342,7 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         occurred_at_bucket=bucket_start(exact, 60),
         single_occupancy_zone=False,
         current_reason_category="guard_bypassed",
+        closed_at=exact + timedelta(days=2),
         current_action_id=uuid.uuid4(),
         has_signed_root_cause=True,
         **_columns("closed"),
@@ -347,6 +354,7 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         single_occupancy_zone=False,
         current_reason_category=None,
         current_action_id=None,
+        closed_at=exact,
         has_signed_root_cause=False,
         **_columns("discarded"),
     )
@@ -358,6 +366,7 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
     assert row is not None
     assert by_id[str(closed)] == {
         "finding_state_id": str(closed),
+        "subject_kind": "finding",
         "plant_id": str(organization.plant_id),
         "zone_id": str(organization.zone_id),
         "family": row["family"],
@@ -370,7 +379,12 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         "occurred_at": format_timestamp(exact),
         "time_aggregated": False,
         "aggregation_window_minutes": None,
+        "exposure_ms": None,
+        "closed_at": format_timestamp(exact + timedelta(days=2)),
+        "action": None,
     }
+    # Lo que no se cerró no tiene fecha de cierre, aunque la proyección conserve una.
+    assert by_id[str(discarded)]["closed_at"] is None
     assert (
         by_id[str(discarded)]["lifecycle_state"],
         by_id[str(discarded)]["reason_category"],
@@ -393,6 +407,7 @@ def test_in_a_single_occupancy_zone_the_mark_is_the_start_of_its_window(
             occurred_at_bucket=bucket_start(exact, window),
             single_occupancy_zone=True,
             aggregation_window_minutes=window,
+            closed_at=exact,
             **_columns("closed"),
         )
         items = {item["finding_state_id"]: item for item in _body(stack.get(who))["items"]}
@@ -402,6 +417,7 @@ def test_in_a_single_occupancy_zone_the_mark_is_the_start_of_its_window(
         assert (moment - GRID_ORIGIN) % timedelta(minutes=window) == timedelta(0)
         assert moment <= exact < moment + timedelta(minutes=window)
         assert shown["occurred_at"] != format_timestamp(exact)
+        assert shown["closed_at"] == shown["occurred_at"]
 
 
 def test_filters_are_zone_family_tier_state_and_period(stack: HistoryStack) -> None:
@@ -803,7 +819,9 @@ def test_the_statement_uses_the_partial_closed_index(stack: HistoryStack) -> Non
     scans = [
         {str(child["Index Name"]) for child in _nodes(node) if "Index Name" in child}
         for node in _nodes(plan)
-        if node.get("Relation Name") in seeded
+        # Las filas de la página (alias ``f``); la exposición de cada una busca aparte, por su
+        # sujeto, las que reclaman el mismo minuto.
+        if node.get("Relation Name") in seeded and str(node.get("Alias")).startswith("f")
     ]
     # Cada lectura de esas particiones va por la copia del índice del histórico (un recorrido
     # secuencial daría un conjunto vacío) y nunca por la de la bandeja, que no cubre estos estados.
@@ -911,3 +929,171 @@ def test_the_service_denies_a_context_without_findings_read(
     context = stack.inbox.world.context(organization)
     with pytest.raises(ResourceNotFound):
         stack.inbox.run(stack.history.page(context))
+
+
+# --- el resumen (A-141) --------------------------------------------------------------------------
+
+
+def _summary(stack: HistoryStack, who: Who, **params: str) -> dict[str, Any]:
+    return _body(stack._get(who, CLOSED_SUMMARY_PATH, params or None))
+
+
+def _bogota_noon(day: int) -> datetime:
+    """Mediodía del ``day``-ésimo día de octubre de 2026 en la planta (UTC-5)."""
+    return datetime(2026, 10, 1, 17, tzinfo=UTC) + timedelta(days=day - 1)
+
+
+def test_the_summary_counts_what_the_list_shows_by_zone_and_state(stack: HistoryStack) -> None:
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+    sibling = organization.site.other_zone_id
+    for state, zone, amount in (
+        ("closed", organization.zone_id, 2),
+        ("discarded", organization.zone_id, 3),
+        ("controlled_risk", organization.zone_id, 4),
+        ("controlled_risk", sibling, 1),
+        ("open", organization.zone_id, 1),
+    ):
+        for _ in range(amount):
+            stack.inbox.row(finding, zone_id=zone, **_columns(state))
+    stack.inbox.row(finding, zone_gate_status_at_event="pending", **_columns("closed"))
+    before = stack.audit_count(organization)
+    body = _summary(stack, who)
+    assert stack.audit_count(organization) == before  # BR-LAZ-09
+    zones = {zone.pop("zone_id"): zone for zone in body["zones"]}
+    assert zones == {
+        str(organization.zone_id): {"closed": 2, "discarded": 3, "controlled_risk": 4},
+        str(sibling): {"closed": 0, "discarded": 0, "controlled_risk": 1},
+    }
+    assert sum(sum(zone.values()) for zone in zones.values()) == len(stack.ids(who))
+    assert sum(day["count"] for day in body["controlled_days"]) == 5
+    # Con alcance de una zona, solo la suya; otra organización, nada.
+    narrow = stack.inbox.member(organization, Role.COORDINATOR_SST, ScopeLevel.ZONE, sibling)
+    assert [zone["zone_id"] for zone in _summary(stack, narrow)["zones"]] == [str(sibling)]
+    outsider = stack.inbox.member(stack.inbox.world.organization())
+    assert _summary(stack, outsider)["zones"] == []
+
+
+def test_the_controlled_ones_come_by_day_of_the_plant_and_page_by_day(
+    stack: HistoryStack,
+) -> None:
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+
+    def controlled(at: datetime, **columns: Any) -> None:
+        stack.inbox.row(
+            finding,
+            occurred_at_exact=at,
+            occurred_at_bucket=bucket_start(at, 60),
+            **(_columns("controlled_risk") | columns),
+        )
+
+    for day in range(1, CONTROLLED_DAYS + 3):
+        controlled(_bogota_noon(day))
+    # Las 22:00 de la planta del día 16 ya son el 17 en UTC: cuentan el 16.
+    last = CONTROLLED_DAYS + 2
+    controlled(_bogota_noon(last) + timedelta(hours=10))
+    # Lo que no es de riesgo controlado no abre ningún día.
+    stack.inbox.row(
+        finding,
+        occurred_at_exact=_bogota_noon(last + 3),
+        occurred_at_bucket=bucket_start(_bogota_noon(last + 3), 60),
+        **_columns("closed"),
+    )
+    first = _summary(stack, who)
+    days = [(day["day"], day["count"]) for day in first["controlled_days"]]
+    assert days == [
+        (f"2026-10-{day:02d}", 2 if day == last else 1)
+        for day in range(last, last - CONTROLLED_DAYS, -1)
+    ]
+    assert first["next_before"] == "2026-10-03"
+    second = _summary(stack, who, before=first["next_before"])
+    assert [day["day"] for day in second["controlled_days"]] == ["2026-10-02", "2026-10-01"]
+    assert second["next_before"] is None
+    # Los totales son los de la primera: no se vuelven a contar.
+    assert len(first["zones"]) == 1
+    assert second["zones"] == []
+
+
+def test_the_hour_of_the_plant_decides_the_day_before_which_is_asked(stack: HistoryStack) -> None:
+    """Las 22:00 de la planta ya son el día siguiente en UTC, y siguen siendo de su día."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    at = _bogota_noon(5) + timedelta(hours=10)
+    stack.inbox.row(
+        stack.inbox.finding(organization),
+        occurred_at_exact=at,
+        occurred_at_bucket=bucket_start(at, 60),
+        **_columns("controlled_risk"),
+    )
+    assert [day["day"] for day in _summary(stack, who, before="2026-10-06")["controlled_days"]] == [
+        "2026-10-05"
+    ]
+    assert _summary(stack, who, before="2026-10-05")["controlled_days"] == []
+
+
+@pytest.mark.parametrize("single", [True, False])
+def test_in_a_single_occupancy_zone_no_list_tells_the_exact_moment(
+    stack: HistoryStack, single: bool
+) -> None:
+    """BR-LAZ-06: ni en una marca ni dentro de un identificador que el nodo crea con el hecho."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+    exact = datetime(2026, 10, 7, 13, 47, 31, 123000, tzinfo=UTC)
+    for state in ACTIVE + CLOSED:
+        for kind in ("finding", "detection"):
+            stack.inbox.row(
+                finding,
+                subject_kind=kind,
+                subject_id=uuid7_at(exact, os.urandom(10)),
+                occurred_at_exact=exact,
+                occurred_at_bucket=bucket_start(exact, 60),
+                single_occupancy_zone=single,
+                aggregation_window_minutes=60,
+                **_columns(state),
+            )
+    # La plantilla sobra: solo quedan las filas de la prueba.
+    stack.inbox.execute(
+        "DELETE FROM loop.finding_state WHERE finding_state_id = $1", finding.record_id
+    )
+    inbox = _body(stack.inbox.get(who))
+    closed = _body(stack.get(who))
+    assert (len(inbox["items"]), len(closed["items"])) == (14, 6)
+    summary = _summary(stack, who)
+    if single:
+        for body in (inbox, closed, summary):
+            assert exact_marks(body, exact) == []
+    else:
+        # Donde la hora sí se dice, la dice la marca; la detección, además, abre su cola.
+        assert len(exact_marks(inbox, exact)) == 14 + 7
+        assert {item["subject_kind"] for item in inbox["items"] if item["subject_id"]} == {
+            "detection"
+        }
+
+
+def test_the_summary_declares_a_plant_it_cannot_count(stack: HistoryStack) -> None:
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    stack.inbox.row(stack.inbox.finding(organization), **_columns("controlled_risk"))
+    stack.inbox.checkpoint_state(organization, "rebuilding")
+    body = _summary(stack, who)
+    assert (body["zones"], body["controlled_days"]) == ([], [])
+    assert body["partitions"] == [
+        {"plant_id": str(organization.plant_id), "notice": "projection_rebuilding"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "params", [{"before": "ayer"}, {"before": "2026-02-30"}, {"zone_id": str(uuid.uuid4())}]
+)
+def test_the_summary_only_takes_a_day(stack: HistoryStack, params: dict[str, str]) -> None:
+    who = stack.inbox.member(stack.inbox.world.a)
+    assert _error(stack._get(who, CLOSED_SUMMARY_PATH, params)) == (400, "invalid_request")
+
+
+def test_without_findings_read_the_summary_is_not_found(stack: HistoryStack) -> None:
+    copasst = stack.inbox.member(stack.inbox.world.a, Role.COPASST)
+    assert _error(stack._get(copasst, CLOSED_SUMMARY_PATH)) == (404, "not_found")

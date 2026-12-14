@@ -22,9 +22,11 @@ import { guideOf, startOf } from '@/pages/shared/pendingWork';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { PendingTasks, StartLink } from '@/pages/shared/PendingTasks';
 import {
+  asksToAdjust,
   observationPath,
-  originPlace,
+  originName,
   readOrigin,
+  returnTo,
   type Origin,
   type Stop,
 } from '@/pages/shared/observationOrigin';
@@ -43,25 +45,17 @@ import {
 } from '@/ports/scr13Measured';
 import { metricsFailure } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
-import { useUnloadWarning } from '@/state/reducers/useLeaveGuard';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { Day } from './Day';
 import { DayPicker } from './DayPicker';
 import { fill, longDay } from './format';
 import { readPlace, writePlace, type Place } from './location';
+import { Notices } from './Notices';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
-import {
-  isOpen,
-  isWritten,
-  useWork,
-  withSettled,
-  type Landed,
-  type Settled,
-  type Unsaved,
-} from './work';
+import { useWork, withSettled, type Landed, type Settled, type Unsaved } from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
@@ -75,7 +69,6 @@ const IndicatorsView = lazy(async () => ({
 
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
 const Review = lazy(() => import('./review/Review'));
-const Registered = lazy(() => import('./review/Registered'));
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
@@ -348,17 +341,17 @@ function Metrics(): ReactNode {
 
   /** La última observación que se abrió: al volver, la lista la enseña. */
   const [seen, setSeen] = useState<string | null>(null);
-  const [adjusting, setAdjusting] = useState(false);
+  // «Corregir» desde «Pendientes» la abre ya para cambiar la respuesta.
+  const [adjusting, setAdjusting] = useState(() => asksToAdjust(location.state));
   const work = useWork();
-  const { landed } = work;
-  // Moverse por la aplicación no pierde lo escrito; recargar o cerrar la pestaña, sí.
-  useUnloadWarning([...work.unsaved.values()].some(isWritten));
-  // Al salir se calla; lo que se sepa con la persona fuera la espera aquí.
+  // Al salir se calla; lo que se sepa con la persona fuera la espera aquí. Salvo al terminar una cola:
+  // «Pendientes» es la que dice lo último que quedó registrado.
   const hush = useRef(work.tell);
+  const telling = useRef(false);
   useEffect(() => {
     const { current } = hush;
     return () => {
-      current(null);
+      if (!telling.current) current(null);
     };
   }, []);
   const [settled, setSettled] = useState<Settled>({ data: undefined, states: new Map() });
@@ -403,11 +396,11 @@ function Metrics(): ReactNode {
     setAdjusting(false);
   };
   const close = (id: string) => {
-    const back = origin === null ? null : originPlace(origin);
-    void navigate(back === null ? pathOf({ observation: id }) : back.to, {
-      replace: true,
-      ...(back?.state == null ? {} : { state: back.state }),
-    });
+    if (origin === null) void navigate(pathOf({ observation: id }), { replace: true });
+    else {
+      const { to, state } = returnTo(origin, id);
+      void navigate(to, { replace: true, state });
+    }
     setSeen(id);
   };
 
@@ -495,13 +488,6 @@ function Metrics(): ReactNode {
     known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
   const reviewed = place.review === null ? undefined : entry;
   const scope = scopeOf(principal);
-  const others = [...work.unsaved.values()].filter(({ id }) => id !== place.review);
-  const sendingOf = ({ id, entry: what }: Unsaved) => work.sendingOf(id, what);
-  // Lo que va de camino, o en duda, no está «sin registrar».
-  const left = others.findLast((each) => isWritten(each) && !isOpen(sendingOf(each)));
-  const doubtful = others.findLast((each) =>
-    ['checking', 'unsure'].includes(sendingOf(each)?.step ?? ''),
-  );
   const pathBack = ({ id, zoneId, day: its }: Unsaved) => pathOf({ zoneId, day: its, review: id });
   // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a contarlas; si el
   // recuento aún trae la recién registrada, no se ofrece volver a ella.
@@ -518,47 +504,22 @@ function Metrics(): ReactNode {
       ? null
       : { count: count ?? 0, to: start.to };
   };
-  // Pegadas arriba: al volver, el día baja solo hasta la observación.
-  const notes = (landed !== null || left !== undefined || doubtful !== undefined) && (
-    <div className={styles.notices}>
-      {landed !== null && (
-        <Suspense fallback={null}>
-          <Registered
-            key={`${landed.id}:${landed.kind}:${String(landed.left)}`}
-            landed={landed}
-            timeZone={timeZone}
-            elsewhere={landed.zoneId !== place.zoneId || landed.day !== day}
-            scope={scope}
-            concession={concession}
-            others={elsewhereLeft(landed)}
-            onOpen={() => {
-              work.tell(null);
-              review(landed.id, landed.kind === 'answer', landed);
-            }}
-          />
-        </Suspense>
-      )}
-      {doubtful !== undefined && (
-        <p role="status" className={styles.unsaved} data-part="doubtful">
-          {fill('scr13_review.doubtful', { time: doubtful.time })}{' '}
-          {sendingOf(doubtful)?.step === 'checking' ? (
-            text('scr13_review.doubtful.checking')
-          ) : (
-            <Link to={pathBack(doubtful)} replace={place.review !== null}>
-              {text('scr13_review.doubtful.check')}
-            </Link>
-          )}
-        </p>
-      )}
-      {left !== undefined && (
-        <p role="status" className={styles.unsaved} data-part="unsaved">
-          {fill('scr13_review.unsaved', { time: left.time })}{' '}
-          <Link to={pathBack(left)} replace={place.review !== null}>
-            {text('scr13_review.unsaved.open')}
-          </Link>
-        </p>
-      )}
-    </div>
+  const notes = (
+    <Notices
+      work={work}
+      current={place.review}
+      pathBack={pathBack}
+      replace={place.review !== null}
+      elsewhere={(last) => last.zoneId !== place.zoneId || last.day !== day}
+      timeZoneOf={() => timeZone}
+      scope={scope}
+      concession={concession}
+      others={elsewhereLeft}
+      onOpen={(last) => {
+        work.tell(null);
+        review(last.id, last.kind === 'answer', last);
+      }}
+    />
   );
   if (place.review !== null && reviewed !== undefined) {
     const id = place.review;
@@ -591,7 +552,7 @@ function Metrics(): ReactNode {
             concession={concession}
             permissions={permissions}
             code={zones.find((zone) => zone.zone_id === place.zoneId)?.code ?? null}
-            back={origin === null ? reviewed.name : text(originPlace(origin).title_text)}
+            back={origin === null ? reviewed.name : text(originName(origin))}
             queue={
               origin?.queue === undefined || stops === undefined
                 ? null
@@ -612,8 +573,11 @@ function Metrics(): ReactNode {
                 data: measured.data,
                 states: new Map(last.data === measured.data ? last.states : []).set(id, written),
               }));
-              if (next === null) close(id);
-              else if (next !== undefined) move(next, true);
+              if (next === null) {
+                // «Pendientes» y «Avisos» lo dicen al volver; en las demás, se calla al salir.
+                telling.current = origin?.from === 'pending' || origin?.from === 'notices';
+                close(id);
+              } else if (next !== undefined) move(next, true);
             }}
             onStale={() => {
               // Lo que cambió es lo que se acaba de registrar: el día ya se está pidiendo.

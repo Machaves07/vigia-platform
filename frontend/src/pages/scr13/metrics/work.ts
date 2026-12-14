@@ -170,11 +170,9 @@ const keyOf = (id: string, entry: Written) => `${id}:${entry}`;
 
 /** ¿Hay algo escrito que valga la pena recordar? */
 export function isWritten({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): boolean {
-  if (entry === 'cause' || entry === 'declaration') return true;
-  if (entry === 'evidence') {
-    const { attachments, photo } = draft as EvidenceDraft;
-    if (attachments.length > 0 || photo !== null) return true;
-  }
+  // La causa solo se guarda con algo sin registrar (`Workspace`); la declaración, también vacía.
+  if (entry === 'cause') return true;
+  if (entry === 'declaration' && (draft as DeclarationDraft).sent !== null) return true;
   return textOf({ entry, draft }) !== '';
 }
 
@@ -192,7 +190,18 @@ export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): stri
       }
       case 'declaration': {
         const { fields } = draft as DeclarationDraft;
-        return [fields.evaluated_alternative, fields.rejection_reason, fields.compensatory_measure];
+        return [
+          fields.evaluated_alternative,
+          fields.rejection_reason,
+          fields.compensatory_measure,
+          fields.decision_date,
+          fields.review_due_at,
+        ];
+      }
+      case 'evidence': {
+        // Una foto sin descripción también es algo que se dejó: se dice por su nombre.
+        const { description, attachments, photo } = draft as EvidenceDraft;
+        return [description, ...attachments.map(({ filename }) => filename), photo?.name ?? ''];
       }
       default:
         return [(draft as ActionDraft).description];
@@ -204,8 +213,11 @@ export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): stri
     .join(' · ');
 }
 
+/** Lo que se perdería al recargar, esté la persona en la pantalla que esté. */
+const hasUnsaved = ({ unsaved }: Work): boolean => [...unsaved.values()].some(isWritten);
+
 export function useWork() {
-  const { value, update } = useSessionMemory('scr13.review', NOTHING);
+  const { value, update } = useSessionMemory('scr13.review', NOTHING, hasUnsaved);
   return {
     ...value,
     draftOf: <E extends Written>(id: string, entry: E): Drafts[E] | null =>

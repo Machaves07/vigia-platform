@@ -2,8 +2,7 @@
  * SCR-08 · Bandeja y detalle de hallazgo con semáforo; etiquetas (U-04; U-02). Grupos: `home` e
  * `inbox` (VIG-312), `detail` y `labels` (VIG-327). El detalle lleva `finding_state_id` (nota de
  * `frontend-components.md` §6). `home` es la dirección del inicio que había: lleva a cada sesión al
- * suyo (A-141). `pending` y `record` son «Pendientes» e «Historial» del menú del coordinador, que
- * la entrega 6 sustituye. La cola es visible con `findings.read` (diferencia 1 del PR #197).
+ * suyo (A-141). `pending` y `record` son «Pendientes» e «Historial» del menú del coordinador. La cola es visible con `findings.read` (diferencia 1 del PR #197).
  * `timeline` (TASK-585) es la ficha de vida de un hallazgo: va por `finding_state_id`, así
  * que no tiene entrada de menú (el menú solo elige zona o planta); se llega desde el detalle.
  * `history` (TASK-586, O-11) es el histórico de lo cerrado: los hallazgos cerrados y descartados,
@@ -102,4 +101,7 @@ export const descriptor: ScreenDescriptor = {
   home_for_roles: [],
   home_group: null,
   device_classes: ['desktop'],
+  // «Pendientes» e «Historial» (A-141) dicen las cosas como el día de la zona (SCR-13) y abren lo que
+  // se registró en la observación (SCR-09).
+  texts_from: ['SCR-09', 'SCR-13'],
 };

@@ -11,6 +11,7 @@ import { currentTransport } from './base/http';
 
 export type ClosedFinding = components['schemas']['ClosedFindingOut'];
 export type ClosedFindingsPage = components['schemas']['ClosedFindingsPageOut'];
+export type ClosedSummary = components['schemas']['ClosedSummaryOut'];
 export type HistoryFilters = Omit<
   NonNullable<operations['list_closed_findings_loop_closed_findings_get']['parameters']['query']>,
   'cursor' | 'limit'
@@ -30,6 +31,12 @@ export const historyPort = defineScreenPort('SCR-08', {
     operationId: 'list_closed_findings_loop_closed_findings_get',
     permission: 'findings.read',
   },
+  summary: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'summarize_closed_findings_loop_closed_findings_summary_get',
+    permission: 'findings.read',
+  },
 });
 
 export function historyClock() {
@@ -44,4 +51,34 @@ export function readClosedPage(
   signal: AbortSignal,
 ): Promise<ClosedFindingsPage> {
   return historyPort.closed.read({ query: { ...filters, cursor, limit } }, signal);
+}
+
+/** Las primeras `pages` páginas, seguidas, de la más reciente a la más antigua (A-141). */
+export async function readClosed(
+  filters: HistoryFilters,
+  pages: number,
+  signal: AbortSignal,
+  limit = 50,
+): Promise<Pick<ClosedFindingsPage, 'items' | 'next_cursor'>> {
+  const items: ClosedFinding[] = [];
+  let cursor: string | null = null;
+  for (let index = 0; index < pages; index++) {
+    const page = await readClosedPage(filters, cursor, limit, signal);
+    items.push(...page.items);
+    if (page.next_cursor === null || page.next_cursor === cursor)
+      return { items, next_cursor: null };
+    cursor = page.next_cursor;
+  }
+  return { items, next_cursor: cursor };
+}
+
+/**
+ * Cuántas hay de cada estado por zona y las de riesgo controlado de los días más recientes (A-141).
+ * Con `before`, solo los días anteriores a ese: los totales vienen una vez, en la primera.
+ */
+export function readClosedSummary(
+  before: string | null,
+  signal: AbortSignal,
+): Promise<ClosedSummary> {
+  return historyPort.summary.read({ query: { before } }, signal);
 }

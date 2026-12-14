@@ -249,6 +249,8 @@ export async function fixture(
     http.get(`${API}/loop/overdue`, () => HttpResponse.json(overdueData())),
   );
   disposers.push(() => {
+    // Lo escrito en una prueba no avisa al recargar en la siguiente.
+    void session.logout();
     session.dispose();
     cache.dispose();
   });

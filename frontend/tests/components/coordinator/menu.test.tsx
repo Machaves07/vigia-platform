@@ -132,17 +132,17 @@ describe('una sola entrada marcada', () => {
   });
 });
 
-const router: { navigate: (to: string) => void } = { navigate: () => undefined };
+const router: { navigate: (to: string, state?: unknown) => void } = { navigate: () => undefined };
 function Router(): ReactNode {
   const navigate = useNavigate();
   useEffect(() => {
-    router.navigate = (to) => void navigate(to);
+    router.navigate = (to, state) => void navigate(to, { state });
   }, [navigate]);
   return null;
 }
-const go = (to: string) => {
+const go = (to: string, state?: unknown) => {
   act(() => {
-    router.navigate(to);
+    router.navigate(to, state);
   });
 };
 
@@ -192,6 +192,24 @@ describe('el menú pintado', { timeout: 40_000 }, () => {
     go(FINDING);
     expect(marked()).toEqual(['pending']);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('m_salta_a_inicio: en una observación abierta desde una lista sigue marcada su entrada', async () => {
+    await menu('/pending');
+    go('/metrics?ver=una', { origin: { from: 'history' } });
+    expect(marked()).toEqual(['history']);
+    go(`${FINDING}/timeline`);
+    expect(marked()).toEqual(['history']);
+    // «Avisos» está en la cabecera: lo que pide un aviso es un pendiente, se viniera de donde se viniera.
+    go('/reports');
+    go('/notifications');
+    expect(marked()).toEqual([]);
+    go('/metrics?ver=una', { origin: { from: 'notices' } });
+    expect(marked()).toEqual(['pending']);
+    go(`${FINDING}/timeline`);
+    expect(marked()).toEqual(['pending']);
+    go('/metrics?ver=una');
+    expect(marked()).toEqual(['home']);
   });
 
   it('m_cero_inventado: si no se pudo contar, o no hay nada, no hay número', async () => {

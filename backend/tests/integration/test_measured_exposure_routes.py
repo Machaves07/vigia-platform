@@ -45,6 +45,9 @@ from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STAT
 from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 from vigia_platform.identity.authz.authorize import decide
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
+from vigia_platform.loop.application.history import ClosedFindingsService
+from vigia_platform.loop.application.inbox import InboxService
 from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -97,6 +100,14 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[FleetStack]:
             pool=pool,
         )
         setattr(built.app.state, ACCREDITATION_STATE_KEY, AccreditationHttp(measured=measured))
+        # Las listas del lazo dicen la misma exposición que el día de la zona (A-141).
+        loop = LoopHttp(
+            inbox=InboxService(database=built.database, authorizer=built.authz.authorizer),
+            history=ClosedFindingsService(
+                database=built.database, authorizer=built.authz.authorizer
+            ),
+        )
+        setattr(built.app.state, LOOP_STATE_KEY, loop)
         setattr(
             built.app.state,
             ZONE_INDICATORS_STATE_KEY,
@@ -997,3 +1008,85 @@ def test_the_bands_come_from_the_shift_schedule_without_its_codes(stack: FleetSt
         {"from": 1_080, "to": 1_440, "exposure_ms": 0},
     ]
     assert "TURNO" not in response.text
+
+
+# --- las listas del lazo (A-141) -----------------------------------------------------------------
+
+
+def _listed(stack: FleetStack, who: Who) -> dict[str, int | None]:
+    """La exposición que dicen la bandeja y el histórico, por observación."""
+    found: dict[str, int | None] = {}
+    for path in ("/loop/findings", "/loop/closed-findings"):
+        response = stack.send(who, "GET", path, params={"limit": "200"})
+        assert response.status_code == 200, response.text
+        assert response.json()["next_cursor"] is None
+        found |= {
+            item["finding_state_id"]: item["exposure_ms"] for item in response.json()["items"]
+        }
+    return found
+
+
+def test_the_lists_say_the_exposure_of_the_day(stack: FleetStack) -> None:
+    """El oráculo es el día de la zona: también con dos observaciones en el mismo minuto, con una de
+    riesgo controlado encima y con una que dura varios minutos."""
+    place = _place(stack)
+    zone, other = place.zones[0], place.zones[1]
+    for offset, presence in (
+        (600, 10_000),
+        (601, 5_000),
+        (603, 2_000),
+        (610, 7_000),
+        (620, 9_000),
+        (630, 4_000),
+        (631, 60_000),
+        (632, 30_000),
+        (640, 1_000),
+    ):
+        _minute(stack, place, zone, offset, presence)
+        _minute(stack, place, other, offset, 800)
+    _observation(stack, place, zone, 600.2, 600.9)
+    _observation(stack, place, zone, 601.0, 601.0, "confirmed", "open")
+    # Dos en el mismo minuto: es de la más cercana a su centro.
+    _observation(stack, place, zone, 610.05, 610.1)
+    _observation(stack, place, zone, 610.45, 610.6, "false_positive", "discarded")
+    # La de riesgo controlado cede el minuto, aunque esté más cerca del centro.
+    _observation(stack, place, zone, 620.4, 620.6, "controlled_risk", "controlled_risk")
+    _observation(stack, place, zone, 620.7, 620.9, "confirmed", "closed")
+    _observation(stack, place, zone, 630.5, 632.7, "confirmed", "action_assigned")
+    # Esta empezó más cerca del centro del minuto, pero la larga lo cubre: es de la larga.
+    _observation(stack, place, zone, 632.9, 632.95)
+    _observation(stack, place, zone, 640.1, 640.2, "controlled_risk", "controlled_risk")
+    unmeasured = _observation(stack, place, zone, 700.1, 700.2)
+    who = _coordinator(stack, place)
+
+    (served,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    (day,) = served["days"]
+    expected = {o["finding_state_id"]: o["exposure_ms"] or None for o in day["observations"]}
+    assert len(expected) == 10 and len({*expected.values()}) >= 7
+    assert expected[str(unmeasured)] is None
+    assert _listed(stack, who) == expected
+
+    summary = stack.send(who, "GET", "/loop/closed-findings/summary").json()
+    assert summary["controlled_days"] == [
+        {
+            "day": place.day.isoformat(),
+            "plant_id": str(place.plant),
+            "zone_id": str(zone),
+            "count": 2,
+            "exposure_ms": day["totals"]["controlled_ms"],
+        }
+    ]
+    assert day["totals"]["controlled_ms"] == 1_000
+
+
+def test_the_lists_never_say_the_exposure_of_a_single_occupancy_zone(stack: FleetStack) -> None:
+    place = _place(stack)
+    zone = place.zones[0]
+    for offset in (600, 660):
+        _minute(stack, place, zone, offset, 10_000)
+    _observation(stack, place, zone, 600.2, 600.9, marked=60)
+    _observation(stack, place, zone, 660.2, 660.9, "controlled_risk", "controlled_risk", marked=60)
+    who = _coordinator(stack, place)
+    assert list(_listed(stack, who).values()) == [None, None]
+    (day,) = stack.send(who, "GET", "/loop/closed-findings/summary").json()["controlled_days"]
+    assert (day["count"], day["exposure_ms"]) == (1, None)

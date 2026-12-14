@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 
+import { readOrigin } from '@/pages/shared/observationOrigin';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { text } from '@/texts';
 
@@ -12,11 +13,19 @@ import styles from './AppShell.module.css';
 import { entryAt, type CoordinatorEntry, type CoordinatorEntryId } from './coordinatorMenu';
 import type { ScreenDescriptor } from './descriptor';
 
+/** La entrada de la que se abrió una observación. «Avisos» no es una: lo que pide está en «Pendientes». */
+function entryOfOrigin(state: unknown): CoordinatorEntryId | null {
+  const from = readOrigin(state)?.from;
+  if (from === undefined) return null;
+  return from === 'notices' ? 'pending' : from;
+}
+
 /** La entrada de ahora; recuerda la última para saber por dónde se entró a una observación. */
 export function useCurrentEntry(screens: readonly ScreenDescriptor[]): CoordinatorEntryId | null {
-  const { pathname } = useLocation();
+  const location = useLocation();
   const [last, setLast] = useState<CoordinatorEntryId | null>(null);
-  const current = entryAt(pathname, screens, last);
+  // La observación vive en el día de su zona, pero quien la abrió desde otro sitio sigue en él.
+  const current = entryOfOrigin(location.state) ?? entryAt(location.pathname, screens, last);
   if (current !== null && current !== last) setLast(current);
   return current;
 }

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { guideOf, startOf, tasksOf } from '@/pages/shared/pendingWork';
-import { standingOf } from '@/pages/shared/ZoneNow';
+import { mostSeen, standingOf } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 
 import { WAIT } from '../scr13/support';
@@ -27,19 +27,14 @@ const settled = (view: World) =>
 const where = () => screen.getByTestId('where').textContent;
 
 describe('lo que te toca', { timeout: 40_000 }, () => {
-  it('m_recuento_sin_salida: cada número abre la lista de exactamente esos estados', () => {
+  it('m_recuento_sin_salida: cada número abre la pestaña que enseña esas mismas', () => {
     const tasks = tasksOf(workOf({ doubtful: 2, overdue: 1, in_progress: 3 }));
     expect(tasks.map(({ id, count, to }) => [id, count, to])).toEqual([
-      ['overdue', 1, '/findings?state=overdue'],
-      ['to_review', 12, '/findings?state=received'],
-      // La lista de lo mismo que se cuenta; desde cada fila se va a la cola.
-      ['doubtful', 2, '/findings?state=in_review'],
-      ['without_action', 17, '/findings?state=open'],
-      [
-        'in_progress',
-        3,
-        '/findings?state=action_assigned&state=unclosable&state=suspended_by_reclassification',
-      ],
+      ['overdue', 1, '/pending?t=overdue'],
+      ['to_review', 12, '/pending?t=to_review'],
+      ['doubtful', 2, '/pending?t=doubtful'],
+      ['without_action', 17, '/pending?t=without_action'],
+      ['in_progress', 3, '/pending?t=in_progress'],
     ]);
   });
 
@@ -78,6 +73,16 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     ],
   ] as const)('m_frase: %s', (_name, overrides, sentence) => {
     expect(guideOf(workOf(overrides))).toBe(sentence);
+  });
+
+  it('m_sin_episodio: una confirmada desde la cola no está en el día medido: se abre su lazo', () => {
+    const first_without_action = { ...UNACTED, subject_kind: 'detection' };
+    const start = startOf(
+      workOf({ to_review: 0, first_to_review: null, first_without_action }),
+      ALL,
+      bogota,
+    );
+    expect(start?.to).toBe(`/findings/${UNACTED.finding_state_id}/loop`);
   });
 
   it('m_minimo_callado: si una planta no se pudo contar, dice «al menos» y nunca «nada»', () => {
@@ -314,6 +319,47 @@ describe('saltar a una fecha', { timeout: 40_000 }, () => {
 });
 
 describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
+  const choosing = () =>
+    screen.findByRole<HTMLSelectElement>(
+      'combobox',
+      { name: text('coordinator.zones.choose') },
+      WAIT,
+    );
+
+  it('m_zona_sin_activar y m_auditoria_al_abrir: abre la que el inicio vio mejor y solo comprueba esa', async () => {
+    const view = await world({
+      standings: [
+        ['not_observable', ['zone_not_active']],
+        ['not_observable', ['no_communication']],
+        ['degraded', []],
+        ['observable', []],
+        ['observable', []],
+      ],
+    });
+    await settled(view);
+    expect([...view.asked.coverage].sort()).toEqual([...ZONES]);
+    fireEvent.click(view.getByTestId('to_zones'));
+    expect((await choosing()).value).toBe(ZONES[3]);
+    await waitFor(() => {
+      expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('seen');
+    }, WAIT);
+    // Cada comprobación queda en la auditoría: solo la de la zona que se enseña.
+    expect(view.asked.coverage.slice(ZONES.length)).toEqual([ZONES[3]]);
+  });
+
+  it('m_salta_de_zona: sin haber pasado por el inicio, la primera, aunque esté sin activar', async () => {
+    const view = await world({
+      route: '/zones',
+      standings: ZONES.map(() => ['not_observable', ['zone_not_active']] as const),
+    });
+    expect((await choosing()).value).toBe(ZONES[0]);
+    await waitFor(() => {
+      expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('inactive');
+    }, WAIT);
+    expect((await choosing()).value).toBe(ZONES[0]);
+    expect(view.asked.coverage).toEqual([ZONES[0]]);
+  });
+
   it('m_zona_olvidada: la zona se elige una vez y al volver por el menú sigue elegida', async () => {
     const first = await world({ route: '/zones' });
     const select = await screen.findByRole<HTMLSelectElement>(
@@ -350,21 +396,9 @@ describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
     expect(again.value).toBe(zone);
   });
 
-  it('«Pendientes» reúne los recuentos, las tres listas y por dónde empezar', async () => {
-    const view = await world({ route: '/pending' });
-    await screen.findByRole('link', { name: `${text('coordinator.start.review')} ›` }, WAIT);
-    expect(
-      [...view.container.querySelectorAll('[data-task], [data-slot]')].map((link) =>
-        link.getAttribute('href'),
-      ),
-    ).toEqual([
-      '/findings?state=received',
-      '/findings?state=open',
-      '/findings?state=action_assigned&state=unclosable&state=suspended_by_reclassification',
-      '/findings',
-      '/findings/loops',
-      '/review-queue',
-    ]);
-    expect(await axe(view.container)).toHaveNoViolations();
+  it('si nada se puede comprobar, la primera', () => {
+    expect(mostSeen(ZONES, new Map())).toBe(ZONES[0]);
+    expect(mostSeen(ZONES, new Map(ZONES.map((id) => [id, null])))).toBe(ZONES[0]);
+    expect(mostSeen([], new Map())).toBeNull();
   });
 });

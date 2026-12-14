@@ -22,6 +22,7 @@ from typing import Any, Final
 from sqlalchemy import text
 
 from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES, SessionScope
+from vigia_platform.loop.adapters.postgres.list_facts import PRODUCTIVE_SQL
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 
@@ -53,18 +54,9 @@ partition_health AS MATERIALIZED (
     LEFT JOIN loop.loop_projection_checkpoint c
       ON c.organization_id = :organization_id AND c.plant_id = p.plant_id
 ),
-productive AS MATERIALIZED (
-    SELECT DISTINCT u.zone_id
-    FROM catalog.gate_state_history u
-    JOIN catalog.gate_state_history m
-      ON m.organization_id = u.organization_id AND m.zone_id = u.zone_id
-     AND m.gate = 'mounting' AND m.status = 'approved' AND m.effective_until IS NULL
-    JOIN zones z ON z.organization_id = u.organization_id AND z.zone_id = u.zone_id
-    WHERE u.organization_id = :organization_id
-      AND u.gate = 'usage' AND u.status = 'approved' AND u.effective_until IS NULL
-),
+@PRODUCTIVE@,
 shown AS MATERIALIZED (
-    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.lifecycle_state, f.due_at,
+    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.lifecycle_state, f.due_at,
            f.single_occupancy_zone, f.aggregation_window_minutes,
            f.occurred_at_exact, f.occurred_at_bucket
     FROM loop.finding_state f
@@ -101,7 +93,7 @@ SELECT
 
 def pending_statement() -> str:
     """La sentencia de lo pendiente (solo constantes)."""
-    return _TEMPLATE.replace("@STATES@", _STATES_SQL)
+    return _TEMPLATE.replace("@STATES@", _STATES_SQL).replace("@PRODUCTIVE@", PRODUCTIVE_SQL)
 
 
 _STATEMENT: Final = text(pending_statement())

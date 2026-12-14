@@ -5,7 +5,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { createMemoryRouter, Outlet, RouterProvider, useLocation, useNavigate } from 'react-router';
+import {
+  createMemoryRouter,
+  Outlet,
+  RouterProvider,
+  useLocation,
+  useNavigate,
+  type RouteObject,
+} from 'react-router';
 import { expect } from 'vitest';
 
 import Page from '@/pages/scr13/metrics';
@@ -111,6 +118,9 @@ export interface Scene {
   readonly down?: { readonly records?: boolean; readonly detail?: boolean };
   /** Lo que trae la navegación: de dónde se abre. */
   readonly state?: unknown;
+  /** Otras pantallas a las que se puede ir, y por cuál se empieza. */
+  readonly extra?: readonly RouteObject[];
+  readonly entry?: string;
   readonly role?: 'administrator' | 'coordinator_sst';
   /** La jerarquía puede caerse después (`down.hierarchy`). */
   readonly hierarchyFails?: boolean;
@@ -130,6 +140,8 @@ export async function scene({
   before,
   down: fails = {},
   state = null,
+  extra = [],
+  entry,
   role = 'administrator',
   hierarchyFails = false,
   presence = (points) => points,
@@ -352,11 +364,12 @@ export async function scene({
         ),
         children: [
           { path: '/metrics', element: <Page /> },
+          ...extra,
           { path: '*', element: <Elsewhere /> },
         ],
       },
     ],
-    { initialEntries: [{ pathname: '/metrics', search: route, state }] },
+    { initialEntries: [entry ?? { pathname: '/metrics', search: route, state }] },
   );
   const view = render(
     <SessionProvider store={f.session}>

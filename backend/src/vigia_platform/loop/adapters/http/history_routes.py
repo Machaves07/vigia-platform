@@ -15,6 +15,11 @@ auditoría de consulta** (BR-LAZ-09). Los **únicos** filtros son los de BR-LAZ-
 - ``partitions``: las plantas cuya proyección se está reconstruyendo o difiere del expediente,
   cuyas filas no se sirven (BR-LAZ-156, DR-LAZ-01).
 
+``GET /loop/closed-findings/summary`` (A-141; ``findings.read``, zona; solo ``before``, un día): el
+resumen de lo mismo, para no traer cientos de filas: ``zones`` (cuántas hay de cada estado),
+``controlled_days`` (las de riesgo controlado por día de la planta y zona, los siete días más
+recientes que tienen alguna, o los anteriores a ``before``), ``next_before`` y ``partitions``.
+
 La ruta es ``/loop/closed-findings`` y no ``/loop/findings/closed``, para no chocar con
 ``/loop/findings/{finding_state_id}``. Una zona inexistente, de otra organización o fuera del
 alcance responde ``not_found`` (nunca ``forbidden``); un parámetro desconocido, repetido donde no
@@ -24,6 +29,7 @@ se admite o con valor fuera de su lista, ``invalid_request``. ``Cache-Control: n
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -35,9 +41,11 @@ from vigia_platform.ledger.adapters.http.services import exact_query, no_store, 
 from vigia_platform.loop.adapters.http.findings_routes import (
     MAX_CURSOR_CHARS,
     MAX_ZONES,
+    ListedActionOut,
     PartitionOut,
     decode_inbox_cursor,
     encode_inbox_cursor,
+    listed_action_out,
 )
 from vigia_platform.loop.adapters.http.services import LoopHttp, installed, loop_http
 from vigia_platform.loop.adapters.postgres.history_query import CLOSED_STATES
@@ -47,8 +55,10 @@ from vigia_platform.loop.application.history import (
     MAX_HISTORY_PAGE,
     ClosedFinding,
     ClosedFindingsPage,
+    ClosedSummary,
     HistoryRequestInvalid,
 )
+from vigia_platform.loop.application.inbox import PartitionDeclaration
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
@@ -57,15 +67,20 @@ from vigia_platform.shared.signing.keys import format_timestamp
 
 __all__ = [
     "CLOSED_FINDINGS_PATH",
+    "CLOSED_SUMMARY_PATH",
     "ClosedFindingOut",
     "ClosedFindingsPageOut",
+    "ClosedSummaryOut",
     "closed_findings_router",
     "closed_page_view",
+    "closed_summary_view",
 ]
 
 CLOSED_FINDINGS_PATH: Final = "/loop/closed-findings"
+CLOSED_SUMMARY_PATH: Final = "/loop/closed-findings/summary"
 _READ: Final = PermissionKey.FINDINGS_READ.value
 _TIMESTAMP_CHARS: Final = 40
+_DAY_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 
 Services = Annotated[LoopHttp, Depends(loop_http)]
 
@@ -76,6 +91,8 @@ class _Strict(BaseModel):
 
 class ClosedFindingOut(_Strict):
     finding_state_id: uuid.UUID
+    subject_kind: str
+    """``finding`` o ``detection`` (confirmada desde la cola, sin episodio medido)."""
     plant_id: uuid.UUID
     """La planta del hallazgo: su zona horaria para mostrar la hora (UI-25)."""
     zone_id: uuid.UUID
@@ -94,6 +111,11 @@ class ClosedFindingOut(_Strict):
     """Exacta, o el inicio de la ventana de agregación si la zona es unipersonal."""
     time_aggregated: bool
     aggregation_window_minutes: int | None
+    exposure_ms: int | None
+    """La exposición medida; ``null`` si no se midió o la zona es unipersonal."""
+    closed_at: str | None
+    """Cuándo se firmó el cierre; ``null`` si no se cerró."""
+    action: ListedActionOut | None
 
 
 class ClosedFindingsPageOut(_Strict):
@@ -106,6 +128,7 @@ class ClosedFindingsPageOut(_Strict):
 def _item_view(item: ClosedFinding) -> ClosedFindingOut:
     return ClosedFindingOut(
         finding_state_id=item.finding_state_id,
+        subject_kind=item.subject_kind,
         plant_id=item.plant_id,
         zone_id=item.zone_id,
         family=item.family,
@@ -118,17 +141,74 @@ def _item_view(item: ClosedFinding) -> ClosedFindingOut:
         occurred_at=format_timestamp(item.occurred_at),
         time_aggregated=item.time_aggregated,
         aggregation_window_minutes=item.aggregation_window_minutes,
+        exposure_ms=item.exposure_ms,
+        closed_at=None if item.closed_at is None else format_timestamp(item.closed_at),
+        action=listed_action_out(item.action),
     )
+
+
+def _partition_views(partitions: tuple[PartitionDeclaration, ...]) -> tuple[PartitionOut, ...]:
+    return tuple(PartitionOut(plant_id=each.plant_id, notice=each.notice) for each in partitions)
 
 
 def closed_page_view(page: ClosedFindingsPage) -> ClosedFindingsPageOut:
     return ClosedFindingsPageOut(
         items=tuple(_item_view(item) for item in page.items),
-        partitions=tuple(
-            PartitionOut(plant_id=partition.plant_id, notice=partition.notice)
-            for partition in page.partitions
-        ),
+        partitions=_partition_views(page.partitions),
         next_cursor=None if page.next_cursor is None else encode_inbox_cursor(page.next_cursor),
+    )
+
+
+class ZoneTotalsOut(_Strict):
+    zone_id: uuid.UUID
+    closed: int
+    discarded: int
+    controlled_risk: int
+
+
+class ControlledDayOut(_Strict):
+    day: date
+    """El día de la planta."""
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    count: int
+    exposure_ms: int | None
+    """La exposición medida de todas; ``null`` si no se midió o la zona es unipersonal."""
+
+
+class ClosedSummaryOut(_Strict):
+    zones: tuple[ZoneTotalsOut, ...]
+    """Solo las zonas que tienen alguna. Con ``before`` va vacía: los totales son de la primera."""
+    controlled_days: tuple[ControlledDayOut, ...]
+    next_before: date | None
+    """Pásalo como ``before`` para los días anteriores; ``null`` si no hay más."""
+    partitions: tuple[PartitionOut, ...]
+    """Las plantas que no se pudieron contar: con alguna, los números son un mínimo."""
+
+
+def closed_summary_view(summary: ClosedSummary) -> ClosedSummaryOut:
+    return ClosedSummaryOut(
+        zones=tuple(
+            ZoneTotalsOut(
+                zone_id=zone.zone_id,
+                closed=zone.closed,
+                discarded=zone.discarded,
+                controlled_risk=zone.controlled_risk,
+            )
+            for zone in summary.zones
+        ),
+        controlled_days=tuple(
+            ControlledDayOut(
+                day=day.day,
+                plant_id=day.plant_id,
+                zone_id=day.zone_id,
+                count=day.count,
+                exposure_ms=day.exposure_ms,
+            )
+            for day in summary.controlled_days
+        ),
+        next_before=summary.next_before,
+        partitions=_partition_views(summary.partitions),
     )
 
 
@@ -202,5 +282,25 @@ def closed_findings_router() -> APIRouter:
         except HistoryRequestInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
         return closed_page_view(page)
+
+    @router.get(
+        CLOSED_SUMMARY_PATH,
+        dependencies=[requires(_READ), Depends(exact_query("before"))],
+        summary="Resumen del histórico: totales por zona y riesgo controlado por día",
+    )
+    async def summarize_closed_findings(
+        request: Request,
+        response: Response,
+        services: Services,
+        before: Annotated[str | None, Query(pattern=_DAY_PATTERN)] = None,
+    ) -> ClosedSummaryOut:
+        no_store(response)
+        try:
+            day = None if before is None else date.fromisoformat(before)
+        except ValueError:
+            raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
+        return closed_summary_view(
+            await installed(services.history).summary(request_context(request), before=day)
+        )
 
     return router

@@ -114,6 +114,7 @@ export type QueryOperationId =
   | 'metrics_accreditation_metrics_get'
   | 'shift_indicators_indicators_shifts_get'
   | 'status_at_zones__zone_id__coverage_at_get'
+  | 'summarize_closed_findings_loop_closed_findings_summary_get'
   | 'timeline_zones__zone_id__coverage_get'
   | 'zone_minutes_zones__zone_id__minutes_get';
 

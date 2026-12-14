@@ -39,6 +39,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -71,6 +72,7 @@ from vigia_platform.loop.adapters.http.findings_routes import DETAIL_PATH
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.adapters.http.timeline_routes import TIMELINE_PATH
 from vigia_platform.loop.application.detail import FindingDetailService
+from vigia_platform.loop.application.inbox import InboxService
 from vigia_platform.loop.application.timeline import FindingTimelineService
 from vigia_platform.loop.calendar import month_bounds, period_of
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
@@ -192,6 +194,7 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[TimelineStack]:
                         reopening=built.reopening,
                         detail=detail,
                         timeline=timeline,
+                        inbox=InboxService(database=database, authorizer=authz.authorizer),
                     ),
                     ATTACHMENTS_STATE_KEY: built.attachments,
                 },
@@ -725,6 +728,30 @@ def _metric_numerator(stack: TimelineStack, organization: LoopOrganization) -> t
     return metric.numerator, metric.denominator
 
 
+def _answer_last_day(stack: TimelineStack, organization: Any, finding: Any) -> str | None:
+    """El último día para responder que dice la bandeja (A-141)."""
+    actions = stack.actions
+    cookie, _ = actions.member(organization)
+    headers = {**SAME_ORIGIN, "Cookie": f"{SESSION_COOKIE_NAME}={cookie.value}"}
+    body = _ok(actions.run(stack.client.get("/loop/findings", headers=headers)))
+    (item,) = [
+        each
+        for each in body["items"]
+        if each["finding_state_id"] == str(actions.finding_state_id(finding))
+    ]
+    day: str | None = item["answer_last_day"]
+    return day
+
+
+def _last_day(stack: TimelineStack, organization: Any, due_at: str) -> str:
+    """El último día entero antes del fin exclusivo de la ficha, en la planta."""
+    (plant,) = stack.actions.world.stack.fetch(
+        "SELECT timezone FROM identity.plant WHERE plant_id = $1", organization.plant_id
+    )
+    last = datetime.fromisoformat(due_at) - timedelta(seconds=1)
+    return last.astimezone(ZoneInfo(plant["timezone"])).date().isoformat()
+
+
 def test_a_configuration_created_after_the_classification_never_moves_its_deadline(
     stack: TimelineStack,
 ) -> None:
@@ -735,6 +762,7 @@ def test_a_configuration_created_after_the_classification_never_moves_its_deadli
     actions = stack.actions
     organization = actions.world.organization()  # una planta sin configuración del lazo
     finding = actions.received(organization)
+    listed = _answer_last_day(stack, organization, finding)
     actions.tick(8 * 24 * 3600)
     actions.classify(finding)
     actions.tick(167)
@@ -752,6 +780,7 @@ def test_a_configuration_created_after_the_classification_never_moves_its_deadli
     (classification,) = [m for m in body["milestones"] if m["kind"] == "classification"]
     assert classification["deadline"]["met"] is False
     assert body["summary"]["classification_met"] is False
+    assert listed == _last_day(stack, organization, classification["deadline"]["due_at"])
     # Los dos cambios de configuración (la versión 1 de fábrica y la 2) son posteriores y de la
     # planta: no son hitos del hallazgo.
     assert [m["kind"] for m in body["milestones"]] == ["finding_received", "classification"]
@@ -775,6 +804,26 @@ def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineS
     )
     actions.tick()
     finding = actions.received(organization)
+    # La recepción lleva la hora de la base, y el cambio, la del reloj simulado, que va por delante:
+    # aquí tiene que ser anterior, como lo es en la cadena.
+    actions.execute(
+        "UPDATE loop.plant_loop_configuration SET changed_at = now() - interval '1 day'"
+        " WHERE plant_id = $1",
+        organization.plant_id,
+    )
+    listed = _answer_last_day(stack, organization, finding)
+    actions.tick()
+    actions.run(
+        actions.configuration.change(
+            actions.context(actions.member(organization, Role.PLANT_MANAGER)),
+            organization.plant_id,
+            integers={"classification_deadline_business_days": 5},
+            business_calendar=None,
+            reason=_CONFIGURATION_REASON,
+        )
+    )
+    # La proyección ya no sabe con qué plazo se recibió: la bandeja no da uno equivocado.
+    assert _answer_last_day(stack, organization, finding) is None
     actions.tick(8 * 24 * 3600)
     actions.classify(finding)
     # Un coordinador con alcance solo de zona ve la regla de su planta (la de 30 días).
@@ -785,6 +834,9 @@ def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineS
     (classification,) = [m for m in body["milestones"] if m["kind"] == "classification"]
     assert classification["deadline"]["met"] is True
     assert _metric_numerator(stack, organization) == (1, 1)
+    assert listed == _last_day(stack, organization, classification["deadline"]["due_at"])
+    # Ya respondida, no hay plazo que decir.
+    assert _answer_last_day(stack, organization, finding) is None
     due = datetime.fromisoformat(classification["deadline"]["due_at"])
     reception = datetime.fromisoformat(body["summary"]["received_at"])
     assert due - reception > timedelta(days=30)

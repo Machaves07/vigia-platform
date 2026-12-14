@@ -2,6 +2,10 @@
  * SCR-03 `zones` · «Zonas» del coordinador SST (A-141). Mientras la entrega 7 no haga la pantalla de
  * la zona, reúne las de hoy: la zona se elige una sola vez, va en la dirección (`?z=`) y se recuerda
  * en memoria, así que al volver por el menú sigue siendo la misma.
+ *
+ * Sin haber elegido ninguna se abre la que mejor se veía según el inicio, no la primera por orden, que
+ * puede estar sin activar; si el inicio no lo comprobó, una con nodo. Aquí solo se comprueba la zona que
+ * se enseña: cada consulta de la cobertura queda en la auditoría.
  */
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
@@ -11,7 +15,7 @@ import styles from '@/pages/shared/coordinator.module.css';
 import { HubLinks } from '@/pages/shared/HubLinks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
-import { nextOpening, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
+import { mostSeen, nextOpening, useLastSeen, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
 import { sessionPort } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -39,10 +43,22 @@ export default function Page(): ReactNode {
   const plants = hierarchy.data?.plants ?? [];
   const zones = plants.flatMap((plant) => plant.zones);
   const known = (id: string | null) => zones.find((zone) => zone.zone_id === id);
-  const zone =
-    known(params.get('z')) ??
-    (remembered.owner === owner ? known(remembered.zoneId) : undefined) ??
-    zones[0];
+  const chosen =
+    known(params.get('z')) ?? (remembered.owner === owner ? known(remembered.zoneId) : undefined);
+  const seen = useLastSeen();
+  /** La de entrada, decidida una vez: comprobarla no puede hacer que se abra otra. */
+  const [first, setFirst] = useState<string | null>(null);
+  if (first === null && zones.length > 0) {
+    const wired = zones.filter((each) => each.node_id !== null);
+    const likely = wired.length > 0 ? wired : zones;
+    setFirst(
+      mostSeen(
+        (seen.size > 0 ? zones : likely).map((each) => each.zone_id),
+        seen,
+      ),
+    );
+  }
+  const zone = chosen ?? known(first);
   const plant = plants.find((each) => each.plant_id === zone?.plant_id);
   const now = useZonesNow(zone === undefined ? [] : [zone.zone_id], opening);
   return (

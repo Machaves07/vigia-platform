@@ -156,7 +156,8 @@
   "scr13_steps.failed.reopening": "No quedó reabierta. Lo que escribiste sigue aquí: revísalo y vuelve a intentarlo.",
   "scr13_steps.cause.resume": "Seguir con la causa raíz",
   "scr13_steps.cannot_close.resume": "Seguir con la declaración",
-  "scr13_steps.stranded": "Esto quedó escrito aquí y ya no hay dónde registrarlo: «{written}»",
+  "scr13_steps.stranded": "Esto quedó aquí sin registrar y ya no hay dónde registrarlo: «{written}»",
   "scr13_steps.stranded.discard": "Descartar",
-  "scr13_steps.done.changed": "Es lo que enviaste primero: lo que cambiaste después no salió."
+  "scr13_steps.done.changed": "Es lo que enviaste primero: lo que cambiaste después no salió.",
+  "scr13_steps.stranded.unnamed": "Aquí quedó algo a medias y ya no hay dónde registrarlo."
 }

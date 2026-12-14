@@ -6,7 +6,12 @@ import { walkOf } from '@/pages/scr13/metrics/review/steps';
 import { lastBusinessDay } from '@/pages/shared/businessDays';
 import { helps } from '@/marca/ayudas';
 import { helpsFor, helpsOf, type Helps } from '@/pages/shared/helps';
-import { observationPath, readOrigin } from '@/pages/shared/observationOrigin';
+import {
+  observationPath,
+  originName,
+  readOrigin,
+  returnTo,
+} from '@/pages/shared/observationOrigin';
 import {
   CLASSIFICATION_REASON_LIMITS,
   LIFECYCLE_STATES,
@@ -134,6 +139,35 @@ describe('de dónde se abre', () => {
       readOrigin({ origin: { from: 'pending', queue: { kind: 'no_action', stops: [stop, {}] } } }),
     ).toEqual({ from: 'pending', queue: { kind: 'no_action', stops: [stop] } });
     expect(observationPath(stop)).toBe('/metrics?z=b&d=2026-03-10&ver=a');
+  });
+
+  it('m_vuelta_cruzada: cada origen vuelve a lo suyo, como estaba', () => {
+    const notice = { id: 'aviso', asks: true, pages: 2 };
+    const back = (origin: unknown) => {
+      const read = readOrigin({ origin });
+      return read === null ? null : { name: originName(read), ...returnTo(read, 'una') };
+    };
+    expect(back({ from: 'pending', view: 't=to_review&z=b' })).toEqual({
+      name: 'coordinator.menu.pending',
+      to: '/pending?t=to_review&z=b&obs=una',
+      state: null,
+    });
+    expect(back({ from: 'history', view: 't=closed&p=2' })).toEqual({
+      name: 'coordinator.menu.history',
+      to: '/history?t=closed&p=2&obs=una',
+      state: null,
+    });
+    expect(back({ from: 'notices', notice })).toEqual({
+      name: 'coordinator.notices',
+      to: '/notifications',
+      state: { notice },
+    });
+    // Sin saber qué aviso era, a la lista: la dirección de los avisos no lleva nada.
+    expect(back({ from: 'notices' })).toEqual({
+      name: 'coordinator.notices',
+      to: '/notifications',
+      state: null,
+    });
   });
 });
 

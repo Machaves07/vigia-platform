@@ -77,6 +77,8 @@ class PendingFinding:
     finding_state_id: uuid.UUID
     plant_id: uuid.UUID
     zone_id: uuid.UUID
+    subject_kind: str
+    """Una detección no está en el día medido de su zona: se sigue desde su detalle."""
     occurred_at: datetime
     """Agregada en una zona unipersonal (BR-LAZ-06)."""
 
@@ -111,6 +113,7 @@ def _finding(row: Mapping[str, Any] | None) -> PendingFinding | None:
         finding_state_id=uuid.UUID(str(row["finding_state_id"])),
         plant_id=uuid.UUID(str(row["plant_id"])),
         zone_id=uuid.UUID(str(row["zone_id"])),
+        subject_kind=str(row["subject_kind"]),
         occurred_at=presented(
             _moment(row["occurred_at_exact"]),
             single_occupancy=bool(row["single_occupancy_zone"]),

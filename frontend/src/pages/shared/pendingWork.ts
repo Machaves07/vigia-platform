@@ -12,30 +12,23 @@ import { canTake } from './NextStepPanel';
 import { observationPath, type Origin } from './observationOrigin';
 import { validTimeZone } from './timeZone';
 
-type Group = 'overdue' | 'to_review' | 'doubtful' | 'without_action' | 'in_progress';
+/** Los grupos de lo pendiente: los del servidor y las pestañas de «Pendientes». */
+export type PendingGroup = 'overdue' | 'to_review' | 'doubtful' | 'without_action' | 'in_progress';
 
 interface Task {
-  readonly id: Group;
+  readonly id: PendingGroup;
   readonly count: number;
   readonly to: string;
   /** La frase de debajo, ya escrita. */
   readonly hint: string;
 }
 
-/** La bandeja con solo los estados que cuenta la tarea. */
-const listOf = (...states: readonly string[]) =>
-  `/findings?${states.map((state) => `state=${state}`).join('&')}`;
-
-const TASKS: readonly { readonly id: Group; readonly to: string; readonly rare?: true }[] = [
-  { id: 'overdue', to: listOf('overdue'), rare: true },
-  { id: 'to_review', to: listOf('received') },
-  // La cola enseña también las de zonas que hoy no son productivas, que aquí no se cuentan.
-  { id: 'doubtful', to: listOf('in_review'), rare: true },
-  { id: 'without_action', to: listOf('open') },
-  {
-    id: 'in_progress',
-    to: listOf('action_assigned', 'unclosable', 'suspended_by_reclassification'),
-  },
+const TASKS: readonly { readonly id: PendingGroup; readonly rare?: true }[] = [
+  { id: 'overdue', rare: true },
+  { id: 'to_review' },
+  { id: 'doubtful', rare: true },
+  { id: 'without_action' },
+  { id: 'in_progress' },
 ];
 
 function counted(key: string, count: number): string {
@@ -44,14 +37,15 @@ function counted(key: string, count: number): string {
 
 /** Las tareas en el orden en que se ven. Las vencidas y las dudosas, solo si hay. */
 export function tasksOf(work: PendingWork): readonly Task[] {
-  return TASKS.flatMap(({ id, to, rare }) => {
+  return TASKS.flatMap(({ id, rare }) => {
     const count = work[id];
     if (rare === true && count === 0) return [];
     const hint =
       id === 'in_progress' && work.due_soon > 0
         ? counted('coordinator.tasks.due_soon', work.due_soon)
         : text(`coordinator.tasks.${id}_hint`);
-    return [{ id, count, to, hint }];
+    // La pestaña de «Pendientes» que enseña exactamente las que cuenta.
+    return [{ id, count, to: `/pending?t=${id}`, hint }];
   });
 }
 
@@ -98,7 +92,8 @@ export function startOf(
   const pathOf = (finding: PendingWork['first_to_review']): string | null => {
     const day =
       finding === null ? null : localDay(finding.occurred_at, timeZoneOf(finding.plant_id));
-    return finding === null || day === null || !permissions.has('metrics.read')
+    // Una detección confirmada no tiene episodio medido: no está en el día de su zona.
+    return finding?.subject_kind !== 'finding' || day === null || !permissions.has('metrics.read')
       ? null
       : observationPath({ id: finding.finding_state_id, zoneId: finding.zone_id, day });
   };

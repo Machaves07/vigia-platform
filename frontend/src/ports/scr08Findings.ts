@@ -96,12 +96,13 @@ export async function readInbox(
   filters: InboxFilters,
   pages: number,
   signal: AbortSignal,
+  limit = 50,
 ): Promise<InboxPage> {
   const result: InboxPage = { items: [], zones: [], partitions: [], next_cursor: null };
   const seen = new Set<string>();
   for (let index = 0; index < pages; index++) {
     const page = await findingsPort.inbox.read(
-      { query: { ...filters, cursor: result.next_cursor, limit: 50 } },
+      { query: { ...filters, cursor: result.next_cursor, limit } },
       signal,
     );
     result.items.push(...page.items);
@@ -123,6 +124,27 @@ export async function readInbox(
     ...new Map(result.partitions.map((partition) => [partition.plant_id, partition])).values(),
   ];
   return result;
+}
+
+/** Hasta dónde se trae de una vez lo que espera algo: 5 páginas de 200. */
+const PENDING_PAGES = 5;
+
+/**
+ * Todo lo que espera algo, de la más antigua a la más nueva (A-141): las filas que cuenta
+ * `GET /loop/pending`. `complete` es falso si quedan más.
+ */
+export async function readPending(signal: AbortSignal): Promise<{
+  readonly items: readonly Finding[];
+  readonly partitions: InboxPage['partitions'];
+  readonly complete: boolean;
+}> {
+  const { items, partitions, next_cursor } = await readInbox(
+    { order: 'oldest_first', pending: true },
+    PENDING_PAGES,
+    signal,
+    200,
+  );
+  return { items, partitions, complete: next_cursor === null };
 }
 
 /** Usa los conteos completos del servidor, no la longitud de la página ni los filtros de bandeja. */

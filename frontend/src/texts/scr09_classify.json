@@ -22,7 +22,7 @@
   "scr09.classify.doubt.entry_network": "No sé si esto quedó registrado: la conexión se cortó antes de que el servidor contestara.",
   "scr09.classify.doubt.entry_server": "No sé si esto quedó registrado: el servidor contestó con un error.",
   "scr09.classify.doubt.checking": "Lo estoy comprobando. Lo que escribiste sigue aquí.",
-  "scr09.classify.doubt.unchecked": "Tampoco pude comprobarlo. Compruébalo antes de registrar otra vez: podría quedar dos veces.",
+  "scr09.classify.doubt.unchecked": "Tampoco pude comprobarlo. Si la conexión viene fallando, espera un minuto antes de volver a comprobar: hasta entonces no sale. No lo registres otra vez sin saberlo: podría quedar dos veces.",
   "scr09.classify.doubt.check": "Volver a comprobar",
   "scr09.classify.doubt.absent": "Lo comprobé: tu respuesta no quedó registrada. Lo que escribiste sigue aquí.",
   "scr09.classify.receipt": "Clasificación",

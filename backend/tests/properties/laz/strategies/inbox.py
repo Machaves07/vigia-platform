@@ -111,6 +111,24 @@ def _finding_row(draw: st.DrawFn, zone: PrivacyZone) -> dict[str, Any]:
         "age_days": draw(st.integers(0, 4000)),
         "evidence_flagged": draw(st.booleans()),
         "missing_segments_declared": draw(st.booleans()),
+        # Lo que la lista dice de cada una (A-141).
+        "subject_id": str(draw(st.uuids())),
+        "pending": draw(st.booleans()),
+        "timezone": "America/Bogota",
+        "exposure_ms": draw(st.none() | st.integers(1, 3_600_000)),
+        "action": None,
+        "reception": draw(
+            st.none()
+            | st.fixed_dictionaries(
+                {
+                    "started_at": instants().map(datetime.isoformat),
+                    "last_received_at": instants().map(datetime.isoformat),
+                    "segments": st.integers(1, 3),
+                }
+            )
+        ),
+        "review_due_at": None,
+        "unclosable_review_due_at": draw(st.none() | instants().map(datetime.isoformat)),
     }
 
 

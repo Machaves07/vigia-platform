@@ -24,6 +24,7 @@ const PATH = '/findings/closed';
 
 function closed(index: number, changes: Partial<ClosedFinding> = {}): ClosedFinding {
   return {
+    subject_kind: 'finding',
     finding_state_id: `0190a1b2-4444-7000-8000-${String(index).padStart(12, '0')}`,
     plant_id: PLANT,
     zone_id: zone().zone_id,
@@ -37,6 +38,9 @@ function closed(index: number, changes: Partial<ClosedFinding> = {}): ClosedFind
     occurred_at: '2026-01-01T12:00:00.000Z',
     time_aggregated: false,
     aggregation_window_minutes: null,
+    exposure_ms: null,
+    closed_at: null,
+    action: null,
     ...changes,
   };
 }

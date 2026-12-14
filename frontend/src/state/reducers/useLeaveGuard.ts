@@ -23,8 +23,7 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
   event.preventDefault();
 }
 
-/** Solo lo de recargar o cerrar: para lo escrito que sobrevive a moverse por la aplicación. */
-export function useUnloadWarning(dirty: boolean): void {
+function useUnloadWarning(dirty: boolean): void {
   useEffect(() => {
     if (!dirty) return undefined;
     window.addEventListener('beforeunload', onBeforeUnload);
