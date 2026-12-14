@@ -219,6 +219,7 @@ def test_read_health_is_an_indexed_probe_with_a_million_ingestions(
                             "after_bucket": None,
                             "after_id": None,
                             "limit": 201,
+                            "pending_only": False,
                         },
                     )
                 ).scalar_one()

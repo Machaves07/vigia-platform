@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -48,7 +49,7 @@ from tests.api_support import World
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization, RealPorts, loop_world
 from tests.loop_detail_support import DetailEvidenceStore
-from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who
+from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, exact_marks
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.fleet.application.finding_photos import FindingPhotos
 from vigia_platform.fleet.application.inventory_read import FleetInventory
@@ -85,6 +86,7 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN, bucket_start
 from vigia_platform.shared.api.middleware import ContextAuthorizer
 from vigia_platform.shared.context import Role, ScopeLevel
+from vigia_platform.shared.ids import uuid7_at
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
@@ -1010,7 +1012,66 @@ def test_the_controlled_ones_come_by_day_of_the_plant_and_page_by_day(
     second = _summary(stack, who, before=first["next_before"])
     assert [day["day"] for day in second["controlled_days"]] == ["2026-10-02", "2026-10-01"]
     assert second["next_before"] is None
-    assert second["zones"] == first["zones"]
+    # Los totales son los de la primera: no se vuelven a contar.
+    assert len(first["zones"]) == 1
+    assert second["zones"] == []
+
+
+def test_the_hour_of_the_plant_decides_the_day_before_which_is_asked(stack: HistoryStack) -> None:
+    """Las 22:00 de la planta ya son el día siguiente en UTC, y siguen siendo de su día."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    at = _bogota_noon(5) + timedelta(hours=10)
+    stack.inbox.row(
+        stack.inbox.finding(organization),
+        occurred_at_exact=at,
+        occurred_at_bucket=bucket_start(at, 60),
+        **_columns("controlled_risk"),
+    )
+    assert [day["day"] for day in _summary(stack, who, before="2026-10-06")["controlled_days"]] == [
+        "2026-10-05"
+    ]
+    assert _summary(stack, who, before="2026-10-05")["controlled_days"] == []
+
+
+@pytest.mark.parametrize("single", [True, False])
+def test_in_a_single_occupancy_zone_no_list_tells_the_exact_moment(
+    stack: HistoryStack, single: bool
+) -> None:
+    """BR-LAZ-06: ni en una marca ni dentro de un identificador que el nodo crea con el hecho."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+    exact = datetime(2026, 10, 7, 13, 47, 31, 123000, tzinfo=UTC)
+    for state in ACTIVE + CLOSED:
+        for kind in ("finding", "detection"):
+            stack.inbox.row(
+                finding,
+                subject_kind=kind,
+                subject_id=uuid7_at(exact, os.urandom(10)),
+                occurred_at_exact=exact,
+                occurred_at_bucket=bucket_start(exact, 60),
+                single_occupancy_zone=single,
+                aggregation_window_minutes=60,
+                **_columns(state),
+            )
+    # La plantilla sobra: solo quedan las filas de la prueba.
+    stack.inbox.execute(
+        "DELETE FROM loop.finding_state WHERE finding_state_id = $1", finding.record_id
+    )
+    inbox = _body(stack.inbox.get(who))
+    closed = _body(stack.get(who))
+    assert (len(inbox["items"]), len(closed["items"])) == (14, 6)
+    summary = _summary(stack, who)
+    if single:
+        for body in (inbox, closed, summary):
+            assert exact_marks(body, exact) == []
+    else:
+        # Donde la hora sí se dice, la dice la marca; la detección, además, abre su cola.
+        assert len(exact_marks(inbox, exact)) == 14 + 7
+        assert {item["subject_kind"] for item in inbox["items"] if item["subject_id"]} == {
+            "detection"
+        }
 
 
 def test_the_summary_declares_a_plant_it_cannot_count(stack: HistoryStack) -> None:

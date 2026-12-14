@@ -3,7 +3,7 @@
  * algo, de todos los días, ordenada por lo que hay que hacer. Vencidas, Por revisar, Dudosas, Sin
  * acción y En curso; las vencidas y las dudosas, solo si hay.
  *
- * - Son las filas que cuenta `GET /loop/pending` (`pending` de la bandeja), así que el número de cada
+ * - Son las filas que cuenta `GET /loop/pending` (la bandeja con `pending`), así que el número de cada
  *   pestaña es el de su lista. Si no se pudieron traer todas, se dice.
  * - Cada una abre la observación en sus cuatro pasos, con la cola que se está recorriendo, y se vuelve
  *   a la misma fila. Las dudosas se resuelven en su cola. Una por una: ninguna acción masiva.
@@ -11,13 +11,14 @@
  * - Vacía, nunca dice que no haya riesgo (P2).
  */
 import { formatInTimeZone } from 'date-fns-tz';
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { counted, fill, longDay, rich } from '@/pages/scr13/metrics/format';
 import { Notices } from '@/pages/scr13/metrics/Notices';
 import { stateName } from '@/pages/scr13/metrics/marks';
 import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
+import { useToldOnce } from '@/pages/scr13/metrics/useToldOnce';
 import { useWork } from '@/pages/scr13/metrics/work';
 import { canTake } from '@/pages/shared/NextStepPanel';
 import { observationPath, type Origin, type Stop } from '@/pages/shared/observationOrigin';
@@ -139,20 +140,7 @@ export default function Page(): ReactNode {
     read: ({ signal }) => readPending(signal),
   });
 
-  // Al salir se calla: lo que se registró ya se leyó aquí. En una microtarea, porque montar dos veces
-  // seguidas no es salir.
-  const here = useRef(false);
-  const hush = useRef(tell);
-  useEffect(() => {
-    const { current: quiet } = hush;
-    here.current = true;
-    return () => {
-      here.current = false;
-      queueMicrotask(() => {
-        if (!here.current) quiet(null);
-      });
-    };
-  }, []);
+  useToldOnce(tell);
 
   const zones = plants.flatMap((plant) => plant.zones);
   const zoneId = zones.some((zone) => zone.zone_id === place.zoneId) ? place.zoneId : null;
@@ -184,7 +172,11 @@ export default function Page(): ReactNode {
     const { item } = row;
     const id = item.finding_state_id;
     if (tab === 'doubtful' && canTake('review_queue', permissions))
-      return { to: '/review-queue', state: { detection: item.subject_id } };
+      // En zona unipersonal no viene cuál es: su identificador diría la hora exacta (BR-LAZ-06).
+      return {
+        to: '/review-queue',
+        ...(item.subject_id === null ? {} : { state: { detection: item.subject_id } }),
+      };
     // Sin episodio medido no está en el día de su zona: se sigue desde su detalle.
     if (item.subject_kind !== 'finding' || !permissions.has('metrics.read'))
       return { to: `/findings/${id}` };

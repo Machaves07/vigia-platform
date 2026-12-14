@@ -73,21 +73,12 @@ export async function readClosed(
 }
 
 /**
- * Cuántas hay de cada estado por zona y las de riesgo controlado por día (A-141): `pages` veces los
- * días más recientes que da el servidor.
+ * Cuántas hay de cada estado por zona y las de riesgo controlado de los días más recientes (A-141).
+ * Con `before`, solo los días anteriores a ese: los totales vienen una vez, en la primera.
  */
-export async function readClosedSummary(
-  pages: number,
+export function readClosedSummary(
+  before: string | null,
   signal: AbortSignal,
 ): Promise<ClosedSummary> {
-  const read = (before: string | null) => historyPort.summary.read({ query: { before } }, signal);
-  let summary = await read(null);
-  for (let index = 1; index < pages && summary.next_before !== null; index++) {
-    const earlier = await read(summary.next_before);
-    summary = {
-      ...earlier,
-      controlled_days: [...summary.controlled_days, ...earlier.controlled_days],
-    };
-  }
-  return summary;
+  return historyPort.summary.read({ query: { before } }, signal);
 }

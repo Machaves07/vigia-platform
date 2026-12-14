@@ -712,6 +712,7 @@ def test_the_statement_uses_the_partial_inbox_index(stack: InboxStack) -> None:
                     "lifecycle_states": None,
                     "family": None,
                     "tier": None,
+                    "pending_only": True,
                     "period_from": None,
                     "period_to": None,
                     "after_bucket": None,

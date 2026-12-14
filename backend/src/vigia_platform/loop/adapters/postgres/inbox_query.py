@@ -142,6 +142,8 @@ page AS (
       AND (CAST(:after_bucket AS timestamptz) IS NULL
            OR (f.occurred_at_bucket, f.finding_state_id)
               @CMP@ (CAST(:after_bucket AS timestamptz), CAST(:after_id AS uuid)))
+      AND (NOT CAST(:pending_only AS boolean) OR f.zone_agreement_revoked
+           OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = f.zone_id))
     ORDER BY f.occurred_at_bucket @DIR@, f.finding_state_id @DIR@
     LIMIT :limit
 ),
@@ -286,6 +288,7 @@ class InboxQuery:
         after: InboxCursor | None,
         limit: int,
         newest_first: bool = True,
+        pending_only: bool = False,
     ) -> InboxRows:
         statement = _NEWEST_FIRST if newest_first else _OLDEST_FIRST
         states = (
@@ -308,6 +311,7 @@ class InboxQuery:
                 "period_to": filters.period_to,
                 "after_bucket": None if after is None else after.occurred_at_bucket,
                 "after_id": None if after is None else after.finding_state_id,
+                "pending_only": pending_only,
                 "limit": limit,
             },
         )

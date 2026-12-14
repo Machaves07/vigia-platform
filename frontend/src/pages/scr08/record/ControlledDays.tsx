@@ -1,13 +1,14 @@
 /**
  * Las de riesgo controlado, por día de la planta y zona (A-141): cuántas y cuánta exposición, ya
- * sumadas por el servidor. Las de un día se piden solo al abrirlo, y cada una se puede abrir.
+ * sumadas por el servidor. Las de un día se piden solo al abrirlo, y cada una se puede abrir. Los
+ * días anteriores se piden solos, sin repetir los que ya están.
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { counted, duration } from '@/pages/scr13/metrics/format';
 import { ScreenState } from '@/pages/shared/ScreenState';
-import { readClosed, type ClosedSummary } from '@/ports/scr08History';
+import { readClosed, readClosedSummary, type ClosedSummary } from '@/ports/scr08History';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 
@@ -15,6 +16,7 @@ import { dayTitle, placed } from '../observations/rows';
 import type { useListPlace } from '../observations/useListPlace';
 import styles from '../observations/observations.module.css';
 import { dayEnd, dayStart, Result, type useFindingsContext } from '../shared';
+import { Limit } from './Limit';
 import { recordTarget } from './target';
 
 type Day = ClosedSummary['controlled_days'][number];
@@ -22,34 +24,54 @@ type List = ReturnType<typeof useListPlace<'closed' | 'excluded' | 'controlled'>
 type Context = ReturnType<typeof useFindingsContext>;
 
 const CLOSED = 'GET /loop/closed-findings';
+const SUMMARY = 'GET /loop/closed-findings/summary';
 /** Páginas de 200: las de un día entero, aunque sean cientos. */
 const MOST_PAGES = 5;
+/**
+ * Lecturas de siete días que se tienen a la vez: unos tres meses. Son consultas vivas, y la caché
+ * guarda 20 por pantalla (PAT-APP-ESC-02): con más se expulsarían entre ellas y no pararían de pedirse.
+ */
+const MOST_READS = 12;
+
+interface DaysProps {
+  readonly context: Context;
+  readonly zoneId: string | null;
+  readonly list: List;
+}
 
 export function ControlledDays({
-  context,
-  days,
-  list,
-  more,
-  fetching,
-}: {
-  readonly context: Context;
-  readonly days: readonly Day[];
-  readonly list: List;
-  /** Pide los días anteriores; `null` si no hay. */
-  readonly more: (() => void) | null;
-  readonly fetching: boolean;
-}): ReactNode {
-  const { open } = list.place;
+  first,
+  ...props
+}: DaysProps & { readonly first: ClosedSummary }): ReactNode {
+  return (
+    <>
+      <p className={styles.muted}>{text('scr08_lists.controlled.why')}</p>
+      <Days {...props} of={first} at={1} />
+    </>
+  );
+}
+
+/** Los días de la lectura número `at` y, debajo, los anteriores. */
+function Days({
+  of,
+  at,
+  ...props
+}: DaysProps & { readonly of: ClosedSummary; readonly at: number }): ReactNode {
+  const { context, zoneId, list } = props;
+  const { open, pages } = list.place;
+  const days = of.controlled_days.filter((day) => zoneId === null || day.zone_id === zoneId);
+  const before = of.next_before;
   const nameOf = (id: string) =>
     context.plants.flatMap((plant) => plant.zones).find((zone) => zone.zone_id === id)?.name ??
     text('scr08.inbox.unknown');
   return (
     <>
-      <p className={styles.muted}>{text('scr08_lists.controlled.why')}</p>
-      {days.length === 0 && (
+      {days.length === 0 && (before === null || at >= Math.min(pages, MOST_READS)) && (
         <ScreenState
           state="empty"
-          message={text(more === null ? 'scr08_lists.none.controlled' : 'scr08_lists.none.days')}
+          message={text(
+            at === 1 && before === null ? 'scr08_lists.none.controlled' : 'scr08_lists.none.days',
+          )}
         />
       )}
       {days.map((day) => {
@@ -84,12 +106,48 @@ export function ControlledDays({
           </section>
         );
       })}
-      {more !== null && (
-        <button type="button" data-part="earlier" disabled={fetching} onClick={more}>
-          {text('scr08_lists.controlled.earlier')}
-        </button>
-      )}
+      {before !== null &&
+        (at >= MOST_READS ? (
+          <Limit />
+        ) : at < pages ? (
+          <Earlier key={before} {...props} before={before} at={at + 1} />
+        ) : (
+          <button
+            type="button"
+            data-part="earlier"
+            onClick={() => {
+              list.go({ pages: at + 1 });
+            }}
+          >
+            {text('scr08_lists.controlled.earlier')}
+          </button>
+        ))}
     </>
+  );
+}
+
+function Earlier({
+  before,
+  at,
+  ...props
+}: DaysProps & { readonly before: string; readonly at: number }): ReactNode {
+  const { scope, concession } = props.context;
+  const query = useScreenQuery({
+    key: screenKey({ screen: 'scr08', operation: SUMMARY, scope, concession, params: { before } }),
+    policy: policyFor(SUMMARY),
+    read: ({ signal }) => readClosedSummary(before, signal),
+  });
+  // Nada salta: mientras llegan, el botón sigue en su sitio.
+  if (query.data === undefined && query.error === null)
+    return (
+      <button type="button" data-part="earlier" disabled>
+        {text('scr08_lists.controlled.earlier')}
+      </button>
+    );
+  return (
+    <Result query={query}>
+      {query.data !== undefined && <Days {...props} of={query.data} at={at} />}
+    </Result>
   );
 }
 

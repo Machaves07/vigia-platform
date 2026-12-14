@@ -270,7 +270,8 @@ class ClosedFindingsService:
         )
 
     async def summary(self, context: ScopeContext, *, before: date | None = None) -> ClosedSummary:
-        """Cuántas hay de cada estado por zona, y las de riesgo controlado por día (A-141)."""
+        """Cuántas hay de cada estado por zona, y las de riesgo controlado por día (A-141). Con
+        ``before``, solo los días anteriores: los totales no cambian y ya se dieron."""
         reduced = narrowed(
             context, _READ, provider_organization_id=self._authorizer.provider_organization_id
         )

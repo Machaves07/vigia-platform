@@ -7,6 +7,7 @@ los estados del grupo, y la primera es la última de esa lista. Solo datos gener
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -15,12 +16,13 @@ from typing import Any, Final
 import pytest
 
 from tests.integration.conftest import PostgresEndpoint
-from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, inbox_stack
+from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, exact_marks, inbox_stack
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.loop.adapters.http.pending_routes import PENDING_PATH
 from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES
 from vigia_platform.loop.application.pending import PENDING_GROUPS
 from vigia_platform.shared.context import Role, ScopeLevel
+from vigia_platform.shared.ids import uuid7_at
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
@@ -157,6 +159,9 @@ def test_the_inbox_says_which_rows_the_count_includes(stack: InboxStack) -> None
         # La zona deja de ser productiva: solo queda la del acuerdo revocado.
         assert listed() == (rows, 1)
         assert body(stack, who)["total"] == 1
+        # Con ``pending=true`` solo vienen esas, y las páginas se llenan con ellas.
+        assert stack.ids(who, {"pending": "true", "limit": 1}) == [str(revoked)]
+        assert len(stack.ids(who, {"pending": "false"})) == rows
     finally:
         gate(stack, "usage", "approved")
         stack.execute("DELETE FROM loop.finding_state WHERE finding_state_id = $1", revoked)
@@ -245,8 +250,10 @@ def test_a_single_occupancy_zone_never_gives_the_exact_time(stack: InboxStack) -
             occurred_at_bucket=bucket,
             single_occupancy_zone=True,
             aggregation_window_minutes=60,
+            subject_id=uuid7_at(exact, os.urandom(10)),
             **_columns(state),
         )
+        assert exact_marks(body(stack, who), exact) == []
         found = body(stack, who)[first]
         assert found["finding_state_id"] == str(row)
         assert found["occurred_at"] == format_timestamp(bucket)

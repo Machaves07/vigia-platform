@@ -172,7 +172,9 @@ class ListedActionOut(_Strict):
 class InboxItemOut(_Strict):
     finding_state_id: uuid.UUID
     subject_kind: str
-    subject_id: uuid.UUID
+    subject_id: uuid.UUID | None
+    """La detección, para abrirla en la cola de revisión. ``null`` si es un episodio o la zona es
+    unipersonal: es un UUID v7 del nodo y lleva dentro la hora exacta del hecho (BR-LAZ-06)."""
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     family: str
@@ -264,7 +266,7 @@ def item_view(item: InboxItem) -> InboxItemOut:
     return InboxItemOut(
         finding_state_id=item.finding_state_id,
         subject_kind=item.subject_kind,
-        subject_id=item.subject_id,
+        subject_id=item.detection_id,
         plant_id=item.plant_id,
         zone_id=item.zone_id,
         family=item.family,
@@ -872,6 +874,7 @@ def findings_router() -> APIRouter:
                     "order",
                     "cursor",
                     "limit",
+                    "pending",
                     repeatable=("zone_id", "lifecycle_state"),
                 )
             ),
@@ -891,7 +894,9 @@ def findings_router() -> APIRouter:
         order: InboxOrder = InboxOrder.NEWEST_FIRST,
         cursor: Annotated[str | None, Query(max_length=MAX_CURSOR_CHARS)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_INBOX_PAGE)] = MAX_INBOX_PAGE,
+        pending: Annotated[bool, Query()] = False,
     ) -> InboxPageOut:
+        # ``pending``: solo las filas que cuenta ``GET /loop/pending``.
         no_store(response)
         filters = InboxFilters(
             zone_ids=_zones(zone_id),
@@ -908,6 +913,7 @@ def findings_router() -> APIRouter:
                 after=None if cursor is None else decode_inbox_cursor(cursor),
                 limit=limit,
                 newest_first=order is InboxOrder.NEWEST_FIRST,
+                pending_only=pending,
             )
         except InboxRequestInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None

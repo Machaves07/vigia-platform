@@ -106,6 +106,8 @@ interface Lists {
   readonly endless?: boolean;
   readonly closed?: readonly ClosedFinding[];
   readonly summary?: Partial<ClosedSummary>;
+  /** El resumen de los días anteriores a cada `before`; sin él, no hay más. */
+  readonly earlier?: (before: string) => Partial<ClosedSummary>;
   readonly permissions?: readonly string[];
   readonly zones?: readonly string[];
 }
@@ -117,6 +119,7 @@ export async function lists({
   endless = false,
   closed = [],
   summary = {},
+  earlier = () => ({}),
   permissions = COORDINATOR,
   zones = [ZONE, OTHER],
 }: Lists) {
@@ -137,7 +140,10 @@ export async function lists({
       const { searchParams } = new URL(request.url);
       asked.inbox.push(searchParams);
       return HttpResponse.json({
-        items: searchParams.get('cursor') === null ? items : [],
+        items:
+          searchParams.get('cursor') === null
+            ? items.filter((each) => searchParams.get('pending') !== 'true' || each.pending)
+            : [],
         zones: [],
         partitions,
         next_cursor: endless ? `sigue-${String(asked.inbox.length)}` : null,
@@ -151,9 +157,7 @@ export async function lists({
         partitions: [],
         controlled_days: [],
         next_before: null,
-        ...summary,
-        // Antes de esos días no hay más.
-        ...(before === null ? {} : { controlled_days: [], next_before: null }),
+        ...(before === null ? summary : earlier(before)),
       });
     }),
     http.get(`${API}/loop/closed-findings`, ({ request }) => {

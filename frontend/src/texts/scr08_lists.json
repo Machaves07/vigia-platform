@@ -73,5 +73,6 @@
   "scr08_lists.controlled.hide": "Ocultar",
   "scr08_lists.controlled.earlier": "Ver los días anteriores",
   "scr08_lists.more": "Ver más",
+  "scr08_lists.limit": "Hasta aquí llega esta lista. Las más antiguas están en el buscador:",
   "scr08_lists.no_role": "Responsable sin cargo en la zona"
 }

@@ -26,7 +26,7 @@ import uuid
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 import httpx
@@ -55,6 +55,7 @@ __all__ = [
     "StatementLog",
     "Who",
     "counting_ports",
+    "exact_marks",
     "inbox_stack",
     "port_classes",
 ]
@@ -225,6 +226,31 @@ def port_classes(database: Any) -> tuple[type, ...]:
         PostgresAssignmentQueries,
         CoverageService,
     )
+
+
+def exact_marks(body: Any, exact: datetime) -> list[str]:
+    """Las cadenas de ``body`` que dicen el minuto de ``exact``: una marca o un UUID v7 nacido en
+    él (sus primeros 48 bits son los milisegundos de su creación)."""
+    if isinstance(body, dict):
+        return [found for value in body.values() for found in exact_marks(value, exact)]
+    if isinstance(body, list):
+        return [found for value in body for found in exact_marks(value, exact)]
+    if not isinstance(body, str):
+        return []
+    try:
+        identifier = uuid.UUID(body)
+    except ValueError:
+        try:
+            moment = datetime.fromisoformat(body)
+        except ValueError:
+            return []
+        if moment.tzinfo is None:
+            return []
+    else:
+        if identifier.version != 7:
+            return []
+        moment = datetime.fromtimestamp((identifier.int >> 80) / 1000, UTC)
+    return [body] if abs(moment - exact) < timedelta(minutes=1) else []
 
 
 @contextlib.contextmanager

@@ -203,6 +203,22 @@ describe('la lista', { timeout: 40_000 }, () => {
     press(view, '[data-row] a');
     expect(view.where()).toBe('/review-queue');
     expect(view.state()).toEqual({ detection: findingId(901) });
+    view.unmount();
+    // En zona unipersonal la lista no dice cuál es (BR-LAZ-06): se abre la cola.
+    const single = await lists({
+      route: '/pending',
+      items: [
+        row(1, '2026-03-10T06:00', {
+          subject_kind: 'detection',
+          subject_id: null,
+          lifecycle_state: 'in_review',
+        }),
+      ],
+    });
+    await single.loaded();
+    press(single, '[data-row] a');
+    expect(single.where()).toBe('/review-queue');
+    expect(single.state()).toBeNull();
   });
 
   it('m_en_curso_revuelto: por lo que falta, con responsable y el último día', async () => {
@@ -291,6 +307,8 @@ describe('la lista', { timeout: 40_000 }, () => {
     const many = await lists({ route: '/pending', items: ITEMS, endless: true });
     await many.loaded();
     expect(many.asked.inbox).toHaveLength(5);
+    // El tope cuenta solo las que se enseñan.
+    expect(many.asked.inbox.every((asked) => asked.get('pending') === 'true')).toBe(true);
     expect(many.one('[data-part="partial"]')?.textContent).toBe(text('scr08_lists.too_many'));
   });
 

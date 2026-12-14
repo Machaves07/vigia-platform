@@ -25,11 +25,13 @@ import { ObservationRow } from '../observations/ObservationRow';
 import { byDay, dayTitle, longestOf, placed, type Placed } from '../observations/rows';
 import { roleOf } from '../observations/role';
 import { useKept } from '../observations/useKept';
+import { MOST_PAGES } from '../observations/location';
 import { useListPlace } from '../observations/useListPlace';
 import { Tabs, ZoneFilter } from '../observations/ZoneFilter';
 import styles from '../observations/observations.module.css';
 import { Result, useFindingsContext } from '../shared';
 import { ControlledDays } from './ControlledDays';
+import { Limit } from './Limit';
 import { recordTarget } from './target';
 
 const CLOSED = 'GET /loop/closed-findings';
@@ -143,18 +145,21 @@ function Finished({
           </ul>
         </section>
       ))}
-      {query.data?.next_cursor != null && (
-        <button
-          type="button"
-          data-part="more"
-          disabled={query.isFetching}
-          onClick={() => {
-            list.go({ pages: pages + 1 });
-          }}
-        >
-          {text('scr08_lists.more')}
-        </button>
-      )}
+      {query.data?.next_cursor != null &&
+        (pages < MOST_PAGES ? (
+          <button
+            type="button"
+            data-part="more"
+            disabled={query.isFetching}
+            onClick={() => {
+              list.go({ pages: pages + 1 });
+            }}
+          >
+            {text('scr08_lists.more')}
+          </button>
+        ) : (
+          <Limit />
+        ))}
     </Result>
   );
 }
@@ -165,15 +170,11 @@ export default function Page(): ReactNode {
   const list = useListPlace(TABS);
   const { place, go } = list;
   const tab = place.tab ?? 'closed';
-  // Los días anteriores solo se piden en su pestaña: en las demás, `pages` es de su lista.
-  const pages = tab === 'controlled' ? place.pages : 1;
-  const summary = useKept(
-    useScreenQuery({
-      key: screenKey({ screen: 'scr08', operation: SUMMARY, scope, concession, params: { pages } }),
-      policy: policyFor(SUMMARY),
-      read: ({ signal }) => readClosedSummary(pages, signal),
-    }),
-  );
+  const summary = useScreenQuery({
+    key: screenKey({ screen: 'scr08', operation: SUMMARY, scope, concession, params: {} }),
+    policy: policyFor(SUMMARY),
+    read: ({ signal }) => readClosedSummary(null, signal),
+  });
   const zones = plants.flatMap((plant) => plant.zones);
   const zoneId = zones.some((zone) => zone.zone_id === place.zoneId) ? place.zoneId : null;
   const totals = (summary.data?.zones ?? []).filter(
@@ -226,21 +227,9 @@ export default function Page(): ReactNode {
           data-group={tab}
         >
           {tab === 'controlled' ? (
-            <ControlledDays
-              context={context}
-              days={(summary.data?.controlled_days ?? []).filter(
-                (day) => zoneId === null || day.zone_id === zoneId,
-              )}
-              list={list}
-              more={
-                summary.data?.next_before == null
-                  ? null
-                  : () => {
-                      go({ pages: pages + 1 });
-                    }
-              }
-              fetching={summary.isFetching}
-            />
+            summary.data !== undefined && (
+              <ControlledDays context={context} first={summary.data} zoneId={zoneId} list={list} />
+            )
           ) : (
             <Finished
               key={`${tab}:${zoneId ?? ''}`}

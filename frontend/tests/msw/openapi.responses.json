@@ -11034,8 +11034,15 @@
           "type": "string"
         },
         "subject_id": {
-          "type": "string",
-          "format": "uuid"
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "plant_id": {
           "type": "string",

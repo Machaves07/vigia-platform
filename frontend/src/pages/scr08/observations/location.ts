@@ -8,6 +8,9 @@ import { isDay } from '@/pages/scr13/metrics/location';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const identifier = (value: string | null) => (value !== null && UUID.test(value) ? value : null);
 
+/** Hasta dónde llega una lista: lo anterior se busca por fecha, área y estado. */
+export const MOST_PAGES = 20;
+
 export interface ListPlace<T extends string> {
   /** `null`: la primera que tenga algo. */
   readonly tab: T | null;
@@ -30,7 +33,9 @@ export function readListPlace<T extends string>(
   return {
     tab: tabs.find((candidate) => candidate === tab) ?? null,
     zoneId: identifier(params.get('z')),
-    pages: /^[1-9]\d?$/.test(params.get('p') ?? '') ? Number(params.get('p')) : 1,
+    pages: /^[1-9]\d*$/.test(params.get('p') ?? '')
+      ? Math.min(Number(params.get('p')), MOST_PAGES)
+      : 1,
     open: day !== null && isDay(day) && zoneOfDay !== null ? { day, zoneId: zoneOfDay } : null,
     observation: identifier(params.get('obs')),
   };

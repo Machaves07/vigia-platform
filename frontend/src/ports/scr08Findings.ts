@@ -138,12 +138,13 @@ export async function readPending(signal: AbortSignal): Promise<{
   readonly partitions: InboxPage['partitions'];
   readonly complete: boolean;
 }> {
-  const page = await readInbox({ order: 'oldest_first' }, PENDING_PAGES, signal, 200);
-  return {
-    items: page.items.filter((item) => item.pending),
-    partitions: page.partitions,
-    complete: page.next_cursor === null,
-  };
+  const { items, partitions, next_cursor } = await readInbox(
+    { order: 'oldest_first', pending: true },
+    PENDING_PAGES,
+    signal,
+    200,
+  );
+  return { items, partitions, complete: next_cursor === null };
 }
 
 /** Usa los conteos completos del servidor, no la longitud de la página ni los filtros de bandeja. */

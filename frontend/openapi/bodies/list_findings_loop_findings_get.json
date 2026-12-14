@@ -24,7 +24,8 @@
       "to": { "anyOf": [{ "type": "string", "maxLength": 40 }, { "type": "null" }] },
       "order": { "$ref": "#/$defs/InboxOrder" },
       "cursor": { "anyOf": [{ "type": "string", "maxLength": 128 }, { "type": "null" }] },
-      "limit": { "type": "integer", "maximum": 200, "minimum": 1 }
+      "limit": { "type": "integer", "maximum": 200, "minimum": 1 },
+      "pending": { "type": "boolean" }
     },
     "additionalProperties": false,
     "$defs": {

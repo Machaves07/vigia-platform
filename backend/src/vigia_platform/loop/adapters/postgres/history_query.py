@@ -186,6 +186,9 @@ _SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
       AND f.zone_gate_status_at_event = 'approved'
       AND NOT EXISTS (SELECT 1 FROM partition_health h
                       WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
+      AND (CAST(:before AS date) IS NULL
+           OR (f.lifecycle_state = 'controlled_risk'
+               AND f.occurred_at_bucket < CAST(:before AS date) + interval '2 days'))
 ),
 earlier AS MATERIALIZED (
     SELECT DISTINCT f.day FROM finished f
@@ -246,7 +249,8 @@ days AS (
 SELECT
     (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.zone_id, t.lifecycle_state), '[]'::jsonb)
        FROM (SELECT f.zone_id, f.lifecycle_state, count(*) AS total
-               FROM finished f GROUP BY f.zone_id, f.lifecycle_state) t) AS totals,
+               FROM finished f WHERE CAST(:before AS date) IS NULL
+              GROUP BY f.zone_id, f.lifecycle_state) t) AS totals,
     (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.day DESC, d.zone_id), '[]'::jsonb)
        FROM days d) AS days,
     (SELECT CASE WHEN count(*) > @DAYS@

@@ -5173,6 +5173,13 @@
             "minimum": 1
             "default": 200
             "title": "Limit"
+        - "name": "pending"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+            "title": "Pending"
       "responses":
         "200":
           "description": "Successful Response"
@@ -12641,8 +12648,10 @@
           "type": "string"
           "title": "Subject Kind"
         "subject_id":
-          "type": "string"
-          "format": "uuid"
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
           "title": "Subject Id"
         "plant_id":
           "type": "string"

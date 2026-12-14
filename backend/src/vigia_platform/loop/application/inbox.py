@@ -122,8 +122,9 @@ class InboxItem:
 
     finding_state_id: uuid.UUID
     subject_kind: str
-    subject_id: uuid.UUID
-    """El episodio o la detección: con él se abre la dudosa en la cola de revisión."""
+    detection_id: uuid.UUID | None
+    """Con él se abre la dudosa en la cola de revisión; ``None`` si es un episodio. Tampoco va en
+    zona unipersonal: el nodo lo crea al empezar el hecho y lleva dentro su hora (BR-LAZ-06)."""
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     family: str
@@ -319,7 +320,11 @@ def inbox_item(row: Mapping[str, Any], configuration: Mapping[str, Any] | None =
     return InboxItem(
         finding_state_id=finding_state_id,
         subject_kind=str(row["subject_kind"]),
-        subject_id=uuid.UUID(str(row["subject_id"])),
+        detection_id=(
+            uuid.UUID(str(row["subject_id"]))
+            if row["subject_kind"] == "detection" and not single
+            else None
+        ),
         plant_id=uuid.UUID(str(row["plant_id"])),
         zone_id=uuid.UUID(str(row["zone_id"])),
         family=str(row["family"]),
@@ -409,6 +414,7 @@ class InboxService:
         after: InboxCursor | None = None,
         limit: int = MAX_INBOX_PAGE,
         newest_first: bool = True,
+        pending_only: bool = False,
     ) -> InboxPage:
         filters = filters if filters is not None else InboxFilters()
         _validated(filters, limit)
@@ -427,6 +433,7 @@ class InboxService:
                 after=after,
                 limit=limit + 1,
                 newest_first=newest_first,
+                pending_only=pending_only,
             )
         zones = tuple(zone_declaration(row) for row in rows.zones)
         if filters.zone_ids is not None:

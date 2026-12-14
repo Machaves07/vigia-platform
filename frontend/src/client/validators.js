@@ -16601,6 +16601,7 @@ const schema116 = {
     order: { $ref: 'components.json#/$defs/InboxOrder' },
     cursor: { anyOf: [{ type: 'string', maxLength: 128 }, { type: 'null' }] },
     limit: { type: 'integer', maximum: 200, minimum: 1 },
+    pending: { type: 'boolean' },
   },
   additionalProperties: false,
 };
@@ -17368,17 +17369,33 @@ function validate203(
         }
       }
     }
+    if (data.pending !== undefined) {
+      if (typeof data.pending !== 'boolean') {
+        const err29 = {
+          instancePath: instancePath + '/pending',
+          schemaPath: '#/properties/pending/type',
+          keyword: 'type',
+          params: { type: 'boolean' },
+        };
+        if (vErrors === null) {
+          vErrors = [err29];
+        } else {
+          vErrors.push(err29);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err29 = {
+    const err30 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err29];
+      vErrors = [err30];
     } else {
-      vErrors.push(err29);
+      vErrors.push(err30);
     }
     errors++;
   }

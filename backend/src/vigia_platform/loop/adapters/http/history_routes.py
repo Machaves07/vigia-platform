@@ -178,7 +178,7 @@ class ControlledDayOut(_Strict):
 
 class ClosedSummaryOut(_Strict):
     zones: tuple[ZoneTotalsOut, ...]
-    """Solo las zonas que tienen alguna."""
+    """Solo las zonas que tienen alguna. Con ``before`` va vacía: los totales son de la primera."""
     controlled_days: tuple[ControlledDayOut, ...]
     next_before: date | None
     """Pásalo como ``before`` para los días anteriores; ``null`` si no hay más."""

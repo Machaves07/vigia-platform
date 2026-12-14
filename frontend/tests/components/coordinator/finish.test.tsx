@@ -1,13 +1,14 @@
 /**
  * Al terminar la cola que se abrió en «Pendientes» se vuelve a esa lista (A-141): en la misma pestaña y
  * zona, con lo último que quedó registrado a la vista, sin contarla ya entre las que faltan y con
- * «Corregir».
+ * «Corregir». Al volver a «Avisos» también se dice, una sola vez.
  */
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import Pending from '@/pages/scr08/pending';
+import Notifications from '@/pages/scr15/list';
 import { text } from '@/texts';
 
 import { server } from '../../msw/server';
@@ -141,6 +142,46 @@ describe('al volver a «Pendientes»', { timeout: 40_000 }, () => {
     await waitFor(() => {
       expect(view.container.querySelector('[data-answer]')).not.toBeNull();
     }, WAIT);
+    expect(part(view, 'registered')).toBeNull();
+  });
+});
+
+describe('al volver a «Avisos»', { timeout: 40_000 }, () => {
+  it('m_aviso_mudo: dice lo que quedó registrado, una sola vez, y «Corregir» lo abre', async () => {
+    const notice = { id: findingId(700), asks: true, pages: 1 };
+    server.use(
+      http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], next_after: null })),
+    );
+    const view = await scene({
+      route: reviewing(0),
+      state: { origin: { from: 'notices', notice } },
+      extra: [{ path: '/notifications', element: <Notifications /> }],
+      seen: SEEN.slice(0, 1),
+      permissions: [...COORDINATOR, 'notifications.read'],
+      role: 'coordinator_sst',
+    });
+    const back = async () => {
+      await waitFor(() => {
+        expect(where()).toBe('/notifications');
+      }, WAIT);
+    };
+    await ready(view, 0);
+    respond(view);
+    fireEvent.click(submit(view));
+    await back();
+    const told = await shown(view, 'registered');
+    expect(told.dataset.kind).toBe('answer');
+    expect(told.textContent).toContain('Zona sintética 1');
+    fireEvent.click(need(part(view, 'change_answer')));
+    await ready(view, 0);
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-answer]')).not.toBeNull();
+    }, WAIT);
+    expect(part(view, 'registered')).toBeNull();
+    // Se vuelve sin registrar nada más: ya se dijo.
+    fireEvent.click(need(part(view, 'back')));
+    await back();
+    await screen.findByText(text('scr15.empty_asks'), {}, WAIT);
     expect(part(view, 'registered')).toBeNull();
   });
 });

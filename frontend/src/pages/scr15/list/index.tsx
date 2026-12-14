@@ -7,7 +7,7 @@
  *
  * Abrir un aviso lo marca leído, y al volver la lista está como estaba, con el foco en ese (A-141).
  */
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { usePlantTimeZone } from '@/app/AppShell';
 import { PAGE_SIZE, Pager, usePaged } from '@/components/Pager/Pager';
@@ -34,6 +34,8 @@ import {
   useNotificationsRead,
 } from '../shared';
 import styles from '../scr15.module.css';
+
+const JustRegistered = lazy(() => import('./JustRegistered'));
 
 function List({
   coordinator,
@@ -122,6 +124,11 @@ function List({
       <h1>{text('scr15.title')}</h1>
       <Link to="/notifications/preferences">{text('scr15.preferences')}</Link>
       <NotificationsRefresh query={query} />
+      {steps && (
+        <Suspense fallback={null}>
+          <JustRegistered notice={back} timeZone={timeZone} />
+        </Suspense>
+      )}
       {coordinator && (
         <div className={styles.which} role="group" aria-label={text('scr15.which')}>
           {([true, false] as const).map((choice) => (

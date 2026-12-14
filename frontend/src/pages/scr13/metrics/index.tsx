@@ -574,7 +574,8 @@ function Metrics(): ReactNode {
                 states: new Map(last.data === measured.data ? last.states : []).set(id, written),
               }));
               if (next === null) {
-                telling.current = origin?.from === 'pending';
+                // «Pendientes» y «Avisos» lo dicen al volver; en las demás, se calla al salir.
+                telling.current = origin?.from === 'pending' || origin?.from === 'notices';
                 close(id);
               } else if (next !== undefined) move(next, true);
             }}

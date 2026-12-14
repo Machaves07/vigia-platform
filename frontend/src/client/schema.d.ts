@@ -6319,11 +6319,8 @@ export interface components {
       finding_state_id: string;
       /** Subject Kind */
       subject_kind: string;
-      /**
-       * Subject Id
-       * Format: uuid
-       */
-      subject_id: string;
+      /** Subject Id */
+      subject_id: string | null;
       /**
        * Plant Id
        * Format: uuid
@@ -16233,6 +16230,7 @@ export interface operations {
         order?: components['schemas']['InboxOrder'];
         cursor?: string | null;
         limit?: number;
+        pending?: boolean;
       };
       header?: never;
       path?: never;

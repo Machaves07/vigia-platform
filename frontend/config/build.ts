@@ -31,7 +31,7 @@ const METRICS_SHARED_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]shared[\\/]/;
 
 /** Lo que comparte con «Pendientes» e «Historial» de SCR-08 (A-141), que dicen las cosas como él. */
 const METRICS_WORDS_MODULE =
-  /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|location|marks|Notices|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)$/;
+  /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|location|marks|Notices|useToldOnce|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)$/;
 
 /** «Pendientes» e «Historial», y lo que comparten con el resto de SCR-08. */
 const LISTS_MODULE = /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations)[\\/]/;

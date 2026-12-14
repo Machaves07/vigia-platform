@@ -6,6 +6,7 @@ import { act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
+import { readListPlace } from '@/pages/scr08/observations/location';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 
@@ -36,6 +37,13 @@ const SUMMARY = {
     { day: '2026-03-09', plant_id: PLANT, zone_id: ZONE, count: 3, exposure_ms: 4_000 },
   ],
 };
+const dayOf = (day: string) => ({
+  day,
+  plant_id: PLANT,
+  zone_id: ZONE,
+  count: 1,
+  exposure_ms: null,
+});
 const minute = (index: number) =>
   `${String(8 + Math.floor(index / 60)).padStart(2, '0')}:${String(index % 60).padStart(2, '0')}`;
 type View = Awaited<ReturnType<typeof lists>>;
@@ -172,19 +180,79 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     }, WAIT);
   });
 
-  it('los días anteriores se piden desde el último que se tiene, sin perder los de antes', async () => {
+  it('m_repite_los_dias: cada «anteriores» pide solo los nuevos, sin perder los de antes', async () => {
     const view = await lists({
       route: '/history?t=controlled',
-      summary: { ...SUMMARY, next_before: '2026-03-01' },
+      summary: { ...SUMMARY, next_before: '2026-03-09' },
+      earlier: (before) =>
+        before === '2026-03-09'
+          ? { controlled_days: [dayOf('2026-03-02')], next_before: '2026-03-02' }
+          : { controlled_days: [dayOf('2026-02-20')] },
     });
     await view.loaded();
+    const days = () => view.all('[data-part="controlled_day"]').map((day) => day.dataset.day);
+    const first = ['2026-03-10', '2026-03-10', '2026-03-09'];
     press(view, '[data-part="earlier"]');
-    expect(view.all('[data-part="controlled_day"]')).toHaveLength(3);
+    expect(days()).toEqual(first);
     await waitFor(() => {
-      expect(view.asked.before).toEqual([null, null, '2026-03-01']);
-      expect(view.one('[data-part="earlier"]')).toBeNull();
+      expect(days()).toEqual([...first, '2026-03-02']);
     }, WAIT);
-    expect(view.all('[data-part="controlled_day"]')).toHaveLength(3);
+    press(view, '[data-part="earlier"]');
+    expect(days()).toHaveLength(4);
+    await waitFor(() => {
+      expect(days()).toEqual([...first, '2026-03-02', '2026-02-20']);
+    }, WAIT);
+    expect(view.asked.before).toEqual([null, '2026-03-09', '2026-03-02']);
+    expect(view.one('[data-part="earlier"]')).toBeNull();
+    expect(view.where()).toBe('/history?t=controlled&p=3');
+    // Los números siguen siendo los de la primera.
+    expect(view.tabs()[2]).toEqual(['controlled', 71]);
+    // Los días son de la otra zona: con una elegida, se dice.
+    press(view, `[data-zone="${OTHER}"]`);
+    press(view, '[data-part="earlier"]');
+    await waitFor(() => {
+      expect(days()).toEqual(['2026-03-10']);
+      expect(view.container.textContent).toContain(text('scr08_lists.none.days'));
+    }, WAIT);
+  });
+
+  it('m_tope_callado: la lista llega hasta su tope, lo dice y enlaza el buscador', async () => {
+    const place = (p: string) => readListPlace(new URLSearchParams({ p }), ['closed']).pages;
+    expect(['1', '20', '21', '100', '9'.repeat(400)].map(place)).toEqual([1, 20, 20, 20, 20]);
+    expect(['', '0', '-3', '1.5', '2e1', 'x'].map(place)).toEqual([1, 1, 1, 1, 1, 1]);
+    const previous = (day: string) =>
+      new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+    const days = await lists({
+      route: '/history?t=controlled&p=100',
+      summary: { ...SUMMARY, next_before: '2026-03-09' },
+      earlier: (before) => ({
+        controlled_days: [dayOf(previous(before))],
+        next_before: previous(before),
+      }),
+    });
+    const limit = (view: View) => view.one('[data-part="limit"]');
+    await waitFor(() => {
+      expect(limit(days)).not.toBeNull();
+    }, WAIT);
+    // m_caché_desbordada: todas a la vez caben en la caché de la pantalla, y ninguna se repite.
+    expect(days.asked.before).toHaveLength(12);
+    expect(new Set(days.asked.before).size).toBe(12);
+    expect(days.one('[data-part="earlier"]')).toBeNull();
+    expect(limit(days)?.textContent).toContain(text('scr08_lists.limit'));
+    expect(limit(days)?.querySelector('a')?.getAttribute('href')).toBe('/findings/closed');
+    days.unmount();
+    const rows = await lists({
+      route: '/history?p=100',
+      summary: SUMMARY,
+      closed: Array.from({ length: 1001 }, (_, index) =>
+        closedRow(index, `2026-03-09T${minute(index % 600)}`),
+      ),
+    });
+    await waitFor(() => {
+      expect(rows.rows()).toHaveLength(1000);
+    }, WAIT);
+    expect(limit(rows)).not.toBeNull();
+    expect(rows.one('[data-part="more"]')).toBeNull();
   });
 
   it('vacía, lo dice sin más', async () => {
