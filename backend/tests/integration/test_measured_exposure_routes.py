@@ -45,6 +45,7 @@ from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STAT
 from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 from vigia_platform.identity.authz.authorize import decide
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.cpu_pool import CpuPool
 
@@ -618,6 +619,44 @@ def test_the_window_of_a_marked_finding_that_crosses_midnight_groups_both_days(
     assert [len(each["days"][0]["observations"]) for each in (eve, same)] == [1, 0]
     assert [each["totals"]["measured_ms"] for each in (eve, same, both)] == [7_000, 0, 7_000]
     assert both["days"] == [eve["days"][0], same["days"][0]]
+
+
+@pytest.mark.parametrize("marked", [120, 480, 47])
+def test_the_minute_by_minute_groups_the_eve_of_a_window_that_crosses_midnight(
+    stack: FleetStack, marked: int
+) -> None:
+    """``m_minutos_por_la_hora``: la misma regla en ``GET /zones/{zone_id}/minutes``. Con la hora
+    del hallazgo (00:05) y no su ventana, la víspera salía al minuto y, restada de la ventana, decía
+    de qué lado de la medianoche ocurrió."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 5, 7_000)
+    _minute(stack, place, zone, -3, 4_000)
+    _observation(stack, place, zone, 5.0, 5.5, marked=marked)
+    who = _coordinator(stack, place)
+
+    def ask(first: dt.datetime, last: dt.datetime) -> httpx.Response:
+        params = {"from": first.isoformat(), "to": last.isoformat()}
+        return stack.send(who, "GET", f"/zones/{zone}/minutes", params=params)
+
+    crossing = bucket_start(place.at(5), marked)
+    assert crossing < place.at(0)
+    # Un minuto suelto de la víspera, o la víspera hasta medianoche: no se sirven.
+    for first in (-3, -1_440):
+        refused = ask(place.at(first), place.at(0))
+        assert (refused.status_code, refused.json().get("detail_code")) == (
+            400,
+            "fleet_minutes_window_not_aligned",
+        )
+    width = dt.timedelta(minutes=marked)
+    for first, received in ((crossing - width, 0), (crossing, 2)):
+        served = ask(first, first + width).json()
+        assert (served["single_occupancy"], served["aggregation_minutes"]) == (True, marked)
+        assert served["minutes_received"] == received
+    # La ventana no toca el día siguiente ni el anterior a la víspera.
+    for day in (1, -2):
+        free = ask(place.at(1_440 * day + 3), place.at(1_440 * day + 4)).json()
+        assert (free["single_occupancy"], free["aggregation_minutes"]) == (False, 1)
 
 
 def test_the_widest_window_applies_when_the_zone_and_the_finding_differ(stack: FleetStack) -> None:

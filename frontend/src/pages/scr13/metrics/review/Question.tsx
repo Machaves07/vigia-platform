@@ -51,6 +51,10 @@ export interface QuestionProps {
   readonly draft: Draft;
   readonly onDraft: (draft: Draft) => void;
   readonly write: ClassificationWrite;
+  /** Su respuesta va de camino al servidor: hasta que llegue, aquí no se toca nada. */
+  readonly sending: boolean;
+  /** Se envió mientras la persona estaba en otro sitio y no quedó registrada. */
+  readonly failed: boolean;
   readonly submitText: string;
   readonly onSubmit: () => void;
 }
@@ -60,6 +64,8 @@ export function Question({
   draft,
   onDraft,
   write,
+  sending,
+  failed,
   submitText,
   onSubmit,
 }: QuestionProps): ReactNode {
@@ -82,125 +88,136 @@ export function Question({
         onSubmit();
       }}
     >
-      {standing.suspends && (
-        <p role="note" className={styles.warning} data-part="suspends">
-          <span aria-hidden="true">⚠</span> {text('scr09.classify.suspends')}
-        </p>
-      )}
-      {standing.resumes && (
-        <p role="note" className={styles.warning} data-part="resumes">
-          {text('scr13_review.adjust.resumes')}
-        </p>
-      )}
-      <div className={styles.answers} role="group" aria-label={text('scr13_review.ask.answers')}>
-        {ANSWERS.map((answer, index) => (
-          <button
-            key={answer}
-            type="button"
-            aria-pressed={draft.outcome === answer}
-            aria-keyshortcuts={String(index + 1)}
-            data-answer={answer}
-            onClick={() => {
-              change(answered(draft, answer));
-            }}
-          >
-            <kbd aria-hidden="true">{index + 1}</kbd>
-            {text(`scr13_review.answer.${answer}`)}
-          </button>
-        ))}
-      </div>
-      {draft.outcome === '' ? (
-        <p className={metrics.muted}>{text('scr13_review.ask.keys')}</p>
-      ) : (
-        <>
-          <div role="group" aria-labelledby={`${id}-why`}>
-            <span id={`${id}-why`} className={styles.label}>
-              {text('scr13_review.why')}
-            </span>
-            <div className={metrics.chips}>
-              {reasonCategories(draft.outcome).values.map((category) => (
+      <fieldset className={styles.fields} disabled={sending} data-part="fields">
+        {standing.suspends && (
+          <p role="note" className={styles.warning} data-part="suspends">
+            <span aria-hidden="true">⚠</span> {text('scr09.classify.suspends')}
+          </p>
+        )}
+        {standing.resumes && (
+          <p role="note" className={styles.warning} data-part="resumes">
+            {text('scr13_review.adjust.resumes')}
+          </p>
+        )}
+        <div className={styles.answers} role="group" aria-label={text('scr13_review.ask.answers')}>
+          {ANSWERS.map((answer, index) => (
+            <button
+              key={answer}
+              type="button"
+              aria-pressed={draft.outcome === answer}
+              aria-keyshortcuts={String(index + 1)}
+              data-answer={answer}
+              onClick={() => {
+                change(answered(draft, answer));
+              }}
+            >
+              <kbd aria-hidden="true">{index + 1}</kbd>
+              {text(`scr13_review.answer.${answer}`)}
+            </button>
+          ))}
+        </div>
+        {draft.outcome === '' ? (
+          <p className={metrics.muted}>{text('scr13_review.ask.keys')}</p>
+        ) : (
+          <>
+            <div role="group" aria-labelledby={`${id}-why`}>
+              <span id={`${id}-why`} className={styles.label}>
+                {text('scr13_review.why')}
+              </span>
+              <div className={metrics.chips}>
+                {reasonCategories(draft.outcome).values.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    aria-pressed={draft.category === category}
+                    data-category={category}
+                    onClick={() => {
+                      change({ ...draft, category });
+                    }}
+                  >
+                    {text(`scr13_review.why.${category}`)}
+                  </button>
+                ))}
+              </div>
+              {missing && (
+                <p role="alert" data-part="missing_why">
+                  {text('scr13_review.why.missing')}
+                </p>
+              )}
+            </div>
+            <ReasonField
+              label={text('scr13_review.sentence')}
+              name="reason_text"
+              value={draft.reason}
+              limits={CLASSIFICATION_REASON_LIMITS}
+              loopText
+              showErrors={showErrors}
+              notice={notice?.field === 'reason_text' ? notice : undefined}
+              onChange={(reason) => {
+                change({ ...draft, reason });
+              }}
+            />
+            <div
+              className={styles.suggestions}
+              role="group"
+              aria-label={text('scr13_review.sentence.suggestions')}
+            >
+              {suggestionsOf(draft.outcome).map((suggestion) => (
                 <button
-                  key={category}
+                  key={suggestion}
                   type="button"
-                  aria-pressed={draft.category === category}
-                  data-category={category}
+                  data-part="suggestion"
                   onClick={() => {
-                    change({ ...draft, category });
+                    change({ ...draft, reason: withSuggestion(draft.reason, suggestion) });
                   }}
                 >
-                  {text(`scr13_review.why.${category}`)}
+                  + {suggestion}
                 </button>
               ))}
             </div>
-            {missing && (
-              <p role="alert" data-part="missing_why">
-                {text('scr13_review.why.missing')}
+            {standing.reclassification && (
+              <div>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="reinforced_reason"
+                    checked={draft.reinforced}
+                    aria-describedby={`${id}-reinforced`}
+                    onChange={(event) => {
+                      change({ ...draft, reinforced: event.currentTarget.checked });
+                    }}
+                  />
+                  {text('scr09.classify.reinforced')}
+                </label>
+                <p id={`${id}-reinforced`} className={metrics.muted}>
+                  {text('scr09.classify.reinforced_help')}
+                </p>
+              </div>
+            )}
+            {formNotice !== null && (
+              <TextNotice id={`${id}-notice`} notice={formNotice} written={draft.reason} loopText />
+            )}
+            {local !== null && (
+              <p role="alert" data-part="local_failure">
+                {text(
+                  local === 'invalid_input' ? 'scr09.classify.invalid' : 'screen_state.unavailable',
+                )}
               </p>
             )}
-          </div>
-          <ReasonField
-            label={text('scr13_review.sentence')}
-            name="reason_text"
-            value={draft.reason}
-            limits={CLASSIFICATION_REASON_LIMITS}
-            loopText
-            showErrors={showErrors}
-            notice={notice?.field === 'reason_text' ? notice : undefined}
-            onChange={(reason) => {
-              change({ ...draft, reason });
-            }}
-          />
-          <div
-            className={styles.suggestions}
-            role="group"
-            aria-label={text('scr13_review.sentence.suggestions')}
-          >
-            {suggestionsOf(draft.outcome).map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                data-part="suggestion"
-                onClick={() => {
-                  change({ ...draft, reason: withSuggestion(draft.reason, suggestion) });
-                }}
-              >
-                + {suggestion}
-              </button>
-            ))}
-          </div>
-          {standing.reclassification && (
-            <div>
-              <label>
-                <input
-                  type="checkbox"
-                  name="reinforced_reason"
-                  checked={draft.reinforced}
-                  aria-describedby={`${id}-reinforced`}
-                  onChange={(event) => {
-                    change({ ...draft, reinforced: event.currentTarget.checked });
-                  }}
-                />
-                {text('scr09.classify.reinforced')}
-              </label>
-              <p id={`${id}-reinforced`} className={metrics.muted}>
-                {text('scr09.classify.reinforced_help')}
-              </p>
-            </div>
-          )}
-          {formNotice !== null && (
-            <TextNotice id={`${id}-notice`} notice={formNotice} written={draft.reason} loopText />
-          )}
-          {local !== null && (
-            <p role="alert" data-part="local_failure">
-              {text(
-                local === 'invalid_input' ? 'scr09.classify.invalid' : 'screen_state.unavailable',
-              )}
-            </p>
-          )}
-          <button type="submit" disabled={write.pending}>
-            {submitText}
-          </button>
-        </>
+            <button type="submit">
+              {sending ? text('scr13_review.sending.button') : submitText}
+            </button>
+          </>
+        )}
+      </fieldset>
+      {/* Siempre presente: así se anuncia al empezar. */}
+      <p role="status" className={metrics.muted} data-part="sending">
+        {sending ? text('scr13_review.sending') : ''}
+      </p>
+      {failed && (
+        <p role="alert" className={styles.warning} data-part="send_failed">
+          {text('scr13_review.send_failed')}
+        </p>
       )}
     </form>
   );

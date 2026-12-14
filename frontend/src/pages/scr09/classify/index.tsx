@@ -99,14 +99,16 @@ function ClassifyForm({
       onSubmit={(event) => {
         event.preventDefault();
         setShowErrors(true);
-        write.submit(draft, (result) => {
-          setDraft(EMPTY_DRAFT);
-          setShowErrors(false);
-          onWritten({
-            classification_id: result.classification_id,
-            outcome: result.outcome,
-            sequence: result.sequence_in_subject,
-          });
+        write.submit(draft, {
+          settled: (result) => {
+            setDraft(EMPTY_DRAFT);
+            setShowErrors(false);
+            onWritten({
+              classification_id: result.classification_id,
+              outcome: result.outcome,
+              sequence: result.sequence_in_subject,
+            });
+          },
         });
       }}
     >

@@ -41,6 +41,7 @@ import {
 import { ANSWERS, canTake } from '@/pages/shared/NextStepPanel';
 import { findingAccess } from '@/pages/shared/FindingActions';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import type { MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { fill, longDay } from '../format';
 import { StateIcon, stateName } from '../marks';
@@ -58,7 +59,15 @@ export interface Answered {
   readonly classificationId: string;
   readonly sequence: number;
   readonly outcome: string;
+  readonly state: MinuteState;
+  readonly lifecycle: string;
+  /** Otra persona respondió entre que se abrió y se registró. */
+  readonly overtaken: boolean;
   readonly time: string;
+  /** Su sitio: la persona puede estar ya en otra zona o en otro día. */
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly day: string;
   readonly left: number;
 }
 
@@ -70,9 +79,14 @@ export interface ReviewProps {
   readonly permissions: readonly string[];
   /** Lo escrito antes en ella y sin registrar, o `null`. */
   readonly draft: Draft | null;
+  /** Su envío, aunque saliera antes de volver a abrirla. */
+  readonly sending: 'sending' | 'failed' | null;
   /** Se abre ya para cambiar la respuesta. */
   readonly adjusting: boolean;
   readonly onDraft: (draft: Draft, time: string) => void;
+  readonly onSend: () => void;
+  /** No se registró; `away` si la persona ya no estaba delante para verlo. */
+  readonly onRejected: (away: boolean) => void;
   readonly onMove: (id: string) => void;
   readonly onClose: () => void;
   /**
@@ -87,8 +101,9 @@ export interface ReviewProps {
 /** El servidor rechaza así una primera respuesta si alguien respondió antes. */
 const CLASH: ReadonlySet<string> = new Set(['loop_reason_required', 'loop_transition_not_allowed']);
 
-/** Donde se escribe, o un control que ya usa las flechas (el reproductor de fotos). */
-const BUSY = 'input, textarea, select, [contenteditable], [role="toolbar"]';
+/** Donde se escribe, o lo que ya usa las flechas: el reproductor y las cajas que se desplazan. */
+const BUSY =
+  'input, textarea, select, [contenteditable], [role="toolbar"], [role="group"][tabindex="0"]';
 
 const plainKey = (event: {
   readonly ctrlKey: boolean;
@@ -115,6 +130,8 @@ export default function Review(props: ReviewProps): ReactNode {
     observation !== undefined,
   );
   const write = useClassification(id);
+  /** El envío salió de esta apertura, que al registrarse se cierra. */
+  const sent = useRef(false);
   const [adjusting, setAdjusting] = useState(props.adjusting);
   const [clash, setClash] = useState(false);
   const titleId = useId();
@@ -124,6 +141,21 @@ export default function Review(props: ReviewProps): ReactNode {
   const found = detail.data;
   const listed = observation?.lifecycle_state;
   const differs = found !== undefined && listed !== undefined && found.lifecycle_state !== listed;
+
+  const sending = props.sending === 'sending';
+  // La registró un envío de una apertura anterior: se vuelve a pedir, que ya dice otra cosa.
+  const wasSending = useRef(sending);
+  const reload = useRef(detail.request);
+  useLayoutEffect(() => {
+    reload.current = detail.request;
+  });
+  useEffect(() => {
+    if (wasSending.current && props.sending === null && !sent.current) {
+      reload.current();
+      setAdjusting(false);
+    }
+    wasSending.current = sending;
+  }, [sending, props.sending]);
 
   const { onStale } = props;
   const stale = useRef(onStale);
@@ -203,23 +235,32 @@ export default function Review(props: ReviewProps): ReactNode {
   const left = pendingOf(entry, id).length;
 
   const submit = () => {
-    write.submit(
-      draft,
-      (written) => {
-        onDraft(EMPTY_DRAFT);
+    if (sending) return;
+    const out = write.submit(draft, {
+      recorded: (written) => {
         props.onAnswered(
           {
             id,
             classificationId: written.classification_id,
             sequence: written.sequence_in_subject,
             outcome: written.outcome,
+            state: stateOfOutcome(written.outcome),
+            lifecycle: written.lifecycle_state,
+            overtaken: written.sequence_in_subject !== (found?.classification_count ?? 0) + 1,
             time,
+            zoneId: zone.zone_id,
+            zoneName: entry.name,
+            day: day.day,
             left,
           },
           !here.current ? undefined : standing.reclassification ? null : nextPending(entry, id),
         );
       },
-      (code) => {
+      rejected: (code) => {
+        props.onRejected(!here.current);
+        if (!here.current) return;
+        // El botón se bloqueó al enviar y soltó el foco.
+        if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
         if (!CLASH.has(code) || (standing.reclassification && code === 'loop_reason_required'))
           return;
         // Alguien respondió antes: se vuelve a pedir y lo escrito se queda.
@@ -227,7 +268,11 @@ export default function Review(props: ReviewProps): ReactNode {
         setClash(true);
         detail.request();
       },
-    );
+    });
+    if (out) {
+      sent.current = true;
+      props.onSend();
+    }
   };
 
   const title = asks
@@ -278,7 +323,8 @@ export default function Review(props: ReviewProps): ReactNode {
           data-part="panel"
           onKeyDown={(event: ReactKeyboardEvent) => {
             const answer = ANSWERS[['1', '2', '3'].indexOf(event.key)];
-            if (!asks || answer === undefined || !plainKey(event) || busy(event.target)) return;
+            if (!asks || sending || answer === undefined || !plainKey(event) || busy(event.target))
+              return;
             event.preventDefault();
             write.reset();
             onDraft(answered(draft, answer));
@@ -321,12 +367,14 @@ export default function Review(props: ReviewProps): ReactNode {
                 draft={draft}
                 onDraft={onDraft}
                 write={write}
+                sending={sending}
+                failed={props.sending === 'failed'}
                 submitText={text(
                   `scr13_review.submit.${changing ? 'change' : left > 0 ? 'next' : 'last'}`,
                 )}
                 onSubmit={submit}
               />
-              {changing && (
+              {changing && !sending && (
                 <button
                   type="button"
                   className={styles.link}
@@ -335,6 +383,8 @@ export default function Review(props: ReviewProps): ReactNode {
                     setAdjusting(false);
                     setClash(false);
                     onDraft(EMPTY_DRAFT);
+                    // El botón desaparece: el foco no se queda sin sitio.
+                    panel.current?.focus({ preventScroll: true });
                   }}
                 >
                   {text('scr13_review.adjust.cancel')}

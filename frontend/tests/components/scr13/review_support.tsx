@@ -10,6 +10,7 @@ import { expect } from 'vitest';
 
 import Page from '@/pages/scr13/metrics';
 import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
+import type { MeasuredDay } from '@/ports/scr13Measured';
 import type { ClassificationBody, ClassificationItem } from '@/ports/scr09Classify';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -92,6 +93,8 @@ export interface Scene {
   /** Cambia el detalle que da el servidor. */
   readonly detail?: Parameters<typeof detail>[0];
   readonly single?: boolean;
+  /** Cambia los momentos de presencia del día. */
+  readonly presence?: (points: MeasuredDay['presence']) => MeasuredDay['presence'];
 }
 
 export async function scene({
@@ -101,6 +104,7 @@ export async function scene({
   day = {},
   detail: overrides = {},
   single = false,
+  presence = (points) => points,
 }: Scene = {}) {
   const f = await fixture([...permissions], {
     timeZone: 'America/Bogota',
@@ -111,7 +115,14 @@ export async function scene({
   const now: Seen[] = seen.map((each) => (readable ? each : { ...each, id: null }));
   const given = new Map<string, ClassificationItem[]>();
   const asked = { detail: [] as string[], history: [] as string[], day: 0 };
+  /** El servidor rechaza el siguiente envío con este código. */
+  const refuse: { code: string | null; status: number } = { code: null, status: 409 };
   const posted: { id: string; body: ClassificationBody }[] = [];
+  /** El envío que espera en la red, y las lecturas del día que también esperan. */
+  const held: { posts: Promise<void> | null; days: Promise<void> | null } = {
+    posts: null,
+    days: null,
+  };
   const position = (id: string) => Number(id.slice(-12));
   const answersOf = (id: string) => {
     const before = OUTCOME[now[position(id)]?.state ?? 'pending'] ?? null;
@@ -131,11 +142,13 @@ export async function scene({
     return item;
   };
   server.use(
-    http.get(`${API}/accreditation/measured-exposure`, ({ request }) => {
+    http.get(`${API}/accreditation/measured-exposure`, async ({ request }) => {
       asked.day += 1;
+      if (held.days !== null) await held.days;
       const { searchParams } = new URL(request.url);
       const asksDay = searchParams.get('from') ?? '';
-      const plain = measuredDay({ ...day, seen: now, day: asksDay });
+      const measuredNow = measuredDay({ ...day, seen: now, day: asksDay });
+      const plain = { ...measuredNow, presence: presence(measuredNow.presence) };
       // El estado del lazo, como lo da el servidor.
       const observations = plain.observations.map((each) => ({
         ...each,
@@ -198,6 +211,9 @@ export async function scene({
       const id = String(params.id);
       const body = (await request.json()) as ClassificationBody;
       posted.push({ id, body });
+      if (held.posts !== null) await held.posts;
+      if (refuse.code !== null)
+        return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
       if (answersOf(id).length > 0 && !body.reinforced_reason)
         return apiError('invalid_request', 400, { detailCode: 'loop_reason_required' });
       const item = answer(id, body.outcome ?? '');
@@ -212,7 +228,7 @@ export async function scene({
           is_reclassification: item.is_reclassification,
           reinforced_reason: body.reinforced_reason,
           effect_on_loop: item.effect_on_loop,
-          lifecycle_state: 'open',
+          lifecycle_state: LIFECYCLE[stateOfOutcome(body.outcome ?? '')] ?? '',
           classification_count: item.sequence_in_subject,
           closed_with_later_different_classification: false,
           classified_at: item.classified_at,
@@ -232,7 +248,7 @@ export async function scene({
     </>,
     { wrapper: f.Wrapper },
   );
-  return { ...f, ...view, asked, posted, answer };
+  return { ...f, ...view, asked, posted, answer, held, refuse };
 }
 
 export type View = Awaited<ReturnType<typeof scene>>;
@@ -260,6 +276,20 @@ export async function ready(view: View, id: number) {
       view.container.querySelector('[data-part="panel"] :is([data-answer], [data-part="read"])'),
     ).not.toBeNull();
   }, WAIT);
+}
+
+/** Retiene la red hasta que se suelta. */
+export function gate() {
+  let open: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    wait,
+    open: () => {
+      open();
+    },
+  };
 }
 
 export function respond(view: View, outcome = 'confirmed', category = 'real_coexistence') {

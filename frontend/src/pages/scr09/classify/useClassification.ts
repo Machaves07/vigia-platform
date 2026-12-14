@@ -79,20 +79,33 @@ export interface ClassificationWrite {
   readonly notice: Notice | null;
   readonly local: ReturnType<typeof localFailure>;
   readonly reset: () => void;
-  /** Envía `draft` si está completo; mientras un envío sigue en vuelo, otro no hace nada. */
-  readonly submit: (
-    draft: Draft,
-    onWritten: (written: Classification) => void,
-    /** Con el `detail_code` del rechazo, o `''` si no lo hay. */
-    onRejected?: (code: string) => void,
-  ) => void;
+  /**
+   * Envía `draft` si está completo y dice si salió; mientras un envío sigue en vuelo, otro no hace
+   * nada.
+   */
+  readonly submit: (draft: Draft, then: ClassificationEnd) => boolean;
+}
+
+interface ClassificationEnd {
+  /** El servidor la registró (201), antes de volver a pedir lo que cambió. */
+  readonly recorded?: (written: Classification) => void;
+  /** Registrada y con las lecturas que cambió ya pedidas. */
+  readonly settled?: (written: Classification) => void;
+  /** Con el `detail_code` del rechazo, o `''` si no lo hay. */
+  readonly rejected?: (code: string) => void;
 }
 
 export function useClassification(findingId: string): ClassificationWrite {
   const sending = useRef(false);
   const mutation = useScreenMutation({
-    write: (body: ClassificationBody) =>
-      classifyPort.classify.write({ path: { finding_state_id: findingId }, body }),
+    write: async ({ body, then }: { body: ClassificationBody; then: ClassificationEnd }) => {
+      const written = await classifyPort.classify.write({
+        path: { finding_state_id: findingId },
+        body,
+      });
+      then.recorded?.(written);
+      return written;
+    },
     invalidates: { screen: 'scr09', resources: ['classifications', 'findings'] },
   });
   return {
@@ -100,31 +113,35 @@ export function useClassification(findingId: string): ClassificationWrite {
     notice: writeNotice(mutation.error, REASON_FIELDS),
     local: localFailure(mutation.error),
     reset: mutation.reset,
-    submit: (draft, onWritten, onRejected) => {
+    submit: (draft, then) => {
       // El botón tarda un ciclo en deshabilitarse: un doble clic llega antes.
-      if (sending.current || incomplete(draft)) return;
+      if (sending.current || incomplete(draft)) return false;
       sending.current = true;
       mutation
         .run({
-          outcome: draft.outcome,
-          reason_category: draft.category,
-          reason_text: submittedText(draft.reason),
-          reinforced_reason: draft.reinforced,
+          body: {
+            outcome: draft.outcome,
+            reason_category: draft.category,
+            reason_text: submittedText(draft.reason),
+            reinforced_reason: draft.reinforced,
+          },
+          then,
         })
         .then(
           (written) => {
             sending.current = false;
-            onWritten(written);
+            then.settled?.(written);
           },
           (error: unknown) => {
             sending.current = false;
-            onRejected?.(
+            then.rejected?.(
               isPortError(error) && error.failure.kind === 'http'
                 ? (error.failure.error.detail_code ?? '')
                 : '',
             );
           },
         );
+      return true;
     },
   };
 }

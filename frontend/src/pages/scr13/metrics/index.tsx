@@ -15,7 +15,6 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
-import type { Draft } from '@/pages/scr09/classify/useClassification';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
@@ -39,6 +38,7 @@ import type { ZoneDay } from './phrases';
 import type { Answered } from './review/Review';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
+import { useWork, withSettled, type Settled } from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
@@ -53,14 +53,6 @@ const IndicatorsView = lazy(async () => ({
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
 const Review = lazy(() => import('./review/Review'));
 const Registered = lazy(() => import('./review/Registered'));
-
-/** Lo escrito sin registrar en una observación, y cómo volver a ella. */
-interface Unsaved {
-  readonly draft: Draft;
-  readonly time: string;
-  readonly zoneId: string;
-  readonly day: string;
-}
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
@@ -314,7 +306,8 @@ function Metrics(): ReactNode {
   const [seen, setSeen] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Answered | null>(null);
   const [adjusting, setAdjusting] = useState(false);
-  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, Unsaved>>(new Map());
+  const work = useWork();
+  const [settled, setSettled] = useState<Settled>({ data: undefined, states: new Map() });
 
   const pathOf = (next: Partial<Place>) =>
     `/metrics?${writePlace({ ...place, day, observation: null, review: null, ...next }).toString()}`;
@@ -339,8 +332,12 @@ function Metrics(): ReactNode {
     setAdjusting(false);
   };
   /** Pasar de una a otra no entra en el historial: «atrás» vuelve al día desde cualquiera. */
-  const review = (id: string, adjust = false) => {
-    void navigate(pathOf({ review: id }), { replace: true });
+  const review = (id: string, adjust = false, at: Partial<Pick<Place, 'zoneId' | 'day'>> = {}) => {
+    const { zoneId = place.zoneId, day: its = day } = at;
+    void navigate(pathOf({ review: id, zoneId, day: its }), {
+      // A la de otro sitio se va: «atrás» vuelve a donde se estaba.
+      replace: zoneId === place.zoneId && its === day,
+    });
     setSeen(id);
     setAdjusting(adjust);
   };
@@ -443,7 +440,9 @@ function Metrics(): ReactNode {
   let body: ReactNode;
   const inZone = (groups: readonly NodeDay[]) =>
     groups.flatMap((each) => each.zones).find(({ zone }) => zone.zone_id === place.zoneId);
-  const entry = inZone(entries);
+  const served = inZone(entries);
+  const entry =
+    served === undefined || settled.data !== measured.data ? served : withSettled(served, settled);
   // Desde el Resumen ya se tiene el día de la zona: se enseña mientras llega el suyo.
   const reviewed =
     place.review === null || place.zoneId === null
@@ -451,8 +450,10 @@ function Metrics(): ReactNode {
       : (entry ??
         (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, []))));
   const scope = scopeOf(principal);
-  const left = [...unsaved].findLast(
-    ([id, { draft }]) => id !== place.review && draft.reason.trim() !== '',
+  // La que va de camino no está sin registrar todavía.
+  const left = [...work.unsaved].findLast(
+    ([id, { draft }]) =>
+      id !== place.review && draft.reason.trim() !== '' && work.sending.get(id) !== 'sending',
   );
   // Pegadas arriba: al volver, el día baja solo hasta la observación.
   const notes = (answer !== null || left !== undefined) && (
@@ -462,11 +463,12 @@ function Metrics(): ReactNode {
           <Registered
             key={answer.classificationId}
             answer={answer}
+            elsewhere={answer.zoneId !== place.zoneId || answer.day !== day}
             scope={scope}
             concession={concession}
             onChange={() => {
               setAnswer(null);
-              review(answer.id, true);
+              review(answer.id, true, answer);
             }}
           />
         </Suspense>
@@ -501,16 +503,20 @@ function Metrics(): ReactNode {
             scope={scope}
             concession={concession}
             permissions={permissions}
-            draft={unsaved.get(id)?.draft ?? null}
+            draft={work.unsaved.get(id)?.draft ?? null}
+            sending={work.sending.get(id) ?? null}
             adjusting={adjusting}
             onDraft={(draft, time) => {
-              setUnsaved((last) => {
-                const next = new Map(last);
-                next.delete(id);
-                if (draft.outcome !== '')
-                  next.set(id, { draft, time, zoneId: reviewed.zone.zone_id, day });
-                return next;
-              });
+              work.keep(
+                id,
+                draft.outcome === '' ? null : { draft, time, zoneId: reviewed.zone.zone_id, day },
+              );
+            }}
+            onSend={() => {
+              work.send(id);
+            }}
+            onRejected={(away) => {
+              work.settle(id, away ? 'failed' : 'rejected');
             }}
             onMove={(next) => {
               setAnswer(null);
@@ -521,11 +527,18 @@ function Metrics(): ReactNode {
               close(id);
             }}
             onAnswered={(written, next) => {
+              work.settle(id, 'registered');
               setAnswer(written);
+              setSettled((last) => ({
+                data: measured.data,
+                states: new Map(last.data === measured.data ? last.states : []).set(id, written),
+              }));
               if (next === null) close(id);
               else if (next !== undefined) review(next);
             }}
             onStale={() => {
+              // Lo que cambió es lo que se acaba de registrar: el día ya se está pidiendo.
+              if (settled.data === measured.data && settled.states.has(id)) return;
               void measured.refresh();
             }}
           />
