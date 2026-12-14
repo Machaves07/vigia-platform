@@ -2,7 +2,7 @@
  * El menú del coordinador SST (A-141; BR-APP-04, UI-07): cinco entradas con todas sus pantallas
  * dentro, una sola marcada, y ningún otro rol cambia. Cada regla, con su mutación por nombre.
  */
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { useNavigate } from 'react-router';
 import { act, useEffect, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -158,7 +158,7 @@ async function menu(path: string, options: Parameters<typeof world>[0] = {}) {
     { wrapper: base.Wrapper },
   );
   go(path);
-  return view;
+  return { ...view, asked: base.asked, cache: base.cache };
 }
 
 const marked = () =>
@@ -196,8 +196,11 @@ describe('el menú pintado', { timeout: 40_000 }, () => {
 
   it('m_cero_inventado: si no se pudo contar, o no hay nada, no hay número', async () => {
     for (const work of ['fails', workOf({ to_review: 0, without_action: 0 })] as const) {
-      const { container, unmount } = await menu('/metrics', { work });
-      await screen.findByRole('link', { name: /^Inicio/ });
+      const { container, unmount, asked, cache } = await menu('/metrics', { work });
+      await waitFor(() => {
+        expect(asked.pending).toBeGreaterThan(0);
+        expect(cache.client.isFetching()).toBe(0);
+      });
       expect(container.querySelector('[data-part="pending_count"]')).toBeNull();
       unmount();
     }

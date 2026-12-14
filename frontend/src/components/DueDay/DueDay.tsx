@@ -10,7 +10,7 @@
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 
 /** El último instante dentro del plazo; un instante ilegible se devuelve igual, para que se diga. */
-export function lastMoment(dueAt: string): string {
+function lastMoment(dueAt: string): string {
   const due = Date.parse(dueAt);
   return Number.isFinite(due) ? new Date(due - 1).toISOString() : dueAt;
 }
