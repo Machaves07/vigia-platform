@@ -79,8 +79,20 @@ describe('porciones y modo de API', () => {
     // Métricas abre sin la biblioteca de gráficos de las vistas mensuales (A-139).
     ['/repo/frontend/src/pages/scr13/metrics/Day.tsx', 'metrics-day'],
     ['/repo/frontend/src/ports/scr13Measured.ts', 'metrics-day'],
+    ['/repo/frontend/src/pages/shared/PendingTasks.tsx', 'metrics-day'],
+    ['/repo/frontend/src/pages/shared/ScreenState.tsx', null],
     ['/repo/frontend/src/pages/scr13/metrics/review/Review.tsx', null],
     ['/repo/frontend/src/pages/scr13/shared/ScrollBox.tsx', 'metrics-shared'],
+    // Lo que también usan «Pendientes» e «Historial» (A-141): en la porción del Día, se importarían
+    // una a otra y ninguna cargaría.
+    ['/repo/frontend/src/pages/scr13/metrics/format.ts', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/Notices.tsx', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/metrics.module.css', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/review/queue.ts', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr08/pending/index.tsx', 'observation-lists'],
+    ['/repo/frontend/src/pages/scr08/observations/rows.ts', 'observation-lists'],
+    ['/repo/frontend/src/pages/scr08/shared.tsx', 'observation-lists-shared'],
+    ['/repo/frontend/src/pages/scr08/inbox/FindingsView.tsx', 'scr08'],
     ['/repo/frontend/src/pages/scr13/ProgramPage.tsx', 'scr13'],
   ])('%s → %s', (id, chunk) => {
     expect(screenChunkName(id)).toBe(chunk);
