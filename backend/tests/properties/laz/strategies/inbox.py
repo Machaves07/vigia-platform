@@ -121,8 +121,9 @@ def _finding_row(draw: st.DrawFn, zone: PrivacyZone) -> dict[str, Any]:
             st.none()
             | st.fixed_dictionaries(
                 {
-                    "received_at": instants().map(datetime.isoformat),
-                    "chain_sequence": st.integers(1, 10**6),
+                    "started_at": instants().map(datetime.isoformat),
+                    "last_received_at": instants().map(datetime.isoformat),
+                    "segments": st.integers(1, 3),
                 }
             )
         ),

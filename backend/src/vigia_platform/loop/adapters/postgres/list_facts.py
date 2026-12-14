@@ -10,9 +10,10 @@ fila de la página ya cortada (alias ``p``), así que su coste no crece con lo q
   su centro. ``NULL`` si no se midió nada, si el sujeto es una detección (no tiene episodio) y
   **siempre en una zona unipersonal** (BR-LAZ-06): segundos y minutos acotarían más que la ventana.
   Las rivales de un minuto se buscan entre las que empezaron en el último día.
-- ``ACTION_SQL``: la acción vigente en corto: el principio de lo que se hará, el nombre visible de
-  su responsable (un usuario de la plataforma, A-126) y si ya tiene evidencia. Es lo que el detalle
-  ya enseña con la misma clave (``findings.read``); el texto entero, solo allí.
+- ``ACTION_SQL``: la acción vigente en corto: el principio de lo que se hará, el **cargo** de quien
+  responde (el rol con que hoy cubre la zona) y si ya tiene evidencia. Todo sale de la proyección
+  del lazo salvo el cargo. **Nunca el nombre**: no está en la proyección, y estas listas se sirven
+  de ella y sin auditoría de consulta (BR-LAZ-09); quién es lo dice el detalle, que sí se audita.
 - ``PRODUCTIVE_SQL``: las zonas (CTE ``zones``) con montaje **y** uso aprobados hoy. Fuera de ellas
   la consola no enseña observaciones, salvo si el acuerdo se revocó (P9, BR-GOB-53).
 """
@@ -84,14 +85,20 @@ EXPOSURE_SQL: Final = (
 _ACTION: Final = """(
     SELECT jsonb_build_object(
         'summary', left(a.action_description, @CHARS@),
-        'assignee_display_name', u.display_name,
+        'assignee_role', (
+            SELECT g.role FROM identity.role_assignment g
+            WHERE g.organization_id = a.organization_id AND g.user_id = a.assignee_user_id
+              AND g.removed_at IS NULL
+              AND g.role IN ('line_manager', 'plant_manager', 'coordinator_sst')
+              AND (g.scope_level = 'organization'
+                   OR (g.scope_level = 'plant' AND g.scope_id = a.plant_id)
+                   OR (g.scope_level = 'zone' AND g.scope_id = a.zone_id))
+            ORDER BY array_position(ARRAY['line_manager', 'plant_manager'], g.role) LIMIT 1),
         'has_evidence', EXISTS (
             SELECT 1 FROM loop.action_evidence_entry v
             WHERE v.organization_id = a.organization_id AND v.plant_id = a.plant_id
               AND v.action_id = a.action_id))
     FROM loop.corrective_action a
-    LEFT JOIN identity.user_account u
-      ON u.organization_id = a.organization_id AND u.user_id = a.assignee_user_id
     WHERE a.organization_id = :organization_id AND a.action_id = p.current_action_id
 )"""
 

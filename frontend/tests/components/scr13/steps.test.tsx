@@ -10,6 +10,7 @@ import { axe } from 'vitest-axe';
 
 import { fill } from '@/pages/scr13/metrics/format';
 import { stateName } from '@/pages/scr13/metrics/marks';
+import { isWritten, textOf } from '@/pages/scr13/metrics/work';
 import { text } from '@/texts';
 import { changeDateTime } from '../../support/dateFields';
 import { findingId, MEASURED_DAY, type Seen } from '../../support/measured';
@@ -274,6 +275,24 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     fireEvent.click(again);
     await landed(view, flow);
     expect(sent(view, flow)).toHaveLength(1);
+  });
+
+  it('m_reenvio_a_ciegas: si antes de reenviar no se puede releer, no sale y habla solo la duda', async () => {
+    const view = await start(flow);
+    await flow.write(view);
+    Object.assign(view.lost, { how: 504, recorded: false });
+    fireEvent.click(submit(view));
+    await shown(view, 'send_failed');
+    view.lost.how = null;
+    Object.assign(view.down, { detail: true, records: true });
+    fireEvent.click(submit(view));
+    await shown(view, 'check_again');
+    expect(sent(view, flow)).toHaveLength(1);
+    expect(part(view, 'doubt')?.textContent).toContain(text('scr09.classify.doubt.unchecked'));
+    // «No salió» a la vez que «no sé si quedó» se contradicen.
+    expect(part(view, 'local_failure')).toBeNull();
+    expect(part(view, 'send_failed')).toBeNull();
+    expect(submit(view).matches(':disabled')).toBe(true);
   });
 
   it('m_irse_y_volver: con el envío en camino, al volver sigue bloqueado y sale uno solo', async () => {
@@ -1053,6 +1072,45 @@ describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
     expect(leaves()).toBe(false);
     fillEvidence(view);
     expect(leaves()).toBe(true);
+    // También desde otra pantalla: lo escrito sigue a medias y se perdería igual.
+    await act(() => view.router.navigate('/pending'));
+    await screen.findByTestId('elsewhere');
+    expect(leaves()).toBe(true);
+    await act(() => view.session.logout());
+    expect(leaves()).toBe(false);
+  });
+
+  it('m_borrada_sigue: una declaración escrita y borrada no deja nada a medias', async () => {
+    const view = await scene({ route: reviewing(2), before: acted });
+    fakeLoop().install(view.clock);
+    await ready(view, 2);
+    fireEvent.click(await shown(view, 'cannot_close_open'));
+    const box = await waitFor(() => one(view, '[data-part="cannot_close"] textarea'), WAIT);
+    fireEvent.change(box, { target: { value: OPTION } });
+    fireEvent.click(step(view, 'answer'));
+    fireEvent.click(step(view, 'evidence'));
+    const open = await shown(view, 'cannot_close_open');
+    expect(open.textContent).toBe(text('scr13_steps.cannot_close.resume'));
+    fireEvent.click(open);
+    fireEvent.change(await waitFor(() => one(view, '[data-part="cannot_close"] textarea'), WAIT), {
+      target: { value: '' },
+    });
+    fireEvent.click(step(view, 'answer'));
+    fireEvent.click(step(view, 'evidence'));
+    expect((await shown(view, 'cannot_close_open')).textContent).toBe(
+      text('scr13_steps.cannot_close.title'),
+    );
+    press(view, 'Escape');
+    await shown(view, 'observations');
+    expect(part(view, 'unsaved')).toBeNull();
+  });
+
+  it('m_comillas_vacias: de una foto sin descripción se dice su nombre', () => {
+    const draft = { description: '', performedAt: '', role: '', attachments: [], photo: null };
+    const photo = { token: 't', name: 'mejora.png', state: 'failed' } as const;
+    expect(textOf({ entry: 'evidence', draft: { ...draft, photo } })).toBe('mejora.png');
+    expect(isWritten({ entry: 'evidence', draft: { ...draft, photo } })).toBe(true);
+    expect(isWritten({ entry: 'evidence', draft })).toBe(false);
   });
 });
 
@@ -1189,7 +1247,8 @@ describe('De dónde se abre', { timeout: 60_000 }, () => {
     expect(part(view, 'left')?.dataset.value).toBe('2');
     fireEvent.click(need(part(view, 'back')));
     await screen.findByTestId('elsewhere');
-    expect(screen.getByTestId('where').textContent).toBe('/pending');
+    // En la misma lista, en la fila de la que se estaba viendo.
+    expect(screen.getByTestId('where').textContent).toBe(`/pending?obs=${findingId(3)}`);
   });
 
   it('m_otro_aviso: desde un aviso, «Volver a Avisos» lleva al mismo aviso', async () => {

@@ -13370,11 +13370,11 @@
         "summary":
           "type": "string"
           "title": "Summary"
-        "assignee_display_name":
+        "assignee_role":
           "anyOf":
             - "type": "string"
             - "type": "null"
-          "title": "Assignee Display Name"
+          "title": "Assignee Role"
         "has_evidence":
           "type": "boolean"
           "title": "Has Evidence"
@@ -13382,7 +13382,7 @@
       "type": "object"
       "required":
         - "summary"
-        - "assignee_display_name"
+        - "assignee_role"
         - "has_evidence"
       "title": "ListedActionOut"
       "description": "La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto."

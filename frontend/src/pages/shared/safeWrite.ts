@@ -145,7 +145,8 @@ export function useSafeWrite<Body, Before, Done, Now>({
           // Sin poder leerlo no se reenvía: sigue en duda.
           suspect.current = doubted;
           then.unchecked?.(doubted);
-          throw error;
+          // Quien habla es la duda: este envío no llegó a salir, y decirlo también la contradice.
+          throw new Error('No se sabe si quedó el envío anterior.', { cause: error });
         }
       }
       try {

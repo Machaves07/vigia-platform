@@ -180,15 +180,17 @@ def test_pr_laz_02_every_mark_of_an_item_is_aggregated_only_in_single_occupancy_
         # A-141: ni los segundos de exposición ni el plazo acotan más que la ventana.
         assert view["exposure_ms"] == (None if zone.single_occupancy else row["exposure_ms"])
         if zone.single_occupancy and row["reception"] is not None:
-            window = bucket_start(
-                datetime.fromisoformat(row["reception"]["received_at"]), zone.window_minutes
-            )
-            for moment in (window, window + timedelta(minutes=zone.window_minutes, seconds=-1)):
-                anywhere = {**row["reception"], "received_at": moment.isoformat()}
-                assert (
-                    inbox_item({**row, "reception": anywhere}).answer_last_day
-                    == item.answer_last_day
+            for name in ("started_at", "last_received_at"):
+                window = bucket_start(
+                    datetime.fromisoformat(row["reception"][name]), zone.window_minutes
                 )
+                for seconds in (0, zone.window_minutes * 60 - 1):
+                    moment = window + timedelta(seconds=seconds)
+                    anywhere = {**row["reception"], name: moment.isoformat()}
+                    assert (
+                        inbox_item({**row, "reception": anywhere}).answer_last_day
+                        == item.answer_last_day
+                    )
         # El cursor es el cubo de la proyección, nunca la marca exacta.
         assert item.cursor.occurred_at_bucket == datetime.fromisoformat(row["occurred_at_bucket"])
 

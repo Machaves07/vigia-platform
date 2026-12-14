@@ -1,0 +1,196 @@
+/**
+ * «Historial» del coordinador SST (A-141): lo terminado, con los números del servidor, las de riesgo
+ * controlado por día (son cientos) y la vuelta a la misma fila.
+ */
+import { act, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { axe } from 'vitest-axe';
+
+import { text } from '@/texts';
+import { label } from '@/texts/labels';
+
+import { findingId } from '../../support/measured';
+import { OTHER, PLANT, WAIT, ZONE } from '../scr13/support';
+import { closedRow, lists } from './lists_support';
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = () => undefined;
+});
+
+const CONTROLLED = {
+  lifecycle_state: 'controlled_risk',
+  classification_outcome: 'controlled_risk',
+  reason_category: 'controlled_risk',
+  has_action: false,
+  closed_at: null,
+  action: null,
+} as const;
+const SUMMARY = {
+  zones: [
+    { zone_id: ZONE, closed: 60, discarded: 1, controlled_risk: 70 },
+    { zone_id: OTHER, closed: 2, discarded: 3, controlled_risk: 1 },
+  ],
+  controlled_days: [
+    { day: '2026-03-10', plant_id: PLANT, zone_id: ZONE, count: 70, exposure_ms: 95_000 },
+    { day: '2026-03-10', plant_id: PLANT, zone_id: OTHER, count: 1, exposure_ms: null },
+    { day: '2026-03-09', plant_id: PLANT, zone_id: ZONE, count: 3, exposure_ms: 4_000 },
+  ],
+};
+const minute = (index: number) =>
+  `${String(8 + Math.floor(index / 60)).padStart(2, '0')}:${String(index % 60).padStart(2, '0')}`;
+type View = Awaited<ReturnType<typeof lists>>;
+const press = (view: View, selector: string) => {
+  act(() => {
+    view.press(selector);
+  });
+};
+
+describe('«Historial»', { timeout: 40_000 }, () => {
+  it('m_numeros_de_la_pagina: los números son los del servidor, y la zona los reparte', async () => {
+    const view = await lists({
+      route: '/history',
+      summary: SUMMARY,
+      closed: [
+        closedRow(1, '2026-03-09T08:20'),
+        closedRow(2, '2026-03-07T22:30', { zone_id: OTHER, exposure_ms: null }),
+      ],
+    });
+    await waitFor(() => {
+      expect(view.rows()).toEqual([1, 2].map(findingId));
+    }, WAIT);
+    expect(view.tabs()).toEqual([
+      ['closed', 62],
+      ['excluded', 4],
+      ['controlled', 71],
+    ]);
+    const first = view.one(`[data-row="${findingId(1)}"]`)?.textContent;
+    expect(first).toContain('Firmada el martes 10 de marzo');
+    expect(first).toContain(
+      `Poner un resguardo fijo en el acceso · ${label('role', 'plant_manager')}`,
+    );
+    expect(view.one('[data-rows="2026-03-07"] h2')?.textContent).toContain('Sábado 7 de marzo');
+    expect(await axe(view.container)).toHaveNoViolations();
+    press(view, `[data-zone="${OTHER}"]`);
+    await waitFor(() => {
+      expect(view.rows()).toEqual([findingId(2)]);
+    }, WAIT);
+    expect(view.tabs()).toEqual([
+      ['closed', 2],
+      ['excluded', 3],
+      ['controlled', 1],
+    ]);
+  });
+
+  it('las que no fueron un problema dicen qué fueron y por qué', async () => {
+    const view = await lists({
+      route: '/history?t=excluded',
+      summary: SUMMARY,
+      closed: [
+        closedRow(1, '2026-03-09T08:20', {
+          lifecycle_state: 'discarded',
+          classification_outcome: 'false_positive',
+          reason_category: 'reflection_or_glare',
+          closed_at: null,
+          action: null,
+        }),
+      ],
+    });
+    await waitFor(() => {
+      expect(view.rows()).toHaveLength(1);
+    }, WAIT);
+    expect(view.one('[data-part="note"]')?.textContent).toMatch(/^Falsa alarma · \S/);
+  });
+
+  it('m_vuelve_al_principio: «Ver más» va en la dirección, y al volver sigue la misma fila', async () => {
+    const view = await lists({
+      route: '/history',
+      summary: SUMMARY,
+      closed: Array.from({ length: 60 }, (_, index) =>
+        closedRow(index, `2026-03-09T${minute(index)}`),
+      ),
+    });
+    await waitFor(() => {
+      expect(view.rows()).toHaveLength(50);
+    }, WAIT);
+    press(view, '[data-part="more"]');
+    // Nada salta: la lista no se vacía mientras llega lo demás.
+    expect(view.rows()).toHaveLength(50);
+    await waitFor(() => {
+      expect(view.rows()).toHaveLength(60);
+    }, WAIT);
+    expect(view.where()).toBe('/history?p=2');
+    press(view, `[data-row="${findingId(55)}"] a`);
+    expect(view.where()).toBe(`/metrics?z=${ZONE}&d=2026-03-09&ver=${findingId(55)}`);
+    expect(view.state()).toEqual({ origin: { from: 'history', view: 't=closed&p=2' } });
+    press(view, '[data-testid="back"]');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(view.one(`[data-row="${findingId(55)}"] a`));
+    }, WAIT);
+  });
+
+  it('m_cientos_de_golpe: las de riesgo controlado, por día; las de un día, al abrirlo', async () => {
+    const view = await lists({
+      route: '/history?t=controlled',
+      summary: { ...SUMMARY, next_before: '2026-03-01' },
+      closed: [
+        ...Array.from({ length: 70 }, (_, index) =>
+          closedRow(index, `2026-03-10T${minute(index)}`, CONTROLLED),
+        ).reverse(),
+        closedRow(90, '2026-03-11T00:10', CONTROLLED),
+        closedRow(91, '2026-03-10T09:00', { ...CONTROLLED, zone_id: OTHER }),
+      ],
+    });
+    await view.loaded();
+    expect(view.asked.closed).toHaveLength(0);
+    const days = () => view.all('[data-part="controlled_day"]');
+    expect(days().map((day) => day.querySelector('h2')?.textContent)).toEqual([
+      'Martes 10 de marzo · Zona sintética 1 70 observaciones · 1 min 35 s Ver',
+      'Martes 10 de marzo · Zona sintética 2 1 observación Ver',
+      'Lunes 9 de marzo · Zona sintética 1 3 observaciones · 4 s Ver',
+    ]);
+    const toggle = `[data-day="2026-03-10"][data-zone="${ZONE}"] button`;
+    expect(view.one(toggle)?.getAttribute('aria-expanded')).toBe('false');
+    press(view, toggle);
+    await waitFor(() => {
+      expect(view.rows()).toHaveLength(70);
+    }, WAIT);
+    // Solo las de ese día de la planta y esa zona, de la primera a la última.
+    const [asked] = view.asked.closed;
+    expect(asked?.get('from')).toBe('2026-03-10T05:00:00.000Z');
+    expect(asked?.get('to')).toBe('2026-03-11T05:00:00.000Z');
+    expect(asked?.getAll('zone_id')).toEqual([ZONE]);
+    expect(view.rows()[0]).toBe(findingId(0));
+    expect(view.where()).toBe(`/history?t=controlled&d=2026-03-10&dz=${ZONE}`);
+    expect(await axe(view.container)).toHaveNoViolations();
+    press(view, `[data-row="${findingId(12)}"]`);
+    expect(view.state()).toEqual({
+      origin: { from: 'history', view: `t=controlled&d=2026-03-10&dz=${ZONE}` },
+    });
+    press(view, '[data-testid="back"]');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(view.one(`[data-row="${findingId(12)}"]`));
+    }, WAIT);
+  });
+
+  it('los días anteriores se piden desde el último que se tiene, sin perder los de antes', async () => {
+    const view = await lists({
+      route: '/history?t=controlled',
+      summary: { ...SUMMARY, next_before: '2026-03-01' },
+    });
+    await view.loaded();
+    press(view, '[data-part="earlier"]');
+    expect(view.all('[data-part="controlled_day"]')).toHaveLength(3);
+    await waitFor(() => {
+      expect(view.asked.before).toEqual([null, null, '2026-03-01']);
+      expect(view.one('[data-part="earlier"]')).toBeNull();
+    }, WAIT);
+    expect(view.all('[data-part="controlled_day"]')).toHaveLength(3);
+  });
+
+  it('vacía, lo dice sin más', async () => {
+    const view = await lists({ route: '/history' });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain(text('scr08_lists.none.closed'));
+    }, WAIT);
+  });
+});

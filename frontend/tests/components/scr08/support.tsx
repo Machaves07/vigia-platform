@@ -67,6 +67,12 @@ export function finding(index = 1): Finding {
     aggregation_window_minutes: null,
     evidence_flagged: false,
     notices: [],
+    subject_id: '0190a1b2-5555-7000-8000-000000000001',
+    pending: true,
+    exposure_ms: 22_000,
+    answer_last_day: null,
+    action: null,
+    unclosable_review_day: null,
   };
 }
 export function page(items: Finding[] = []): InboxPage {

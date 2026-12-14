@@ -11,7 +11,6 @@ import { FindingActions } from '@/pages/shared/FindingActions';
 import {
   gateDisplay,
   showsFindings,
-  type Finding,
   type InboxPage,
   type Plant,
   type ZoneGate,
@@ -19,6 +18,7 @@ import {
 import { text } from '@/texts';
 import { ZoneHeader } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { FindingTime, sharedTimeZone } from '../shared';
+import { FindingNotices } from './FindingNotices';
 import styles from './inbox.module.css';
 
 const COLUMNS = [
@@ -75,45 +75,6 @@ export function findingLabel(kind: 'family' | 'tier' | 'state', value: string) {
 
 const ZONE_NOTICES = ['coverage_unavailable', 'not_observed', 'no_node_assigned'] as const;
 const PARTITION_NOTICES = ['projection_rebuilding', 'projection_diverged'] as const;
-const FINDING_NOTICES = [
-  'agreement_revoked',
-  'walk_test_regression_pending',
-  'evidence_flagged',
-  'missing_segments_declared',
-] as const;
-
-function Notices({ finding, timeZone }: { readonly finding: Finding; readonly timeZone: string }) {
-  return (
-    <>
-      {finding.notices.map((notice, index) =>
-        notice.code === 'agreement_revoked' ? (
-          <GateStateChip
-            key={index}
-            gate={{ state: 'agreement_revoked', agreement_revoked_at: notice.since }}
-            timeZone={timeZone}
-          />
-        ) : (
-          <p key={index}>
-            {text(
-              (FINDING_NOTICES as readonly string[]).includes(notice.code)
-                ? notice.code === 'walk_test_regression_pending' && notice.since === null
-                  ? 'scr08.inbox.notice.walk_test_regression_undated'
-                  : `scr08.inbox.notice.${notice.code}`
-                : 'scr08.inbox.unknown',
-            )}
-            {notice.since !== null && (
-              <>
-                {' '}
-                <FindingTime instant={notice.since} timeZone={timeZone} />
-              </>
-            )}
-          </p>
-        ),
-      )}
-    </>
-  );
-}
-
 const NO_PERMISSIONS: ReadonlySet<string> = new Set();
 
 export function FindingsView({
@@ -241,7 +202,7 @@ export function FindingsView({
                       <Link to={`/findings/${finding.finding_state_id}`}>
                         {zoneName(finding.zone_id)}
                       </Link>
-                      <Notices finding={finding} timeZone={timeZone} />
+                      <FindingNotices finding={finding} timeZone={timeZone} />
                     </td>
                     <td>{findingLabel('family', finding.family)}</td>
                     <td>{findingLabel('tier', finding.tier)}</td>

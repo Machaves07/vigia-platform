@@ -818,7 +818,9 @@ export default function Review(props: ReviewProps): ReactNode {
             records={records.data}
             kept={work.draftOf(id, 'declaration')}
             onDraft={(value) => {
-              keep('declaration', () => value);
+              // Lo escrito y borrado no deja nada a medias.
+              const left = value !== null && isWritten({ entry: 'declaration', draft: value });
+              keep('declaration', () => (left ? value : null));
             }}
             onBack={() => {
               go('evidence');
@@ -1163,7 +1165,11 @@ function Stranded({
 }): ReactNode {
   return (
     <div role="note" className={styles.warning} data-part="stranded">
-      <p>{fill('scr13_steps.stranded', { written })}</p>
+      <p>
+        {written === ''
+          ? text('scr13_steps.stranded.unnamed')
+          : fill('scr13_steps.stranded', { written })}
+      </p>
       <button
         type="button"
         className={styles.link}

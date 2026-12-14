@@ -1,7 +1,7 @@
 """La acción de una observación tal como la dicen las listas (A-141): puro, sin base.
 
-Lo comparten la bandeja y el histórico. El principio de lo que se hará, quién responde y si ya hay
-evidencia; el texto entero está en el detalle, que se audita (BR-LAZ-09).
+Lo comparten la bandeja y el histórico. El principio de lo que se hará, el cargo de quien responde y
+si ya hay evidencia; el texto entero y el nombre están en el detalle, que se audita (BR-LAZ-09).
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ __all__ = ["ListedAction", "listed_action"]
 class ListedAction:
     summary: str
     """El principio de lo que se hará, en una línea; cortado, termina en «…»."""
-    assignee_display_name: str | None
-    """El nombre visible de su responsable; ``None`` si su cuenta no es visible (O-16)."""
+    assignee_role: str | None
+    """El rol con que su responsable cubre hoy la zona; ``None`` si ya no la cubre."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
 
@@ -35,9 +35,9 @@ def listed_action(value: Any) -> ListedAction | None:
     summary = " ".join(written.split())
     if len(written) > MAX_SUMMARY_CHARS:
         summary = summary[: MAX_SUMMARY_CHARS - 1].rstrip() + "…"
-    name = document["assignee_display_name"]
+    role = document["assignee_role"]
     return ListedAction(
         summary=summary,
-        assignee_display_name=None if name is None else str(name),
+        assignee_role=None if role is None else str(role),
         has_evidence=bool(document["has_evidence"]),
     )

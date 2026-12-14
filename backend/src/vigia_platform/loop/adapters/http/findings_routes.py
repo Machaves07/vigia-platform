@@ -162,8 +162,9 @@ class ListedActionOut(_Strict):
 
     summary: str
     """El principio de lo que se hará (160 caracteres); cortado, termina en «…»."""
-    assignee_display_name: str | None
-    """El responsable: un usuario de la plataforma, nunca una persona observada (A-126)."""
+    assignee_role: str | None
+    """El cargo de quien responde (el rol con que hoy cubre la zona). El nombre, solo en el detalle:
+    esta lista no deja auditoría de consulta (BR-LAZ-09)."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
 
@@ -254,7 +255,7 @@ def listed_action_out(action: ListedAction | None) -> ListedActionOut | None:
         return None
     return ListedActionOut(
         summary=action.summary,
-        assignee_display_name=action.assignee_display_name,
+        assignee_role=action.assignee_role,
         has_evidence=action.has_evidence,
     )
 

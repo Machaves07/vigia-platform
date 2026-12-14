@@ -11974,7 +11974,7 @@
         "summary": {
           "type": "string"
         },
-        "assignee_display_name": {
+        "assignee_role": {
           "anyOf": [
             {
               "type": "string"
@@ -11992,7 +11992,7 @@
       "type": "object",
       "required": [
         "summary",
-        "assignee_display_name",
+        "assignee_role",
         "has_evidence"
       ]
     },

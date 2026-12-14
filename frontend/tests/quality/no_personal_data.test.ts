@@ -63,6 +63,20 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
       /^(?:received|in_review|open|action_assigned|overdue|unclosable|suspended_by_reclassification)$/,
   },
   '/zones': { z: UUID },
+  // Cómo está cada lista: la pestaña, la zona, la página, el día abierto y de la que se vuelve.
+  '/pending': {
+    t: /^(?:overdue|to_review|doubtful|without_action|in_progress)$/,
+    z: UUID,
+    obs: UUID,
+  },
+  '/history': {
+    t: /^(?:closed|excluded|controlled)$/,
+    z: UUID,
+    p: /^[1-9]\d?$/,
+    d: /^\d{4}-\d{2}-\d{2}$/,
+    dz: UUID,
+    obs: UUID,
+  },
 };
 const STATIC_SEGMENT = /^[a-z][a-z0-9-]*$/;
 

@@ -806,7 +806,7 @@ def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineS
     )
     actions.tick()
     finding = actions.received(organization)
-    # Un cambio posterior a la recepción no mueve el plazo que dice la bandeja.
+    listed = _answer_last_day(stack, organization, finding)
     actions.tick()
     actions.run(
         actions.configuration.change(
@@ -817,7 +817,8 @@ def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineS
             reason=_CONFIGURATION_REASON,
         )
     )
-    listed = _answer_last_day(stack, organization, finding)
+    # La proyección ya no sabe con qué plazo se recibió: la bandeja no da uno equivocado.
+    assert _answer_last_day(stack, organization, finding) is None
     actions.tick(8 * 24 * 3600)
     actions.classify(finding)
     # Un coordinador con alcance solo de zona ve la regla de su planta (la de 30 días).

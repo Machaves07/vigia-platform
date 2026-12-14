@@ -30,15 +30,16 @@ PAT-LAZ-ESC-03) y **una sola sentencia** (``InboxQuery``), sin auditoría de con
 7. **Lo que se dice de cada una en una lista** (A-141): la exposición medida, el **último día** para
    responderla, la acción en corto y si cuenta en ``GET /loop/pending``. El día del plazo es el de
    la ficha de vida (BR-LAZ-112), dicho como lo lee una persona: el último que entra, no el
-   instante siguiente. En zona unipersonal no hay exposición y el plazo se cuenta desde el inicio de
-   la ventana de la recepción: ningún dato acota más que la ventana.
+   instante siguiente; si la proyección no basta para saberlo, no se da. En zona unipersonal no
+   hay exposición y el plazo se cuenta desde el inicio de la ventana de la recepción: ningún dato
+   acota más que la ventana.
 """
 
 from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -53,7 +54,12 @@ from vigia_platform.loop.adapters.postgres.inbox_query import (
     SessionScope,
 )
 from vigia_platform.loop.application.listed import ListedAction, listed_action
-from vigia_platform.loop.calendar import CalendarInvalid, local_date
+from vigia_platform.loop.calendar import (
+    BusinessCalendar,
+    CalendarInvalid,
+    add_business_days,
+    local_date,
+)
 from vigia_platform.loop.config.classification_deadline import ClassificationDeadlineRule
 from vigia_platform.loop.domain.enums import (
     FindingLifecycleState,
@@ -215,36 +221,72 @@ def _day(moment: datetime | None, timezone: str | None) -> date | None:
         return None
 
 
-def _answer_due_at(
-    row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]], timezone: str | None
-) -> datetime | None:
-    """El fin **exclusivo** del plazo para responder: el de la cola de revisión o el de la primera
-    clasificación (``ClassificationDeadlineRule``), con los cambios de configuración de la planta
-    anteriores a la recepción en la cadena. Con la recepción ya presentada (BR-LAZ-06)."""
+def _received_on(
+    reception: Mapping[str, Any], timezone: str, *, single: bool, window: int
+) -> date | None:
+    """El día de la planta en que se recibió la observación, que es lo que fija el plazo.
+
+    La proyección guarda cuándo llegó su **último** tramo: con uno solo es la recepción y, con más,
+    el día se sabe si ese y el del hecho son el mismo. Si no, no se supone. En zona unipersonal,
+    con las marcas presentadas (BR-LAZ-06): el plazo no dice a qué lado de la medianoche fue."""
+
+    def day(name: str) -> date | None:
+        moment = presented(
+            _instant(reception[name]), single_occupancy=single, window_minutes=window
+        )
+        return _day(moment, timezone)
+
+    last = day("last_received_at")
+    return last if int(reception["segments"]) == 1 or last == day("started_at") else None
+
+
+def _rule(
+    configuration: Mapping[str, Any] | None, received_before: datetime
+) -> ClassificationDeadlineRule | None:
+    """La regla del plazo vigente en la recepción (BR-LAZ-112), o ``None`` si cambió después.
+
+    La proyección solo tiene la configuración de ahora. Vale si ya regía cuando ocurrió el hecho; la
+    versión 1 es siempre la de fábrica, se creara cuando se creara."""
+    if configuration is None:
+        return ClassificationDeadlineRule.defaults()
+    if (
+        int(configuration["version"]) > 1
+        and _instant(configuration["changed_at"]) >= received_before
+    ):
+        return None
+    return ClassificationDeadlineRule(
+        int(configuration["business_days"]),
+        BusinessCalendar.from_document(configuration["calendar"]),
+    )
+
+
+def _answer_last_day(
+    row: Mapping[str, Any], configuration: Mapping[str, Any] | None, timezone: str | None
+) -> date | None:
+    """El último día para responder: el de la cola de revisión, que ya lo tiene fijado, o el de la
+    primera clasificación. ``None`` si no se sabe con seguridad: la ficha de vida lo dice."""
     single = bool(row["single_occupancy_zone"])
     window = int(row["aggregation_window_minutes"])
     review_due_at = _optional_instant(row.get("review_due_at"))
     if review_due_at is not None:
-        return presented(review_due_at, single_occupancy=single, window_minutes=window)
+        shown = presented(review_due_at, single_occupancy=single, window_minutes=window)
+        return _day(shown - timedelta(microseconds=1), timezone)
     reception = row.get("reception")
     if reception is None or timezone is None:
         return None
-    rule = ClassificationDeadlineRule.defaults()
-    for change in changes:
-        if int(change["chain_sequence"]) < int(reception["chain_sequence"]):
-            rule = rule.after_change(change["new_values"])
-    received_at = presented(
-        _instant(reception["received_at"]), single_occupancy=single, window_minutes=window
-    )
+    received = _received_on(reception, timezone, single=single, window=window)
+    rule = _rule(configuration, _instant(reception["started_at"]))
+    if received is None or rule is None:
+        return None
     try:
-        return rule.deadline(received_at, timezone)
+        return add_business_days(received, rule.business_days, rule.calendar)
     except CalendarInvalid:
         return None
 
 
-def inbox_item(row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]] = ()) -> InboxItem:
-    """El elemento de una fila de la proyección, con **todas** sus marcas presentadas. ``changes``
-    son los cambios de configuración del lazo de su planta, en orden de cadena."""
+def inbox_item(row: Mapping[str, Any], configuration: Mapping[str, Any] | None = None) -> InboxItem:
+    """El elemento de una fila de la proyección, con **todas** sus marcas presentadas.
+    ``configuration`` es la del plazo de su planta; sin ella, la de fábrica."""
     single = bool(row["single_occupancy_zone"])
     window = int(row["aggregation_window_minutes"])
 
@@ -274,7 +316,6 @@ def inbox_item(row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]] = ()
     due_at = _optional_instant(row["due_at"])
     finding_state_id = uuid.UUID(str(row["finding_state_id"]))
     timezone = None if row.get("timezone") is None else str(row["timezone"])
-    answer_due_at = _answer_due_at(row, changes, timezone)
     exposure = row.get("exposure_ms")
     return InboxItem(
         finding_state_id=finding_state_id,
@@ -300,9 +341,7 @@ def inbox_item(row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]] = ()
         notices=tuple(notices),
         pending=bool(row["pending"]),
         exposure_ms=None if single or exposure is None else int(exposure),
-        answer_last_day=_day(
-            None if answer_due_at is None else answer_due_at - timedelta(microseconds=1), timezone
-        ),
+        answer_last_day=_answer_last_day(row, configuration, timezone),
         action=listed_action(row.get("action")),
         unclosable_review_day=_day(
             _optional_instant(row.get("unclosable_review_due_at"))
@@ -400,7 +439,7 @@ class InboxService:
                         reduced, _READ, Resource(organization_id, "zone", zone_id)
                     )
         items = tuple(
-            inbox_item(row, rows.configurations.get(str(row["plant_id"]), ()))
+            inbox_item(row, rows.configurations.get(str(row["plant_id"])))
             for row in rows.items[:limit]
         )
         more = len(rows.items) > limit

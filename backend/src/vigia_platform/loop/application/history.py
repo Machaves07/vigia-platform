@@ -19,8 +19,7 @@ activos), **solo desde la proyección** y con **una sola sentencia** (``ClosedFi
 
 Por fila: zona, familia, tier, estado, hora del hecho, resultado y categoría de la clasificación
 vigente, si tiene causa raíz firmada y, desde A-141, la exposición medida, cuándo se cerró y la
-acción en corto con el nombre visible de su responsable (un usuario de la plataforma, A-126).
-Ningún dato de una persona observada.
+acción en corto con el cargo de su responsable. Ningún dato de persona.
 
 ``ClosedFindingsService.summary(context, before=...)`` (A-141) es el resumen: cuántas hay de cada
 estado por zona y, por día de la planta, las de riesgo controlado. Mismo alcance, mismas filas y sin

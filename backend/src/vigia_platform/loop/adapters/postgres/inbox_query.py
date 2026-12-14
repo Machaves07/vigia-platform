@@ -13,13 +13,12 @@ transacción) y devuelve, en una fila, tres listas ``jsonb``:
   (``rebuilding`` o ``diverged``, BR-LAZ-156), o cuya frontera comprobada va detrás de la ingesta.
 
 **Cero llamadas a U-03** (NFR-LAZ-03): todo sale de tablas; ningún puerto. La sentencia nunca lee
-el contenido de un registro del hallazgo (BR-LAZ-09: la bandeja no genera auditoría de consulta).
+el expediente (BR-LAZ-09: la bandeja no genera auditoría de consulta).
 
 Cada fila de la página lleva además lo que una lista dice de ella (A-141): la exposición medida y la
 acción en corto (``list_facts``), si cuenta en ``GET /loop/pending`` y lo que hace falta para su
-último día: la revisión de la cola o, si espera su primera respuesta, la recepción. Para ese plazo
-(BR-LAZ-112) se leen del expediente **solo** la hora y el puesto en la cadena de la recepción y los
-cambios de configuración de la planta (``configurations``), como hace la métrica; nada del hecho.
+último día (``reception``, ``review_due_at`` y ``configurations``), también de las proyecciones: el
+episodio y la configuración vigente de la planta, sin abrir el expediente.
 La secuencia del evento de ingesta se publica en la misma transacción que el registro. Su índice
 parcial y la frontera contigua comprobada en la escritura (no el máximo compartido) permiten
 declarar el atraso antes de la primera lectura, también tras restaurar una copia física, sin leer
@@ -111,7 +110,7 @@ partition_health AS MATERIALIZED (
 @PRODUCTIVE@,
 page AS (
     SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.subject_id,
-           f.anchor_record_id, f.current_action_id, f.unclosable_review_due_at, f.family, f.tier,
+           f.current_action_id, f.unclosable_review_due_at, f.family, f.tier,
            f.standard_id, f.standard_version, f.lifecycle_state,
            f.current_classification_outcome, f.classification_count, f.due_at, f.overdue_days,
            f.observability_state_at_event, f.zone_agreement_revoked, f.zone_agreement_revoked_at,
@@ -152,12 +151,13 @@ listed AS (
             OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = p.zone_id)) AS pending,
            @EXPOSURE@ AS exposure_ms,
            @ACTION@ AS action,
-           (SELECT jsonb_build_object('received_at', r.received_at,
-                                      'chain_sequence', r.chain_sequence)
-              FROM ledger.ledger_record r
+           (SELECT jsonb_build_object('started_at', e.started_at,
+                                      'last_received_at', e.last_segment_received_at,
+                                      'segments', e.segment_count)
+              FROM loop.episode e
              WHERE p.lifecycle_state = 'received' AND p.subject_kind = 'finding'
-               AND r.organization_id = :organization_id
-               AND r.record_id = p.anchor_record_id) AS reception,
+               AND e.organization_id = :organization_id
+               AND e.episode_id = p.subject_id) AS reception,
            (SELECT q.review_due_at FROM loop.review_queue_item q
              WHERE p.lifecycle_state = 'in_review' AND p.subject_kind = 'detection'
                AND q.organization_id = :organization_id
@@ -166,15 +166,13 @@ listed AS (
     JOIN identity.plant pl ON pl.organization_id = :organization_id AND pl.plant_id = p.plant_id
 ),
 configurations AS (
-    SELECT r.plant_id,
-           jsonb_agg(jsonb_build_object('chain_sequence', r.chain_sequence,
-                                        'new_values', r.content_json -> 'new_values')
-                     ORDER BY r.chain_sequence) AS changes
-    FROM ledger.ledger_record r
-    WHERE r.organization_id = :organization_id AND r.scope_zone_id IS NULL
-      AND r.record_type = 'loop_configuration_changed'
-      AND r.plant_id IN (SELECT p.plant_id FROM page p WHERE p.lifecycle_state = 'received')
-    GROUP BY r.plant_id
+    SELECT c.plant_id, jsonb_build_object(
+               'business_days', c.classification_deadline_business_days,
+               'calendar', c.business_calendar, 'version', c.version,
+               'changed_at', c.changed_at) AS configuration
+    FROM loop.plant_loop_configuration c
+    WHERE c.organization_id = :organization_id
+      AND c.plant_id IN (SELECT p.plant_id FROM page p WHERE p.lifecycle_state = 'received')
 ),
 zone_notices AS (
     SELECT z.plant_id, z.zone_id, a.node_id, n.code AS node_code,
@@ -196,7 +194,7 @@ SELECT
        FROM listed p) AS items,
     (SELECT COALESCE(jsonb_agg(to_jsonb(zn) ORDER BY zn.plant_id, zn.zone_id), '[]'::jsonb)
        FROM zone_notices zn) AS zones,
-    (SELECT COALESCE(jsonb_object_agg(c.plant_id, c.changes), '{}'::jsonb)
+    (SELECT COALESCE(jsonb_object_agg(c.plant_id, c.configuration), '{}'::jsonb)
        FROM configurations c) AS configurations,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
                                ORDER BY h.plant_id), '[]'::jsonb)
@@ -258,8 +256,8 @@ class InboxRows:
     items: tuple[dict[str, Any], ...]
     zones: tuple[dict[str, Any], ...]
     partitions: tuple[dict[str, Any], ...]
-    configurations: dict[str, list[dict[str, Any]]]
-    """Por planta con algo sin responder, los cambios de su configuración del lazo, en orden."""
+    configurations: dict[str, dict[str, Any]]
+    """Por planta con algo sin responder, la configuración vigente de su plazo, si la tiene."""
 
 
 def _loaded(value: Any) -> Any:

@@ -11,7 +11,7 @@ import { causeLabel, encodingFor } from '@/components/ObservabilityBadge/encodin
 import { EyeIcon } from '@/components/ObservabilityBadge/EyeIcon';
 import { findingsClock, findingsPort, type Coverage } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
-import { useUiSession } from '@/state/session';
+import { useSessionMemory, useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
 import { scopeOf } from './sessionScope';
@@ -29,6 +29,12 @@ export const nextOpening = () => (openings += 1);
 /** La cobertura de ahora por zona: `null` si esa zona no se pudo comprobar. */
 export type ZonesNow = ReadonlyMap<string, Coverage | null>;
 
+const NOTHING_SEEN: ReadonlyMap<string, Coverage | null> = new Map();
+
+/** Lo último que se supo de cada zona en esta sesión, sin volver a consultarlo. */
+const useSeen = () => useSessionMemory('zones.now', NOTHING_SEEN);
+export const useLastSeen = (): ZonesNow => useSeen().value;
+
 /** `undefined` mientras se comprueba; `null` si la sesión no puede consultarla. */
 export function useZonesNow(
   zoneIds: readonly string[],
@@ -37,6 +43,7 @@ export function useZonesNow(
 ): ZonesNow | null | undefined {
   const { principal } = useUiSession();
   const zones = zoneIds.slice(0, MOST_ZONES);
+  const seen = useSeen();
   const allowed = principal?.effective_permissions.includes('coverage.read') ?? false;
   const query = useScreenQuery({
     key: screenKey({
@@ -56,12 +63,14 @@ export function useZonesNow(
         ),
       );
       signal.throwIfAborted();
-      return new Map(
+      const now = new Map(
         zones.map((zone, index) => {
           const result = read[index];
-          return [zone, result?.status === 'fulfilled' ? result.value : null];
+          return [zone, result?.status === 'fulfilled' ? result.value : null] as const;
         }),
       );
+      seen.update((last) => new Map([...last, ...now]));
+      return now;
     },
   });
   return allowed ? query.data : null;
@@ -78,6 +87,26 @@ export function standingOf(coverage: Coverage | null): Standing {
   if (coverage.state === 'observable') return 'seen';
   if (coverage.state === 'degraded') return 'partly';
   return coverage.state === 'not_observable' ? 'unseen' : 'unknown';
+}
+
+/** De la que mejor se ve a la que menos: activa y en línea, aunque la cámara no vea, antes que caída. */
+const BY_SIGHT: readonly Standing[] = [
+  'seen',
+  'partly',
+  'unseen',
+  'offline',
+  'unknown',
+  'inactive',
+];
+
+/** La zona que mejor se veía la última vez que se supo; sin saber, la primera. `null` sin zonas. */
+export function mostSeen(zoneIds: readonly string[], now: ZonesNow): string | null {
+  const rank = (id: string) =>
+    BY_SIGHT.indexOf(now.has(id) ? standingOf(now.get(id) ?? null) : 'unknown');
+  return zoneIds.reduce<string | null>(
+    (best, id) => (best === null || rank(id) < rank(best) ? id : best),
+    null,
+  );
 }
 
 /** Lo que el coordinador tiene que saber: se ve por el icono y el texto, no solo por el color. */

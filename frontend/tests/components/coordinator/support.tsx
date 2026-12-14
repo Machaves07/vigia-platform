@@ -5,7 +5,7 @@
 import { render } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { Route, Routes, useLocation } from 'react-router';
+import { Link, Route, Routes, useLocation } from 'react-router';
 
 import Metrics from '@/pages/scr13/metrics';
 import Zones from '@/pages/scr03/zones';
@@ -33,6 +33,7 @@ export const OLDEST = {
   finding_state_id: findingId(7),
   plant_id: PLANT,
   zone_id: ZONES[1] ?? '',
+  subject_kind: 'finding',
   occurred_at: '2026-03-10T04:30:00.000Z',
 };
 export const UNACTED = { ...OLDEST, finding_state_id: findingId(8) };
@@ -77,7 +78,14 @@ export interface World {
 
 function Where(): ReactNode {
   const { pathname, search } = useLocation();
-  return <output data-testid="where">{`${pathname}${search}`}</output>;
+  return (
+    <>
+      <output data-testid="where">{`${pathname}${search}`}</output>
+      <Link to="/zones" data-testid="to_zones">
+        {'Zonas'}
+      </Link>
+    </>
+  );
 }
 
 export async function world({

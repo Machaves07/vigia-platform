@@ -6699,8 +6699,8 @@ export interface components {
     ListedActionOut: {
       /** Summary */
       summary: string;
-      /** Assignee Display Name */
-      assignee_display_name: string | null;
+      /** Assignee Role */
+      assignee_role: string | null;
       /** Has Evidence */
       has_evidence: boolean;
     };

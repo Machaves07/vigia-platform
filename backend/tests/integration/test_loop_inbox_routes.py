@@ -324,12 +324,14 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
     assert item["observability_state_at_event"] == row["observability_state_at_event"]
 
 
-def test_the_action_is_told_in_short_with_its_assignee_and_its_evidence(stack: InboxStack) -> None:
+def test_the_action_is_told_in_short_with_the_role_and_the_evidence(stack: InboxStack) -> None:
     organization = stack.world.organization()
     who = stack.member(organization)
     finding = stack.finding(organization)
     authz = stack.world.stack.authz
     responsible = authz.add_user(organization.organization_id)
+    plant = (organization.organization_id, responsible, Role.PLANT_MANAGER, ScopeLevel.PLANT)
+    authz.assign(*plant, organization.plant_id)
     (account,) = stack.fetch(
         "SELECT display_name FROM identity.user_account WHERE user_id = $1", responsible
     )
@@ -372,10 +374,13 @@ def test_the_action_is_told_in_short_with_its_assignee_and_its_evidence(stack: I
             current_classification_outcome="confirmed",
             current_action_id=action,
         )
-    items = {item["finding_state_id"]: item for item in _body(stack.get(who))["items"]}
+    response = stack.get(who)
+    # BR-LAZ-09: la lista no deja auditoría de consulta, así que no nombra a nadie.
+    assert account["display_name"] not in response.text
+    items = {item["finding_state_id"]: item for item in _body(response)["items"]}
     assert items[str(rows["corta"])]["action"] == {
         "summary": "Poner un resguardo fijo en el acceso",
-        "assignee_display_name": account["display_name"],
+        "assignee_role": "plant_manager",
         "has_evidence": False,
     }
     told = items[str(rows["larga"])]["action"]

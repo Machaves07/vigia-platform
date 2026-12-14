@@ -35,13 +35,27 @@ export interface Origin {
   /** Las que se están recorriendo, en su orden; sin ella, las del día de la zona. */
   readonly queue?: { readonly kind: QueueKind; readonly stops: readonly Stop[] };
   readonly notice?: NoticePlace;
+  /** Cómo estaba la lista (su consulta), para volver a la misma fila. */
+  readonly view?: string;
 }
 
-/** El sitio al que se vuelve, su nombre y lo que necesita para quedar como estaba. */
-export const originPlace = ({ from, notice }: Origin) => ({
-  ...ORIGINS[from],
-  state: notice === undefined ? null : { notice },
-});
+/** El sitio al que se vuelve, por la clave de su nombre. */
+export const originName = ({ from }: Origin): string => ORIGINS[from].title_text;
+
+/**
+ * Adónde se vuelve desde la observación `id`, tal como estaba: en «Pendientes» e «Historial», la lista
+ * en la fila de esa observación; en «Avisos», el aviso por el que se entró.
+ */
+export function returnTo(
+  { from, notice, view }: Origin,
+  id: string,
+): { readonly to: string; readonly state: { readonly notice: NoticePlace } | null } {
+  const { to } = ORIGINS[from];
+  if (from === 'notices') return { to, state: notice === undefined ? null : { notice } };
+  const params = new URLSearchParams(view ?? '');
+  params.set('obs', id);
+  return { to: `${to}?${params.toString()}`, state: null };
+}
 
 /** La dirección de la observación, sin decir de dónde se viene. */
 export function observationPath({ id, zoneId, day }: Stop): string {
@@ -77,11 +91,15 @@ export function readOrigin(state: unknown): Origin | null {
   if (from !== 'pending' && from !== 'history' && from !== 'notices') return null;
   const notice = readNotice(state.origin);
   if (notice !== null) return { from, notice };
+  const view = typeof state.origin.view === 'string' ? { view: state.origin.view } : {};
   if (
     !isRecord(queue) ||
     (queue.kind !== 'pending' && queue.kind !== 'no_action') ||
     !Array.isArray(queue.stops)
   )
-    return { from };
-  return { from, queue: { kind: queue.kind, stops: queue.stops.filter(isStop) } };
+    return { from, ...view };
+  return { from, ...view, queue: { kind: queue.kind, stops: queue.stops.filter(isStop) } };
 }
+
+/** ¿Pide la navegación abrirla ya para corregir la respuesta? */
+export const asksToAdjust = (state: unknown): boolean => isRecord(state) && state.adjust === true;
