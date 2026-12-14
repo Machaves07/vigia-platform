@@ -10,6 +10,7 @@ import { axe } from 'vitest-axe';
 
 import { fill } from '@/pages/scr13/metrics/format';
 import { stateName } from '@/pages/scr13/metrics/marks';
+import Timeline from '@/pages/scr08/timeline';
 import { isWritten, textOf } from '@/pages/scr13/metrics/work';
 import { text } from '@/texts';
 import { changeDateTime } from '../../support/dateFields';
@@ -1266,6 +1267,38 @@ describe('De dónde se abre', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('where').textContent).toBe('/notifications');
     expect(JSON.parse(there.textContent)).toEqual({ notice });
   });
+
+  it.each([
+    [6, true],
+    [0, true],
+    [2, false],
+  ] as const)(
+    'm_sin_hoja_de_vida: la %i, terminada o no, ofrece su hoja de vida solo si terminó, y se vuelve',
+    async (which, finished) => {
+      const origin = { from: 'history', view: 't=closed' };
+      const view = await scene({
+        route: reviewing(which),
+        state: { origin },
+        extra: [{ path: '/findings/:finding_state_id/timeline', element: <Timeline /> }],
+      });
+      await ready(view, which);
+      const sheet = part(view, 'life_sheet');
+      if (!finished) {
+        expect(sheet).toBeNull();
+        return;
+      }
+      expect(sheet?.textContent).toBe(`${text('scr13_review.life_sheet')} ›`);
+      fireEvent.click(need(sheet));
+      const back = await shown(view, 'to_observation');
+      expect(screen.getByTestId('where').textContent).toBe(
+        `/findings/${findingId(which)}/timeline`,
+      );
+      fireEvent.click(back);
+      // La misma, con su «Volver a…»: no se pierde de dónde se vino.
+      await ready(view, which);
+      expect(part(view, 'back')?.textContent).toContain(text('coordinator.menu.history'));
+    },
+  );
 
   it('un origen que no se entiende no cuenta: se vuelve al día', async () => {
     const view = await scene({ route: reviewing(1), state: { origin: { from: 'otro' } } });

@@ -126,8 +126,10 @@ describe('al volver a «Pendientes»', { timeout: 40_000 }, () => {
     await ready(view, 0);
     respond(view);
     fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(where()).toBe(`/pending?t=to_review&z=${ZONE}&obs=${findingId(0)}`);
+    }, WAIT);
     const notice = await shown(view, 'registered');
-    expect(where()).toBe(`/pending?t=to_review&z=${ZONE}&obs=${findingId(0)}`);
     expect(notice.dataset.kind).toBe('answer');
     expect(notice.textContent).toContain('Zona sintética 1');
     expect(asked).toBeGreaterThan(0);

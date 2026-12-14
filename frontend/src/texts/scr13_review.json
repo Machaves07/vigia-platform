@@ -74,5 +74,6 @@
   "scr13_review.unsaved.open": "Volver a ella",
   "scr13_review.doubtful": "No sé si quedó registrado lo último de la observación de las {time}.",
   "scr13_review.doubtful.checking": "Lo estoy comprobando.",
-  "scr13_review.doubtful.check": "Comprobarlo"
+  "scr13_review.doubtful.check": "Comprobarlo",
+  "scr13_review.life_sheet": "Ver la hoja de vida"
 }

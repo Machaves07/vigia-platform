@@ -19,12 +19,9 @@ interface Memory {
   values: Map<string, unknown>;
   /** Por valor, si tiene algo que se perdería al recargar. */
   readonly unsaved: Map<string, (value: unknown) => boolean>;
+  readonly beforeUnload: (event: BeforeUnloadEvent) => void;
   readonly listeners: Set<() => void>;
   readonly subscribe: (listener: () => void) => () => void;
-}
-
-function onBeforeUnload(event: BeforeUnloadEvent): void {
-  event.preventDefault();
 }
 
 /** Escucha solo mientras hay algo que perder: un oyente fijo estorba a la caché de páginas. */
@@ -32,8 +29,8 @@ function warn(memory: Memory): void {
   const some = [...memory.unsaved].some(
     ([name, has]) => memory.values.has(name) && has(memory.values.get(name)),
   );
-  if (some) window.addEventListener('beforeunload', onBeforeUnload);
-  else window.removeEventListener('beforeunload', onBeforeUnload);
+  if (some) window.addEventListener('beforeunload', memory.beforeUnload);
+  else window.removeEventListener('beforeunload', memory.beforeUnload);
 }
 
 const memories = new WeakMap<SessionStore, Memory>();
@@ -56,6 +53,9 @@ function memoryOf(store: SessionStore): Memory {
     owner: ownerOf(store.getSnapshot()),
     values: new Map(),
     unsaved: new Map(),
+    beforeUnload: (event) => {
+      event.preventDefault();
+    },
     listeners,
     subscribe: (listener) => {
       listeners.add(listener);

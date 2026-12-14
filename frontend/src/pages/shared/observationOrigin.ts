@@ -101,5 +101,10 @@ export function readOrigin(state: unknown): Origin | null {
   return { from, ...view, queue: { kind: queue.kind, stops: queue.stops.filter(isStop) } };
 }
 
+/** La observación de la que se vino a una página suya, para volver a ella; `null` si no es así. */
+export function readObservation(state: unknown): Stop | null {
+  return isRecord(state) && isStop(state.observation) ? state.observation : null;
+}
+
 /** ¿Pide la navegación abrirla ya para corregir la respuesta? */
 export const asksToAdjust = (state: unknown): boolean => isRecord(state) && state.adjust === true;

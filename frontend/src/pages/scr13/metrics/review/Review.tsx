@@ -23,7 +23,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { optionalText, submittedText } from '@/components/ReasonField/ReasonField';
 import { useOpening } from '@/pages/scr09/classify/common';
@@ -62,7 +62,7 @@ import { currentAction } from '@/pages/shared/actionState';
 import { findingAccess } from '@/pages/shared/FindingActions';
 import { helpsFor } from '@/pages/shared/helps';
 import { ANSWERS } from '@/pages/shared/NextStepPanel';
-import type { QueueKind } from '@/pages/shared/observationOrigin';
+import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -133,6 +133,9 @@ const CLASH: ReadonlySet<string> = new Set([
   'loop_closure_requires_assigned_action',
 ]);
 
+/** Lo terminado tiene su hoja de vida: todo lo que pasó con ella, de principio a fin. */
+const FINISHED: ReadonlySet<string> = new Set(['closed', 'discarded', 'controlled_risk']);
+
 /** Donde se escribe, o lo que ya usa las flechas: el reproductor y las cajas que se desplazan. */
 const BUSY =
   'input, textarea, select, [contenteditable], [role="toolbar"], [role="group"][tabindex="0"], [role="dialog"]';
@@ -153,6 +156,7 @@ const NO_ANSWER: AnswerDraft = { ...EMPTY_DRAFT, help: null };
 export default function Review(props: ReviewProps): ReactNode {
   const { entry, id, permissions, onMove, onClose, onLanded, onStale } = props;
   const { zone, day } = entry;
+  const location = useLocation();
   const { principal } = useUiSession();
   const person = {
     id: principal?.user_id ?? '',
@@ -1133,6 +1137,20 @@ export default function Review(props: ReviewProps): ReactNode {
               </p>
             )}
           {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
+          {found !== undefined && FINISHED.has(found.lifecycle_state) && (
+            <p>
+              <Link
+                to={`/findings/${id}/timeline`}
+                state={{
+                  observation: { id, zoneId: zone.zone_id, day: day.day } satisfies Stop,
+                  origin: readOrigin(location.state),
+                }}
+                data-part="life_sheet"
+              >
+                {text('scr13_review.life_sheet')} ›
+              </Link>
+            </p>
+          )}
         </section>
         <section className={`${metrics.card ?? ''} ${styles.around ?? ''}`} data-part="facts">
           <Facts entry={entry} index={index} />
