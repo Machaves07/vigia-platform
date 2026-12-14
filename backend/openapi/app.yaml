@@ -15302,6 +15302,36 @@
         - "text"
         - "pending_legal_text"
       "title": "NoticeView"
+    "NotificationObservationOut":
+      "properties":
+        "finding_state_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Finding State Id"
+        "subject_kind":
+          "type": "string"
+          "title": "Subject Kind"
+        "lifecycle_state":
+          "type": "string"
+          "title": "Lifecycle State"
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "day":
+          "type": "string"
+          "format": "date"
+          "title": "Day"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "finding_state_id"
+        - "subject_kind"
+        - "lifecycle_state"
+        - "zone_id"
+        - "day"
+      "title": "NotificationObservationOut"
+      "description": "La observación del aviso, como está hoy: lo que hace falta para abrirla en su sitio."
     "NotificationOut":
       "properties":
         "notification_id":
@@ -15340,6 +15370,10 @@
             - "type": "string"
             - "type": "null"
           "title": "Email Status"
+        "observation":
+          "anyOf":
+            - "$ref": "#/components/schemas/NotificationObservationOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":

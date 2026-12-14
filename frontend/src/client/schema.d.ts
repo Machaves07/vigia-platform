@@ -7654,6 +7654,31 @@ export interface components {
       /** Pending Legal Text */
       pending_legal_text: boolean;
     };
+    /**
+     * NotificationObservationOut
+     * @description La observación del aviso, como está hoy: lo que hace falta para abrirla en su sitio.
+     */
+    NotificationObservationOut: {
+      /**
+       * Finding State Id
+       * Format: uuid
+       */
+      finding_state_id: string;
+      /** Subject Kind */
+      subject_kind: string;
+      /** Lifecycle State */
+      lifecycle_state: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+    };
     /** NotificationOut */
     NotificationOut: {
       /**
@@ -7678,6 +7703,7 @@ export interface components {
       archived_at: string | null;
       /** Email Status */
       email_status: string | null;
+      observation?: components['schemas']['NotificationObservationOut'] | null;
     };
     /** NotificationPageOut */
     NotificationPageOut: {

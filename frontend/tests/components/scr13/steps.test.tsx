@@ -1192,6 +1192,22 @@ describe('De dónde se abre', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('where').textContent).toBe('/pending');
   });
 
+  it('m_otro_aviso: desde un aviso, «Volver a Avisos» lleva al mismo aviso', async () => {
+    const notice = { id: 'aviso-sintetico', asks: true, pages: 2 };
+    const view = await scene({
+      route: reviewing(2),
+      state: { origin: { from: 'notices', notice } },
+    });
+    await ready(view, 2);
+    // En el paso que toca: confirmada y sin acción.
+    expect(title(view)).toBe(text('scr13_steps.action.title_todo'));
+    expect(part(view, 'back')?.textContent).toContain(text('coordinator.notices'));
+    fireEvent.click(need(part(view, 'back')));
+    const there = await screen.findByTestId('elsewhere');
+    expect(screen.getByTestId('where').textContent).toBe('/notifications');
+    expect(JSON.parse(there.textContent)).toEqual({ notice });
+  });
+
   it('un origen que no se entiende no cuenta: se vuelve al día', async () => {
     const view = await scene({ route: reviewing(1), state: { origin: { from: 'otro' } } });
     await ready(view, 1);

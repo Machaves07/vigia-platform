@@ -122,7 +122,9 @@ def test_only_users_whose_scope_contains_the_zone_receive_it(world: Notification
     assert {(row["plant_id"], row["zone_id"]) for row in rows} == {(site.plant, site.zone)}
     row = rows[0]
     assert row["urgency"] == "normal" and row["event_name"] == "finding_confirmed"
-    assert row["deep_link_ref"] == {"kind": "finding", "id": event.payload["subject_id"]}
+    # Sin su fila en la proyección todavía: la zona, nunca el episodio como si fuera la observación
+    # (``test_notification_links`` recorre los que sí la tienen).
+    assert row["deep_link_ref"] == {"kind": "zone", "id": str(site.zone)}
     assert row["title_es"] == "Hallazgo confirmado"
     # Aplicación de inmediato; el correo agrupado queda para TASK-348, sin EmailMessage.
     deliveries = world.deliveries(event.event_id)

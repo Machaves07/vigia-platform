@@ -11,6 +11,12 @@ archivado (``archived_at``) queda fuera por defecto y entra con ``include_archiv
 solo lo que le pide algo al coordinador SST (A-141). Nada se
 borra por ninguna de estas vías (NFR-LAZ-09, nota de 2026-09-20).
 
+**A qué lleva cada aviso** (A-141): el de una observación se resuelve **al leerlo**, por su evento
+de origen, contra la proyección de hoy (``notifications.observations``): una sentencia por página.
+Vale también para los avisos de antes, que guardaron el identificador del episodio, del hallazgo del
+nodo o de la zona; no se reescriben. Solo salen las que la persona puede abrir (``findings.read``
+sobre su zona, en su organización); las demás van sin enlace (``UNAVAILABLE``) y sin decir por qué.
+
 ``mark_read``: ``UPDATE`` condicional a ``read_at IS NULL`` (idempotente: marcar dos veces no es
 un error). Sin fila propia con ese ``notification_id`` en la organización, ``not_found`` (nunca
 revela si existe de otro usuario, BR-NUC-09).
@@ -34,7 +40,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, or_, select, tuple_, update
+from sqlalchemy import and_, column, or_, select, table, tuple_, update
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import Executable
 
 from vigia_platform.identity.authz.authorize import (
@@ -44,19 +51,27 @@ from vigia_platform.identity.authz.authorize import (
     narrowed,
 )
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.loop.application.inbox import session_scope
 from vigia_platform.loop.domain.enums import NotificationChannel, NotificationUrgency
 from vigia_platform.notifications.adapters.postgres.tables import (
     NOTIFICATION,
     NOTIFICATION_DELIVERY,
 )
-from vigia_platform.notifications.catalog import ASKS_COORDINATOR
+from vigia_platform.notifications.catalog import ASKS_COORDINATOR, OBSERVATION_EVENTS
+from vigia_platform.notifications.observations import (
+    Observation,
+    find_observations,
+    observation_ref,
+)
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.observability.logging import get_logger
 
 __all__ = [
     "ARCHIVE_AFTER_READ",
     "MAX_PAGE",
+    "UNAVAILABLE",
     "NotificationCursor",
     "NotificationItem",
     "NotificationPage",
@@ -65,11 +80,18 @@ __all__ = [
     "archive_read_notifications",
 ]
 
+_log = get_logger("notifications.reader")
+
 MAX_PAGE: Final = 200
 """``limit`` ≤ 200 (LC §6.9)."""
 
 ARCHIVE_AFTER_READ: Final = timedelta(days=60)
 """Lo leído se archiva a los 60 días ``[estimación propia]`` (NFR-LAZ-09, nota de 2026-09-20)."""
+
+
+UNAVAILABLE: Final = "unavailable"
+"""``deep_link_ref.kind`` de una observación que la persona no puede abrir: el aviso va sin enlace y
+su ``id`` es el del propio aviso (no revela nada)."""
 
 
 class NotificationStatusFilter(enum.StrEnum):
@@ -110,6 +132,8 @@ class NotificationItem:
     archived_at: datetime | None
     email_status: str | None
     """Estado de la entrega por correo, o ``None`` si el aviso no tiene correo."""
+    observation: Observation | None = None
+    """La observación del aviso, si la persona puede abrirla hoy."""
 
     @property
     def cursor(self) -> NotificationCursor:
@@ -123,6 +147,14 @@ class NotificationPage:
 
 
 _EMAIL: Final = NOTIFICATION_DELIVERY.alias("email_delivery")
+_EVENT: Final = table(
+    "outbox_event",
+    column("event_id", UUID(as_uuid=True)),
+    column("organization_id", UUID(as_uuid=True)),
+    column("payload", JSONB),
+    schema="shared",
+).alias("source_event")
+"""El evento de origen (de solo anexar): su carga dice de qué observación es el aviso."""
 
 
 @repository
@@ -217,6 +249,7 @@ class NotificationReader:
                 n.c.read_at,
                 n.c.archived_at,
                 _EMAIL.c.status.label("email_status"),
+                _EVENT.c.payload.label("source_payload"),
             )
             .select_from(
                 n.outerjoin(
@@ -227,6 +260,12 @@ class NotificationReader:
                         == tuple_(n.c.notification_id, n.c.created_at),
                         _EMAIL.c.channel == NotificationChannel.EMAIL.value,
                     ),
+                ).outerjoin(
+                    _EVENT,
+                    and_(
+                        _EVENT.c.event_id == n.c.source_event_id,
+                        _EVENT.c.organization_id == n.c.organization_id,
+                    ),
                 )
             )
             .where(*conditions)
@@ -234,9 +273,43 @@ class NotificationReader:
             .limit(limit + 1)
         )
         rows = await self._database.read(context, statement)
-        items = tuple(_item(row) for row in rows[:limit])
+        observations = await self._observations(context, rows[:limit])
+        items = tuple(_item(row, observations.get(row.notification_id)) for row in rows[:limit])
         more = len(rows) > limit
         return NotificationPage(items, items[-1].cursor if more and items else None)
+
+    async def _observations(
+        self, context: ScopeContext, rows: Sequence[Any]
+    ) -> Mapping[Any, Observation]:
+        """La observación de cada aviso de la página que la persona puede abrir, en una lectura."""
+        reduced = narrowed(
+            context,
+            PermissionKey.FINDINGS_READ,
+            provider_organization_id=self._provider_organization_id,
+        )
+        asked = [row for row in rows if row.event_name in OBSERVATION_EVENTS]
+        if reduced is None or not asked:
+            return {}
+
+        async def read(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
+            return await self._database.read(reduced, statement, parameters)
+
+        try:
+            found = await find_observations(
+                read,
+                context.organization_id,
+                [observation_ref(row.source_payload or {}) for row in asked],
+                session_scope(reduced),
+            )
+        except Exception:
+            # Los avisos valen sin su enlace: no se pierde la lista por no poder resolverlos.
+            _log.exception("no se pudieron resolver las observaciones de los avisos")
+            return {}
+        return {
+            row.notification_id: observation
+            for row, observation in zip(asked, found, strict=True)
+            if observation is not None
+        }
 
     async def mark_read(self, context: ScopeContext, notification_id: uuid.UUID) -> None:
         """Marca leído el aviso propio; idempotente. Sin fila propia, ``not_found`` (PR-LAZ-61)."""
@@ -287,18 +360,30 @@ async def archive_read_notifications(
     )
 
 
-def _item(row: Any) -> NotificationItem:
-    link = row.deep_link_ref
+def _link(row: Any, observation: Observation | None) -> tuple[str, uuid.UUID]:
+    """Adónde lleva hoy: el de una observación no es el que se guardó, sino el que se resolvió."""
+    if row.event_name not in OBSERVATION_EVENTS:
+        return str(row.deep_link_ref["kind"]), uuid.UUID(str(row.deep_link_ref["id"]))
+    if observation is None:
+        return UNAVAILABLE, uuid.UUID(str(row.notification_id))
+    if observation.in_review:
+        return "queue_item", observation.subject_id
+    return "finding", observation.finding_state_id
+
+
+def _item(row: Any, observation: Observation | None) -> NotificationItem:
+    kind, link_id = _link(row, observation)
     return NotificationItem(
         notification_id=uuid.UUID(str(row.notification_id)),
         event_name=row.event_name,
         urgency=row.urgency,
         title_es=row.title_es,
         body_es=row.body_es,
-        deep_link_kind=str(link["kind"]),
-        deep_link_id=uuid.UUID(str(link["id"])),
+        deep_link_kind=kind,
+        deep_link_id=link_id,
         created_at=row.created_at,
         read_at=row.read_at,
         archived_at=row.archived_at,
         email_status=row.email_status,
+        observation=observation,
     )

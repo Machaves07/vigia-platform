@@ -1,5 +1,6 @@
 /** SCR-14 · IF-17: solicitar, consultar y descargar sin sondeos auditados. */
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { exportsClock, exportsPort, type ExportJob } from '@/ports/scr14Exports';
@@ -11,6 +12,8 @@ import { Job } from '../Job';
 import { RequestForm } from '../RequestForm';
 import { Refresh, Result } from '../shared';
 import styles from '../scr14.module.css';
+
+const EXPORT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function Exports() {
   const { principal } = useUiSession();
@@ -30,7 +33,12 @@ function Exports() {
     concession === null ? organizationId : (hierarchy.data?.organization.organization_id ?? '');
   const [jobs, setJobs] = useState<ExportJob[]>([]);
   const [jobsAt, setJobsAt] = useState<number | null>(null);
-  const [selected, setSelected] = useState<{ id: string; initial: ExportJob | null } | null>(null);
+  // El aviso «Exportación lista» trae la suya en la dirección (A-141): abrirlo es pedirla.
+  const [search] = useSearchParams();
+  const [selected, setSelected] = useState<{ id: string; initial: ExportJob | null } | null>(() => {
+    const id = search.get('export_id') ?? '';
+    return EXPORT_ID.test(id) ? { id, initial: null } : null;
+  });
   const [exportId, setExportId] = useState('');
   const check = useFormCheck();
   const plants = hierarchy.data?.plants ?? [];
@@ -104,8 +112,7 @@ function Exports() {
         onSubmit={(event) => {
           event.preventDefault();
           if (!check.run(event.currentTarget)) return;
-          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exportId))
-            setSelected({ id: exportId, initial: null });
+          if (EXPORT_ID.test(exportId)) setSelected({ id: exportId, initial: null });
         }}
       >
         <label>

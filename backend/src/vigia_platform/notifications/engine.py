@@ -34,6 +34,13 @@ consumidores llega antes:
   (``loop.domain.treatment.treatment_at`` sobre ``loop.standard_treatment``) con el
   ``received_at`` **del registro del expediente** (``platform_record_id``), nunca el de la carga.
 
+**A qué lleva** (A-141): el aviso de una observación guarda su ``finding_state_id``, leído de la
+proyección al crearlo (``notifications.observations``); el evento solo nombra el
+episodio, la detección o el registro. Una dudosa lleva a la cola de revisión con su detección. Si la
+proyección todavía no la tiene (los dos consumidores reciben ``finding_received`` a la vez), guarda
+la zona, que es cierta, y nunca el identificador del evento como si fuera el de la observación: la
+lectura la resuelve por el evento de origen cuando ya esté.
+
 **Orden de candados**: solo el compartido del tratamiento (``finding_received``, antes de
 escribir nada). Las demás exclusiones son las claves ``notification_source_key``, que se reclaman
 en orden de ``recipient_user_id`` (dos entregas del mismo evento no se interbloquean: la segunda
@@ -63,6 +70,7 @@ from vigia_platform.loop.domain.enums import (
 )
 from vigia_platform.loop.domain.treatment import applies_controlled_risk, treatment_at
 from vigia_platform.notifications.catalog import (
+    OBSERVATION_EVENTS,
     CatalogEntry,
     catalog_entry,
     subscribed_events,
@@ -74,6 +82,7 @@ from vigia_platform.notifications.delivery import (
     email_plan,
     write_notification,
 )
+from vigia_platform.notifications.observations import find_observations, observation_ref
 from vigia_platform.notifications.recipients import (
     DeepLink,
     EventScope,
@@ -92,6 +101,7 @@ from vigia_platform.notifications.templates import (
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
 
@@ -112,7 +122,8 @@ NOTIFICATION_ENGINE_CONCURRENCY: Final = 4
 SOURCE_KEY_CONSTRAINT: Final = "notification_source_key_pkey"
 _UNIQUE_VIOLATION: Final = "23505"
 
-_FINDING_SUBJECT: Final = "finding"
+_log = get_logger("notifications.engine")
+
 _FINDING_RECEIVED: Final = "finding_received"
 _SUBJECT_STATE: Final = text(
     "SELECT lifecycle_state FROM loop.finding_state"
@@ -121,13 +132,6 @@ _SUBJECT_STATE: Final = text(
 )
 """El estado del sujeto del hallazgo si la proyección ya lo creó (TASK-619)."""
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
-    "finding_received": ("finding", "finding_id"),
-    "detection_for_review_received": ("queue_item", "detection_id"),
-    "review_confirmed": ("queue_item", "detection_id"),
-    "review_discarded": ("queue_item", "detection_id"),
-    "review_overdue": ("queue_item", "detection_id"),
-    "unclosable_review_due": ("finding", "subject_id"),
-    "unclosable_reviewed": ("finding", "subject_id"),
     "export_available": ("export", "export_id"),
     "monthly_package_available": ("package", "package_id"),
     "commitments_recorded": ("package", "package_id"),
@@ -139,7 +143,8 @@ _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "fleet_alarm_raised": ("node", "node_id"),
     "fleet_alarm_cleared": ("node", "node_id"),
 }
-"""El objeto al que lleva el aviso cuando la carga lo nombra (si no, la zona o la organización)."""
+"""El objeto al que lleva el aviso cuando la carga lo nombra (si no, la zona o la organización).
+Los de una observación no están: la carga no nombra la que abre la consola (``_link``)."""
 
 
 class ConcurrentDelivery(RuntimeError):
@@ -197,12 +202,10 @@ def _uuid(value: object) -> uuid.UUID | None:
 
 
 def deep_link(event: OutboxEvent) -> DeepLink:
-    """``deep_link_ref`` estructurado: un objeto del cliente, nunca una URL (BR-LAZ-128)."""
+    """``deep_link_ref`` estructurado de lo que **nombra la carga**: un objeto del cliente, nunca
+    una URL (BR-LAZ-128). El de una observación es aquí su zona: ``_observation_link`` la
+    encuentra."""
     payload = event.payload
-    subject_kind, subject_id = payload.get("subject_kind"), _uuid(payload.get("subject_id"))
-    if subject_id is not None and subject_kind is not None:
-        kind = "finding" if subject_kind == _FINDING_SUBJECT else "queue_item"
-        return DeepLink(kind, subject_id)
     named = _LINK_FIELDS.get(event.event_name)
     if named is not None:
         found = _uuid(payload.get(named[1]))
@@ -271,7 +274,6 @@ class NotificationEngine:
         content = render(
             entry.template_key, facts_for(event.event_name, event.payload, timezone=timezone)
         )
-        link = deep_link(event)
         provider_id = self._provider_organization_id
         rule = entry.recipients
         client_side = entry.audience is not NotificationAudience.PROVIDER and bool(
@@ -304,6 +306,9 @@ class NotificationEngine:
                 remote = found
             else:
                 local |= set(found)
+        if not local and not remote:
+            return 0
+        link = await self._observation_link(event, transaction) or deep_link(event)
         created = 0
         if remote:
             draft = _Draft(entry, event.event_id, urgency, None, None, content, link)
@@ -317,6 +322,42 @@ class NotificationEngine:
             )
             created += await self._write(transaction, draft, sorted(local), plan)
         return created
+
+    async def _observation_link(
+        self, event: OutboxEvent, transaction: Transaction
+    ) -> DeepLink | None:
+        """La observación del evento en la proyección, o ``None`` si aún no está o no se pudo leer.
+
+        Va en una transacción **propia**, como las lecturas de la identidad: si falla, el aviso sale
+        igual, con su zona, y la lectura lo resolverá. El despachador ya entrega dentro de un punto
+        de guardado, que no admite otro (``Transaction.savepoint``): en la suya, un fallo lo
+        perdería."""
+        if event.event_name not in OBSERVATION_EVENTS:
+            return None
+        try:
+            async with self._database.transaction(transaction.context) as own:
+
+                async def rows(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
+                    found: Sequence[Any] = (await own.execute(statement, parameters)).all()
+                    return found
+
+                (observation,) = await find_observations(
+                    rows, event.organization_id, (observation_ref(event.payload),), None
+                )
+        except Exception:
+            _log.exception(
+                "no se pudo buscar la observación del aviso: queda con su zona",
+                event_name=event.event_name,
+                event_id=str(event.event_id),
+            )
+            return None
+        if observation is None:
+            return None
+        return (
+            DeepLink("queue_item", observation.subject_id)
+            if observation.in_review
+            else DeepLink("finding", observation.finding_state_id)
+        )
 
     async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:
         """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619).

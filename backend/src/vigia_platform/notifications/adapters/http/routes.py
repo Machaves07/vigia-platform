@@ -5,8 +5,10 @@
   ``status`` (``unread``/``read``), de periodo (``since``/``until`` sobre ``created_at``) y
   ``include_archived`` para ver también lo archivado a los 60 días. ``asks`` deja solo los que le
   piden algo al coordinador SST (A-141). Cada aviso trae su
-  ``deep_link_ref`` estructurado (nunca un enlace público) y ``email_status``, el estado de su
-  entrega por correo (``degraded_app_only`` declara que el correo no salió, BR-LAZ-130).
+  ``deep_link_ref`` estructurado (nunca un enlace público), ``observation`` si es de una que el
+  actor puede abrir (A-141; con ``deep_link_ref.kind`` = ``unavailable``, no puede) y
+  ``email_status``, el estado de su entrega por correo (``degraded_app_only`` declara que el
+  correo no salió, BR-LAZ-130).
 - ``POST /notifications/{notification_id}/read`` (204, idempotente): marca leído un aviso propio;
   sin fila propia con ese identificador, ``not_found`` (PR-LAZ-61).
 - ``PUT /notifications/preferences`` (SUP-U05-35): las preferencias del propio actor
@@ -22,7 +24,7 @@ import base64
 import binascii
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -51,6 +53,7 @@ from vigia_platform.shared.api.middleware import request_context
 from vigia_platform.shared.signing.keys import format_timestamp
 
 __all__ = [
+    "NotificationObservationOut",
     "NotificationOut",
     "NotificationPageOut",
     "NotificationPreferenceOut",
@@ -76,6 +79,17 @@ class DeepLinkOut(_Strict):
     id: uuid.UUID
 
 
+class NotificationObservationOut(_Strict):
+    """La observación del aviso, como está hoy: lo que hace falta para abrirla en su sitio."""
+
+    finding_state_id: uuid.UUID
+    subject_kind: str
+    lifecycle_state: str
+    zone_id: uuid.UUID
+    day: date
+    """El día de la planta en que ocurrió; en una zona unipersonal, el de su ventana."""
+
+
 class NotificationOut(_Strict):
     notification_id: uuid.UUID
     event_name: str
@@ -88,6 +102,8 @@ class NotificationOut(_Strict):
     archived_at: str | None
     email_status: str | None
     """Estado de la entrega por correo (``pending``, ``degraded_app_only``…) o nada."""
+    observation: NotificationObservationOut | None = None
+    """La observación del aviso, si es de una y el actor puede abrirla."""
 
 
 class NotificationPageOut(_Strict):
@@ -144,6 +160,15 @@ def _view(item: NotificationItem) -> NotificationOut:
         read_at=None if item.read_at is None else format_timestamp(item.read_at),
         archived_at=None if item.archived_at is None else format_timestamp(item.archived_at),
         email_status=item.email_status,
+        observation=None
+        if item.observation is None
+        else NotificationObservationOut(
+            finding_state_id=item.observation.finding_state_id,
+            subject_kind=item.observation.subject_kind,
+            lifecycle_state=item.observation.lifecycle_state,
+            zone_id=item.observation.zone_id,
+            day=item.observation.day,
+        ),
     )
 
 

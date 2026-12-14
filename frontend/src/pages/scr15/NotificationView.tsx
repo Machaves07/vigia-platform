@@ -1,21 +1,51 @@
 /** RV-19: campos expresos; nunca cuerpos, imágenes ni objetos abiertos del aviso. */
+import type { MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { observationPath, type NoticePlace, type Origin } from '@/pages/shared/observationOrigin';
 import type { Notification } from '@/ports/scr15Notifications';
 import { inOwnWords, text } from '@/texts';
 import { label } from '@/texts/labels';
 import styles from './scr15.module.css';
 
-/** Solo destinos internos conocidos; un kind nuevo no se interpreta como URL. */
-export function notificationDestination(item: Notification): string | null {
+/** Adónde lleva un aviso, con lo que necesita la pantalla para abrir justo eso. */
+export interface NotificationDestination {
+  readonly to: string;
+  readonly state?: { readonly detection: string } | { readonly origin: Origin };
+}
+
+/**
+ * Solo destinos internos conocidos; un kind nuevo no se interpreta como URL. `steps`: la sesión abre
+ * la observación en sus cuatro pasos (el coordinador SST, A-141) y vuelve a `place`.
+ */
+export function notificationDestination(
+  item: Notification,
+  steps = false,
+  place?: NoticePlace,
+): NotificationDestination | null {
+  const to = path(item);
+  const { observation, deep_link_ref: link } = item;
+  if (link.kind === 'queue_item') return { to: '/review-queue', state: { detection: link.id } };
+  // Los cuatro pasos salen del día medido de la zona: una detección no está en él.
+  if (steps && link.kind === 'finding' && observation?.subject_kind === 'finding')
+    return {
+      to: observationPath({
+        id: observation.finding_state_id,
+        zoneId: observation.zone_id,
+        day: observation.day,
+      }),
+      state: { origin: { from: 'notices', ...(place === undefined ? {} : { notice: place }) } },
+    };
+  return to === null ? null : { to };
+}
+
+function path(item: Notification): string | null {
   const id = encodeURIComponent(item.deep_link_ref.id);
   switch (item.deep_link_ref.kind) {
     case 'finding':
       return item.event_name === 'action_assigned' || item.event_name === 'action_evidence_added'
         ? `/findings/${id}/loop`
         : `/findings/${id}`;
-    case 'queue_item':
-      return `/review-queue?item_id=${id}`;
     // U-04 solo facilita package_id, no zona y periodo: se abre el selector mensual.
     case 'package':
       return `/zones/monthly?package_id=${id}`;
@@ -40,11 +70,14 @@ export function notificationDestination(item: Notification): string | null {
 export function NotificationView({
   item,
   timeZone,
+  destination = notificationDestination(item),
+  onOpen,
 }: {
   readonly item: Notification;
   readonly timeZone: string;
+  readonly destination?: NotificationDestination | null;
+  readonly onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const destination = notificationDestination(item);
   return (
     <dl className={styles.facts}>
       <dt>{text('scr15.type')}</dt>
@@ -60,9 +93,20 @@ export function NotificationView({
       <dt>{text('scr15.origin')}</dt>
       <dd>
         {destination === null ? (
-          text('scr15.origin_unavailable')
+          text(
+            item.deep_link_ref.kind === 'unavailable'
+              ? 'scr15.observation_unavailable'
+              : 'scr15.origin_unavailable',
+          )
         ) : (
-          <Link to={destination}>{text('scr15.open_origin')}</Link>
+          <Link
+            to={destination.to}
+            {...(destination.state === undefined ? {} : { state: destination.state })}
+            data-part="open"
+            onClick={onOpen}
+          >
+            {text('scr15.open_origin')}
+          </Link>
         )}
       </dd>
     </dl>

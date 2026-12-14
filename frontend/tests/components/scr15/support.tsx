@@ -179,6 +179,7 @@ export async function setup(
               </main>
             ),
           },
+          { path: 'metrics', element: <main data-testid="metrics" /> },
           {
             path: 'findings/:id',
             element: (

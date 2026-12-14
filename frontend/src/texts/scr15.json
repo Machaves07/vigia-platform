@@ -16,6 +16,7 @@
   "scr15.origin": "Origen",
   "scr15.open_origin": "Abrir pantalla de origen",
   "scr15.origin_unavailable": "Destino no disponible",
+  "scr15.observation_unavailable": "No puedes abrir esta observación: no está en tus zonas, tu rol no las consulta o todavía se está preparando.",
   "scr15.mark_read": "Marcar leída",
   "scr15.empty": "No hay notificaciones en tu alcance.",
   "scr15.empty_asks": "Ningún aviso te pide algo ahora.",

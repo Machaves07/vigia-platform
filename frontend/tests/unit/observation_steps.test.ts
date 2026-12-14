@@ -127,6 +127,8 @@ describe('de dónde se abre', () => {
     expect(readOrigin({ origin: { from: 'history', queue: { kind: 'x', stops: [] } } })).toEqual({
       from: 'history',
     });
+    for (const notice of [null, 1, { id: 1 }, { id: 'a', asks: true, pages: 0 }])
+      expect(readOrigin({ origin: { from: 'notices', notice } })).toEqual({ from: 'notices' });
     const stop = { id: 'a', zoneId: 'b', day: '2026-03-10' };
     expect(
       readOrigin({ origin: { from: 'pending', queue: { kind: 'no_action', stops: [stop, {}] } } }),

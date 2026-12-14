@@ -403,8 +403,10 @@ function Metrics(): ReactNode {
     setAdjusting(false);
   };
   const close = (id: string) => {
-    void navigate(origin === null ? pathOf({ observation: id }) : originPlace(origin).to, {
+    const back = origin === null ? null : originPlace(origin);
+    void navigate(back === null ? pathOf({ observation: id }) : back.to, {
       replace: true,
+      ...(back?.state == null ? {} : { state: back.state }),
     });
     setSeen(id);
   };
