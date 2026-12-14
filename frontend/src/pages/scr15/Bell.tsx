@@ -55,9 +55,14 @@ export function Bell({ coordinator = false }: { readonly coordinator?: boolean }
         aria-atomic="true"
         data-unread={count === undefined ? undefined : String(count)}
       >
-        {count === undefined
-          ? text('scr15.count_unavailable')
-          : `${text('scr15.unread')}: ${String(count)}`}
+        {count === undefined ? (
+          text('scr15.count_unavailable')
+        ) : (
+          <>
+            <span className={styles.bellWords}>{text('scr15.unread')}: </span>
+            {count}
+          </>
+        )}
       </span>
       {count === undefined && query.error !== null ? <NotificationsRefresh query={query} /> : null}
     </div>

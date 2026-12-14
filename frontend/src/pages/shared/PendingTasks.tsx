@@ -4,8 +4,9 @@ import { Link } from 'react-router';
 
 import { text } from '@/texts';
 
-import { tasksOf, type Start, type usePendingWork } from './pendingWork';
+import { tasksOf, type Start } from './pendingWork';
 import { ScreenState } from './ScreenState';
+import type { usePendingWork } from './usePendingWork';
 import styles from './coordinator.module.css';
 
 /** El botón principal: «Empezar a revisar» o «Poner acción». */

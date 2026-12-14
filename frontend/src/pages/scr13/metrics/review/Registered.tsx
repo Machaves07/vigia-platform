@@ -21,7 +21,7 @@ interface RegisteredProps {
   readonly elsewhere: boolean;
   readonly scope: string;
   readonly concession: string | null;
-  /** Las que quedan por revisar de otros días, o `null`. */
+  /** Las que quedan por revisar en otras zonas u otros días, o `null`. */
   readonly others: { readonly count: number; readonly to: string } | null;
   readonly onChange: () => void;
 }

@@ -37,6 +37,7 @@
 
 .brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
   color: var(--color-action);
   font-size: var(--font-size-large);
@@ -367,6 +368,12 @@
   font-weight: 600;
 }
 
+/* Cada entrada ocupa lo que mide su nombre: «Pendientes» no se corta por igualarla a «Zonas». */
+.entryItem {
+  display: flex;
+  flex: 1 1 auto;
+}
+
 .entryTab {
   position: relative;
   display: flex;
@@ -452,7 +459,13 @@
 
   .headerActions {
     flex-wrap: wrap;
+    gap: var(--space-2);
     justify-content: flex-end;
+  }
+
+  .headerActions .button {
+    padding-inline: var(--space-3);
+    font-size: var(--font-size-small);
   }
 }
 

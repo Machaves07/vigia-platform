@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 
-import { usePendingWork } from '@/pages/shared/pendingWork';
+import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { text } from '@/texts';
 
 import styles from './AppShell.module.css';
@@ -47,7 +47,7 @@ export function CoordinatorEntries({
   readonly compact: boolean;
 }): ReactNode {
   return entries.map((entry) => (
-    <li key={entry.id} className={compact ? styles.tabItem : undefined}>
+    <li key={entry.id} className={compact ? styles.entryItem : undefined}>
       <Link
         className={compact ? styles.entryTab : styles.entry}
         to={entry.path}

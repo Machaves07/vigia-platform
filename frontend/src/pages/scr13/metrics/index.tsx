@@ -18,7 +18,8 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { isCoordinator } from '@/pages/shared/coordinator';
-import { guideOf, startOf, usePendingWork } from '@/pages/shared/pendingWork';
+import { guideOf, startOf } from '@/pages/shared/pendingWork';
+import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { PendingTasks, StartLink } from '@/pages/shared/PendingTasks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
@@ -482,7 +483,7 @@ function Metrics(): ReactNode {
             scope={scope}
             concession={concession}
             others={
-              // Terminado el día, las que quedan de otros: con el recuento ya al corriente.
+              // Terminado el día de la zona, las que quedan en los demás: con el recuento ya al corriente.
               answer.left > 0 ||
               start === null ||
               pending.isFetching ||

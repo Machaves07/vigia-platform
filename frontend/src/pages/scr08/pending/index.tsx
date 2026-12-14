@@ -7,7 +7,8 @@ import type { ReactNode } from 'react';
 import styles from '@/pages/shared/coordinator.module.css';
 import { HubLinks } from '@/pages/shared/HubLinks';
 import { PendingTasks, StartLink } from '@/pages/shared/PendingTasks';
-import { startOf, usePendingWork } from '@/pages/shared/pendingWork';
+import { startOf } from '@/pages/shared/pendingWork';
+import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { text } from '@/texts';
 
 import { useFindingsContext } from '../shared';

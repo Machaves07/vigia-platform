@@ -520,7 +520,7 @@ function CoordinatorMenu({
         <ul className={styles.tabList}>
           <CoordinatorEntries entries={entries} current={current} compact />
           {more !== false && (
-            <li className={styles.tabItem}>
+            <li className={styles.entryItem}>
               <button
                 type="button"
                 className={styles.entryTab}

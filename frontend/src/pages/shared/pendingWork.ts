@@ -2,39 +2,14 @@
  * Lo que le toca al coordinador, de todos los días (A-141): los recuentos del servidor, adónde lleva
  * cada uno y por dónde se empieza. Ningún número sin salida: cada tarea abre la lista que enseña
  * exactamente lo que cuenta.
- *
- * El menú, el inicio y «Pendientes» comparten una sola lectura (`GET /loop/pending`), que se repite
- * al registrar cualquier paso de una observación.
  */
 import { formatInTimeZone } from 'date-fns-tz';
 
-import { pendingPort, type PendingWork } from '@/ports/scr08Pending';
-import { policyFor, screenKey, useScreenQuery } from '@/state/query';
-import { useUiSession } from '@/state/session';
+import type { PendingWork } from '@/ports/scr08Pending';
 import { text } from '@/texts';
 
 import { canTake } from './NextStepPanel';
-import { scopeOf } from './sessionScope';
 import { validTimeZone } from './timeZone';
-
-const PENDING = 'GET /loop/pending';
-
-export function usePendingWork(enabled = true) {
-  const { principal } = useUiSession();
-  const query = useScreenQuery({
-    key: screenKey({
-      screen: 'home',
-      operation: PENDING,
-      scope: scopeOf(principal),
-      concession: principal?.concession_id ?? null,
-    }),
-    policy: policyFor(PENDING),
-    enabled: enabled && (principal?.effective_permissions.includes('findings.read') ?? false),
-    read: ({ signal }) => pendingPort.pending.read({}, signal),
-  });
-  // Con la última lectura fallida, lo de antes ya no se sabe si vale.
-  return { ...query, work: query.error === null ? query.data : undefined };
-}
 
 type Group = 'overdue' | 'to_review' | 'doubtful' | 'without_action' | 'in_progress';
 

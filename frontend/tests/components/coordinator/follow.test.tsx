@@ -52,7 +52,7 @@ describe('después de la última del día', { timeout: 40_000 }, () => {
   it('m_termina_en_el_dia: ofrece las que quedan de otros días, contadas otra vez', async () => {
     const { view, asked } = await answered(workOf({ to_review: 11 }), 'coordinator_sst');
     const link = await shown(view, 'other_days');
-    expect(link.textContent).toBe('Seguir con las 11 de otros días ›');
+    expect(link.textContent).toBe('Seguir con las 11 que quedan ›');
     expect(link.getAttribute('href')).toContain(`ver=${OLDEST.finding_state_id}`);
     expect(asked()).toBeGreaterThan(1);
   });
