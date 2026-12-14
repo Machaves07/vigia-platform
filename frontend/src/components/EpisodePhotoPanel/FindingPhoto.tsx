@@ -30,6 +30,7 @@ import { isPortError } from '@/ports/shared';
 import type { Clock } from '@/state/clock';
 import { text } from '@/texts';
 
+import { Enlargeable } from './Enlargeable';
 import { EpisodePhotoPanel } from './EpisodePhotoPanel';
 import styles from './EpisodePhotoPanel.module.css';
 import { PhotoSequencePlayer, type SequenceSegment } from './PhotoSequencePlayer';
@@ -60,6 +61,11 @@ export interface FindingPhotoProps {
   readonly headingLevel: 2 | 3 | 4;
   /** Los datos de la foto, a su lado (por omisión) o plegados debajo. */
   readonly facts?: 'beside' | 'folded';
+  /**
+   * `stage` (A-141): la foto primero, 16:9 a todo el ancho y ampliable, y debajo la tira de la
+   * secuencia; por omisión, los botones encima.
+   */
+  readonly layout?: 'controls' | 'stage';
 }
 
 function isNotFound(error: unknown): boolean {
@@ -110,6 +116,7 @@ export function FindingPhoto({
   clock,
   headingLevel,
   facts = 'beside',
+  layout = 'controls',
 }: FindingPhotoProps) {
   const [opened, setOpened] = useState(request === 'on_mount' && !folded);
   const [unfolded, setUnfolded] = useState(!folded);
@@ -238,11 +245,12 @@ export function FindingPhoto({
           clock={clock}
           instant={instant}
           facts={facts}
+          layout={layout}
         />
       </div>
     );
   } else {
-    const slot = !canView ? (
+    const image = !canView ? (
       <Message textKey="episode_photo_panel.finding.no_permission" />
     ) : gone.has(current.photo_id) ? (
       <Message textKey="episode_photo_panel.finding.gone" />
@@ -274,7 +282,11 @@ export function FindingPhoto({
         instant={instant}
         media={
           <div className={styles.media} ref={mediaRef} tabIndex={-1} data-part="photo_media">
-            {slot}
+            {layout === 'stage' && canView && current.has_image && !gone.has(current.photo_id) ? (
+              <Enlargeable>{image}</Enlargeable>
+            ) : (
+              image
+            )}
             {notices.length > 0 && (
               <NoticeStack
                 notices={notices}
@@ -291,8 +303,8 @@ export function FindingPhoto({
   }
 
   return (
-    <div className={styles.block} data-part="finding_photo">
-      <Heading level={headingLevel}>{title}</Heading>
+    <div className={styles.block} data-part="finding_photo" data-layout={layout}>
+      {layout === 'controls' && <Heading level={headingLevel}>{title}</Heading>}
       {toggle}
       {folded ? (
         <div hidden={!unfolded} data-part="photo_fold">

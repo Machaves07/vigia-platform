@@ -101,6 +101,12 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     });
     expect(startOf(workOf(none), ALL, bogota)).toEqual({
       id: 'action',
+      to: `/metrics?z=${UNACTED.zone_id}&d=2026-03-09&ver=${UNACTED.finding_state_id}`,
+    });
+    // Sin las métricas no hay día que abrir: el formulario de siempre.
+    const unmeasured = new Set([...ALL].filter((key) => key !== 'metrics.read'));
+    expect(startOf(workOf(none), unmeasured, bogota)).toEqual({
+      id: 'action',
       to: `/findings/${UNACTED.finding_state_id}/loop`,
       state: { action: true },
     });

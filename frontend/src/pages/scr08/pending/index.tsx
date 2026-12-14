@@ -32,7 +32,16 @@ export default function Page(): ReactNode {
           <h1>{text('coordinator.menu.pending')}</h1>
           <p className={styles.lead}>{text('coordinator.pending.lead')}</p>
         </div>
-        {start !== null && <StartLink start={start} />}
+        {start !== null && (
+          // Al terminar se vuelve aquí, no al día de su zona.
+          <StartLink
+            start={
+              start.to.startsWith('/metrics')
+                ? { ...start, state: { origin: { from: 'pending' } } }
+                : start
+            }
+          />
+        )}
       </header>
       <PendingTasks pending={pending} />
       <HubLinks

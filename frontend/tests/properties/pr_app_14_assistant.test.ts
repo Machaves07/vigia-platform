@@ -98,7 +98,10 @@ describe('PR-APP-14 · consulta del asistente', () => {
                   return HttpResponse.json(assistantRequest());
               }
             });
-            renderAt(createElement(Workspace, { initial: analysis() }), env.Providers);
+            renderAt(
+              createElement(Workspace, { findingId: 'sin-uso', initial: analysis() }),
+              env.Providers,
+            );
             fireEvent.click(
               screen.getByRole('button', { name: text('components_assistant.request') }),
             );

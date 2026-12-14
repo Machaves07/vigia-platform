@@ -9,6 +9,7 @@ import type { PendingWork } from '@/ports/scr08Pending';
 import { text } from '@/texts';
 
 import { canTake } from './NextStepPanel';
+import { observationPath, type Origin } from './observationOrigin';
 import { validTimeZone } from './timeZone';
 
 type Group = 'overdue' | 'to_review' | 'doubtful' | 'without_action' | 'in_progress';
@@ -80,8 +81,8 @@ function localDay(instant: string, timeZone: string): string | null {
 export interface Start {
   readonly id: 'review' | 'action';
   readonly to: string;
-  /** Lo que viaja con la navegación: el formulario de la acción, abierto. */
-  readonly state?: { readonly action: true };
+  /** Lo que viaja con la navegación: de dónde se abre, o el formulario de la acción, abierto. */
+  readonly state?: { readonly origin: Origin } | { readonly action: true };
 }
 
 /**
@@ -93,21 +94,24 @@ export function startOf(
   permissions: ReadonlySet<string>,
   timeZoneOf: (plantId: string) => string,
 ): Start | null {
-  const review = work.first_to_review;
-  const day = review === null ? null : localDay(review.occurred_at, timeZoneOf(review.plant_id));
-  if (
-    review !== null &&
-    day !== null &&
-    canTake('classify', permissions) &&
-    permissions.has('metrics.read')
-  ) {
-    const place = new URLSearchParams({ z: review.zone_id, d: day, ver: review.finding_state_id });
-    return { id: 'review', to: `/metrics?${place.toString()}` };
-  }
+  /** La observación en sus cuatro pasos, que necesita el día medido de su zona. */
+  const pathOf = (finding: PendingWork['first_to_review']): string | null => {
+    const day =
+      finding === null ? null : localDay(finding.occurred_at, timeZoneOf(finding.plant_id));
+    return finding === null || day === null || !permissions.has('metrics.read')
+      ? null
+      : observationPath({ id: finding.finding_state_id, zoneId: finding.zone_id, day });
+  };
+  const review = pathOf(work.first_to_review);
+  if (review !== null && canTake('classify', permissions)) return { id: 'review', to: review };
   if (work.doubtful > 0 && permissions.has('review_queue.resolve'))
     return { id: 'review', to: '/review-queue' };
   const open = work.first_without_action;
-  if (open !== null && canTake('action', permissions))
-    return { id: 'action', to: `/findings/${open.finding_state_id}/loop`, state: { action: true } };
+  if (open !== null && canTake('action', permissions)) {
+    const steps = pathOf(open);
+    return steps === null
+      ? { id: 'action', to: `/findings/${open.finding_state_id}/loop`, state: { action: true } }
+      : { id: 'action', to: steps };
+  }
   return null;
 }

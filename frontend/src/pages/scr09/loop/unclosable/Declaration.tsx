@@ -1,31 +1,31 @@
 /** Cinco campos y fecha civil de revisión; el servidor decide la transición y la política. */
 import { DateInput } from '@/components/DateFields/DateFields';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ReasonField, reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
 import { SignatureBlock, type SignerProfile } from '@/components/SignatureBlock/SignatureBlock';
 import { StepWizard } from '@/components/StepWizard/StepWizard';
-import {
-  closureClock,
-  closureNotice,
-  closurePort,
-  type DeclarationBody,
-} from '@/ports/scr09Closure';
-import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
+import { closureClock, closureNotice, type Detail, type LedgerRecord } from '@/ports/scr09Closure';
 import { text } from '@/texts';
 import { Failure, type ClosureContext } from '../closure/common';
 import { reviewInstant, validReviewDate } from '../closure/dates';
 import { LONG_TEXT } from '../closure/Evidence';
+import { usePlantPolicy } from '../loopReads';
+import { declarationIds, useDeclarationWrite, type DeclarationSent } from '../loopWrites';
+import { DoubtNotice } from '../../classify/DoubtNotice';
 
 const TEXTS = ['evaluated_alternative', 'rejection_reason', 'compensatory_measure'] as const;
 export function Declaration({
   context,
-  plantId,
+  detail,
   timeZone,
+  records,
   onWritten,
 }: {
   readonly context: ClosureContext;
-  readonly plantId: string;
+  readonly detail: Detail;
   readonly timeZone: string;
+  /** El expediente ya leído: las declaraciones que ya tenía. */
+  readonly records: readonly LedgerRecord[];
   readonly onWritten: () => void;
 }) {
   const [draft, setDraft] = useState({
@@ -39,29 +39,45 @@ export function Declaration({
   const [signed, setSigned] = useState<SignerProfile | null>(null);
   const [dirty, setDirty] = useState(false);
   const [invalid, setInvalid] = useState(false);
-  const mutation = useScreenMutation({
-    write: (body: DeclarationBody) =>
-      closurePort.declare.write({ path: { finding_state_id: context.findingId }, body }),
-    invalidates: { screen: 'scr09', resources: ['findings', 'unclosable', 'ledger_records'] },
+  const [absent, setAbsent] = useState(false);
+  const write = useDeclarationWrite(detail, {
+    organizationId: context.organizationId,
+    userId: context.principal?.user_id ?? '',
   });
-  const policy = useScreenQuery({
-    key: screenKey({
-      screen: 'scr09',
-      operation: 'GET /plants/{plant_id}/policy',
-      scope: context.scope,
-      concession: context.concession,
-      params: { plant_id: plantId },
-    }),
-    policy: policyFor('GET /plants/{plant_id}/policy'),
-    enabled: context.permissions.includes('hierarchy.read'),
-    read: ({ signal }) => closurePort.policy.read({ path: { plant_id: plantId } }, signal),
-  });
-  const notice = closureNotice(mutation.error, { loop_signer_license_missing: 'signature' });
+  const [doubt, setDoubt] = useState<{
+    readonly sent: DeclarationSent;
+    readonly checking: boolean;
+  }>();
+  /** Cómo acaba lo que el asistente está esperando. */
+  const waiting = useRef<{ readonly done: () => void; readonly failed: () => void }>(undefined);
+  const end: Parameters<typeof write.check>[1] = {
+    recorded: () => {
+      setDoubt(undefined);
+      waiting.current?.done();
+    },
+    rejected: () => {
+      waiting.current?.failed();
+    },
+    doubted: (sent) => {
+      setDoubt({ sent, checking: true });
+    },
+    unchecked: (sent) => {
+      setDoubt({ sent, checking: false });
+    },
+    absent: () => {
+      setDoubt(undefined);
+      setAbsent(true);
+      waiting.current?.failed();
+    },
+  };
+  const policy = usePlantPolicy(context, detail.plant_id);
+  const notice = closureNotice(write.error, { loop_signer_license_missing: 'signature' });
   const change = (field: keyof typeof draft, value: string) => {
     setDraft({ ...draft, [field]: value });
     setSigned(null);
     setDirty(true);
-    mutation.reset();
+    write.reset();
+    setAbsent(false);
   };
   const dateValid = validReviewDate(draft.review_due_at, closureClock(), timeZone);
   const textSteps = TEXTS.map((field) => ({
@@ -94,7 +110,21 @@ export function Declaration({
         )}
         <Failure error={policy.error} />
       </section>
-      <Failure error={mutation.error} written={TEXTS.map((field) => draft[field]).join('\n')} />
+      {doubt !== undefined && (
+        <DoubtNotice
+          {...doubt}
+          what="entry"
+          onCheck={(sent) => {
+            write.check(sent, end);
+          }}
+        />
+      )}
+      {absent && (
+        <p role="alert" data-part="send_failed">
+          {text('scr09.classify.doubt.absent')}
+        </p>
+      )}
+      <Failure error={write.error} written={TEXTS.map((field) => draft[field]).join('\n')} />
       {notice?.field === 'signature' && (
         <p>{text('components_forms.signature.guide_license_missing')}</p>
       )}
@@ -201,13 +231,23 @@ export function Declaration({
             throw new Error('Fecha o campos de declaración no válidos.');
           }
           try {
-            await mutation.run({
+            const body = {
               ...draft,
               evaluated_alternative: submittedText(draft.evaluated_alternative),
               rejection_reason: submittedText(draft.rejection_reason),
               compensatory_measure: submittedText(draft.compensatory_measure),
               review_due_at: reviewInstant(draft.review_due_at, closureClock(), timeZone),
               professional_license: signed.professional_license,
+            };
+            setAbsent(false);
+            await new Promise<void>((done, failed) => {
+              waiting.current = {
+                done,
+                failed: () => {
+                  failed(new Error('La declaración no quedó registrada.'));
+                },
+              };
+              write.submit(body, declarationIds(records), end);
             });
             setDirty(false);
             setInvalid(false);

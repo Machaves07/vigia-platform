@@ -25,6 +25,12 @@ import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
 import { Failure, type ClosureContext } from './common';
 
+/** Los límites de los textos del cierre, del esquema generado. */
+export const closureLimits = () => ({
+  description: reasonLimits(closeBody, 'closure_description'),
+  verification: reasonLimits(closeBody, 'verification_note'),
+});
+
 export function Close({
   context,
   onWritten,
@@ -41,10 +47,7 @@ export function Close({
   const [description, setDescription] = useState('');
   const [verification, setVerification] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const [limits] = useState(() => ({
-    description: reasonLimits(closeBody, 'closure_description'),
-    verification: reasonLimits(closeBody, 'verification_note'),
-  }));
+  const [limits] = useState(closureLimits);
   const mutation = useScreenMutation({
     write: (body: ClosureBody) =>
       closurePort.close.write({ path: { finding_state_id: context.findingId }, body }),

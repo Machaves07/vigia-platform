@@ -50,12 +50,15 @@ import styles from './Closure.module.css';
  */
 export const LONG_TEXT = { minLength: 20, maxLength: 2000 };
 
+/** Los límites de la descripción de una evidencia, del esquema generado. */
+export const EVIDENCE_LIMITS = () => reasonLimits(evidenceBody, 'description');
+
 const FUTURE_KEY = 'scr09.closure.performed_at_future';
 /** El rechazo del servidor de una fecha de ejecución posterior a la entrada (O-65). */
 const FUTURE_CODE = 'loop_performed_at_in_future';
 
 /** La fecha de ejecución es posterior a ahora (en la planta, por el reloj de la consola). */
-function inFuture(instant: string | null): boolean {
+export function inFuture(instant: string | null): boolean {
   return instant !== null && Date.parse(instant) > closureClock().now();
 }
 
@@ -108,7 +111,7 @@ function plantClock(instant: string, timeZone: string): string | null {
 }
 
 /** El aviso de una evidencia igual, con su hora si se conoce. */
-function repeatNotice(addedAt: string, timeZone: string): string {
+export function repeatNotice(addedAt: string, timeZone: string): string {
   const time = plantClock(addedAt, timeZone);
   const notice =
     time === null
@@ -172,7 +175,7 @@ export function Evidence({
     if (receipt !== null) receiptRef.current?.focus();
   }, [receipt]);
   const [limits] = useState(() => ({
-    description: reasonLimits(evidenceBody, 'description'),
+    description: EVIDENCE_LIMITS(),
     verification: reasonLimits(evidenceBody, 'verification_note'),
   }));
   const mutation = useScreenMutation({

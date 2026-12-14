@@ -82,7 +82,10 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
           })}
         </p>
       ) : (
-        <Around entry={entry} index={index} at={at} />
+        <details data-part="around_fold">
+          <summary>{text('scr13_steps.around')}</summary>
+          <Around entry={entry} index={index} at={at} />
+        </details>
       )}
     </>
   );

@@ -88,3 +88,8 @@
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }
+
+/* Dentro de un paso de la observación (A-141): una sola columna. */
+.layout[data-embedded='true'] .columns {
+  grid-template-columns: minmax(0, 1fr);
+}

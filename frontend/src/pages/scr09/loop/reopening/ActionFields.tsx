@@ -7,17 +7,17 @@ import {
   reasonIssueKey,
   submittedText,
 } from '@/components/ReasonField/ReasonField';
-import { ACTION_TYPES, closurePort, type ReopeningBody } from '@/ports/scr09Closure';
-import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { ACTION_TYPES, type ReopeningBody } from '@/ports/scr09Closure';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import type { ClosureContext } from '../closure/common';
 import { AssigneePicker } from '../AssigneePicker';
+import { useLoopConfiguration } from '../loopReads';
 
 export type ActionDraft = Omit<ReopeningBody, 'reason_text'>;
 
 /** Límites de la acción nueva, del esquema generado de la reapertura (BR-APP-44). */
-function actionLimits() {
+export function ACTION_LIMITS() {
   return {
     description: reasonLimits(reopenBody, 'action_description'),
     expected: reasonLimits(reopenBody, 'expected_outcome'),
@@ -34,7 +34,7 @@ export function emptyAction(userId: string): ActionDraft {
   };
 }
 export function validAction(action: ActionDraft): boolean {
-  const limits = actionLimits();
+  const limits = ACTION_LIMITS();
   return (
     action.action_type !== '' &&
     action.assignee_user_id !== '' &&
@@ -66,19 +66,8 @@ export function ActionFields({
   readonly onChange: (value: ActionDraft) => void;
   readonly invalid?: boolean;
 }) {
-  const limits = actionLimits();
-  const configuration = useScreenQuery({
-    key: screenKey({
-      screen: 'scr09',
-      operation: 'GET /loop/plants/{plant_id}/configuration',
-      scope: context.scope,
-      concession: context.concession,
-      params: { plant_id: plantId },
-    }),
-    policy: policyFor('GET /loop/plants/{plant_id}/configuration'),
-    enabled: context.permissions.includes('hierarchy.read'),
-    read: ({ signal }) => closurePort.configuration.read({ path: { plant_id: plantId } }, signal),
-  });
+  const limits = ACTION_LIMITS();
+  const configuration = useLoopConfiguration(context, plantId);
   return (
     <fieldset>
       <legend>{text('scr09.reopening.title')}</legend>

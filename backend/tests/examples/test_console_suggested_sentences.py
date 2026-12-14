@@ -1,7 +1,11 @@
-"""Las frases que la consola sugiere al clasificar desde el día (A-139) las admite el servidor.
+"""Las frases que la consola escribe por la persona las admite el servidor (A-139, A-141).
 
-Pasan la política del expediente con los dos validadores del lazo, solas y una detrás de otra: quien
-pulsa una sugerencia no puede recibir un rechazo por ella.
+Pasan la política del expediente con los dos validadores del lazo, y las de una acción, además, la
+regla de que no recaiga sobre una persona: quien pulsa una ayuda no puede recibir un rechazo por
+ella.
+
+Las ayudas de una planta no están en el repositorio. Con ``marca-local/ayudas.ts`` en su sitio, esta
+misma prueba las comprueba también.
 """
 
 from __future__ import annotations
@@ -14,16 +18,29 @@ from typing import Final
 import pytest
 
 from vigia_platform.ledger.free_text import FreeTextCandidate, canonical_form
+from vigia_platform.loop.application.actions import person_directed
 from vigia_platform.loop.validators.attribution import find_attribution
 from vigia_platform.loop.validators.folding import validation_form
 from vigia_platform.loop.validators.vocabulary import find_blocked, initial_vocabulary
 
-TEXTS: Final = Path(__file__).parents[3] / "frontend/src/texts/scr13_review.json"
-SENTENCES: Final[dict[str, str]] = {
-    key: value
-    for key, value in json.loads(TEXTS.read_text(encoding="utf-8")).items()
-    if re.match(r"scr13_review\.suggestion\.", key)
-}
+FRONTEND: Final = Path(__file__).parents[3] / "frontend"
+HELPS: Final = [FRONTEND / "src/marca/ayudas.ts", FRONTEND / "marca-local/ayudas.ts"]
+_SENTENCE: Final = re.compile(r"""\bsentence:\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")""")
+SENTENCES: Final = sorted(
+    {
+        single or double
+        for file in HELPS
+        if file.exists()
+        for single, double in _SENTENCE.findall(file.read_text(encoding="utf-8"))
+    }
+)
+ACTIONS: Final = sorted(
+    value
+    for key, value in json.loads(
+        (FRONTEND / "src/texts/scr13_steps.json").read_text(encoding="utf-8")
+    ).items()
+    if re.fullmatch(r"scr13_steps\.action\.\w+_suggestion", key)
+)
 
 
 def _accepted(text: str) -> bool:
@@ -34,15 +51,23 @@ def _accepted(text: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("key", sorted(SENTENCES))
-def test_each_suggested_sentence_is_accepted(key: str) -> None:
-    assert 20 <= len(SENTENCES[key]) <= 1_000
-    assert _accepted(SENTENCES[key])
+def test_the_sentences_are_found() -> None:
+    written = sum(
+        file.read_text(encoding="utf-8").count("sentence:") for file in HELPS if file.exists()
+    )
+    assert written >= 10
+    assert len(SENTENCES) == written
+    assert len(ACTIONS) == 2
 
 
-def test_the_sentences_of_an_answer_are_accepted_together() -> None:
-    assert len(SENTENCES) >= 3
-    for outcome in ("confirmed", "false_positive", "authorized_operation"):
-        own = [value for key, value in sorted(SENTENCES.items()) if f".{outcome}_" in key]
-        assert own
-        assert _accepted(" ".join(own))
+@pytest.mark.parametrize("sentence", SENTENCES)
+def test_each_help_writes_a_sentence_the_server_accepts(sentence: str) -> None:
+    assert 20 <= len(sentence) <= 1_000
+    assert _accepted(sentence)
+
+
+@pytest.mark.parametrize("sentence", ACTIONS)
+def test_each_suggested_action_is_accepted(sentence: str) -> None:
+    assert 20 <= len(sentence) <= 2_000
+    assert _accepted(sentence)
+    assert not person_directed(sentence)

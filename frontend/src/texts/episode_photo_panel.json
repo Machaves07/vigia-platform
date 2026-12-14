@@ -38,6 +38,8 @@
   "episode_photo_panel.finding.navigation": "Fotos del tramo",
   "episode_photo_panel.finding.previous": "Foto anterior",
   "episode_photo_panel.finding.next": "Foto siguiente",
+  "episode_photo_panel.finding.enlarge": "Ampliar",
+  "episode_photo_panel.finding.reduce": "Cerrar",
   "episode_photo_panel.finding.role_peak": "Cuadro de mayor confianza",
   "episode_photo_panel.finding.role_burst": "Ráfaga",
   "episode_photo_panel.sequence.show": "Ver fotos",

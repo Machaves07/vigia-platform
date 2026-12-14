@@ -41,6 +41,7 @@ export function AssigneePicker({
   value,
   onChange,
   invalid = false,
+  explicit = false,
 }: {
   readonly context: {
     readonly findingId: string;
@@ -51,8 +52,10 @@ export function AssigneePicker({
   readonly sessionUser: { readonly id: string; readonly name: string } | null;
   readonly caption: string;
   readonly value: string;
-  readonly onChange: (userId: string) => void;
+  readonly onChange: (userId: string, name: string) => void;
   readonly invalid?: boolean;
+  /** Nadie viene elegido: la lista empieza en «Elige…» (A-141). */
+  readonly explicit?: boolean;
 }) {
   const id = useId();
   const [search, setSearch] = useState('');
@@ -76,11 +79,13 @@ export function AssigneePicker({
         ? []
         : [{ user_id: sessionUser.id, display_name: sessionUser.name, roles: [] }];
   // Con la lista cargada, el valor siempre es alguien de la lista (o ninguno si está vacía).
-  const fallback = people[0]?.user_id ?? '';
+  const fallback = explicit ? '' : (people[0]?.user_id ?? '');
+  const nameOf = (id: string) => people.find((person) => person.user_id === id)?.display_name ?? '';
+  const fallbackName = nameOf(fallback);
   const known = people.some((person) => person.user_id === value);
   useEffect(() => {
-    if (loaded !== undefined && !known && value !== fallback) onChange(fallback);
-  }, [loaded, known, value, fallback, onChange]);
+    if (loaded !== undefined && !known && value !== fallback) onChange(fallback, fallbackName);
+  }, [loaded, known, value, fallback, fallbackName, onChange]);
   const needle = folded(search);
   const matches =
     needle === ''
@@ -116,8 +121,12 @@ export function AssigneePicker({
               const wanted = folded(next);
               const found = people.filter((person) => folded(person.display_name).includes(wanted));
               const first = found[0];
-              if (first !== undefined && !found.some((person) => person.user_id === value))
-                onChange(first.user_id);
+              if (
+                !explicit &&
+                first !== undefined &&
+                !found.some((person) => person.user_id === value)
+              )
+                onChange(first.user_id, first.display_name);
             }}
           />
         </label>
@@ -134,9 +143,12 @@ export function AssigneePicker({
           value={value}
           aria-invalid={invalid && value === ''}
           onChange={(event) => {
-            onChange(event.currentTarget.value);
+            onChange(event.currentTarget.value, nameOf(event.currentTarget.value));
           }}
         >
+          {explicit && shown.length > 0 && (
+            <option value="">{text('scr09.classify.choose')}</option>
+          )}
           {shown.length === 0 && <option value="">{text('scr09.assignee.empty')}</option>}
           {shown.map((person) => (
             <option key={person.user_id} value={person.user_id}>

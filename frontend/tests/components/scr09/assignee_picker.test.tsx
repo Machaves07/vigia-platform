@@ -1,5 +1,5 @@
 /** `AssigneePicker` (TASK-583): solo pide la lista con `actions.manage` y un hallazgo. */
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AssigneePicker } from '@/pages/scr09/loop/AssigneePicker';
 import { createPortConnection, createTransport, installTransport } from '@/ports/base';
@@ -22,7 +22,11 @@ const OTHER = {
   roles: ['line_manager' as const],
 };
 
-async function rendered(permissions: string[], findingId = FINDING) {
+async function rendered(
+  permissions: string[],
+  findingId = FINDING,
+  picking: Partial<Parameters<typeof AssigneePicker>[0]> = {},
+) {
   const clock = new FakeClock(Date.parse(INSTANT));
   const connection = createPortConnection(clock);
   const cache = createScreenQueryCache({
@@ -50,6 +54,7 @@ async function rendered(permissions: string[], findingId = FINDING) {
         caption="Responsable"
         value={USER}
         onChange={() => undefined}
+        {...picking}
       />
     </ScreenQueryProvider>,
   );
@@ -89,6 +94,21 @@ describe('AssigneePicker: quién pide la lista (TASK-583)', { timeout: 40_000 },
     expect(seen).toEqual([]);
     // Ni una lectura fallida: sin hallazgo no hay nada que avisar.
     expect(screen.queryByText(text('scr09.assignee.unavailable'))).toBeNull();
+    cache.dispose();
+  });
+
+  it('m_elegido_solo: con `explicit` nadie viene elegido, y al elegir da también su nombre', async () => {
+    const changes: string[][] = [];
+    const { values, cache } = await rendered(['actions.manage'], FINDING, {
+      explicit: true,
+      value: '',
+      onChange: (...change) => changes.push(change),
+    });
+    await screen.findByRole('option', { name: /Elena Prueba/ }, WAIT);
+    expect(values()).toEqual(['', USER, OTHER.user_id]);
+    expect(changes).toEqual([]);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: OTHER.user_id } });
+    expect(changes).toEqual([[OTHER.user_id, OTHER.display_name]]);
     cache.dispose();
   });
 });

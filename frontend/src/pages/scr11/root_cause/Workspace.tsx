@@ -46,6 +46,7 @@ import {
   type AnalysisSignatureBody,
   type AnalysisStepBody,
 } from '@/ports/scr11RootCause';
+import { doubtOf } from '@/pages/shared/safeWrite';
 import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -291,11 +292,16 @@ function rootInvalid(root: RootDraft): boolean {
 
 export function Workspace({
   initial,
+  findingId,
   resumeRequestId = null,
+  onSigned,
 }: {
   readonly initial: Analysis;
+  readonly findingId: string;
   /** La última solicitud al asistente del análisis retomado: su borrador se vuelve a mostrar. */
   readonly resumeRequestId?: string | null;
+  /** Dentro de otra pantalla (A-141): sin cabecera, y lo firmado se entrega. */
+  readonly onSigned?: (analysis: Analysis) => void;
 }) {
   const clock = rootCauseClock();
   const { principal } = useUiSession();
@@ -313,6 +319,8 @@ export function Workspace({
   const [whyErrors, setWhyErrors] = useState<readonly number[]>([]);
   const [rootErrors, setRootErrors] = useState(false);
   const signing = useRef<Promise<void> | null>(null);
+  /** La última firma no tuvo respuesta segura: antes de otra se mira si quedó. */
+  const doubtful = useRef(false);
   /** El último guardado pedido de cada porqué mientras sigue en vuelo, por `offset`. */
   const inFlight = useRef(new Map<number, StepSave>());
   const analysisId = initial.analysis_id;
@@ -447,22 +455,42 @@ export function Workspace({
       cause_effect_branches: [],
     };
     setNotice('signature', null);
-    const run = signMutation
-      .run(body)
-      .then(
-        (signed) => {
-          setAnalysis(signed);
-          setMissing(null);
-        },
-        (error: unknown) => {
-          const value = notice('signature', error);
-          setNotice('signature', value);
-          if (value.error.detail_code === 'loop_analysis_information_insufficient') {
-            setMissing(missingAfter(analysis, body));
-          }
-          throw error;
-        },
-      )
+    const finish = (signed: Analysis) => {
+      setAnalysis(signed);
+      setMissing(null);
+      onSigned?.(signed);
+    };
+    /** Sin firmar sigue en curso; si ya no lo está, quedó firmado. */
+    const signedAlready = async (): Promise<boolean> => {
+      doubtful.current = true;
+      const now = await rootCausePort.inProgress.read({ path: { finding_state_id: findingId } });
+      doubtful.current = false;
+      return now.analysis?.analysis_id !== analysisId;
+    };
+    const mine: Analysis = {
+      ...analysis,
+      state: 'signed',
+      root_cause_category: body.root_cause_category ?? null,
+      root_cause_statement: body.root_cause_statement ?? null,
+      conclusion: body.conclusion ?? null,
+    };
+    const run = (
+      doubtful.current
+        ? signedAlready().then((already) => (already ? mine : signMutation.run(body)))
+        : signMutation.run(body)
+    )
+      .catch(async (error: unknown) => {
+        if (doubtOf(error) !== null && (await signedAlready().catch(() => false))) return mine;
+        throw error;
+      })
+      .then(finish, (error: unknown) => {
+        const value = notice('signature', error);
+        setNotice('signature', value);
+        if (value.error.detail_code === 'loop_analysis_information_insufficient') {
+          setMissing(missingAfter(analysis, body));
+        }
+        throw error;
+      })
       .finally(() => {
         signing.current = null;
       });
@@ -553,9 +581,11 @@ export function Workspace({
     </div>
   );
 
+  const embedded = onSigned !== undefined;
+  const Wrapper = embedded ? 'div' : 'main';
   return (
-    <main className={styles.layout}>
-      <h1>{text('navigation.scr11')}</h1>
+    <Wrapper className={styles.layout} data-embedded={embedded} data-part="root_cause">
+      {!embedded && <h1>{text('navigation.scr11')}</h1>}
       <NoticeStack
         notices={notices}
         clock={clock}
@@ -563,18 +593,20 @@ export function Workspace({
           setNotices((current) => current.filter((entry) => entry.id !== id));
         }}
       />
-      <dl className={styles.facts}>
-        <dt>{text('scr11.state')}</dt>
-        <dd data-part="analysis-state">{label('root_cause_analysis_state', analysis.state)}</dd>
-        <dt>{text('scr11.created_at')}</dt>
-        <dd>
-          <TimestampWithOffset instant={analysis.created_at} timeZone={timeZone} />
-        </dd>
-        <dt>{text('scr11.updated_at')}</dt>
-        <dd>
-          <TimestampWithOffset instant={analysis.updated_at} timeZone={timeZone} />
-        </dd>
-      </dl>
+      {!embedded && (
+        <dl className={styles.facts}>
+          <dt>{text('scr11.state')}</dt>
+          <dd data-part="analysis-state">{label('root_cause_analysis_state', analysis.state)}</dd>
+          <dt>{text('scr11.created_at')}</dt>
+          <dd>
+            <TimestampWithOffset instant={analysis.created_at} timeZone={timeZone} />
+          </dd>
+          <dt>{text('scr11.updated_at')}</dt>
+          <dd>
+            <TimestampWithOffset instant={analysis.updated_at} timeZone={timeZone} />
+          </dd>
+        </dl>
+      )}
       {pendingItems === null || signed ? null : <PendingInformation items={pendingItems} />}
       <div className={styles.columns}>
         <div className={styles.main}>
@@ -613,6 +645,6 @@ export function Workspace({
           <ZoneContextPanel context={analysis.zone_context} timeZone={timeZone} />
         </aside>
       </div>
-    </main>
+    </Wrapper>
   );
 }

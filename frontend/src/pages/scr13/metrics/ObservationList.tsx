@@ -57,7 +57,13 @@ export function effectiveFilter(
   return wanted === 'all' && !has('all') && has('controlled') ? 'controlled' : wanted;
 }
 
-function actionText(observation: MeasuredObservation, canClassify: boolean): string {
+/** Lo que se hace al abrirla: lo mismo que pide su primer paso pendiente. */
+function actionText(
+  observation: MeasuredObservation,
+  { canClassify, canAct }: { readonly canClassify: boolean; readonly canAct: boolean },
+): string {
+  if (canAct && observation.state === 'confirmed' && observation.lifecycle_state === 'open')
+    return text('scr13_steps.to_action');
   if (!canClassify || observation.closed || observation.state === 'controlled')
     return text('scr13_day.list.see');
   return text(observation.state === 'pending' ? 'scr13_day.list.review' : 'scr13_day.list.adjust');
@@ -79,6 +85,7 @@ export interface ObservationListProps {
   readonly filter: Filter;
   readonly order: Order;
   readonly canClassify: boolean;
+  readonly canAct: boolean;
   /** La observación que señala el gráfico. */
   readonly pointed: number | null;
   /** La observación de la que se vuelve. */
@@ -93,7 +100,8 @@ export interface ObservationListProps {
 }
 
 export function ObservationList(props: ObservationListProps): ReactNode {
-  const { zone, day, order, canClassify, pointed, returned, onPoint, onVisible, onOpen } = props;
+  const { zone, day, order, canClassify, canAct } = props;
+  const { pointed, returned, onPoint, onVisible, onOpen } = props;
   const box = useRef<HTMLDivElement>(null);
   const filter = effectiveFilter(props.filter, day.observations, returned);
   const all: readonly Row[] = day.observations.map((observation, index) => ({
@@ -155,6 +163,7 @@ export function ObservationList(props: ObservationListProps): ReactNode {
       time={clockAt(day.start, entry.observation.at, zone.timezone)}
       share={(entry.observation.exposure_ms ?? 0) / longest}
       canClassify={canClassify}
+      canAct={canAct}
       pointed={pointed === entry.index}
       returned={returned === entry.index}
       onPoint={onPoint}
@@ -273,6 +282,7 @@ function ObservationRow({
   time,
   share,
   canClassify,
+  canAct,
   pointed,
   returned,
   path,
@@ -282,6 +292,7 @@ function ObservationRow({
   readonly time: string;
   readonly share: number;
   readonly canClassify: boolean;
+  readonly canAct: boolean;
   readonly pointed: boolean;
   readonly returned: boolean;
   readonly path: string | null;
@@ -308,7 +319,7 @@ function ObservationRow({
       <span className={styles.action} data-strong={observation.state === 'pending' && canClassify}>
         {path !== null && (
           <>
-            {actionText(observation, canClassify)} <span aria-hidden="true">›</span>
+            {actionText(observation, { canClassify, canAct })} <span aria-hidden="true">›</span>
           </>
         )}
       </span>

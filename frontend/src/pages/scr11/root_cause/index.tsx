@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { doubtOf } from '@/pages/shared/safeWrite';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
   correlationIdOf,
@@ -130,6 +131,17 @@ function InProgress({
 
 export default function Page() {
   const { finding_state_id = '' } = useParams();
+  return <RootCause findingId={finding_state_id} />;
+}
+
+/** El análisis de `findingId`: en su pantalla o, con `onSigned`, dentro de otra (A-141). */
+export function RootCause({
+  findingId: finding_state_id,
+  onSigned,
+}: {
+  readonly findingId: string;
+  readonly onSigned?: (analysis: Analysis) => void;
+}) {
   const [attempt, setAttempt] = useState(0);
   const current = useInProgress(finding_state_id, attempt);
   const [start, setStart] = useState<Start>({ status: 'idle' });
@@ -139,7 +151,9 @@ export default function Page() {
       <Workspace
         key={start.analysis.analysis_id}
         initial={start.analysis}
+        findingId={finding_state_id}
         resumeRequestId={start.resumeRequestId}
+        {...(onSigned === undefined ? {} : { onSigned })}
       />
     );
   }
@@ -161,20 +175,30 @@ export default function Page() {
         setStart({ status: 'started', analysis, resumeRequestId: null });
       },
       (error: unknown) => {
-        setStart({ status: 'failed', error });
+        // Cada inicio crea un análisis: si no se sabe si quedó, se vuelve a mirar, no a iniciar.
+        if (doubtOf(error) !== null) {
+          setStart({ status: 'idle' });
+          setAttempt((value) => value + 1);
+        } else setStart({ status: 'failed', error });
       },
     );
   };
   const saved = current.status === 'ready' ? current.value.analysis : null;
+  const embedded = onSigned !== undefined;
+  const Wrapper = embedded ? 'div' : 'main';
   return (
-    <main>
-      <nav aria-label={text('navigation.scr11')}>
-        <Link to={`/findings/${encodeURIComponent(finding_state_id)}`}>
-          {text('scr11.back_to_finding')}
-        </Link>
-      </nav>
-      <h1>{text('navigation.scr11')}</h1>
-      <p>{text('scr11.intro')}</p>
+    <Wrapper data-part="root_cause">
+      {!embedded && (
+        <>
+          <nav aria-label={text('navigation.scr11')}>
+            <Link to={`/findings/${encodeURIComponent(finding_state_id)}`}>
+              {text('scr11.back_to_finding')}
+            </Link>
+          </nav>
+          <h1>{text('navigation.scr11')}</h1>
+          <p>{text('scr11.intro')}</p>
+        </>
+      )}
       {current.status === 'loading' || pending ? <ScreenState state="loading" /> : null}
       {failure === 'standard_text_unavailable' ? (
         <p role="alert" data-part="standard-text-unavailable">
@@ -222,6 +246,6 @@ export default function Page() {
           <p>{text('scr11.start_new_notice')}</p>
         </>
       ) : null}
-    </main>
+    </Wrapper>
   );
 }
