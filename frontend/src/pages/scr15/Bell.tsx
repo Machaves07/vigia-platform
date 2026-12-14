@@ -6,21 +6,25 @@
  * el sondeo periódico sigue igual y la cabecera cabe en una fila.
  *
  * Al coordinador SST solo le cuenta lo que le pide algo (A-141): los cambios técnicos siguen en la
- * lista completa, pero no en su número.
+ * lista completa, pero no en su número. Si además tiene otro rol, cuenta todo: también son los suyos.
  */
 import { Link } from 'react-router';
+import { onlyCoordinator } from '@/pages/shared/coordinator';
 import { readNotificationPages } from '@/ports/scr15Notifications';
+import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { NotificationsRefresh, useNotificationsContext, useNotificationsRead } from './shared';
 import styles from './Bell.module.css';
 
 export function Bell({ coordinator = false }: { readonly coordinator?: boolean }) {
   const name = text(coordinator ? 'coordinator.notices' : 'navigation.bell');
+  const { principal } = useUiSession();
+  const asks = onlyCoordinator(principal);
   const { concession } = useNotificationsContext();
   const query = useNotificationsRead(
     'GET /notifications',
-    { status: 'unread', all_pages: true, ...(coordinator ? { asks: true } : {}) },
-    (signal) => readNotificationPages(Infinity, signal, true, coordinator),
+    { status: 'unread', all_pages: true, ...(asks ? { asks } : {}) },
+    (signal) => readNotificationPages(Infinity, signal, true, asks),
     true,
   );
   const count = query.error === null ? query.data?.items.length : undefined;
@@ -36,7 +40,8 @@ export function Bell({ coordinator = false }: { readonly coordinator?: boolean }
                 {count}
               </span>
               <span className={styles.hidden}>
-                : {count} {text('coordinator.notices.count')}
+                : {count}{' '}
+                {text(asks ? 'coordinator.notices.count' : 'coordinator.notices.count_all')}
               </span>
             </>
           )}

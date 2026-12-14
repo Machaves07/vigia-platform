@@ -32,7 +32,8 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     expect(tasks.map(({ id, count, to }) => [id, count, to])).toEqual([
       ['overdue', 1, '/findings?state=overdue'],
       ['to_review', 12, '/findings?state=received'],
-      ['doubtful', 2, '/review-queue'],
+      // La lista de lo mismo que se cuenta; desde cada fila se va a la cola.
+      ['doubtful', 2, '/findings?state=in_review'],
       ['without_action', 17, '/findings?state=open'],
       [
         'in_progress',
@@ -145,6 +146,19 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     expect(view.part('zones_chart')).not.toBeNull();
   });
 
+  it('m_cuenta_vieja: si la última lectura falla, el número de antes ya no se enseña', async () => {
+    const view = await world();
+    await settled(view);
+    expect(view.container.querySelector('[data-start]')).not.toBeNull();
+    view.serve('fails');
+    fireEvent.click(screen.getByRole('button', { name: text('components_status.refresh.button') }));
+    await waitFor(() => {
+      expect(view.part('say')?.textContent).toContain(text('coordinator.guide.unknown'));
+    }, WAIT);
+    expect(view.container.querySelector('[data-start]')).toBeNull();
+    expect(view.container.querySelector('[data-task]')).toBeNull();
+  });
+
   it('m_gerente_intacto: a otro rol no se le pide ni se le enseña nada de esto', async () => {
     const view = await world({ role: 'plant_manager' });
     await waitFor(() => {
@@ -236,27 +250,59 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
 });
 
 describe('saltar a una fecha', { timeout: 40_000 }, () => {
-  it('m_pasa_de_hoy: escribirla lleva a ese día; una futura no se mira y se explica', async () => {
+  async function jumping() {
     const view = await world();
     await settled(view);
     const user = userEvent.setup();
-    const field = screen.getByLabelText(text('scr13_day.jump'));
-    await user.clear(field);
-    await user.type(field, '08/03/2026');
+    const field = screen.getByLabelText<HTMLInputElement>(text('scr13_day.jump'));
+    const type = async (day: string) => {
+      await user.clear(field);
+      await user.type(field, day);
+    };
+    return { view, user, field, type };
+  }
+
+  it('m_a_media_escritura: no salta mientras se escribe; con Intro o al salir, sí', async () => {
+    const { user, type } = await jumping();
+    await type('08/03/2026');
+    expect(where()).toBe('/metrics');
+    await user.keyboard('{Enter}');
     await waitFor(() => {
       expect(where()).toBe('/metrics?d=2026-03-08');
     }, WAIT);
-    await user.clear(field);
-    await user.type(field, '12/03/2026');
-    expect(screen.getByRole('alert').textContent).toBe(text('scr13_day.jump.beyond'));
+    await type('07/03/2026');
     expect(where()).toBe('/metrics?d=2026-03-08');
-    expect(view.asked.days).not.toContain('2026-03-12');
-    // Las flechas siguen mandando, y el campo las sigue.
-    await user.click(screen.getByRole('button', { name: text('scr13_day.next_day') }));
+    await user.tab();
     await waitFor(() => {
-      expect(screen.getByLabelText<HTMLInputElement>(text('scr13_day.jump')).value).toBe(
-        '09/03/2026',
-      );
+      expect(where()).toBe('/metrics?d=2026-03-07');
+    }, WAIT);
+  });
+
+  it('m_pasa_de_hoy y m_antes_de_todo: un día que no hay no se mira, y se dice por qué', async () => {
+    const { view, user, field, type } = await jumping();
+    for (const [day, why] of [
+      ['12/03/2026', 'scr13_day.jump.beyond'],
+      ['31/12/2019', 'scr13_day.jump.before'],
+    ] as const) {
+      await type(day);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('alert').textContent).toBe(text(why));
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(where()).toBe('/metrics');
+    }
+    expect(view.asked.days).not.toContain('2026-03-12');
+    expect(view.asked.days).not.toContain('2019-12-31');
+    // Al corregirlo, el motivo se va.
+    await type('09');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('las flechas siguen mandando, y el campo las sigue', async () => {
+    const { user, field } = await jumping();
+    await user.click(screen.getByRole('button', { name: text('scr13_day.previous_day') }));
+    await waitFor(() => {
+      expect(field.value).toBe('10/03/2026');
     }, WAIT);
   });
 });

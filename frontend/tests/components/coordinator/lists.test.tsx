@@ -69,7 +69,7 @@ describe('los avisos del coordinador', { timeout: 40_000 }, () => {
 
   const items = () => [notification(), { ...technical }];
   const coordinator = {
-    role: 'coordinator_sst' as const,
+    roles: ['coordinator_sst'] as const,
     permissions: ['notifications.read', 'metrics.read'],
     withBell: true,
   };
@@ -93,6 +93,31 @@ describe('los avisos del coordinador', { timeout: 40_000 }, () => {
     expect(container.textContent).toContain(technical.title_es);
     expect(unread(container)).toBe('1');
   });
+
+  it.each(['administrator', 'plant_manager'] as const)(
+    'm_dos_roles_filtrados: quien además es %s los tiene todos contados y a la vista',
+    async (other) => {
+      const urgent = {
+        ...notification(SECOND),
+        event_name: 'integrity_compromised',
+        urgency: 'immediate',
+      };
+      const { view, calls } = await setup({
+        ...coordinator,
+        roles: ['coordinator_sst', other],
+        items: [notification(), urgent],
+      });
+      const { container } = view;
+      await waitFor(() => {
+        expect(unread(container)).toBe('2');
+        expect(rows(container)).toBe(2);
+      }, WAIT);
+      for (const read of calls.reads) expect(read.searchParams.has('asks')).toBe(false);
+      // Puede elegir solo lo que le piden, pero nunca de entrada.
+      const all = screen.getByRole('button', { name: text('scr15.which.all') });
+      expect(all.getAttribute('aria-pressed')).toBe('true');
+    },
+  );
 
   it('m_otro_rol_filtrado: a los demás se les cuenta y enseña todo, sin elegir', async () => {
     const { view, calls } = await setup({ withBell: true, items: items() });

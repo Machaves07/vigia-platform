@@ -483,11 +483,12 @@ function Metrics(): ReactNode {
             scope={scope}
             concession={concession}
             others={
-              // Terminado el día de la zona, las que quedan en los demás: con el recuento ya al corriente.
+              // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a
+              // contarlas; si el recuento aún trae la recién respondida, no se ofrece volver a ella.
               answer.left > 0 ||
               start === null ||
-              pending.isFetching ||
-              (pending.work?.first_to_review ?? null) === null
+              (pending.work?.first_to_review ?? null) === null ||
+              pending.work?.first_to_review?.finding_state_id === answer.id
                 ? null
                 : { count: pending.work?.to_review ?? 0, to: start.to }
             }

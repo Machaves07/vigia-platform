@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { usePlantTimeZone } from '@/app/AppShell';
 import { Pager, usePaged } from '@/components/Pager/Pager';
-import { isCoordinator } from '@/pages/shared/coordinator';
+import { isCoordinator, onlyCoordinator } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { notificationsPort, readNotificationPages } from '@/ports/scr15Notifications';
 import { useScreenMutation } from '@/state/query';
@@ -24,9 +24,17 @@ import {
 } from '../shared';
 import styles from '../scr15.module.css';
 
-function List({ coordinator }: { readonly coordinator: boolean }) {
-  // El coordinador ve primero lo que le pide algo; lo demás, técnico o informativo, está en «Todos».
-  const [asks, setAsks] = useState(coordinator);
+function List({
+  coordinator,
+  only,
+}: {
+  readonly coordinator: boolean;
+  /** Sin ningún otro rol. */
+  readonly only: boolean;
+}) {
+  // Quien solo es coordinador ve primero lo que le pide algo; lo demás está en «Todos». Con otro rol
+  // más abre en «Todos»: hay avisos que le piden algo por ese otro.
+  const [asks, setAsks] = useState(only);
   const [pages, setPages] = useState(1);
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
@@ -64,18 +72,18 @@ function List({ coordinator }: { readonly coordinator: boolean }) {
       <NotificationsRefresh query={query} />
       {coordinator && (
         <div className={styles.which} role="group" aria-label={text('scr15.which')}>
-          {([true, false] as const).map((only) => (
+          {([true, false] as const).map((choice) => (
             <button
-              key={String(only)}
+              key={String(choice)}
               type="button"
-              aria-pressed={asks === only}
-              data-asks={only}
+              aria-pressed={asks === choice}
+              data-asks={choice}
               onClick={() => {
-                setAsks(only);
+                setAsks(choice);
                 setPages(1);
               }}
             >
-              {text(only ? 'scr15.which.asks' : 'scr15.which.all')}
+              {text(choice ? 'scr15.which.asks' : 'scr15.which.all')}
             </button>
           ))}
         </div>
@@ -142,6 +150,7 @@ export default function Page() {
     <List
       key={`${context.scope}:${context.concession ?? ''}`}
       coordinator={isCoordinator(principal)}
+      only={onlyCoordinator(principal)}
     />
   );
 }

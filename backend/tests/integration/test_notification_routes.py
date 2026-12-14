@@ -68,6 +68,8 @@ ASKED = {
     "unclosable_review_due",
     "adoption_low",
     "export_available",
+    "action_assigned",
+    "finding_reopened",
 }
 """Lo que le pide algo al coordinador SST (A-141), escrito aquí de forma literal."""
 QUIET = {
@@ -206,10 +208,22 @@ def test_asks_leaves_only_what_asks_the_coordinator_for_something(
         )[0]
         for event_name in ASKED | QUIET
     }
+    revoked = world.seed_delivery(
+        organization_id,
+        member.user_id,
+        urgency="immediate",
+        plant_id=plant_id,
+        zone_id=zone_id,
+        event_name="gate_state_changed",
+    )
     asked = world.run(reader.list_own(context, asks=True, status=NotificationStatusFilter.UNREAD))
-    assert {item.event_name for item in asked.items} == ASKED
+    # Una compuerta revocada (la zona dejó de estar activa) es inmediata y cuenta; las demás, no.
+    assert {item.notification_id for item in asked.items} == {
+        *(seeded[name] for name in ASKED),
+        revoked,
+    }
     everything = world.run(reader.list_own(context))
-    assert {item.notification_id for item in everything.items} == set(seeded.values())
+    assert {item.notification_id for item in everything.items} == {*seeded.values(), revoked}
 
 
 def test_period_filter_bounds_by_created_at(world: NotificationWorld) -> None:

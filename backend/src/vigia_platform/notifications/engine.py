@@ -55,6 +55,7 @@ from vigia_platform.ledger.free_text import FreeTextPolicyRegistry, FreeTextPrep
 from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
 )
+from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.domain.enums import (
     FindingLifecycleState,
     NotificationAudience,
@@ -261,7 +262,15 @@ class NotificationEngine:
         ):
             return 0
         urgency = entry.urgency_for(event.payload)
-        content = render(entry.template_key, facts_for(event.event_name, event.payload))
+        # Un plazo se dice por su último día, que depende de la hora de la planta (A-141).
+        timezone = (
+            await PostgresLoopConfigurationRepository.plant_timezone_in(transaction, event.plant_id)
+            if event.plant_id is not None and "due_at" in event.payload
+            else None
+        )
+        content = render(
+            entry.template_key, facts_for(event.event_name, event.payload, timezone=timezone)
+        )
         link = deep_link(event)
         provider_id = self._provider_organization_id
         rule = entry.recipients

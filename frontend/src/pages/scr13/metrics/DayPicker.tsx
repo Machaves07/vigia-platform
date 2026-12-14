@@ -1,6 +1,7 @@
 /**
  * El día que se mira: el anterior, el siguiente o uno cualquiera (A-141). La fecha se escribe
- * `dd/mm/aaaa`, como en toda la consola; nunca pasa de hoy ni de antes del primer día que hay.
+ * `dd/mm/aaaa`, como en toda la consola, y se va a ella con Intro o al salir del campo. Nunca pasa de
+ * hoy ni de antes del primer día que hay: entonces dice por qué.
  */
 import { useId, useState, type ReactNode } from 'react';
 
@@ -26,12 +27,20 @@ export function DayPicker({
   const id = useId();
   const [typed, setTyped] = useState(day);
   const [shown, setShown] = useState(day);
+  const [refused, setRefused] = useState<'before' | 'beyond' | null>(null);
   // Con las flechas o «atrás», el campo sigue al día.
   if (day !== shown) {
     setShown(day);
     setTyped(day);
+    setRefused(null);
   }
-  const beyond = typed > today;
+  /** Al terminar de escribir, con Intro o al salir: a media escritura nada se mueve. */
+  const jump = () => {
+    if (typed === '' || typed === day) return;
+    if (typed > today) setRefused('beyond');
+    else if (!isDay(typed)) setRefused('before');
+    else onPick(typed);
+  };
   return (
     <div className={styles.days}>
       <div className={styles.segmented}>
@@ -62,24 +71,34 @@ export function DayPicker({
         </button>
       </div>
       {jumps && (
-        <label className={styles.jump} htmlFor={id}>
-          {text('scr13_day.jump')}
-          <DateInput
-            id={id}
-            value={typed}
-            aria-invalid={beyond}
-            aria-describedby={beyond ? `${id}-beyond` : undefined}
-            onChange={(next) => {
-              setTyped(next);
-              if (isDay(next) && next <= today && next !== day) onPick(next);
-            }}
-          />
-        </label>
-      )}
-      {beyond && (
-        <p id={`${id}-beyond`} role="alert" className={styles.beyond}>
-          {text('scr13_day.jump.beyond')}
-        </p>
+        <form
+          noValidate
+          className={styles.days}
+          onSubmit={(event) => {
+            event.preventDefault();
+            jump();
+          }}
+        >
+          <label className={styles.jump} htmlFor={id}>
+            {text('scr13_day.jump')}
+            <DateInput
+              id={id}
+              value={typed}
+              aria-invalid={refused !== null}
+              aria-describedby={refused === null ? undefined : `${id}-refused`}
+              onLeave={jump}
+              onChange={(next) => {
+                setTyped(next);
+                setRefused(null);
+              }}
+            />
+          </label>
+          {refused !== null && (
+            <p id={`${id}-refused`} role="alert" className={styles.beyond}>
+              {text(`scr13_day.jump.${refused}`)}
+            </p>
+          )}
+        </form>
       )}
     </div>
   );

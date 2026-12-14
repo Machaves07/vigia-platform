@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { PendingWork } from '@/ports/scr08Pending';
 
 import { server } from '../../msw/server';
+import { findingId } from '../../support/measured';
 import {
   COORDINATOR,
   one,
@@ -65,6 +66,14 @@ describe('después de la última del día', { timeout: 40_000 }, () => {
     await waitFor(() => {
       expect(one(view, '[data-part="registered"]')).not.toBeNull();
     }, WAIT);
+    expect(part(view, 'other_days')).toBeNull();
+  });
+
+  it('m_cuenta_sin_actualizar: si el recuento aún trae la recién respondida, no vuelve a ella', async () => {
+    const { view } = await answered(
+      workOf({ first_to_review: { ...OLDEST, finding_state_id: findingId(0) } }),
+      'coordinator_sst',
+    );
     expect(part(view, 'other_days')).toBeNull();
   });
 

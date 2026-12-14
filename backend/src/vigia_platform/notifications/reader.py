@@ -44,7 +44,7 @@ from vigia_platform.identity.authz.authorize import (
     narrowed,
 )
 from vigia_platform.identity.authz.matrix import PermissionKey
-from vigia_platform.loop.domain.enums import NotificationChannel
+from vigia_platform.loop.domain.enums import NotificationChannel, NotificationUrgency
 from vigia_platform.notifications.adapters.postgres.tables import (
     NOTIFICATION,
     NOTIFICATION_DELIVERY,
@@ -169,7 +169,7 @@ class NotificationReader:
         asks: bool = False,
     ) -> NotificationPage:
         """Una página de los avisos del actor, del más reciente al más antiguo. Con ``asks``, solo
-        los que le piden algo al coordinador SST (A-141, ``ASKS_COORDINATOR``)."""
+        los que le piden algo al coordinador SST (A-141): ``ASKS_COORDINATOR`` y lo inmediato."""
         if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
             raise ValueError("limit debe estar entre 1 y 200")
         await self._own_scope(context)
@@ -181,7 +181,12 @@ class NotificationReader:
         if not include_archived:
             conditions.append(n.c.archived_at.is_(None))
         if asks:
-            conditions.append(n.c.event_name.in_(sorted(ASKS_COORDINATOR)))
+            conditions.append(
+                or_(
+                    n.c.event_name.in_(sorted(ASKS_COORDINATOR)),
+                    n.c.urgency == NotificationUrgency.IMMEDIATE.value,
+                )
+            )
         if status is NotificationStatusFilter.UNREAD:
             conditions.append(n.c.read_at.is_(None))
         elif status is NotificationStatusFilter.READ:

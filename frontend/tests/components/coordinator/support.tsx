@@ -95,6 +95,7 @@ export async function world({
     zones: ZONES,
     role,
   });
+  let served = work;
   const asked = { pending: 0, coverage: [] as string[], days: [] as string[] };
   server.use(
     http.get(`${API}/accreditation/measured-exposure`, ({ request }) => {
@@ -114,7 +115,9 @@ export async function world({
     }),
     http.get(`${API}/loop/pending`, () => {
       asked.pending += 1;
-      return work === 'fails' ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json(work);
+      return served === 'fails'
+        ? HttpResponse.json({}, { status: 500 })
+        : HttpResponse.json(served);
     }),
     http.get(`${API}/zones/:zone/coverage/at`, ({ params, request }) => {
       const zone = String(params.zone);
@@ -146,5 +149,9 @@ export async function world({
     { wrapper: f.Wrapper },
   );
   const part = (name: string) => view.container.querySelector(`[data-part="${name}"]`);
-  return { ...f, ...view, asked, part };
+  /** Lo que el servidor responde desde ahora a «cuántas hay». */
+  const serve = (next: PendingWork | 'fails') => {
+    served = next;
+  };
+  return { ...f, ...view, asked, part, serve };
 }

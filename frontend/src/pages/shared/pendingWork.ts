@@ -28,7 +28,8 @@ const listOf = (...states: readonly string[]) =>
 const TASKS: readonly { readonly id: Group; readonly to: string; readonly rare?: true }[] = [
   { id: 'overdue', to: listOf('overdue'), rare: true },
   { id: 'to_review', to: listOf('received') },
-  { id: 'doubtful', to: '/review-queue', rare: true },
+  // La cola enseña también las de zonas que hoy no son productivas, que aquí no se cuentan.
+  { id: 'doubtful', to: listOf('in_review'), rare: true },
   { id: 'without_action', to: listOf('open') },
   {
     id: 'in_progress',

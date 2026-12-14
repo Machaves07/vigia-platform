@@ -21,6 +21,7 @@ from vigia_platform.loop.adapters.http.pending_routes import PENDING_PATH
 from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES
 from vigia_platform.loop.application.pending import PENDING_GROUPS
 from vigia_platform.shared.context import Role, ScopeLevel
+from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
 
@@ -171,19 +172,61 @@ def test_a_finding_without_an_approved_gate_at_the_event_does_not_count(
     assert body(stack, who)["total"] == before
 
 
-def test_a_partition_that_is_not_healthy_is_declared_and_not_counted(stack: InboxStack) -> None:
+@pytest.mark.parametrize(
+    ("state", "notice"),
+    [("rebuilding", "projection_rebuilding"), ("diverged", "projection_diverged")],
+)
+def test_a_partition_that_is_not_healthy_is_declared_and_not_counted(
+    stack: InboxStack, state: str, notice: str
+) -> None:
     who = stack.member(stack.world.a)
     stack.finding()
     assert body(stack, who)["total"] > 0
-    stack.checkpoint_state(stack.world.a, "rebuilding")
+    stack.checkpoint_state(stack.world.a, state)
     try:
         found = body(stack, who)
     finally:
         stack.checkpoint_state(stack.world.a, "healthy")
+    assert (found["total"], found["first_to_review"]) == (0, None)
+    assert found["partitions"] == [{"plant_id": str(stack.world.a.plant_id), "notice": notice}]
+
+
+def test_a_projection_behind_the_ingestion_is_not_counted(stack: InboxStack) -> None:
+    """DR-LAZ-01: sana en su control, pero detrás de lo ingerido, la cuenta no vale."""
+    who = stack.member(stack.world.a)
+    stack.finding()
+    plant = stack.world.a.plant_id
+    (row,) = stack.fetch(
+        "SELECT ingestion_frontier FROM loop.loop_projection_checkpoint WHERE plant_id = $1", plant
+    )
+    move = "UPDATE loop.loop_projection_checkpoint SET ingestion_frontier = $2 WHERE plant_id = $1"
+    stack.execute(move, plant, 0)
+    try:
+        found = body(stack, who)
+    finally:
+        stack.execute(move, plant, row["ingestion_frontier"])
     assert found["total"] == 0
-    assert found["partitions"] == [
-        {"plant_id": str(stack.world.a.plant_id), "notice": "projection_rebuilding"}
-    ]
+    assert found["partitions"] == [{"plant_id": str(plant), "notice": "projection_diverged"}]
+
+
+def test_a_single_occupancy_zone_never_gives_the_exact_time(stack: InboxStack) -> None:
+    """BR-LAZ-06: en una zona unipersonal la hora exacta señala a una persona."""
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    exact = (stack.now() - timedelta(days=9)).replace(minute=17, second=23, microsecond=0)
+    bucket = exact.replace(minute=0, second=0)
+    for state, first in (("received", "first_to_review"), ("open", "first_without_action")):
+        row = stack.row(
+            finding,
+            occurred_at_exact=exact,
+            occurred_at_bucket=bucket,
+            single_occupancy_zone=True,
+            aggregation_window_minutes=60,
+            **_columns(state),
+        )
+        found = body(stack, who)[first]
+        assert found["finding_state_id"] == str(row)
+        assert found["occurred_at"] == format_timestamp(bucket)
 
 
 def test_only_what_the_lists_show_counts(stack: InboxStack) -> None:

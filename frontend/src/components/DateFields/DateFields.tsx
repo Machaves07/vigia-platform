@@ -84,6 +84,7 @@ function TypedInput({
   ariaDescribedBy,
   ariaLabel,
   onType,
+  onLeave,
 }: {
   readonly id: string;
   readonly typed: string;
@@ -97,6 +98,7 @@ function TypedInput({
   readonly ariaDescribedBy: string | undefined;
   readonly ariaLabel: string | undefined;
   readonly onType: (typed: string) => void;
+  readonly onLeave?: (() => void) | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [touched, setTouched] = useState(false);
@@ -140,6 +142,7 @@ function TypedInput({
           onType(event.currentTarget.value);
         }}
         onBlur={() => {
+          onLeave?.();
           // Con el puntero pulsado (el foco se va con un clic), el error espera a soltarlo:
           // mostrarlo ahora desplazaría el botón entre `mousedown` y `mouseup` y el clic se
           // perdería. Al soltar, el destino del clic ya está decidido.
@@ -170,6 +173,8 @@ export interface DateInputProps extends CommonProps {
   /** `aaaa-mm-dd` inicial sin controlar. */
   readonly defaultValue?: string;
   readonly onChange?: (value: string) => void;
+  /** Al salir del campo. */
+  readonly onLeave?: () => void;
 }
 
 export function DateInput({
@@ -178,6 +183,7 @@ export function DateInput({
   value,
   defaultValue = '',
   onChange,
+  onLeave,
   required,
   disabled,
   'aria-invalid': ariaInvalid,
@@ -206,6 +212,7 @@ export function DateInput({
           setTyped(next);
           onChange?.(parseDateText(next) ?? '');
         }}
+        onLeave={onLeave}
       />
       {name !== undefined && <input type="hidden" name={name} value={parsed ?? ''} />}
     </span>

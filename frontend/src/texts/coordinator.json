@@ -11,6 +11,7 @@
   "coordinator.menu.reports": "Informes",
   "coordinator.menu.reports_hint": "Reunión del mes y auditoría",
   "coordinator.notices": "Avisos",
+  "coordinator.notices.count_all": "sin leer",
   "coordinator.notices.count": "sin leer que te piden algo",
   "coordinator.start.review": "Empezar a revisar",
   "coordinator.start.action": "Poner acción",

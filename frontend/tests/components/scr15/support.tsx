@@ -69,7 +69,7 @@ export async function setup(
     markResponse?: () => Response | Promise<Response>;
     saveResponse?: () => Response;
     permissions?: string[];
-    role?: 'coordinator_sst';
+    roles?: Parameters<typeof meResponse>[0]['roles'];
   } = {},
 ) {
   const clock = new FakeClock(Date.parse(INSTANT));
@@ -87,7 +87,7 @@ export async function setup(
     idleExpiresAt: clock.now() + 3_600_000,
     absoluteExpiresAt: clock.now() + 43_200_000,
     permissions: options.permissions ?? ['notifications.read'],
-    ...(options.role === undefined ? {} : { role: options.role }),
+    ...(options.roles === undefined ? {} : { roles: options.roles }),
   });
   const session = createSessionStore({
     clock,
@@ -162,7 +162,7 @@ export async function setup(
           <>
             <header>
               {(options.withBell ?? page === 'bell') && (
-                <Bell coordinator={options.role === 'coordinator_sst'} />
+                <Bell coordinator={options.roles?.includes('coordinator_sst') === true} />
               )}
             </header>
             <Outlet />

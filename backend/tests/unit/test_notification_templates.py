@@ -37,6 +37,7 @@ from vigia_platform.notifications.templates import (
     TITLE_FIELD,
     RenderedNotification,
     environment,
+    facts_for,
     render,
     render_template,
     template_keys,
@@ -192,3 +193,31 @@ def test_a_template_cannot_read_a_payload_string(tmp_path: Path) -> None:
     assert _template_problems("leaky", environment(tmp_path)) == [
         "leaky: variables fuera de FACT_NAMES ['display_name']"
     ]
+
+
+@pytest.mark.parametrize(
+    ("due_at", "timezone", "expected"),
+    [
+        # La medianoche del 23 en la planta es el final del 22.
+        ("2026-12-23T05:00:00.000Z", "America/Bogota", "22/12/2026"),
+        ("2027-01-01T05:00:00.000Z", "America/Bogota", "31/12/2026"),
+        # Al este de UTC, el día de UTC tampoco es el de la planta.
+        ("2026-12-22T23:00:00.000Z", "Europe/Madrid", "22/12/2026"),
+        ("2026-12-23T05:00:00.000Z", None, None),
+        ("2026-12-23T05:00:00.000Z", "Zona/Inventada", None),
+        ("ayer", "America/Bogota", None),
+    ],
+)
+def test_a_deadline_is_said_by_its_last_day_in_the_plant(
+    due_at: str, timezone: str | None, expected: str | None
+) -> None:
+    """A-141: ``due_at`` es el fin exclusivo; sin zona horaria, ninguna fecha."""
+    for event_name in ("action_assigned", "finding_overdue"):
+        facts = facts_for(event_name, {"due_at": due_at}, timezone=timezone)
+        assert facts["due_date"] == expected
+        body = render(event_name, facts).body_es
+        assert "(UTC)" not in body
+        assert (expected is not None) == ("/20" in body)
+    # La revisión de lo que no se puede cerrar es el inicio del día elegido: no se le resta nada.
+    review = facts_for("unclosable_review_due", {"review_due_at": due_at}, timezone=timezone)
+    assert review["review_due_date"] == (None if due_at == "ayer" else due_at[:10])
