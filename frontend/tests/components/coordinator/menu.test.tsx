@@ -200,6 +200,14 @@ describe('el menú pintado', { timeout: 40_000 }, () => {
     expect(marked()).toEqual(['history']);
     go(`${FINDING}/timeline`);
     expect(marked()).toEqual(['history']);
+    // «Avisos» está en la cabecera: lo que pide un aviso es un pendiente, se viniera de donde se viniera.
+    go('/reports');
+    go('/notifications');
+    expect(marked()).toEqual([]);
+    go('/metrics?ver=una', { origin: { from: 'notices' } });
+    expect(marked()).toEqual(['pending']);
+    go(`${FINDING}/timeline`);
+    expect(marked()).toEqual(['pending']);
     go('/metrics?ver=una');
     expect(marked()).toEqual(['home']);
   });
