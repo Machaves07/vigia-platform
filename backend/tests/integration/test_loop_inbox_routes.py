@@ -346,7 +346,7 @@ def test_the_action_is_told_in_short_with_the_role_and_the_evidence(stack: Inbox
             " subject_kind, subject_id, record_id, action_type, action_description,"
             " assignee_user_id, assigned_by, assigned_at, due_at, state, counts_as_overdue)"
             " VALUES ($1, $2, $3, $4, 'finding', $5, gen_random_uuid(), 'engineering', $6, $7,"
-            " '{}', $8, $9, 'open', false)",
+            " '{}', $8, $9, 'assigned', false)",
             action,
             *place,
             subject,

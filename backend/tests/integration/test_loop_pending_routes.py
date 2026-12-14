@@ -144,7 +144,7 @@ def test_the_inbox_says_which_rows_the_count_includes(stack: InboxStack) -> None
     """``pending`` de cada fila: la consola enseña esas, y son las que cuenta el total."""
     who = stack.member(stack.world.a)
     finding = stack.finding()
-    stack.row(finding, zone_agreement_revoked=True, zone_agreement_revoked_at=stack.now())
+    revoked = stack.row(finding, zone_agreement_revoked=True, zone_agreement_revoked_at=stack.now())
 
     def listed() -> tuple[int, int]:
         items = stack.get(who).json()["items"]
@@ -152,13 +152,14 @@ def test_the_inbox_says_which_rows_the_count_includes(stack: InboxStack) -> None
 
     rows, counted = listed()
     assert rows == counted == body(stack, who)["total"]
-    gate(stack, "usage", "pending")
+    gate(stack, "usage", "revoked")
     try:
         # La zona deja de ser productiva: solo queda la del acuerdo revocado.
         assert listed() == (rows, 1)
         assert body(stack, who)["total"] == 1
     finally:
         gate(stack, "usage", "approved")
+        stack.execute("DELETE FROM loop.finding_state WHERE finding_state_id = $1", revoked)
 
 
 def test_due_soon_is_the_part_of_in_progress_within_seven_days(stack: InboxStack) -> None:

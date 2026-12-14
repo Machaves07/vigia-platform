@@ -241,18 +241,15 @@ def _received_on(
 
 
 def _rule(
-    configuration: Mapping[str, Any] | None, received_before: datetime
+    configuration: Mapping[str, Any] | None, received_from: datetime
 ) -> ClassificationDeadlineRule | None:
     """La regla del plazo vigente en la recepción (BR-LAZ-112), o ``None`` si cambió después.
 
-    La proyección solo tiene la configuración de ahora. Vale si ya regía cuando ocurrió el hecho; la
-    versión 1 es siempre la de fábrica, se creara cuando se creara."""
+    La proyección solo tiene la configuración de ahora. Vale si ya regía en ``received_from``, desde
+    cuándo se sabe que se recibió; la versión 1 es siempre la de fábrica, sea de cuando sea."""
     if configuration is None:
         return ClassificationDeadlineRule.defaults()
-    if (
-        int(configuration["version"]) > 1
-        and _instant(configuration["changed_at"]) >= received_before
-    ):
+    if int(configuration["version"]) > 1 and _instant(configuration["changed_at"]) >= received_from:
         return None
     return ClassificationDeadlineRule(
         int(configuration["business_days"]),
@@ -275,7 +272,9 @@ def _answer_last_day(
     if reception is None or timezone is None:
         return None
     received = _received_on(reception, timezone, single=single, window=window)
-    rule = _rule(configuration, _instant(reception["started_at"]))
+    # La recepción nunca es anterior al hecho; con un solo tramo, es justo cuando llegó.
+    known = "last_received_at" if int(reception["segments"]) == 1 else "started_at"
+    rule = _rule(configuration, _instant(reception[known]))
     if received is None or rule is None:
         return None
     try:

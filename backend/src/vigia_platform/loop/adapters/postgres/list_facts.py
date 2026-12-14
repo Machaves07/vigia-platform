@@ -9,7 +9,9 @@ fila de la página ya cortada (alias ``p``), así que su coste no crece con lo q
   minuto que tocan dos es de la que no es de riesgo controlado y, entre iguales, de la más cercana a
   su centro. ``NULL`` si no se midió nada, si el sujeto es una detección (no tiene episodio) y
   **siempre en una zona unipersonal** (BR-LAZ-06): segundos y minutos acotarían más que la ventana.
-  Las rivales de un minuto se buscan entre las que empezaron en el último día.
+  Las rivales de un minuto se buscan entre las que empezaron en el último día. ``OFFSET 0``, la
+  agregación y ``LIMIT 1`` están para que la base las resuelva fila a fila por su índice: si puede
+  aplanarlas, une las tablas enteras (con 40 000 observaciones, minutos en vez de milisegundos).
 - ``ACTION_SQL``: la acción vigente en corto: el principio de lo que se hará, el **cargo** de quien
   responde (el rol con que hoy cubre la zona) y si ya tiene evidencia. Todo sale de la proyección
   del lazo salvo el cargo. **Nunca el nombre**: no está en la proyección, y estas listas se sirven
@@ -28,13 +30,13 @@ MAX_SUMMARY_CHARS: Final = 160
 """Lo que una lista enseña de la acción; con más, se corta y se dice con puntos suspensivos."""
 
 
-def covers_sql(episode: str) -> str:
-    """¿Toca el episodio ``episode`` el minuto ``m.minute``? (``compute._covers``, al revés.)
+def covers_sql(minute: str, episode: str) -> str:
+    """¿Toca el episodio ``episode`` el minuto ``minute``? (``compute._covers``, al revés.)
 
     Los límites quedan sobre el minuto, para que entren en el índice ``zone_minute_scope``."""
     return (
-        f"m.minute > {episode}.started_at - interval '1 minute'"
-        f" AND m.minute < greatest({episode}.ended_at,"
+        f"{minute} > {episode}.started_at - interval '1 minute'"
+        f" AND {minute} < greatest({episode}.ended_at,"
         f" {episode}.started_at + interval '1 microsecond')"
     )
 
@@ -54,30 +56,34 @@ def _claim(episode: str, outcome: str, finding: str) -> str:
 _EXPOSURE: Final = """(
     SELECT CAST(sum(m.presence_running_ms) AS bigint)
     FROM loop.episode e
-    JOIN fleet.zone_minute m
-      ON m.organization_id = e.organization_id AND m.plant_id = e.plant_id
-     AND m.zone_id = e.zone_id AND @COVERS@
+    CROSS JOIN LATERAL (
+        SELECT n.minute, n.presence_running_ms
+        FROM fleet.zone_minute n
+        WHERE n.organization_id = e.organization_id AND n.plant_id = e.plant_id
+          AND n.zone_id = e.zone_id AND @COVERS@ AND n.presence_running_ms > 0
+        OFFSET 0) m
     WHERE p.subject_kind = 'finding' AND NOT p.single_occupancy_zone
       AND e.organization_id = :organization_id AND e.episode_id = p.subject_id
-      AND m.presence_running_ms > 0
-      AND NOT EXISTS (
-          SELECT 1
+      AND NOT COALESCE((
+          SELECT bool_or(@RIVAL@
+              < @OWN@)
           FROM loop.episode r
-          LEFT JOIN loop.finding_state s
-            ON s.organization_id = r.organization_id AND s.plant_id = r.plant_id
-           AND s.zone_id = r.zone_id AND s.subject_kind = 'finding'
-           AND s.subject_id = r.episode_id
+          LEFT JOIN LATERAL (
+              SELECT f.current_classification_outcome, f.finding_state_id
+              FROM loop.finding_state f
+              WHERE f.organization_id = r.organization_id AND f.plant_id = r.plant_id
+                AND f.zone_id = r.zone_id AND f.subject_id = r.episode_id
+                AND f.subject_kind = 'finding'
+              LIMIT 1) s ON true
           WHERE r.organization_id = e.organization_id AND r.plant_id = e.plant_id
             AND r.zone_id = e.zone_id AND r.episode_id <> e.episode_id
             AND r.started_at >= m.minute - interval '1 day'
             AND r.started_at < m.minute + interval '1 minute'
-            AND (r.ended_at > m.minute OR r.started_at >= m.minute)
-            AND @RIVAL@
-              < @OWN@)
+            AND (r.ended_at > m.minute OR r.started_at >= m.minute)), false)
 )"""
 
 EXPOSURE_SQL: Final = (
-    _EXPOSURE.replace("@COVERS@", covers_sql("e"))
+    _EXPOSURE.replace("@COVERS@", covers_sql("n.minute", "e"))
     .replace("@RIVAL@", _claim("r", "s.current_classification_outcome", "s.finding_state_id"))
     .replace("@OWN@", _claim("e", "p.current_classification_outcome", "p.finding_state_id"))
 )

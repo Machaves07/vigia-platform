@@ -731,10 +731,8 @@ def _metric_numerator(stack: TimelineStack, organization: LoopOrganization) -> t
 def _answer_last_day(stack: TimelineStack, organization: Any, finding: Any) -> str | None:
     """El último día para responder que dice la bandeja (A-141)."""
     actions = stack.actions
-    headers = {
-        **SAME_ORIGIN,
-        "Cookie": f"{SESSION_COOKIE_NAME}={actions.member(organization).value}",
-    }
+    cookie, _ = actions.member(organization)
+    headers = {**SAME_ORIGIN, "Cookie": f"{SESSION_COOKIE_NAME}={cookie.value}"}
     body = _ok(actions.run(stack.client.get("/loop/findings", headers=headers)))
     (item,) = [
         each
@@ -806,6 +804,13 @@ def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineS
     )
     actions.tick()
     finding = actions.received(organization)
+    # La recepción lleva la hora de la base, y el cambio, la del reloj simulado, que va por delante:
+    # aquí tiene que ser anterior, como lo es en la cadena.
+    actions.execute(
+        "UPDATE loop.plant_loop_configuration SET changed_at = now() - interval '1 day'"
+        " WHERE plant_id = $1",
+        organization.plant_id,
+    )
     listed = _answer_last_day(stack, organization, finding)
     actions.tick()
     actions.run(

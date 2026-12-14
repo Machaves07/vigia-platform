@@ -80,10 +80,16 @@ CLOSED_STATES: Final = (
 laz_0050 también ``controlled_risk``, TASK-619: un hallazgo de riesgo controlado se ve en la lista
 con su estado, nunca como pendiente)."""
 
-CONTROLLED_DAYS: Final = 14
+CONTROLLED_DAYS: Final = 7
 """Los días con riesgo controlado que da cada resumen; los anteriores, con ``before``."""
 
 _STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in CLOSED_STATES)
+_OTHER_STATES_SQL: Final = ", ".join(
+    f"'{state.value}'"
+    for state in FindingLifecycleState
+    if state is not FindingLifecycleState.CONTROLLED_RISK
+)
+"""Los de las demás observaciones, escritos uno a uno para que sirvan los índices parciales."""
 _MARGIN_SQL: Final = f"interval '{MAX_WINDOW_MINUTES} minutes'"
 """Prefiltro por cubo del borde inferior del periodo, como la bandeja (``inbox_query``)."""
 
@@ -193,26 +199,36 @@ controlled AS MATERIALIZED (
     WHERE f.lifecycle_state = 'controlled_risk'
 ),
 others AS MATERIALIZED (
-    SELECT o.zone_id, o.started_at, o.ended_at
+    SELECT f.zone_id, o.started_at, o.ended_at
     FROM loop.finding_state f
-    JOIN loop.episode o
-      ON o.organization_id = f.organization_id AND o.episode_id = f.subject_id
+    JOIN zones z
+      ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
+     AND f.zone_id = z.zone_id
+    CROSS JOIN LATERAL (
+        SELECT e.started_at, e.ended_at FROM loop.episode e
+        WHERE e.organization_id = f.organization_id AND e.episode_id = f.subject_id
+        OFFSET 0) o
     WHERE f.organization_id = :organization_id AND f.subject_kind = 'finding'
-      AND f.zone_id IN (SELECT c.zone_id FROM controlled c)
-      AND f.lifecycle_state <> 'controlled_risk'
-      AND o.ended_at >= (SELECT min(s.day) FROM shown s) - interval '1 day'
+      AND f.lifecycle_state IN (@OTHER_STATES@)
+      AND f.occurred_at_bucket >= (SELECT min(s.day) FROM shown s) - interval '2 days'
+      AND f.occurred_at_bucket < (SELECT max(s.day) FROM shown s) + interval '2 days'
 ),
 minutes AS (
     SELECT DISTINCT ON (c.zone_id, m.minute, m.node_id)
            c.zone_id, c.day, m.presence_running_ms
     FROM controlled c
-    JOIN loop.episode e
-      ON e.organization_id = :organization_id AND e.episode_id = c.subject_id
-    JOIN fleet.zone_minute m
-      ON m.organization_id = e.organization_id AND m.plant_id = e.plant_id
-     AND m.zone_id = e.zone_id AND @COVERS@
+    CROSS JOIN LATERAL (
+        SELECT e.organization_id, e.plant_id, e.zone_id, e.started_at, e.ended_at
+        FROM loop.episode e
+        WHERE e.organization_id = :organization_id AND e.episode_id = c.subject_id
+        OFFSET 0) e
+    CROSS JOIN LATERAL (
+        SELECT n.minute, n.node_id, n.presence_running_ms
+        FROM fleet.zone_minute n
+        WHERE n.organization_id = e.organization_id AND n.plant_id = e.plant_id
+          AND n.zone_id = e.zone_id AND @COVERS@ AND n.presence_running_ms > 0
+        OFFSET 0) m
     WHERE c.subject_kind = 'finding' AND NOT c.single_occupancy_zone
-      AND m.presence_running_ms > 0
       AND NOT EXISTS (SELECT 1 FROM others o
                       WHERE o.zone_id = c.zone_id AND @OTHER_COVERS@)
     ORDER BY c.zone_id, m.minute, m.node_id, e.started_at
@@ -257,9 +273,10 @@ def closed_summary_statement() -> str:
     return (
         _SUMMARY.replace("@SCOPE@", _SCOPE)
         .replace("@STATES@", _STATES_SQL)
+        .replace("@OTHER_STATES@", _OTHER_STATES_SQL)
         .replace("@DAYS@", str(CONTROLLED_DAYS))
-        .replace("@COVERS@", covers_sql("e"))
-        .replace("@OTHER_COVERS@", covers_sql("o"))
+        .replace("@COVERS@", covers_sql("n.minute", "e"))
+        .replace("@OTHER_COVERS@", covers_sql("m.minute", "o"))
     )
 
 

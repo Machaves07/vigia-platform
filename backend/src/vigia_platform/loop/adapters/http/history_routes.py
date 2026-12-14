@@ -17,7 +17,7 @@ auditoría de consulta** (BR-LAZ-09). Los **únicos** filtros son los de BR-LAZ-
 
 ``GET /loop/closed-findings/summary`` (A-141; ``findings.read``, zona; solo ``before``, un día): el
 resumen de lo mismo, para no traer cientos de filas: ``zones`` (cuántas hay de cada estado),
-``controlled_days`` (las de riesgo controlado por día de la planta y zona, los catorce días más
+``controlled_days`` (las de riesgo controlado por día de la planta y zona, los siete días más
 recientes que tienen alguna, o los anteriores a ``before``), ``next_before`` y ``partitions``.
 
 La ruta es ``/loop/closed-findings`` y no ``/loop/findings/closed``, para no chocar con
