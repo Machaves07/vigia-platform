@@ -419,8 +419,28 @@
   white-space: nowrap;
 }
 
-/* En el teléfono la cabecera se parte en filas en vez de salirse de la pantalla. */
+/*
+ * En el teléfono nada se encima ni se corta: la cabecera pone la planta en su propia fila y deja solo
+ * la cara de la marca, y los nombres de abajo van enteros, en dos líneas si hace falta.
+ */
 @media (max-width: 600px) {
+  .tab {
+    margin: var(--space-1) 1px;
+    padding: 0 1px;
+    font-size: var(--font-size-xsmall);
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .shortBrand [data-part='brand_name'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .header {
     flex-wrap: wrap;
   }

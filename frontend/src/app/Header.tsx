@@ -115,7 +115,10 @@ export function Header({
   const onePlant = coordinator && availablePlants?.length === 1;
   return (
     <header className={styles.header}>
-      <Link className={styles.brand} to="/">
+      <Link
+        className={coordinator ? styles.brand : `${styles.brand ?? ''} ${styles.shortBrand ?? ''}`}
+        to="/"
+      >
         <Brand />
       </Link>
       {!onePlant && (

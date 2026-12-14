@@ -14,6 +14,7 @@ cuadrícula de ``loop.projection.fold`` para ``occurred_at_bucket`` (ventanas co
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -24,6 +25,7 @@ __all__ = [
     "aggregate",
     "bucket_start",
     "presented",
+    "widest_window",
 ]
 
 MIN_WINDOW_MINUTES: Final = 15
@@ -54,6 +56,27 @@ def aggregate(
 def bucket_start(moment: datetime, window_minutes: int) -> datetime:
     """El inicio de la ventana de ``window_minutes`` que contiene ``moment`` (en UTC)."""
     return aggregate(moment, GRID_ORIGIN, window_minutes)
+
+
+def widest_window(
+    marked: Iterable[tuple[datetime, datetime, int]], since: datetime, until: datetime
+) -> int | None:
+    """La mayor ventana de los hechos marcados unipersonales (inicio, fin y ventana) que **tocan**
+    ``[since, until)``, o ``None`` si ninguno lo hace.
+
+    Cuenta la **ventana** del hecho, no su hora: si cruza medianoche, los dos días salen agregados.
+    Con la hora, la víspera saldría al minuto y restarla diría en qué parte de la ventana ocurrió
+    (BR-LAZ-06). La usan las dos lecturas que enseñan minutos: ``/accreditation/measured-exposure``
+    y ``/zones/{zone_id}/minutes``."""
+    return max(
+        (
+            window
+            for started_at, ended_at, window in marked
+            if bucket_start(started_at, window) < until
+            and bucket_start(ended_at, window) + timedelta(minutes=window) > since
+        ),
+        default=None,
+    )
 
 
 def presented(moment: datetime, *, single_occupancy: bool, window_minutes: int) -> datetime:

@@ -41,6 +41,7 @@ from vigia_platform.fleet.application.indicators import (
     shift_label,
 )
 from vigia_platform.loop.domain.enums import StandardTreatment, SubjectKind
+from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES, widest_window
 from vigia_platform.shared.db import ReadRows
 
 __all__ = ["PlantPlace", "ZoneMinuteQueries", "ZonePlace", "ZoneRow"]
@@ -135,8 +136,10 @@ _TREATMENTS: Final = text(
     "SELECT zone_id, standard_id, version, treatment, effective_from FROM loop.standard_treatment"
     " WHERE organization_id = :organization_id AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
 )
-_MARKED_WINDOW: Final = text(
-    "SELECT max(fs.aggregation_window_minutes) AS window_minutes FROM loop.episode AS e"
+# Los hallazgos marcados de una ventana (la mayor) antes y después: la suya puede tocar el periodo.
+_MARKED: Final = text(
+    "SELECT e.started_at, e.ended_at, fs.aggregation_window_minutes AS window_minutes"
+    " FROM loop.episode AS e"
     " JOIN loop.finding_state AS fs ON fs.organization_id = e.organization_id"
     " AND fs.plant_id = e.plant_id AND fs.zone_id = e.zone_id"
     " AND fs.subject_kind = :subject_kind AND fs.subject_id = e.episode_id"
@@ -216,20 +219,22 @@ class ZoneMinuteQueries:
     async def marked_window(
         self, rows: ReadRows, place: ZonePlace, start: datetime, end: datetime
     ) -> int | None:
-        """La mayor ventana de los hallazgos de ``[start, end)`` que se marcaron unipersonales al
-        ocurrir (BR-LAZ-06), o ``None`` si no hay ninguno."""
+        """La mayor ventana de los hallazgos que se marcaron unipersonales al ocurrir y cuya
+        ventana toca ``[start, end)`` (``widest_window``), o ``None`` si no hay ninguno."""
+        margin = timedelta(minutes=MAX_WINDOW_MINUTES)
         found = await rows(
-            _MARKED_WINDOW,
+            _MARKED,
             self._scope(
                 plant_id=place.plant_id,
                 zone_id=place.zone_id,
                 subject_kind=SubjectKind.FINDING.value,
-                start=start,
-                end=end,
+                start=start - margin,
+                end=end + margin,
             ),
         )
-        widest = found[0].window_minutes
-        return None if widest is None else int(widest)
+        return widest_window(
+            ((row.started_at, row.ended_at, row.window_minutes) for row in found), start, end
+        )
 
     async def area(self, rows: ReadRows, area_id: uuid.UUID) -> uuid.UUID | None:
         """La planta del área, o ``None`` si no existe en la organización."""

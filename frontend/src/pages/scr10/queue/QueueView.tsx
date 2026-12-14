@@ -6,11 +6,9 @@
  * (`aria-expanded`, `aria-controls`). La detección señalada desde el hallazgo (`target`) se marca
  * como la actual (`aria-current`) y su cabecera de fila puede recibir el foco.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode, Ref } from 'react';
-import {
-  TimestampWithOffset,
-  ZoneHeader,
-} from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { ZoneHeader } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import type { Plant, QueueItem } from '@/ports/scr10ReviewQueue';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
@@ -109,8 +107,8 @@ export function QueueView({
                 </td>
                 <td>
                   {overdue && <strong>{text('scr10.overdue')} </strong>}
-                  <TimestampWithOffset
-                    instant={item.review_due_at}
+                  <DueDay
+                    dueAt={item.review_due_at}
                     timeZone={plant?.timezone ?? ''}
                     zone={zoneMode}
                   />

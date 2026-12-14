@@ -13,6 +13,7 @@
  * En un incerrable y en un cerrado, la fecha comprometida, la medida compensatoria y la firma salen
  * del expediente (lectura auditada, la misma de la pantalla de cierre), pedida con el lazo.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
@@ -184,7 +185,7 @@ export default function Page() {
               {saved !== null && (
                 <p role="status" data-part="action_saved">
                   {text('scr09.loop.action_saved')}:{' '}
-                  <TimestampWithOffset instant={saved.due_at} timeZone={timeZone} dateOnly />
+                  <DueDay dueAt={saved.due_at} timeZone={timeZone} />
                 </p>
               )}
               {showForm && (

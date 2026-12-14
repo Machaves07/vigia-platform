@@ -42,7 +42,7 @@ import {
   type CoordinatorEntry,
 } from './coordinatorMenu';
 import { CoordinatorEntries, useCurrentEntry } from './CoordinatorNav';
-import { useTabletLayout } from './useTabletLayout';
+import { usePhoneLayout, useTabletLayout } from './useTabletLayout';
 
 export interface NavItem {
   readonly screen_id: string;
@@ -220,6 +220,8 @@ export function beyondCoordinator(items: readonly NavItem[]): readonly NavItem[]
 
 /** Pestañas de la barra inferior de la tableta: cuatro destinos como máximo. */
 const MAX_TABS = 4;
+/** En un teléfono, tres y «Menú»: con una más, los nombres largos se cortaban. */
+const MAX_PHONE_TABS = 3;
 
 /**
  * Pestañas de la tableta: el inicio, los primeros destinos del menú y las notificaciones, sin las
@@ -228,15 +230,17 @@ const MAX_TABS = 4;
 export function tabItems(
   items: readonly NavItem[],
   home: HomeScreen | null,
+  phone = false,
 ): { readonly tabs: readonly NavItem[]; readonly more: boolean } {
   const notifications = items.filter((item) => slotOf(item) === 'SCR-15:list');
   const menu = menuSections(items, home).flatMap((section) => section.items);
   const direct = menu.filter((item) => item.select === undefined);
+  const most = phone ? MAX_PHONE_TABS : MAX_TABS;
   const candidates = [...direct, ...notifications];
   const tabs =
-    candidates.length <= MAX_TABS
+    candidates.length <= most
       ? candidates
-      : [...direct.slice(0, MAX_TABS - notifications.length), ...notifications].slice(0, MAX_TABS);
+      : [...direct.slice(0, most - notifications.length), ...notifications].slice(0, most);
   return { tabs, more: menu.some((item) => !tabs.includes(item)) };
 }
 
@@ -388,7 +392,7 @@ function TabBar({
   readonly onToggle: () => void;
 }) {
   const { pathname } = useLocation();
-  const { tabs, more } = tabItems(items, home);
+  const { tabs, more } = tabItems(items, home, usePhoneLayout());
   return (
     <nav className={styles.tabbar} aria-label={text('navigation.menu.tabs')}>
       <ul className={styles.tabList}>

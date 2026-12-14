@@ -69,10 +69,10 @@ describe('los avisos del coordinador', { timeout: 40_000 }, () => {
 
   const items = () => [notification(), { ...technical }];
   const coordinator = {
-    role: 'coordinator_sst',
+    role: 'coordinator_sst' as const,
     permissions: ['notifications.read', 'metrics.read'],
     withBell: true,
-  } as const;
+  };
   const rows = (container: HTMLElement) => container.querySelectorAll('li[data-read]').length;
   const unread = (container: HTMLElement) =>
     container.querySelector('[data-unread]')?.getAttribute('data-unread');

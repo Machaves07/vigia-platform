@@ -14,6 +14,7 @@
  * - Con acción o vencida, junto al plazo, el responsable de la acción vigente por su nombre
  *   visible (O-16).
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useId } from 'react';
 import { Link } from 'react-router';
 import type { ScreenDescriptor } from '@/app/descriptor';
@@ -156,7 +157,7 @@ function Why({
       </p>
       {withAction && dueAt !== null && (
         <p data-part="due">
-          {text('next_step.due_at')}: <TimestampWithOffset instant={dueAt} timeZone={timeZone} />
+          {text('next_step.due_at')}: <DueDay dueAt={dueAt} timeZone={timeZone} />
         </p>
       )}
       {withAction && assignee !== null && <p data-part="assignee">{assigneeLine(assignee.name)}</p>}

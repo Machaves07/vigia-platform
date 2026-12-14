@@ -39,6 +39,9 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
   const { at } = observation;
   const own = day.presence.filter((point) => point.observation === index);
   const entries = own.reduce((sum, point) => sum + point.entries, 0);
+  // Dos en el mismo minuto: lo medido en él está en una de las dos.
+  const shared =
+    own.length === 0 && day.presence.some((point) => point.at === at && point.observation !== null);
   const others = day.presence.some(
     (point) =>
       point.observation !== index &&
@@ -67,6 +70,11 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
           </div>
         ))}
       </dl>
+      {shared && !zone.single_occupancy && (
+        <p className={metrics.muted} data-part="shared_minute">
+          {text('scr13_review.fact.shared')}
+        </p>
+      )}
       {zone.single_occupancy ? (
         <p className={metrics.muted} data-part="single">
           {fill('scr13_review.fact.single', {
@@ -92,10 +100,10 @@ function Around({ entry, index, at }: FactsProps & { readonly at: number }): Rea
   const x = (minute: number) => ((minute - from) / (to - from)) * width;
   const points = day.presence.filter((point) => point.at >= from && point.at < to);
   const highest = Math.max(20_000, ...points.map((point) => point.measured_ms));
-  const peak = Math.max(
-    0,
-    ...points.filter((p) => p.observation === index).map((p) => p.measured_ms),
-  );
+  // Solo uno lleva su cifra, aunque varios midan lo mismo (una larga llena cada minuto).
+  const own = points.filter((point) => point.observation === index);
+  const peak = Math.max(0, ...own.map((point) => point.measured_ms));
+  const tallest = own.find((point) => point.measured_ms === peak);
   const time = (minute: number) => clockAt(day.start, minute, zone.timezone);
   const first = Math.ceil(from / 10) * 10;
   const ticks = Array.from({ length: Math.ceil((to - first) / 10) }, (_, n) => first + n * 10);
@@ -146,7 +154,7 @@ function Around({ entry, index, at }: FactsProps & { readonly at: number }): Rea
                   height={tall}
                   rx={2}
                 />
-                {mine && point.measured_ms === peak && (
+                {point === tallest && (
                   <text
                     className={metrics.strong}
                     x={x(point.at) + 8}
