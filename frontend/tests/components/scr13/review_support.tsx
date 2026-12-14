@@ -23,6 +23,7 @@ import {
   type DayOptions,
   type Seen,
 } from '../../support/measured';
+import { USER_A } from '../../support/session';
 import { classification, detail } from '../scr09/classify_support';
 import { API, fixture, OTHER, WAIT, ZONE } from './support';
 
@@ -93,8 +94,21 @@ export interface Scene {
   /** Cambia el detalle que da el servidor. */
   readonly detail?: Parameters<typeof detail>[0];
   readonly single?: boolean;
+  /** La jerarquía puede caerse después (`down.hierarchy`). */
+  readonly hierarchyFails?: boolean;
   /** Cambia los momentos de presencia del día. */
   readonly presence?: (points: MeasuredDay['presence']) => MeasuredDay['presence'];
+}
+
+/** Lo que le llega a la consola cuando la respuesta del servidor se pierde. */
+async function noAnswer(how: 'network' | 'timeout' | 500 | 502 | 504) {
+  if (how === 'timeout') await new Promise(() => undefined);
+  return typeof how === 'number'
+    ? new HttpResponse('<html>Bad Gateway</html>', {
+        status: how,
+        headers: { 'content-type': 'text/html' },
+      })
+    : HttpResponse.error();
 }
 
 export async function scene({
@@ -104,6 +118,7 @@ export async function scene({
   day = {},
   detail: overrides = {},
   single = false,
+  hierarchyFails = false,
   presence = (points) => points,
 }: Scene = {}) {
   const f = await fixture([...permissions], {
@@ -119,9 +134,20 @@ export async function scene({
   const refuse: { code: string | null; status: number } = { code: null, status: 409 };
   const posted: { id: string; body: ClassificationBody }[] = [];
   /** El envío que espera en la red, y las lecturas del día que también esperan. */
-  const held: { posts: Promise<void> | null; days: Promise<void> | null } = {
-    posts: null,
-    days: null,
+  const held: {
+    posts: Promise<void> | null;
+    days: Promise<void> | null;
+    details: Promise<void> | null;
+  } = { posts: null, days: null, details: null };
+  /** Lecturas que fallan. */
+  const down = { day: false, hierarchy: false, detail: false };
+  /**
+   * El envío no tiene respuesta segura: se corta, no llega o llega un error de un intermediario.
+   * `recorded`: aun así, el servidor lo registró.
+   */
+  const lost: { how: 'network' | 'timeout' | 500 | 502 | 504 | null; recorded: boolean } = {
+    how: null,
+    recorded: true,
   };
   const position = (id: string) => Number(id.slice(-12));
   const answersOf = (id: string) => {
@@ -131,10 +157,19 @@ export async function scene({
       (before === null || before === 'controlled_risk' ? [] : [classification(1, before)])
     );
   };
-  /** Alguien registra una respuesta. */
-  const answer = (id: string, outcome: string) => {
+  /** Alguien registra una respuesta; con `body`, la persona en sesión la suya. */
+  const answer = (id: string, outcome: string, body?: ClassificationBody) => {
     const items = answersOf(id);
-    const item = classification(items.length + 1, outcome);
+    const other = classification(items.length + 1, outcome);
+    const item =
+      body === undefined
+        ? other
+        : {
+            ...other,
+            reason_category: body.reason_category ?? '',
+            reason_text: body.reason_text ?? '',
+            classified_by: { ...other.classified_by, user_id: USER_A },
+          };
     given.set(id, [...items, item]);
     const at = position(id);
     const last = now[at];
@@ -145,6 +180,7 @@ export async function scene({
     http.get(`${API}/accreditation/measured-exposure`, async ({ request }) => {
       asked.day += 1;
       if (held.days !== null) await held.days;
+      if (down.day) return apiError('internal_error', 500);
       const { searchParams } = new URL(request.url);
       const asksDay = searchParams.get('from') ?? '';
       const measuredNow = measuredDay({ ...day, seen: now, day: asksDay });
@@ -174,12 +210,15 @@ export async function scene({
         measured(searchParams.get('zone_id') === null ? [zone, other] : [zone]),
       );
     }),
-    http.get(`${API}/loop/findings/:id`, ({ params }) => {
+    http.get(`${API}/loop/findings/:id`, async ({ params }) => {
       const id = String(params.id);
       asked.detail.push(id);
+      if (down.detail) return apiError('internal_error', 500);
       const found = now[position(id)];
       const state = found?.state ?? 'pending';
       const items = answersOf(id);
+      // Lo que el servidor leyó entonces, aunque llegue más tarde.
+      if (held.details !== null) await held.details;
       return HttpResponse.json(
         detail({
           finding_state_id: id,
@@ -196,6 +235,13 @@ export async function scene({
         }),
       );
     }),
+    ...(hierarchyFails
+      ? [
+          http.get(`${API}/hierarchy`, () =>
+            down.hierarchy ? apiError('internal_error', 500) : undefined,
+          ),
+        ]
+      : []),
     http.get(`${API}/loop/findings/:id/classifications`, ({ params }) => {
       const id = String(params.id);
       asked.history.push(id);
@@ -216,7 +262,9 @@ export async function scene({
         return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
       if (answersOf(id).length > 0 && !body.reinforced_reason)
         return apiError('invalid_request', 400, { detailCode: 'loop_reason_required' });
-      const item = answer(id, body.outcome ?? '');
+      if (lost.how !== null && !lost.recorded) return noAnswer(lost.how);
+      const item = answer(id, body.outcome ?? '', body);
+      if (lost.how !== null) return noAnswer(lost.how);
       return HttpResponse.json(
         {
           finding_state_id: id,
@@ -248,7 +296,7 @@ export async function scene({
     </>,
     { wrapper: f.Wrapper },
   );
-  return { ...f, ...view, asked, posted, answer, held, refuse };
+  return { ...f, ...view, asked, posted, answer, held, refuse, lost, down };
 }
 
 export type View = Awaited<ReturnType<typeof scene>>;

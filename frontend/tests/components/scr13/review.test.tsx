@@ -575,6 +575,305 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
   });
 });
 
+describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }, () => {
+  const texts = (how: string) => text(`scr09.classify.doubt.${how}`);
+
+  /** La 2, confirmada, pasa a falsa alarma: en una ya respondida, el servidor admitiría dos. */
+  async function change(view: Awaited<ReturnType<typeof scene>>) {
+    await ready(view, 2);
+    fireEvent.click(need(part(view, 'change')));
+    respond(view, 'false_positive', 'no_person_present');
+    fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(view.posted).toHaveLength(1);
+    }, WAIT);
+  }
+
+  it.each([
+    ['network', 'network'],
+    ['timeout', 'timeout'],
+    [500, 'server'],
+    [502, 'server'],
+    [504, 'server'],
+  ] as const)(
+    'm_quedo_y_dice_que_no (%s): lo comprueba antes de dejar enviar otra vez y la da por registrada',
+    async (how, why) => {
+      const view = await scene({ route: reviewing(2) });
+      const net = gate();
+      view.lost.how = how;
+      await ready(view, 2);
+      view.held.details = net.wait;
+      await change(view);
+      if (how === 'timeout')
+        act(() => {
+          view.clock.advance(30_000);
+        });
+      const doubt = await shown(view, 'doubt');
+      expect(doubt.textContent).toContain(texts(why));
+      expect(doubt.textContent).toContain(texts('checking'));
+      expect(part(view, 'send_failed')).toBeNull();
+      expect(part(view, 'check_again')).toBeNull();
+      // Nadie envía otra vez hasta saberlo.
+      expect(one(view, 'fieldset[data-part="fields"]').hasAttribute('disabled')).toBe(true);
+      fireEvent.click(submit(view));
+      fireEvent.submit(one(view, '[data-part="panel"] form'));
+      expect(await axe(view.container)).toHaveNoViolations();
+      net.open();
+      await shown(view, 'observations');
+      const note = await shown(view, 'registered');
+      expect(note.textContent).toContain(
+        fill('scr13_review.done', { time: '05:00', state: quiet(stateName('false_alarm')) }),
+      );
+      expect(part(view, 'overtaken')).toBeNull();
+      expect(part(view, 'unsaved')).toBeNull();
+      expect(part(view, 'doubtful')).toBeNull();
+      expect(view.posted).toHaveLength(1);
+      // Una lectura al abrir y otra al comprobar.
+      expect(view.asked.detail).toEqual([findingId(2), findingId(2)]);
+    },
+  );
+
+  it('m_no_quedo: comprobado que no quedó, lo dice, lo escrito sigue y se puede registrar', async () => {
+    const view = await scene({ route: reviewing(2) });
+    view.lost.how = 'network';
+    view.lost.recorded = false;
+    await change(view);
+    await shown(view, 'send_failed');
+    expect(part(view, 'doubt')).toBeNull();
+    expect(textarea(view).value).toBe(SENTENCE);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(part(view, 'panel'));
+    }, WAIT);
+    view.lost.how = null;
+    fireEvent.click(submit(view));
+    await shown(view, 'registered');
+    expect(view.posted).toHaveLength(2);
+    expect(part(view, 'overtaken')).toBeNull();
+  });
+
+  it('m_reenvia_a_ciegas: si tampoco se puede comprobar, ofrece comprobar y no reenviar', async () => {
+    const view = await scene({ route: reviewing(2) });
+    await ready(view, 2);
+    view.lost.how = 502;
+    view.down.detail = true;
+    await change(view);
+    const again = await shown(view, 'check_again');
+    expect(part(view, 'doubt')?.textContent).toContain(texts('unchecked'));
+    expect((submit(view) as HTMLButtonElement).matches(':disabled')).toBe(true);
+    fireEvent.submit(one(view, '[data-part="panel"] form'));
+    fireEvent.click(again);
+    await waitFor(() => {
+      expect(view.asked.detail).toHaveLength(3);
+    }, WAIT);
+    await shown(view, 'check_again');
+    expect(await axe(view.container)).toHaveNoViolations();
+    view.down.detail = false;
+    fireEvent.click(need(part(view, 'check_again')));
+    await shown(view, 'registered');
+    expect(view.posted).toHaveLength(1);
+    expect(part(view, 'unsaved')).toBeNull();
+  });
+
+  it('m_duda_en_otra: con la persona en otra observación se comprueba sola y no la mueve', async () => {
+    const view = await scene({ route: reviewing(2) });
+    const net = gate();
+    view.held.posts = net.wait;
+    view.lost.how = 'network';
+    await change(view);
+    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    await ready(view, 1);
+    net.open();
+    expect((await shown(view, 'registered')).textContent).toContain('05:00');
+    expect(search().get('ver')).toBe(findingId(1));
+    expect(part(view, 'unsaved')).toBeNull();
+    expect(view.asked.detail).toEqual([findingId(2), findingId(1), findingId(2)]);
+  });
+
+  it('m_duda_olvidada: sin poder comprobarlo, el aviso lleva a ella y abrirla lo resuelve', async () => {
+    const view = await scene({ route: reviewing(2) });
+    const net = gate();
+    view.held.posts = net.wait;
+    view.lost.how = 'network';
+    await change(view);
+    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    await ready(view, 1);
+    view.down.detail = true;
+    net.open();
+    const note = await shown(view, 'doubtful');
+    const link = await waitFor(() => need(note.querySelector('a')), WAIT);
+    expect(note.textContent).toContain(fill('scr13_review.doubtful', { time: '05:00' }));
+    expect(part(view, 'unsaved')).toBeNull();
+    expect(await axe(view.container)).toHaveNoViolations();
+    view.down.detail = false;
+    fireEvent.click(link);
+    await ready(view, 2);
+    await shown(view, 'registered');
+    expect(title(view)).toBe(stateName('false_alarm'));
+    expect(part(view, 'doubt')).toBeNull();
+    expect(view.posted).toHaveLength(1);
+    // Abrirla ya es la comprobación: ni una lectura más.
+    expect(view.asked.detail).toEqual([findingId(2), findingId(1), findingId(2), findingId(2)]);
+  });
+
+  it('m_lectura_vieja: una lectura que salió antes del fallo no resuelve la duda', async () => {
+    const view = await scene({ route: reviewing(2) });
+    const post = gate();
+    view.held.posts = post.wait;
+    view.lost.how = 'network';
+    await change(view);
+    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    await ready(view, 1);
+    // Vuelve con el envío en camino, y el servidor lee el hallazgo antes de registrarlo.
+    const read = gate();
+    view.held.details = read.wait;
+    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[2]));
+    await waitFor(() => {
+      expect(view.asked.detail).toHaveLength(3);
+    }, WAIT);
+    view.down.detail = true;
+    post.open();
+    await shown(view, 'check_again');
+    read.open();
+    await ready(view, 2);
+    expect(part(view, 'check_again')).not.toBeNull();
+    fireEvent.click(need(part(view, 'change')));
+    expect(part(view, 'send_failed')).toBeNull();
+    expect(submit(view).matches(':disabled')).toBe(true);
+    view.down.detail = false;
+    view.held.details = null;
+    fireEvent.click(need(part(view, 'check_again')));
+    await shown(view, 'registered');
+    expect(view.posted).toHaveLength(1);
+  });
+
+  it('m_comprobante_perdido: con la persona en otra pantalla, el comprobante la espera', async () => {
+    const view = await scene({ route: reviewing(1) });
+    await ready(view, 1);
+    const net = gate();
+    view.held.posts = net.wait;
+    view.lost.how = 504;
+    respond(view);
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(view.posted).toHaveLength(1);
+    }, WAIT);
+    fireEvent.click(need(part(view, 'full_detail')));
+    await screen.findByTestId('elsewhere');
+    net.open();
+    await waitFor(() => {
+      expect(view.asked.detail).toHaveLength(2);
+    }, WAIT);
+    fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
+    expect((await shown(view, 'registered')).textContent).toContain('01:22');
+    await ready(view, 1);
+    expect(view.container.querySelector('[data-answer], textarea')).toBeNull();
+    // Y al salir se calla: no vuelve a salir.
+    fireEvent.click(need(part(view, 'full_detail')));
+    await screen.findByTestId('elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
+    await ready(view, 1);
+    expect(part(view, 'registered')).toBeNull();
+    // Era ella misma: nadie se le adelantó.
+    expect(part(view, 'already')).toBeNull();
+  });
+
+  it('m_era_ella: la que ya respondió la propia persona no dice que fue otra', async () => {
+    const view = await scene();
+    await shown(view, 'observations');
+    view.answer(findingId(1), 'confirmed', {
+      outcome: 'confirmed',
+      reason_category: 'real_coexistence',
+      reason_text: SENTENCE,
+      reinforced_reason: false,
+    });
+    view.held.days = gate().wait;
+    fireEvent.click(one(view, '[data-index="1"] a'));
+    await ready(view, 1);
+    expect(title(view)).toBe(stateName('confirmed'));
+    expect(part(view, 'already')).toBeNull();
+  });
+
+  it('m_otra_entremedias: si no quedó y otra persona respondió, se recarga antes de enviar', async () => {
+    const view = await scene({ route: reviewing(2) });
+    view.lost.how = 'network';
+    view.lost.recorded = false;
+    await ready(view, 2);
+    view.answer(findingId(2), 'authorized_operation');
+    await change(view);
+    await shown(view, 'clash');
+    expect(part(view, 'history')?.querySelectorAll('li')).toHaveLength(2);
+    expect(textarea(view).value).toBe(SENTENCE);
+  });
+});
+
+describe('Clasificar desde el día · el día que no se actualiza', { timeout: 60_000 }, () => {
+  const LAST = SEEN.map((each, index) =>
+    each.state === 'pending' && index !== 3 ? { ...each, state: 'confirmed' as const } : each,
+  );
+  const registerLast = async (view: Awaited<ReturnType<typeof scene>>) => {
+    await ready(view, 3);
+    respond(view, 'false_positive', 'no_person_present');
+    fireEvent.click(submit(view));
+    await shown(view, 'registered');
+  };
+
+  it.each(['day', 'hierarchy'] as const)(
+    'm_dia_perdido (%s): al registrar la última se queda con el que tenía, y lo dice',
+    async (what) => {
+      const view = await scene({ route: ZONE_DAY, seen: LAST, hierarchyFails: true });
+      await shown(view, 'observations');
+      fireEvent.click(one(view, '[data-index="3"] a'));
+      view.down[what] = true;
+      await registerLast(view);
+      const note = await shown(view, 'outdated');
+      expect(note.textContent).toBe(text('scr13_day.outdated'));
+      expect(one(view, '[data-index="3"]').dataset.state).toBe('false_alarm');
+      expect(await axe(view.container)).toHaveNoViolations();
+    },
+  );
+
+  it('m_dia_del_resumen: si el de la zona nunca llegó, vale el del Resumen', async () => {
+    const view = await scene({ route: `?d=${MEASURED_DAY}`, seen: LAST });
+    await shown(view, 'node');
+    view.down.day = true;
+    fireEvent.click(one(view, '[data-part="say"] a'));
+    await registerLast(view);
+    await shown(view, 'observations');
+    await shown(view, 'outdated');
+    expect(one(view, '[data-index="3"]').dataset.state).toBe('false_alarm');
+  });
+
+  it('m_revisada_sin_sumar: la recién registrada cuenta como revisada antes de que llegue el día', async () => {
+    const view = await scene({ route: ZONE_DAY, seen: LAST });
+    await shown(view, 'observations');
+    const progress = () => part(view, 'progress')?.querySelector('b')?.textContent;
+    expect(progress()).toBe(fill('scr13_day.list.reviewed', { reviewed: 5, registered: 6 }));
+    fireEvent.click(one(view, '[data-index="3"] a'));
+    view.held.days = gate().wait;
+    await registerLast(view);
+    await shown(view, 'observations');
+    expect(progress()).toBe(fill('scr13_day.list.reviewed', { reviewed: 6, registered: 6 }));
+  });
+
+  it('m_lo_mio_para_siempre: cuando llega el día nuevo, manda lo que dice el servidor', async () => {
+    const view = await scene({ route: ZONE_DAY, seen: LAST });
+    await shown(view, 'observations');
+    fireEvent.click(one(view, '[data-index="3"] a'));
+    const net = gate();
+    view.held.days = net.wait;
+    await registerLast(view);
+    await shown(view, 'observations');
+    expect(one(view, '[data-index="3"]').dataset.state).toBe('false_alarm');
+    // Otra persona la cambia antes de que el día llegue.
+    view.answer(findingId(3), 'authorized_operation');
+    net.open();
+    await waitFor(() => {
+      expect(one(view, '[data-index="3"]').dataset.state).toBe('authorized');
+    }, WAIT);
+  });
+});
+
 describe('Clasificar desde el día · lo escrito dura lo que la sesión', { timeout: 60_000 }, () => {
   it('m_detalle_borra: «Ver todo el detalle» y volver conserva lo escrito; cerrar sesión, no', async () => {
     const view = await scene({ route: reviewing(1) });

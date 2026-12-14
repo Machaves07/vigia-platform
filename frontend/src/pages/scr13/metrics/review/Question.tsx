@@ -51,7 +51,8 @@ export interface QuestionProps {
   readonly draft: Draft;
   readonly onDraft: (draft: Draft) => void;
   readonly write: ClassificationWrite;
-  /** Su respuesta va de camino al servidor: hasta que llegue, aquí no se toca nada. */
+  /** Su respuesta va de camino, o en duda: hasta saber cómo acabó, aquí no se toca nada. */
+  readonly locked: boolean;
   readonly sending: boolean;
   /** Se envió mientras la persona estaba en otro sitio y no quedó registrada. */
   readonly failed: boolean;
@@ -64,6 +65,7 @@ export function Question({
   draft,
   onDraft,
   write,
+  locked,
   sending,
   failed,
   submitText,
@@ -88,7 +90,7 @@ export function Question({
         onSubmit();
       }}
     >
-      <fieldset className={styles.fields} disabled={sending} data-part="fields">
+      <fieldset className={styles.fields} disabled={locked} data-part="fields">
         {standing.suspends && (
           <p role="note" className={styles.warning} data-part="suspends">
             <span aria-hidden="true">⚠</span> {text('scr09.classify.suspends')}

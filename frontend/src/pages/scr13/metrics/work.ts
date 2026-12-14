@@ -3,10 +3,11 @@
  * (A-139): lo escrito sin registrar y los envíos en vuelo. Con el envío en la pantalla de una
  * observación, irse y volver permitía registrar el mismo cambio dos veces.
  */
-import type { Draft } from '@/pages/scr09/classify/useClassification';
+import type { Draft, Sent } from '@/pages/scr09/classify/useClassification';
 import type { Measured, MinuteState } from '@/ports/scr13Measured';
 import { useSessionMemory } from '@/state/session';
 import type { ZoneDay } from './phrases';
+import type { Answered } from './review/Review';
 
 /** Lo escrito sin registrar en una observación, y cómo volver a ella. */
 export interface Unsaved {
@@ -16,15 +17,26 @@ export interface Unsaved {
   readonly day: string;
 }
 
-/** `failed`: se envió, la persona ya no estaba delante y no quedó registrada. */
-type Sending = 'sending' | 'failed';
+/**
+ * Un envío: en camino, en duda (`checking` mientras se comprueba, `unsure` si tampoco se pudo) o
+ * `failed`, que se sabe que no quedó registrado y la persona aún no lo ha visto.
+ */
+export type Sending =
+  | { readonly step: 'sending' | 'failed' }
+  | { readonly step: 'checking' | 'unsure'; readonly sent: Sent };
+
+/** Mientras no se sepa cómo acabó el envío, la respuesta ni se toca ni se envía otra vez. */
+export const isOpen = (sending: Sending | null | undefined): boolean =>
+  sending != null && sending.step !== 'failed';
 
 interface Work {
   readonly unsaved: ReadonlyMap<string, Unsaved>;
   readonly sending: ReadonlyMap<string, Sending>;
+  /** Lo último registrado, también si se supo con la persona en otra pantalla. */
+  readonly answer: Answered | null;
 }
 
-const NOTHING: Work = { unsaved: new Map(), sending: new Map() };
+const NOTHING: Work = { unsaved: new Map(), sending: new Map(), answer: null };
 
 function put<T>(map: ReadonlyMap<string, T>, id: string, value: T | null): ReadonlyMap<string, T> {
   const next = new Map(map);
@@ -40,20 +52,26 @@ export function useWork() {
     ...value,
     keep: (id: string, unsaved: Unsaved | null) => {
       update((last) => ({
+        ...last,
         unsaved: put(last.unsaved, id, unsaved),
         // Al volver a tocarla, el fallo del envío anterior ya se leyó.
-        sending: last.sending.get(id) === 'failed' ? put(last.sending, id, null) : last.sending,
+        sending:
+          last.sending.get(id)?.step === 'failed' ? put(last.sending, id, null) : last.sending,
       }));
     },
-    send: (id: string) => {
-      update((last) => ({ ...last, sending: put(last.sending, id, 'sending') }));
+    track: (id: string, sending: Sending) => {
+      update((last) => ({ ...last, sending: put(last.sending, id, sending) }));
     },
     /** El envío terminó: registrada, su borrador se va; si no, lo escrito se queda. */
     settle: (id: string, outcome: 'registered' | 'rejected' | 'failed') => {
       update((last) => ({
+        ...last,
         unsaved: outcome === 'registered' ? put(last.unsaved, id, null) : last.unsaved,
-        sending: put(last.sending, id, outcome === 'failed' ? 'failed' : null),
+        sending: put(last.sending, id, outcome === 'failed' ? { step: 'failed' } : null),
       }));
+    },
+    tell: (answer: Answered | null) => {
+      update((last) => (last.answer === answer ? last : { ...last, answer }));
     },
   };
 }

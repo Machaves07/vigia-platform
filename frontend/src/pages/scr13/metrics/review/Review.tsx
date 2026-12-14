@@ -26,6 +26,7 @@ import { Angelia } from '@/components/Angelia/Angelia';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { useOpening } from '@/pages/scr09/classify/common';
+import { DoubtNotice } from '@/pages/scr09/classify/DoubtNotice';
 import {
   classifyClock,
   loopFailure,
@@ -34,9 +35,12 @@ import {
 } from '@/pages/scr09/classify/findingReads';
 import {
   EMPTY_DRAFT,
+  recordedIn,
   standingOf,
   useClassification,
+  type ClassificationEnd,
   type Draft,
+  type Recorded,
 } from '@/pages/scr09/classify/useClassification';
 import { ANSWERS, canTake } from '@/pages/shared/NextStepPanel';
 import { findingAccess } from '@/pages/shared/FindingActions';
@@ -47,6 +51,7 @@ import { fill, longDay } from '../format';
 import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
+import { isOpen, type Sending } from '../work';
 import { Facts } from './Facts';
 import { answered, Question } from './Question';
 import { Queue } from './Queue';
@@ -61,7 +66,7 @@ export interface Answered {
   readonly outcome: string;
   readonly state: MinuteState;
   readonly lifecycle: string;
-  /** Otra persona respondió entre que se abrió y se registró. */
+  /** Entre que se abrió y se registró entró otra respuesta. */
   readonly overtaken: boolean;
   readonly time: string;
   /** Su sitio: la persona puede estar ya en otra zona o en otro día. */
@@ -77,16 +82,18 @@ export interface ReviewProps {
   readonly scope: string;
   readonly concession: string | null;
   readonly permissions: readonly string[];
+  /** La persona en sesión. */
+  readonly userId: string;
   /** Lo escrito antes en ella y sin registrar, o `null`. */
   readonly draft: Draft | null;
   /** Su envío, aunque saliera antes de volver a abrirla. */
-  readonly sending: 'sending' | 'failed' | null;
+  readonly sending: Sending | null;
   /** Se abre ya para cambiar la respuesta. */
   readonly adjusting: boolean;
   readonly onDraft: (draft: Draft, time: string) => void;
-  readonly onSend: () => void;
-  /** No se registró; `away` si la persona ya no estaba delante para verlo. */
-  readonly onRejected: (away: boolean) => void;
+  readonly onSending: (sending: Sending) => void;
+  /** Se sabe que no se registró; `tell` si la persona aún no lo ha visto. */
+  readonly onRejected: (tell: boolean) => void;
   readonly onMove: (id: string) => void;
   readonly onClose: () => void;
   /**
@@ -142,20 +149,23 @@ export default function Review(props: ReviewProps): ReactNode {
   const listed = observation?.lifecycle_state;
   const differs = found !== undefined && listed !== undefined && found.lifecycle_state !== listed;
 
-  const sending = props.sending === 'sending';
+  const locked = isOpen(props.sending);
+  const doubt =
+    props.sending?.step === 'checking' || props.sending?.step === 'unsure' ? props.sending : null;
+  const onItsWay = locked && doubt?.step !== 'unsure';
   // La registró un envío de una apertura anterior: se vuelve a pedir, que ya dice otra cosa.
-  const wasSending = useRef(sending);
+  const wasOnItsWay = useRef(onItsWay);
   const reload = useRef(detail.request);
   useLayoutEffect(() => {
     reload.current = detail.request;
   });
   useEffect(() => {
-    if (wasSending.current && props.sending === null && !sent.current) {
+    if (wasOnItsWay.current && props.sending === null && !sent.current) {
       reload.current();
       setAdjusting(false);
     }
-    wasSending.current = sending;
-  }, [sending, props.sending]);
+    wasOnItsWay.current = onItsWay;
+  }, [onItsWay, props.sending]);
 
   const { onStale } = props;
   const stale = useRef(onStale);
@@ -179,6 +189,36 @@ export default function Review(props: ReviewProps): ReactNode {
     root.current?.scrollIntoView({ block: 'start' });
     panel.current?.focus({ preventScroll: true });
   }, []);
+
+  const left = pendingOf(entry, id).length;
+  const answerOf = (written: Recorded): Answered => ({
+    id,
+    classificationId: written.classification_id,
+    sequence: written.sequence_in_subject,
+    outcome: written.outcome,
+    state: stateOfOutcome(written.current_outcome),
+    lifecycle: written.lifecycle_state,
+    overtaken: written.overtaken,
+    time: observation === undefined ? '' : timeOf(entry, observation),
+    zoneId: zone.zone_id,
+    zoneName: entry.name,
+    day: day.day,
+    left,
+  });
+  // Abierta con el envío en duda: lo que lee esta apertura es posterior y ya lo resuelve.
+  const [openedInDoubt] = useState(doubt?.step === 'unsure');
+  const solve = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    solve.current = () => {
+      if (!openedInDoubt || found === undefined || doubt?.step !== 'unsure') return;
+      const written = recordedIn(found, doubt.sent, props.userId);
+      if (written === null) props.onRejected(true);
+      else props.onAnswered(answerOf(written), undefined);
+    };
+  });
+  useEffect(() => {
+    solve.current();
+  }, [found]);
 
   const items = itemsOf(entry);
   const position = items.findIndex((item) => item.id === id);
@@ -232,49 +272,53 @@ export default function Review(props: ReviewProps): ReactNode {
   const open = canClassify && !closed && found !== undefined;
   const changing = open && admits.includes('reclassify');
   const asks = open && (admits.includes('classify') || (changing && (adjusting || clash)));
-  const left = pendingOf(entry, id).length;
-
+  /** El botón se bloquea al enviar y suelta el foco. */
+  const refocus = () => {
+    if (here.current && document.activeElement === document.body)
+      panel.current?.focus({ preventScroll: true });
+  };
+  /** Alguien respondió antes: se vuelve a pedir y lo escrito se queda. */
+  const clashed = () => {
+    write.reset();
+    setClash(true);
+    detail.request();
+  };
+  const end: ClassificationEnd = {
+    recorded: (written) => {
+      props.onAnswered(
+        answerOf(written),
+        !here.current ? undefined : standing.reclassification ? null : nextPending(entry, id),
+      );
+    },
+    rejected: (code) => {
+      props.onRejected(!here.current);
+      refocus();
+      if (!here.current || !CLASH.has(code)) return;
+      if (!standing.reclassification || code !== 'loop_reason_required') clashed();
+    },
+    doubted: (doubtful) => {
+      props.onSending({ step: 'checking', sent: doubtful });
+      refocus();
+    },
+    unchecked: (doubtful) => {
+      props.onSending({ step: 'unsure', sent: doubtful });
+      refocus();
+    },
+    absent: (now) => {
+      props.onRejected(true);
+      refocus();
+      // Se puede registrar otra vez, pero sobre lo que el servidor dice ahora.
+      if (here.current && now.classification_count !== found?.classification_count) clashed();
+    },
+  };
   const submit = () => {
-    if (sending) return;
-    const out = write.submit(draft, {
-      recorded: (written) => {
-        props.onAnswered(
-          {
-            id,
-            classificationId: written.classification_id,
-            sequence: written.sequence_in_subject,
-            outcome: written.outcome,
-            state: stateOfOutcome(written.outcome),
-            lifecycle: written.lifecycle_state,
-            overtaken: written.sequence_in_subject !== (found?.classification_count ?? 0) + 1,
-            time,
-            zoneId: zone.zone_id,
-            zoneName: entry.name,
-            day: day.day,
-            left,
-          },
-          !here.current ? undefined : standing.reclassification ? null : nextPending(entry, id),
-        );
-      },
-      rejected: (code) => {
-        props.onRejected(!here.current);
-        if (!here.current) return;
-        // El botón se bloqueó al enviar y soltó el foco.
-        if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
-        if (!CLASH.has(code) || (standing.reclassification && code === 'loop_reason_required'))
-          return;
-        // Alguien respondió antes: se vuelve a pedir y lo escrito se queda.
-        write.reset();
-        setClash(true);
-        detail.request();
-      },
-    });
-    if (out) {
-      sent.current = true;
-      props.onSend();
-    }
+    if (locked || !write.submit(draft, found?.classification_count ?? 0, end)) return;
+    sent.current = true;
+    props.onSending({ step: 'sending' });
   };
 
+  /** La última respuesta es de quien mira: nadie se le adelantó. */
+  const own = found?.classifications.at(-1)?.classified_by.user_id === props.userId;
   const title = asks
     ? text(changing ? 'scr13_review.adjust.title' : 'scr13_review.ask.title')
     : stateName(state);
@@ -323,7 +367,7 @@ export default function Review(props: ReviewProps): ReactNode {
           data-part="panel"
           onKeyDown={(event: ReactKeyboardEvent) => {
             const answer = ANSWERS[['1', '2', '3'].indexOf(event.key)];
-            if (!asks || sending || answer === undefined || !plainKey(event) || busy(event.target))
+            if (!asks || locked || answer === undefined || !plainKey(event) || busy(event.target))
               return;
             event.preventDefault();
             write.reset();
@@ -355,7 +399,17 @@ export default function Review(props: ReviewProps): ReactNode {
               </p>
             </div>
           )}
-          {!clash && differs && observation.state === 'pending' && state !== 'pending' && (
+          {doubt !== null && (
+            <DoubtNotice
+              className={styles.warning}
+              sent={doubt.sent}
+              checking={doubt.step === 'checking'}
+              onCheck={(doubtful) => {
+                write.check(doubtful, end);
+              }}
+            />
+          )}
+          {!clash && !own && differs && observation.state === 'pending' && state !== 'pending' && (
             <p role="status" className={styles.warning} data-part="already">
               {text('scr13_review.already')}
             </p>
@@ -367,14 +421,15 @@ export default function Review(props: ReviewProps): ReactNode {
                 draft={draft}
                 onDraft={onDraft}
                 write={write}
-                sending={sending}
-                failed={props.sending === 'failed'}
+                locked={locked}
+                sending={props.sending?.step === 'sending'}
+                failed={props.sending?.step === 'failed'}
                 submitText={text(
                   `scr13_review.submit.${changing ? 'change' : left > 0 ? 'next' : 'last'}`,
                 )}
                 onSubmit={submit}
               />
-              {changing && !sending && (
+              {changing && !locked && (
                 <button
                   type="button"
                   className={styles.link}

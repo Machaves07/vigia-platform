@@ -10,7 +10,7 @@
  * - Sin nombres de personas ni de turnos: las franjas son horas.
  */
 import { formatInTimeZone } from 'date-fns-tz';
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
@@ -35,10 +35,9 @@ import { Day } from './Day';
 import { fill, longDay } from './format';
 import { FIRST_DAY, readPlace, shiftDay, writePlace, type Place } from './location';
 import type { ZoneDay } from './phrases';
-import type { Answered } from './review/Review';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
-import { useWork, withSettled, type Settled } from './work';
+import { isOpen, useWork, withSettled, type Settled } from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
@@ -304,9 +303,17 @@ function Metrics(): ReactNode {
 
   /** La última observación que se abrió: al volver, la lista la enseña. */
   const [seen, setSeen] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<Answered | null>(null);
   const [adjusting, setAdjusting] = useState(false);
   const work = useWork();
+  const { answer } = work;
+  // Al salir se calla; lo que se sepa con la persona fuera la espera aquí.
+  const hush = useRef(work.tell);
+  useEffect(() => {
+    const { current } = hush;
+    return () => {
+      current(null);
+    };
+  }, []);
   const [settled, setSettled] = useState<Settled>({ data: undefined, states: new Map() });
 
   const pathOf = (next: Partial<Place>) =>
@@ -315,7 +322,7 @@ function Metrics(): ReactNode {
   const go = (next: Partial<Place>, replace = false) => {
     void navigate(pathOf(next), { replace, preventScrollReset: replace });
     setSeen(null);
-    setAnswer(null);
+    work.tell(null);
   };
   const pathTo = (zoneId: string, observation: MeasuredObservation) =>
     observation.finding_state_id === null
@@ -328,7 +335,7 @@ function Metrics(): ReactNode {
     void navigate(pathOf({ observation: id }), { replace: true, preventScrollReset: true });
     void navigate(pathOf({ zoneId, review: id }));
     setSeen(id);
-    setAnswer(null);
+    work.tell(null);
     setAdjusting(false);
   };
   /** Pasar de una a otra no entra en el historial: «atrás» vuelve al día desde cualquiera. */
@@ -441,22 +448,23 @@ function Metrics(): ReactNode {
   const inZone = (groups: readonly NodeDay[]) =>
     groups.flatMap((each) => each.zones).find(({ zone }) => zone.zone_id === place.zoneId);
   const served = inZone(entries);
+  // Desde el Resumen ya se tiene el día de la zona: vale mientras llega el suyo, o si no llega.
+  const known =
+    served ??
+    (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, [])));
   const entry =
-    served === undefined || settled.data !== measured.data ? served : withSettled(served, settled);
-  // Desde el Resumen ya se tiene el día de la zona: se enseña mientras llega el suyo.
-  const reviewed =
-    place.review === null || place.zoneId === null
-      ? undefined
-      : (entry ??
-        (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, []))));
+    known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
+  const reviewed = place.review === null ? undefined : entry;
   const scope = scopeOf(principal);
-  // La que va de camino no está sin registrar todavía.
-  const left = [...work.unsaved].findLast(
-    ([id, { draft }]) =>
-      id !== place.review && draft.reason.trim() !== '' && work.sending.get(id) !== 'sending',
+  const others = [...work.unsaved].filter(([id]) => id !== place.review);
+  const stepOf = (id: string) => work.sending.get(id)?.step;
+  // La que va de camino, o en duda, no está «sin registrar».
+  const left = others.findLast(
+    ([id, { draft }]) => draft.reason.trim() !== '' && !isOpen(work.sending.get(id)),
   );
+  const doubtful = others.findLast(([id]) => ['checking', 'unsure'].includes(stepOf(id) ?? ''));
   // Pegadas arriba: al volver, el día baja solo hasta la observación.
-  const notes = (answer !== null || left !== undefined) && (
+  const notes = (answer !== null || left !== undefined || doubtful !== undefined) && (
     <div className={styles.notices}>
       {answer !== null && (
         <Suspense fallback={null}>
@@ -467,11 +475,26 @@ function Metrics(): ReactNode {
             scope={scope}
             concession={concession}
             onChange={() => {
-              setAnswer(null);
+              work.tell(null);
               review(answer.id, true, answer);
             }}
           />
         </Suspense>
+      )}
+      {doubtful !== undefined && (
+        <p role="status" className={styles.unsaved} data-part="doubtful">
+          {fill('scr13_review.doubtful', { time: doubtful[1].time })}{' '}
+          {stepOf(doubtful[0]) === 'checking' ? (
+            text('scr13_review.doubtful.checking')
+          ) : (
+            <Link
+              to={pathOf({ zoneId: doubtful[1].zoneId, day: doubtful[1].day, review: doubtful[0] })}
+              replace={place.review !== null}
+            >
+              {text('scr13_review.doubtful.check')}
+            </Link>
+          )}
+        </p>
       )}
       {left !== undefined && (
         <p role="status" className={styles.unsaved} data-part="unsaved">
@@ -512,23 +535,24 @@ function Metrics(): ReactNode {
                 draft.outcome === '' ? null : { draft, time, zoneId: reviewed.zone.zone_id, day },
               );
             }}
-            onSend={() => {
-              work.send(id);
+            userId={principal?.user_id ?? ''}
+            onSending={(sending) => {
+              work.track(id, sending);
             }}
-            onRejected={(away) => {
-              work.settle(id, away ? 'failed' : 'rejected');
+            onRejected={(tell) => {
+              work.settle(id, tell ? 'failed' : 'rejected');
             }}
             onMove={(next) => {
-              setAnswer(null);
+              work.tell(null);
               review(next);
             }}
             onClose={() => {
-              setAnswer(null);
+              work.tell(null);
               close(id);
             }}
             onAnswered={(written, next) => {
               work.settle(id, 'registered');
-              setAnswer(written);
+              work.tell(written);
               setSettled((last) => ({
                 data: measured.data,
                 states: new Map(last.data === measured.data ? last.states : []).set(id, written),
@@ -551,11 +575,20 @@ function Metrics(): ReactNode {
       </main>
     );
   }
-  if (hierarchy.error !== null) body = <ScreenState state={failureOf(hierarchy.error)} />;
+  // El día que ya se tenía sigue valiendo si no se puede actualizar; se dice.
+  const usable = measured.data !== undefined || (measured.error !== null && entry !== undefined);
+  const outdated = usable && (measured.error !== null || hierarchy.error !== null);
+  if (hierarchy.error !== null && hierarchy.data === undefined)
+    body = <ScreenState state={failureOf(hierarchy.error)} />;
   else if (hierarchy.data !== undefined && zones.length === 0)
     body = <ScreenState state="empty" message={text('scr13_day.no_zones')} />;
-  else if (measured.error !== null) body = <ScreenState state={failureOf(measured.error)} />;
-  else if (measured.data === undefined) body = <ScreenState state="loading" />;
+  else if (!usable)
+    body =
+      measured.error === null ? (
+        <ScreenState state="loading" />
+      ) : (
+        <ScreenState state={failureOf(measured.error)} />
+      );
   else if (place.zoneId === null)
     body = (
       <Summary
@@ -599,6 +632,11 @@ function Metrics(): ReactNode {
       </h1>
       {controls}
       {notes}
+      {outdated && (
+        <p role="status" className={styles.unsaved} data-part="outdated">
+          {text('scr13_day.outdated')}
+        </p>
+      )}
       {body}
       {measured.data !== undefined && (
         <footer className={styles.foot}>

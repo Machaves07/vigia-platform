@@ -46,10 +46,18 @@ import {
   zoneName,
   type LoopContext,
 } from './common';
+import { DoubtNotice } from './DoubtNotice';
 import { FindingEvidence } from './Evidence';
 import { DETAIL, HISTORY, useFindingDetail, useFindingHistory } from './findingReads';
 import { ClassificationHistory } from './History';
-import { EMPTY_DRAFT, standingOf, useClassification, type Draft } from './useClassification';
+import {
+  EMPTY_DRAFT,
+  standingOf,
+  useClassification,
+  type ClassificationEnd,
+  type Draft,
+  type Sent,
+} from './useClassification';
 
 interface Written {
   readonly classification_id: string;
@@ -77,9 +85,15 @@ function ClassifyForm({
   const reinforcedId = useId();
   const [showErrors, setShowErrors] = useState(false);
   const write = useClassification(context.findingId);
+  /** El envío del que no se sabe si quedó registrado: hasta saberlo no sale otro. */
+  const [doubt, setDoubt] = useState<{ readonly sent: Sent; readonly checking: boolean } | null>(
+    null,
+  );
+  const [absent, setAbsent] = useState(false);
   const { notice, local } = write;
   const change = (next: Partial<Draft>) => {
     write.reset();
+    setAbsent(false);
     setDraft((last) => ({ ...last, ...next }));
   };
   const categories = reasonCategories(outcome);
@@ -87,6 +101,28 @@ function ClassifyForm({
   const { inReview, reclassification } = standing;
   const missing = showErrors && (outcome === '' || category === '');
   const formNotice = notice !== null && notice.field !== 'reason_text' ? notice : null;
+  const end: ClassificationEnd = {
+    settled: (result) => {
+      setDoubt(null);
+      setDraft(EMPTY_DRAFT);
+      setShowErrors(false);
+      onWritten({
+        classification_id: result.classification_id,
+        outcome: result.outcome,
+        sequence: result.sequence_in_subject,
+      });
+    },
+    doubted: (sent) => {
+      setDoubt({ sent, checking: true });
+    },
+    unchecked: (sent) => {
+      setDoubt({ sent, checking: false });
+    },
+    absent: () => {
+      setDoubt(null);
+      setAbsent(true);
+    },
+  };
   const described = [
     inReview || reclassification ? `${formId}-state` : null,
     formNotice === null ? null : `${formId}-notice`,
@@ -99,17 +135,8 @@ function ClassifyForm({
       onSubmit={(event) => {
         event.preventDefault();
         setShowErrors(true);
-        write.submit(draft, {
-          settled: (result) => {
-            setDraft(EMPTY_DRAFT);
-            setShowErrors(false);
-            onWritten({
-              classification_id: result.classification_id,
-              outcome: result.outcome,
-              sequence: result.sequence_in_subject,
-            });
-          },
-        });
+        setAbsent(false);
+        write.submit(draft, previous, end);
       }}
     >
       <h2>{text('scr09.classify.form')}</h2>
@@ -216,7 +243,20 @@ function ClassifyForm({
           </p>
         </div>
       )}
-      <button type="submit" disabled={write.pending}>
+      {doubt !== null && (
+        <DoubtNotice
+          {...doubt}
+          onCheck={(sent) => {
+            write.check(sent, end);
+          }}
+        />
+      )}
+      {absent && (
+        <p role="alert" data-part="send_failed">
+          {text('scr09.classify.doubt.absent')}
+        </p>
+      )}
+      <button type="submit" disabled={write.pending || doubt !== null}>
         {text('scr09.classify.submit')}
       </button>
     </form>
