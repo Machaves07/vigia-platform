@@ -568,6 +568,9 @@ def test_the_minute_by_minute_follows_the_mark_of_its_findings_too(stack: FleetS
         400,
         "fleet_minutes_window_not_aligned",
     )
+    # Tampoco un rato del mismo día que la ventana del hallazgo no toca.
+    assert ask(zone, 0, 63).status_code == 400
+    assert ask(zone, 0, 300).json()["aggregation_minutes"] == 60
     # Ni la otra zona ni otro día de la misma llevan la marca.
     assert ask(other, 0, 603).json()["aggregation_minutes"] == 1
     assert ask(zone, -1_440, -700).json()["single_occupancy"] is False

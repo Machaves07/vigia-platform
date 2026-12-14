@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -267,6 +267,28 @@ describe('SCR-09 clasificación', { timeout: 40_000 }, () => {
       outcome: 'false_positive',
       reason_category: 'reflection_or_glare',
     });
+  });
+
+  it('m_doble_envio: un doble clic en «Registrar» envía una sola vez', async () => {
+    const { bodies } = loopServer([], 'received');
+    await renderScreen('classify');
+    await load();
+    const form = screen.getByRole('form', { name: text('scr09.classify.form') });
+    fireEvent.click(within(form).getByDisplayValue('confirmed'));
+    fireEvent.change(within(form).getByRole('combobox'), {
+      target: { value: 'real_coexistence' },
+    });
+    fireEvent.change(within(form).getByRole('textbox'), {
+      target: { value: 'Motivo sintético con detalle suficiente.' },
+    });
+    const button = within(form).getByRole('button', { name: text('scr09.classify.submit') });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: text('scr09.classify.form') })).toBeNull();
+    }, WAIT);
+    expect(bodies).toHaveLength(1);
   });
 
   it('AngeLIA: una reclasificación no hereda la respuesta de la navegación', async () => {
