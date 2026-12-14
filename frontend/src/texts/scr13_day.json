@@ -10,6 +10,7 @@
   "scr13_day.previous_day": "Día anterior",
   "scr13_day.next_day": "Día siguiente",
   "scr13_day.no_zones": "Tu alcance no tiene zonas que medir.",
+  "scr13_day.outdated": "No pude actualizar el día. Esto es lo que tenía, con lo que acabas de registrar.",
   "scr13_day.no_ratio": "—",
   "scr13_day.tiny_ratio": "menos de 0,01 %",
   "scr13_day.less_than_a_second": "menos de 1 s",

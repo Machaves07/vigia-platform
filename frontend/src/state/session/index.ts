@@ -1,5 +1,6 @@
 /** `state.session` (LC-APP-06): `UiSession`, `Principal`, avisos de vencimiento y puerta de actividad. */
 export { ACTIVITY_EVENTS, ACTIVITY_GATE_MS, createActivityGate } from './activity';
+export { useSessionMemory } from './memory';
 export { principalFromMe } from './principal';
 export {
   ABSOLUTE_WARNING_BEFORE_MS,

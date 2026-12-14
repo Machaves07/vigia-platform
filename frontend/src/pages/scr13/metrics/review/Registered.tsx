@@ -5,19 +5,19 @@
 import { useState, type ReactNode } from 'react';
 
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
-import { Result, useAuditedRead, useOpening } from '@/pages/scr09/classify/common';
-import { classifyPort } from '@/ports/scr09Classify';
+import { Result, useOpening } from '@/pages/scr09/classify/common';
+import { useFindingHistory } from '@/pages/scr09/classify/findingReads';
 import { text } from '@/texts';
-import { counted, fill } from '../format';
+import { counted, fill, longDay } from '../format';
 import { stateName } from '../marks';
 import { stateOfOutcome } from './queue';
 import type { Answered } from './Review';
 import styles from './review.module.css';
 
-const HISTORY = 'GET /loop/findings/{finding_state_id}/classifications';
-
 interface RegisteredProps {
   readonly answer: Answered;
+  /** La pantalla enseña otra zona u otro día: el aviso dice cuál es el suyo. */
+  readonly elsewhere: boolean;
   readonly scope: string;
   readonly concession: string | null;
   readonly onChange: () => void;
@@ -27,15 +27,29 @@ const nameOf = ({ outcome }: Answered) =>
   stateName(stateOfOutcome(outcome)).toLocaleLowerCase('es-CO');
 
 export default function Registered(props: RegisteredProps): ReactNode {
-  const { answer, onChange } = props;
+  const { answer, elsewhere, onChange } = props;
   const [receipt, setReceipt] = useState(false);
   return (
     <div className={styles.registered} data-part="registered">
       <p role="status">
-        {fill('scr13_review.done', { time: answer.time, state: nameOf(answer) })}{' '}
-        {answer.left === 0
-          ? text('scr13_review.done.left_none')
-          : counted('scr13_review.done.left', answer.left)}
+        {elsewhere
+          ? fill('scr13_review.done.elsewhere', {
+              time: answer.time,
+              zone: answer.zoneName,
+              day: longDay(answer.day),
+              state: nameOf(answer),
+            })
+          : `${fill('scr13_review.done', { time: answer.time, state: nameOf(answer) })} ${
+              answer.left === 0
+                ? text('scr13_review.done.left_none')
+                : counted('scr13_review.done.left', answer.left)
+            }`}
+        {answer.overtaken && (
+          <span data-part="overtaken">
+            {' '}
+            {fill('scr13_review.done.overtaken', { sequence: answer.sequence })}
+          </span>
+        )}
       </p>
       <button type="button" className={styles.link} data-part="change_answer" onClick={onChange}>
         {text('scr13_review.done.change')}
@@ -58,12 +72,7 @@ export default function Registered(props: RegisteredProps): ReactNode {
 
 function Receipt({ answer, scope, concession }: RegisteredProps): ReactNode {
   const opening = useOpening();
-  const history = useAuditedRead(
-    { scope, concession, findingId: answer.id },
-    HISTORY,
-    opening,
-    (signal) => classifyPort.history.read({ path: { finding_state_id: answer.id } }, signal),
-  );
+  const history = useFindingHistory({ scope, concession, findingId: answer.id }, opening);
   const item = history.data?.classifications.find(
     (each) => each.classification_id === answer.classificationId,
   );

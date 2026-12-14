@@ -69,7 +69,7 @@ from vigia_platform.fleet.application.zone_indicators import CLOSED_GRACE, FALLB
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound, decide
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.writer import LedgerDatabase
-from vigia_platform.loop.domain.time_aggregation import bucket_start
+from vigia_platform.loop.domain.time_aggregation import widest_window
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -299,22 +299,18 @@ def _with_findings(
     observations: Mapping[uuid.UUID, Sequence[ObservationInput]],
     spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
 ) -> dict[uuid.UUID, int]:
-    """La ventana de cada zona: la de su marca de hoy o la de un hallazgo del periodo, la mayor.
-
-    Cuenta el hallazgo cuya **ventana** toca el periodo, no solo su hora: si la ventana cruza
-    medianoche, los dos días salen agregados. Con la hora, el día anterior saldría al minuto y
-    restarlo diría en qué parte de la ventana ocurrió (BR-LAZ-06)."""
+    """La ventana de cada zona: la de su marca de hoy o la de un hallazgo cuya ventana toca el
+    periodo (``widest_window``), la mayor."""
     windows = dict(marks)
     for zone, found in observations.items():
-        since, until = spans[zone]
-        for each in found:
-            if (
-                each.window_minutes is not None
-                and bucket_start(each.started_at, each.window_minutes) < until
-                and bucket_start(each.ended_at, each.window_minutes) + each.window_minutes * MINUTE
-                > since
-            ):
-                windows[zone] = max(windows.get(zone, 0), each.window_minutes)
+        marked = (
+            (each.started_at, each.ended_at, each.window_minutes)
+            for each in found
+            if each.window_minutes is not None
+        )
+        widest = widest_window(marked, *spans[zone])
+        if widest is not None:
+            windows[zone] = max(windows.get(zone, 0), widest)
     return windows
 
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import {
   type FindingDetail,
 } from '@/ports/scr09Classify';
 import { RESUMING_STATE as RESUMING } from '@/pages/shared/FindingActions';
+import { recordedIn } from '@/pages/scr09/classify/useClassification';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { apiError } from '../../msw/handlers';
@@ -32,6 +33,7 @@ import {
   history,
   INSTANT,
   renderScreen,
+  USER,
   WAIT,
 } from './classify_support';
 
@@ -46,9 +48,14 @@ function loopServer(initial: ClassificationItem[], state = 'open') {
   const items = [...initial];
   const bodies: unknown[] = [];
   const reads = { detail: 0, history: 0 };
+  /** El envío pierde su respuesta (`recorded`: aun así quedó) y la comprobación puede fallar. */
+  const trouble = { lost: false, recorded: true, failing: false };
+  const held: { detail: Promise<void> | null } = { detail: null };
   server.use(
-    http.get(`http://localhost/loop/findings/${FINDING}`, () => {
+    http.get(`http://localhost/loop/findings/${FINDING}`, async () => {
       reads.detail++;
+      if (held.detail !== null) await held.detail;
+      if (trouble.failing) return apiError('internal_error', 500);
       return HttpResponse.json(
         detail({
           lifecycle_state: state,
@@ -66,6 +73,7 @@ function loopServer(initial: ClassificationItem[], state = 'open') {
       bodies.push(body);
       const validate = validators.component('ClassificationBody');
       if (!validate(body)) return apiError('invalid_request', 400);
+      if (trouble.lost && !trouble.recorded) return HttpResponse.error();
       const next = classification(items.length + 1, body.outcome ?? '');
       items.push({
         ...next,
@@ -73,6 +81,7 @@ function loopServer(initial: ClassificationItem[], state = 'open') {
         reason_text: body.reason_text ?? '',
         reinforced_reason: body.reinforced_reason,
       });
+      if (trouble.lost) return HttpResponse.error();
       return HttpResponse.json(
         {
           finding_state_id: FINDING,
@@ -94,7 +103,19 @@ function loopServer(initial: ClassificationItem[], state = 'open') {
       );
     }),
   );
-  return { items, bodies, reads };
+  return {
+    items,
+    bodies,
+    reads,
+    held,
+    lose: (recorded: boolean) => {
+      Object.assign(trouble, { lost: true, recorded });
+    },
+    fail: (failing: boolean) => {
+      trouble.failing = failing;
+    },
+    found: (name: string) => document.querySelector<HTMLElement>(`[data-part="${name}"]`),
+  };
 }
 
 /**
@@ -266,6 +287,152 @@ describe('SCR-09 clasificación', { timeout: 40_000 }, () => {
     expect(bodies[0]).toMatchObject({
       outcome: 'false_positive',
       reason_category: 'reflection_or_glare',
+    });
+  });
+
+  it('m_doble_envio: un doble clic en «Registrar» envía una sola vez', async () => {
+    const { bodies } = loopServer([], 'received');
+    await renderScreen('classify');
+    await load();
+    const form = screen.getByRole('form', { name: text('scr09.classify.form') });
+    fireEvent.click(within(form).getByDisplayValue('confirmed'));
+    fireEvent.change(within(form).getByRole('combobox'), {
+      target: { value: 'real_coexistence' },
+    });
+    fireEvent.change(within(form).getByRole('textbox'), {
+      target: { value: 'Motivo sintético con detalle suficiente.' },
+    });
+    const button = within(form).getByRole('button', { name: text('scr09.classify.submit') });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: text('scr09.classify.form') })).toBeNull();
+    }, WAIT);
+    expect(bodies).toHaveLength(1);
+  });
+
+  describe('no se sabe si quedó registrada', () => {
+    /** Escribe una primera respuesta y la envía con la respuesta del servidor perdida. */
+    async function send(recorded: boolean, wait: Promise<void> | null = null) {
+      const sent = loopServer([], 'received');
+      await renderScreen('classify');
+      await load();
+      const form = screen.getByRole('form', { name: text('scr09.classify.form') });
+      fireEvent.click(within(form).getByDisplayValue('confirmed'));
+      fireEvent.change(within(form).getByRole('combobox'), {
+        target: { value: 'real_coexistence' },
+      });
+      fireEvent.change(within(form).getByRole('textbox'), { target: { value: REASON } });
+      sent.lose(recorded);
+      sent.held.detail = wait;
+      fireEvent.click(within(form).getByRole('button', { name: text('scr09.classify.submit') }));
+      return { ...sent, form };
+    }
+
+    it('m_quedo_y_dice_que_no: lo comprueba y enseña su comprobante', async () => {
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { bodies, found, form } = await send(true, wait);
+      await waitFor(() => {
+        expect(found('doubt')?.textContent).toContain(text('scr09.classify.doubt.checking'));
+      }, WAIT);
+      const button = within(form).getByRole('button', { name: text('scr09.classify.submit') });
+      expect(button.hasAttribute('disabled')).toBe(true);
+      fireEvent.submit(form);
+      open();
+      await waitFor(() => {
+        expect(found('classification_receipt')).not.toBeNull();
+      }, WAIT);
+      expect(bodies).toHaveLength(1);
+      expect(found('doubt')).toBeNull();
+    });
+
+    it('m_no_quedo: comprobado que no quedó, lo escrito sigue y se puede registrar', async () => {
+      const { form, found, bodies } = await send(false);
+      await waitFor(() => {
+        expect(found('send_failed')?.textContent).toBe(text('scr09.classify.doubt.absent'));
+      }, WAIT);
+      expect(within(form).getByRole<HTMLTextAreaElement>('textbox').value).toBe(REASON);
+      await waitFor(() => {
+        expect(
+          within(form)
+            .getByRole('button', { name: text('scr09.classify.submit') })
+            .hasAttribute('disabled'),
+        ).toBe(false);
+      }, WAIT);
+      expect(bodies).toHaveLength(1);
+    });
+
+    it('m_reenvia_a_ciegas: si tampoco se puede comprobar, ofrece comprobar y no reenviar', async () => {
+      const sent = loopServer([], 'received');
+      await renderScreen('classify');
+      await load();
+      const form = screen.getByRole('form', { name: text('scr09.classify.form') });
+      fireEvent.click(within(form).getByDisplayValue('confirmed'));
+      fireEvent.change(within(form).getByRole('combobox'), {
+        target: { value: 'real_coexistence' },
+      });
+      fireEvent.change(within(form).getByRole('textbox'), { target: { value: REASON } });
+      sent.lose(true);
+      sent.fail(true);
+      fireEvent.click(within(form).getByRole('button', { name: text('scr09.classify.submit') }));
+      const again = await waitFor(() => {
+        const button = sent.found('check_again');
+        if (button === null) throw new Error('Aún no ofrece comprobar.');
+        return button;
+      }, WAIT);
+      expect(sent.found('doubt')?.textContent).toContain(text('scr09.classify.doubt.network'));
+      fireEvent.submit(form);
+      sent.fail(false);
+      fireEvent.click(again);
+      await waitFor(() => {
+        expect(sent.found('classification_receipt')).not.toBeNull();
+      }, WAIT);
+      expect(sent.bodies).toHaveLength(1);
+    });
+
+    it('m_no_es_la_suya: solo la reconoce si es de la misma persona, igual y posterior', () => {
+      const body = {
+        outcome: 'confirmed',
+        reason_category: 'real_coexistence',
+        reason_text: 'Revisión con tilde, en el minuto que dice la cámara.',
+        reinforced_reason: true,
+      };
+      const mine = { ...classification(2), reason_text: body.reason_text.normalize('NFD') };
+      const sent = { body, before: 1, why: 'network' as const };
+      const inDetail = (...items: ClassificationItem[]) =>
+        recordedIn(detail({ classifications: items }), sent, USER);
+      expect(inDetail(classification(1), mine)).toMatchObject({
+        classification_id: mine.classification_id,
+        sequence_in_subject: 2,
+        overtaken: false,
+      });
+      // La de otra persona, otra salida, otra categoría, otro texto o la de antes: no.
+      for (const not of [
+        { ...mine, classified_by: { ...mine.classified_by, user_id: FINDING } },
+        { ...mine, outcome: 'false_positive' },
+        { ...mine, reason_category: 'guard_bypassed' },
+        { ...mine, reason_text: `${body.reason_text} Y algo más.` },
+        { ...mine, sequence_in_subject: 1 },
+      ])
+        expect(inDetail(classification(1), not)).toBeNull();
+      // Otra persona respondió antes o después: sigue siendo la suya, y solo lo primero se dice.
+      const other = {
+        ...classification(2, 'false_positive'),
+        classified_by: { ...mine.classified_by, user_id: FINDING },
+      };
+      const third = { ...mine, sequence_in_subject: 3 };
+      expect(inDetail(classification(1), other, third)).toMatchObject({ overtaken: true });
+      // Lo que se adelantó era suyo: nadie más respondió.
+      expect(inDetail(classification(1), classification(2, 'false_positive'), third)).toMatchObject(
+        { sequence_in_subject: 3, overtaken: false },
+      );
+      expect(inDetail(classification(1), mine, { ...other, sequence_in_subject: 3 })).toMatchObject(
+        { overtaken: false },
+      );
     });
   });
 

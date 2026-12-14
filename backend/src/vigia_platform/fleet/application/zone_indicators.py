@@ -22,8 +22,9 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
    cualquier minuto) y una ventana que no terminó al menos ``CLOSED_GRACE`` antes de ahora no se
    devuelve. Si el puerto no
    responde, se agrega con ``FALLBACK_WINDOW_MINUTES``: agregar de más es reversible, exponer de
-   menos no (PAT-LAZ-MAN-05). También la que hoy no lo es y lo era al ocurrir algún hallazgo de
-   los **días locales** que toca el intervalo, con la mayor de las ventanas: la misma regla que
+   menos no (PAT-LAZ-MAN-05). También la que hoy no lo es y lo era al ocurrir algún hallazgo cuya
+   ventana toca los **días locales** del intervalo, con la mayor de las ventanas: la misma regla
+   (``widest_window``) que
    ``GET /accreditation/measured-exposure``. Por días y no por el intervalo: los minutos de al
    lado, al detalle, dirían por diferencia el del hallazgo.
 
