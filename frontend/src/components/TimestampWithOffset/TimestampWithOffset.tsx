@@ -47,7 +47,14 @@ function ZonedTime({
   }
   return (
     <>
-      <time dateTime={value.iso}>{dateOnly ? value.local.slice(0, 10) : value.local}</time>
+      {dateOnly ? (
+        // «22/12/2026» y, para las máquinas, «2026-12-22»: un día, no un instante.
+        <time dateTime={value.local.slice(0, 10).split('/').reverse().join('-')}>
+          {value.local.slice(0, 10)}
+        </time>
+      ) : (
+        <time dateTime={value.iso}>{value.local}</time>
+      )}
       {inlineZone && (
         <>
           {' '}

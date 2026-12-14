@@ -19,11 +19,11 @@ export function lastMoment(dueAt: string): string {
 export function DueDay({
   dueAt,
   timeZone,
-  zone = 'header',
+  zone = 'inline',
 }: {
   readonly dueAt: string;
   readonly timeZone: string;
-  /** Con la zona horaria al lado; por omisión, sin ella: es un día, no una hora. */
+  /** `'header'` si la tabla ya nombra la zona horaria en su cabecera. */
   readonly zone?: 'inline' | 'header';
 }) {
   return (

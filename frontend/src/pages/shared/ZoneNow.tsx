@@ -15,6 +15,7 @@ import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
 import { scopeOf } from './sessionScope';
+import { validTimeZone } from './timeZone';
 import styles from './coordinator.module.css';
 
 const COVERAGE = 'GET /zones/{zone_id}/coverage/at';
@@ -103,6 +104,10 @@ export function ZoneNow({
   const standing = standingOf(coverage);
   const cause = standing === 'partly' || standing === 'unseen' ? coverage?.causes[0] : undefined;
   const why = cause === undefined ? undefined : causeLabel(cause);
+  const checked =
+    coverage !== null && Number.isFinite(Date.parse(coverage.instant)) && validTimeZone(timeZone)
+      ? formatInTimeZone(coverage.instant, timeZone, 'HH:mm')
+      : null;
   return (
     <p
       className={WARNS.has(standing) ? `${styles.now ?? ''} ${styles.warns ?? ''}` : styles.now}
@@ -121,8 +126,7 @@ export function ZoneNow({
         <b>{text(`coordinator.now.${standing}`)}</b>
         {text(`coordinator.now.${standing}_rest`)}
         {why !== undefined && ` ${text('coordinator.now.why')} ${why}.`}
-        {coverage !== null &&
-          ` ${text('coordinator.now.checked')} ${formatInTimeZone(coverage.instant, timeZone, 'HH:mm')}.`}
+        {checked !== null && ` ${text('coordinator.now.checked')} ${checked}.`}
       </span>
     </p>
   );

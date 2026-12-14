@@ -15,6 +15,7 @@ import { text } from '@/texts';
 
 import { canTake } from './NextStepPanel';
 import { scopeOf } from './sessionScope';
+import { validTimeZone } from './timeZone';
 
 const PENDING = 'GET /loop/pending';
 
@@ -93,6 +94,13 @@ export function guideOf(work: PendingWork): string {
   return text('coordinator.guide.none');
 }
 
+/** El día de la planta en que ocurrió; `null` si la fecha o la zona horaria no se entienden. */
+function localDay(instant: string, timeZone: string): string | null {
+  return Number.isFinite(Date.parse(instant)) && validTimeZone(timeZone)
+    ? formatInTimeZone(instant, timeZone, 'yyyy-MM-dd')
+    : null;
+}
+
 export interface Start {
   readonly id: 'review' | 'action';
   readonly to: string;
@@ -110,8 +118,13 @@ export function startOf(
   timeZoneOf: (plantId: string) => string,
 ): Start | null {
   const review = work.first_to_review;
-  if (review !== null && canTake('classify', permissions) && permissions.has('metrics.read')) {
-    const day = formatInTimeZone(review.occurred_at, timeZoneOf(review.plant_id), 'yyyy-MM-dd');
+  const day = review === null ? null : localDay(review.occurred_at, timeZoneOf(review.plant_id));
+  if (
+    review !== null &&
+    day !== null &&
+    canTake('classify', permissions) &&
+    permissions.has('metrics.read')
+  ) {
     const place = new URLSearchParams({ z: review.zone_id, d: day, ver: review.finding_state_id });
     return { id: 'review', to: `/metrics?${place.toString()}` };
   }

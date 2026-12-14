@@ -142,8 +142,9 @@ describe('hito U-05: pantallas', () => {
       ),
     );
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
-    // `history` (TASK-586) de SCR-08, y `process` de SCR-13 (TASK-625).
-    expect(groups).toHaveLength(52);
+    // `history` (TASK-586) de SCR-08, `process` de SCR-13 (TASK-625) y las cuatro páginas del menú
+    // del coordinador (A-141).
+    expect(groups).toHaveLength(56);
     const relays = groups.filter((file) => {
       const source = read(file);
       return /\bRelayPage\b/.test(source) || /\brelevo de VIG-290\b/.test(source);

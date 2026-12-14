@@ -231,7 +231,7 @@ describe('SCR-09 lazo', { timeout: 40_000 }, () => {
     await renderScreen('loop', { permissions: ALL });
     const panel = await screen.findByRole('region', { name: text('next_step.title') }, WAIT);
     expect(panel.querySelector('[data-part="due"] time')?.getAttribute('datetime')).toBe(
-      '2026-12-08T12:00:00.000Z',
+      '2026-12-08',
     );
     expect(panel.querySelector('[data-part="assignee"]')?.textContent).toBe(
       `${text('finding_journey.assignee')}: Persona de prueba (plant_manager)`,

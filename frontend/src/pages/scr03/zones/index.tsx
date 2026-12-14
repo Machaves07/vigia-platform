@@ -12,7 +12,7 @@ import { HubLinks } from '@/pages/shared/HubLinks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { nextOpening, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
-import { findingsFailure, findingsPort } from '@/ports/scr08Findings';
+import { sessionPort } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -34,7 +34,7 @@ export default function Page(): ReactNode {
       concession: principal?.concession_id ?? null,
     }),
     policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => findingsPort.hierarchy.read({}, signal),
+    read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
   });
   const plants = hierarchy.data?.plants ?? [];
   const zones = plants.flatMap((plant) => plant.zones);
@@ -52,7 +52,12 @@ export default function Page(): ReactNode {
         <p className={styles.lead}>{text('coordinator.zones.lead')}</p>
       </header>
       {hierarchy.error !== null ? (
-        <ScreenState state={findingsFailure(hierarchy.error)} />
+        <ScreenState
+          state="error"
+          onRetry={() => {
+            void hierarchy.refresh();
+          }}
+        />
       ) : hierarchy.data === undefined ? (
         <ScreenState state="loading" />
       ) : zone === undefined || plant === undefined ? (

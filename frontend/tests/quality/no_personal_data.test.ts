@@ -57,6 +57,12 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     obs: UUID,
     ver: UUID,
   },
+  // Los estados que cuenta cada tarea del coordinador y la zona elegida (A-141).
+  '/findings': {
+    state:
+      /^(?:received|in_review|open|action_assigned|overdue|unclosable|suspended_by_reclassification)$/,
+  },
+  '/zones': { z: UUID },
 };
 const STATIC_SEGMENT = /^[a-z][a-z0-9-]*$/;
 

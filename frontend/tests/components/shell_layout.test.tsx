@@ -143,6 +143,19 @@ describe('barra inferior de la tableta', () => {
     expect(more).toBe(grouped.some((item) => !tabs.includes(item)));
   });
 
+  it.each(ROLES)(
+    'm_rotulo_cortado: %s lleva tres pestañas en un teléfono, y el resto en «Menú»',
+    (role) => {
+      const navigation = navigationOf(role);
+      const items = navItems(navigation, SCREENS);
+      const { tabs, more } = tabItems(items, navigation.home, true);
+      expect(tabs.length).toBeLessThanOrEqual(3);
+      expect(tabs[0]?.path).toBe(navigation.home?.path);
+      const menu = menuSections(items, navigation.home).flatMap((section) => section.items);
+      expect(more).toBe(menu.some((item) => !tabs.includes(item)));
+    },
+  );
+
   it('una entrada que pide zona o planta no es pestaña: se elige en «Menú»', () => {
     const home = {
       role: 'line_manager' as const,

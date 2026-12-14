@@ -4,7 +4,7 @@
  */
 import { fireEvent, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { PendingWork } from '@/ports/scr08Pending';
 
@@ -22,6 +22,10 @@ import {
 } from '../scr13/review_support';
 import { API, WAIT } from '../scr13/support';
 import { OLDEST, workOf } from './support';
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = () => undefined;
+});
 
 async function answered(work: PendingWork, role: 'administrator' | 'coordinator_sst') {
   let asked = 0;

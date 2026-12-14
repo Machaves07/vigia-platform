@@ -309,7 +309,9 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
 
   it('con acción o vencida, el porqué lleva el plazo de la acción', () => {
     const { container } = renderPanel('overdue');
-    expect(container.querySelector('[data-part="due"] time')?.getAttribute('datetime')).toBe(DUE);
+    expect(container.querySelector('[data-part="due"] time')?.getAttribute('datetime')).toBe(
+      '2026-12-08',
+    );
   });
 
   it('incerrable: la revisión con su fecha comprometida y su medida compensatoria', () => {
