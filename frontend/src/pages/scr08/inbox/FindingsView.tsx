@@ -1,4 +1,5 @@
 /** RV-11: selección explícita de campos; nunca serializa el objeto recibido. */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { Link } from 'react-router';
 import {
   ObservabilityBadge,
@@ -269,7 +270,7 @@ export function FindingsView({
                       {finding.due_at === null ? (
                         text('scr08.inbox.no_due')
                       ) : (
-                        <FindingTime instant={finding.due_at} timeZone={timeZone} zone={zone} />
+                        <DueDay dueAt={finding.due_at} timeZone={timeZone} zone={zone} />
                       )}
                     </td>
                     <td className={styles.sticky}>

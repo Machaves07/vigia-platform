@@ -3,7 +3,8 @@
 - ``GET /notifications`` (``notifications.read``, **propias**): los avisos del actor, del más
   reciente al más antiguo, por clave (``after`` opaco y ``limit`` de 1 a 200), con filtro de
   ``status`` (``unread``/``read``), de periodo (``since``/``until`` sobre ``created_at``) y
-  ``include_archived`` para ver también lo archivado a los 60 días. Cada aviso trae su
+  ``include_archived`` para ver también lo archivado a los 60 días. ``asks`` deja solo los que le
+  piden algo al coordinador SST (A-141). Cada aviso trae su
   ``deep_link_ref`` estructurado (nunca un enlace público) y ``email_status``, el estado de su
   entrega por correo (``degraded_app_only`` declara que el correo no salió, BR-LAZ-130).
 - ``POST /notifications/{notification_id}/read`` (204, idempotente): marca leído un aviso propio;
@@ -164,7 +165,11 @@ def notifications_router() -> APIRouter:
         "/notifications",
         dependencies=[
             requires(_READ),
-            Depends(exact_query("after", "limit", "status", "since", "until", "include_archived")),
+            Depends(
+                exact_query(
+                    "after", "limit", "status", "since", "until", "include_archived", "asks"
+                )
+            ),
         ],
         summary="Las notificaciones propias, de la más reciente a la más antigua, por clave",
     )
@@ -178,6 +183,7 @@ def notifications_router() -> APIRouter:
         since: Annotated[AwareDatetime | None, Query()] = None,
         until: Annotated[AwareDatetime | None, Query()] = None,
         include_archived: Annotated[bool, Query()] = False,
+        asks: Annotated[bool, Query()] = False,
     ) -> NotificationPageOut:
         no_store(response)
         cursor = None if after is None else decode_cursor(after)
@@ -189,6 +195,7 @@ def notifications_router() -> APIRouter:
             since=since,
             until=until,
             include_archived=include_archived,
+            asks=asks,
         )
         return NotificationPageOut(
             items=tuple(_view(item) for item in page.items),

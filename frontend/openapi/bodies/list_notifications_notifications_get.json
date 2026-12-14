@@ -14,7 +14,8 @@
       "status": { "anyOf": [{ "$ref": "#/$defs/NotificationStatusFilter" }, { "type": "null" }] },
       "since": { "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
       "until": { "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] },
-      "include_archived": { "type": "boolean" }
+      "include_archived": { "type": "boolean" },
+      "asks": { "type": "boolean" }
     },
     "additionalProperties": false,
     "$defs": { "NotificationStatusFilter": { "type": "string", "enum": ["unread", "read"] } }

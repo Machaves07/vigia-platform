@@ -69,6 +69,7 @@ export async function setup(
     markResponse?: () => Response | Promise<Response>;
     saveResponse?: () => Response;
     permissions?: string[];
+    roles?: Parameters<typeof meResponse>[0]['roles'];
   } = {},
 ) {
   const clock = new FakeClock(Date.parse(INSTANT));
@@ -86,6 +87,7 @@ export async function setup(
     idleExpiresAt: clock.now() + 3_600_000,
     absoluteExpiresAt: clock.now() + 43_200_000,
     permissions: options.permissions ?? ['notifications.read'],
+    ...(options.roles === undefined ? {} : { roles: options.roles }),
   });
   const session = createSessionStore({
     clock,
@@ -100,7 +102,7 @@ export async function setup(
   installTransport(
     createTransport({ clock, connection: createPortConnection(clock), origin: 'http://localhost' }),
   );
-  const items = options.items ?? [notification()];
+  const all = options.items ?? [notification()];
   const more = options.more ?? [];
   let settings = preferences();
   const calls = { reads: [] as URL[], marks: [] as string[], gets: 0, saves: [] as unknown[] };
@@ -108,6 +110,11 @@ export async function setup(
     http.get('http://localhost/notifications', ({ request }) => {
       const url = new URL(request.url);
       calls.reads.push(url);
+      // Como el servidor: lo que le pide algo al coordinador (A-141).
+      const items =
+        url.searchParams.get('asks') === 'true'
+          ? all.filter((item) => item.event_name === 'finding_received')
+          : all;
       if (options.listResponse !== undefined) return options.listResponse();
       if (url.searchParams.get('status') === 'unread') {
         if (options.unreadMore)
@@ -130,7 +137,7 @@ export async function setup(
     http.post('http://localhost/notifications/:id/read', ({ params }) => {
       calls.marks.push(String(params.id));
       if (options.markResponse !== undefined) return options.markResponse();
-      const item = [...items, ...more].find((item) => item.notification_id === params.id);
+      const item = [...all, ...more].find((item) => item.notification_id === params.id);
       if (item !== undefined) item.read_at = INSTANT;
       return new HttpResponse(null, { status: 204 });
     }),
@@ -153,7 +160,11 @@ export async function setup(
         path: '/',
         element: (
           <>
-            <header>{(options.withBell ?? page === 'bell') && <Bell />}</header>
+            <header>
+              {(options.withBell ?? page === 'bell') && (
+                <Bell coordinator={options.roles?.includes('coordinator_sst') === true} />
+              )}
+            </header>
             <Outlet />
           </>
         ),

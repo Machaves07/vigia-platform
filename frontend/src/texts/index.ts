@@ -149,6 +149,29 @@ export async function loadAllTexts(): Promise<void> {
   register(Object.fromEntries(contents));
 }
 
+/**
+ * Las palabras del coordinador SST (A-141, punto 4): «observación» donde los demás roles leen
+ * «hallazgo». Son los mismos textos con otra palabra, y solo los que la tienen; los nombres de los
+ * documentos firmados no cambian. Llegan con su primera pantalla y valen mientras dura su sesión.
+ */
+const observationWords = new Map<string, string>();
+let saysObservation = false;
+
+export async function loadObservationWords(): Promise<void> {
+  if (observationWords.size > 0) return;
+  const { default: words } = await import('./vocabulary/observation.json');
+  for (const [key, value] of Object.entries(words)) observationWords.set(key, value);
+}
+
+export function sayObservation(says: boolean): void {
+  saysObservation = says;
+}
+
+/** El texto de `key` en las palabras de la sesión, si son otras. */
+export function inOwnWords(key: string): string | undefined {
+  return saysObservation ? observationWords.get(key) : undefined;
+}
+
 /** `true` si `key` está en el catálogo cargado. */
 export function hasText(key: string): boolean {
   return live.has(key);
@@ -156,7 +179,7 @@ export function hasText(key: string): boolean {
 
 /** Texto de `key`; una clave que no existe es un error de programación, nunca un texto vacío. */
 export function text(key: string): string {
-  const value = live.get(key);
+  const value = inOwnWords(key) ?? live.get(key);
   if (value === undefined) throw new TextCatalogError(`Clave de texto desconocida: «${key}».`);
   return value;
 }

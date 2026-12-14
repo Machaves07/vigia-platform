@@ -6,25 +6,38 @@
 import { useSyncExternalStore } from 'react';
 
 export const TABLET_QUERY = '(max-width: 960px)';
+/** Un teléfono: en la barra inferior caben menos nombres enteros. La misma medida de las hojas. */
+const PHONE_QUERY = '(max-width: 600px)';
 
-function media(): MediaQueryList | null {
-  return typeof window.matchMedia === 'function' ? window.matchMedia(TABLET_QUERY) : null;
+function media(query: string): MediaQueryList | null {
+  return typeof window.matchMedia === 'function' ? window.matchMedia(query) : null;
 }
 
-function subscribe(listener: () => void): () => void {
-  const list = media();
+const subscribeTo = (query: string) => (listener: () => void) => {
+  const list = media(query);
   if (list === null) return () => undefined;
   list.addEventListener('change', listener);
   return () => {
     list.removeEventListener('change', listener);
   };
-}
-
-function snapshot(): boolean {
-  return media()?.matches ?? false;
-}
+};
+const subscribeTablet = subscribeTo(TABLET_QUERY);
+const subscribePhone = subscribeTo(PHONE_QUERY);
 
 /** `true` si la ventana tiene el ancho de una tableta. */
 export function useTabletLayout(): boolean {
-  return useSyncExternalStore(subscribe, snapshot, () => false);
+  return useSyncExternalStore(
+    subscribeTablet,
+    () => media(TABLET_QUERY)?.matches ?? false,
+    () => false,
+  );
+}
+
+/** `true` si la ventana tiene el ancho de un teléfono. */
+export function usePhoneLayout(): boolean {
+  return useSyncExternalStore(
+    subscribePhone,
+    () => media(PHONE_QUERY)?.matches ?? false,
+    () => false,
+  );
 }

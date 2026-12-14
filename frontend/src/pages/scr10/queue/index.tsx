@@ -6,11 +6,11 @@
  * del hallazgo trae una detección en el estado de la navegación (nunca en la URL), esa detección se
  * señala y recibe el foco; si ya no está en las páginas cargadas, se dice.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { PAGE_SIZE, Pager, usePaged } from '@/components/Pager/Pager';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
-import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
 import { reviewQueueTarget } from '@/pages/shared/FindingActions';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -174,7 +174,7 @@ function Panel({
         {' · '}
         {label('predicate_family', item.family)}
       </h2>
-      <TimestampWithOffset instant={item.review_due_at} timeZone={plant?.timezone ?? ''} />
+      <DueDay dueAt={item.review_due_at} timeZone={plant?.timezone ?? ''} />
       <button type="button" onClick={onClose}>
         {text('scr10.cancel')}
       </button>

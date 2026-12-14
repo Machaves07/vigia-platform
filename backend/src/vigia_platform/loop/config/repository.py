@@ -128,6 +128,14 @@ class PostgresLoopConfigurationRepository:
         rows = await self._database.read(context, _PLANT_TIMEZONE, _plant_key(context, plant_id))
         return str(rows[0].timezone) if rows else None
 
+    @staticmethod
+    async def plant_timezone_in(transaction: Transaction, plant_id: uuid.UUID) -> str | None:
+        """``plant_timezone`` dentro de la transacción del llamador."""
+        rows = (
+            await transaction.execute(_PLANT_TIMEZONE, _plant_key(transaction.context, plant_id))
+        ).all()
+        return str(rows[0].timezone) if rows else None
+
     async def read(
         self, context: ScopeContext, plant_id: uuid.UUID
     ) -> PlantLoopConfiguration | None:

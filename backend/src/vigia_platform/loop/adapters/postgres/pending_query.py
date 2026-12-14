@@ -1,0 +1,153 @@
+"""La lectura de lo pendiente del lazo: cuántas observaciones esperan algo y cuál es la más antigua
+(A-141, BR-APP-04).
+
+Una sola sentencia sobre la proyección, con las mismas reglas que la bandeja (``inbox_query``): el
+alcance de la sesión con ``findings.read`` (BR-LAZ-01), los siete estados activos del índice
+parcial ``finding_state_inbox``, la compuerta de uso aprobada en el instante del hecho (BR-LAZ-12)
+y ninguna fila de una planta con la proyección en reconstrucción o divergente (BR-LAZ-156).
+
+Además, **cuenta lo mismo que las listas enseñan**: la consola no muestra los hallazgos de una zona
+que hoy no es productiva, salvo si su acuerdo se revocó (P9, BR-GOB-53). Un número que la lista no
+enseña no tendría salida. «Productiva» es montaje **y** uso aprobados, en vigor.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+
+from sqlalchemy import text
+
+from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES, SessionScope
+from vigia_platform.shared.context import repository
+from vigia_platform.shared.db import Transaction
+
+__all__ = ["PendingQuery", "PendingRows", "pending_statement"]
+
+_STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in INBOX_STATES)
+
+_TEMPLATE: Final = """
+WITH zones AS (
+    SELECT z.organization_id, z.plant_id, z.zone_id
+    FROM identity.zone z
+    WHERE z.organization_id = :organization_id
+      AND (CAST(:organization_wide AS boolean)
+           OR z.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))
+           OR z.zone_id = ANY(CAST(:scope_zone_ids AS uuid[])))
+),
+partition_health AS MATERIALIZED (
+    SELECT p.plant_id,
+           CASE WHEN c.state IN ('rebuilding', 'diverged') THEN c.state
+                WHEN COALESCE((
+                    SELECT e.ledger_sequence FROM shared.outbox_event e
+                    WHERE e.organization_id = :organization_id AND e.plant_id = p.plant_id
+                      AND e.event_name IN ('finding_received', 'detection_for_review_received')
+                      AND e.ledger_sequence IS NOT NULL
+                    ORDER BY e.ledger_sequence DESC LIMIT 1
+                ), 0) > COALESCE(c.ingestion_frontier, 0) THEN 'diverged'
+                ELSE 'healthy' END AS state
+    FROM (SELECT DISTINCT plant_id FROM zones) p
+    LEFT JOIN loop.loop_projection_checkpoint c
+      ON c.organization_id = :organization_id AND c.plant_id = p.plant_id
+),
+productive AS MATERIALIZED (
+    SELECT DISTINCT u.zone_id
+    FROM catalog.gate_state_history u
+    JOIN catalog.gate_state_history m
+      ON m.organization_id = u.organization_id AND m.zone_id = u.zone_id
+     AND m.gate = 'mounting' AND m.status = 'approved' AND m.effective_until IS NULL
+    JOIN zones z ON z.organization_id = u.organization_id AND z.zone_id = u.zone_id
+    WHERE u.organization_id = :organization_id
+      AND u.gate = 'usage' AND u.status = 'approved' AND u.effective_until IS NULL
+),
+shown AS MATERIALIZED (
+    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.lifecycle_state, f.due_at,
+           f.single_occupancy_zone, f.aggregation_window_minutes,
+           f.occurred_at_exact, f.occurred_at_bucket
+    FROM loop.finding_state f
+    JOIN zones z
+      ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
+     AND f.zone_id = z.zone_id
+    WHERE f.organization_id = :organization_id
+      AND f.lifecycle_state IN (@STATES@)
+      AND f.zone_gate_status_at_event = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM partition_health h
+                      WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
+      AND (f.zone_agreement_revoked
+           OR EXISTS (SELECT 1 FROM productive p WHERE p.zone_id = f.zone_id))
+),
+first_rows AS (
+    SELECT DISTINCT ON (s.lifecycle_state) s.*
+    FROM shown s
+    WHERE s.lifecycle_state IN ('received', 'open')
+    ORDER BY s.lifecycle_state, s.occurred_at_bucket, s.finding_state_id
+)
+SELECT
+    (SELECT COALESCE(jsonb_object_agg(c.lifecycle_state, c.total), '{}'::jsonb)
+       FROM (SELECT lifecycle_state, count(*) AS total FROM shown GROUP BY 1) c) AS counts,
+    (SELECT count(*) FROM shown s
+      WHERE s.lifecycle_state = 'action_assigned'
+        AND s.due_at <= CAST(:due_before AS timestamptz)) AS due_soon,
+    (SELECT COALESCE(jsonb_object_agg(r.lifecycle_state, to_jsonb(r)), '{}'::jsonb)
+       FROM first_rows r) AS first,
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
+                               ORDER BY h.plant_id), '[]'::jsonb)
+       FROM partition_health h WHERE h.state <> 'healthy') AS partitions
+"""
+
+
+def pending_statement() -> str:
+    """La sentencia de lo pendiente (solo constantes)."""
+    return _TEMPLATE.replace("@STATES@", _STATES_SQL)
+
+
+_STATEMENT: Final = text(pending_statement())
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PendingRows:
+    """La fila única de la sentencia, ya decodificada."""
+
+    counts: dict[str, int]
+    due_soon: int
+    first: dict[str, dict[str, Any]]
+    """Por estado (``received`` y ``open``), la fila más antigua."""
+    partitions: tuple[dict[str, Any], ...]
+
+
+def _loaded(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str | bytes) else value
+
+
+@repository
+class PendingQuery:
+    """La lectura de lo pendiente dentro de la transacción (con contexto) del llamador."""
+
+    async def read(
+        self,
+        transaction: Transaction,
+        *,
+        organization_id: uuid.UUID,
+        scope: SessionScope,
+        due_before: datetime,
+    ) -> PendingRows:
+        result = await transaction.execute(
+            _STATEMENT,
+            {
+                "organization_id": organization_id,
+                "organization_wide": scope.organization_wide,
+                "scope_plant_ids": list(scope.plant_ids),
+                "scope_zone_ids": list(scope.zone_ids),
+                "due_before": due_before,
+            },
+        )
+        row = result.one()
+        return PendingRows(
+            counts={str(state): int(total) for state, total in _loaded(row.counts).items()},
+            due_soon=int(row.due_soon),
+            first={str(state): dict(found) for state, found in _loaded(row.first).items()},
+            partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),
+        )

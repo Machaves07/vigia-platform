@@ -292,7 +292,7 @@ describe('SCR-10 cola de revisión', { timeout: 40_000 }, () => {
     expect(thresholds[0]?.querySelector('p')?.textContent).toBe(
       `${text('scr10.review_threshold')}: 0.5 · ${text('scr10.publication_threshold')}: 0.8`,
     );
-    expect(rows[0]?.querySelector('time')?.dateTime).toBe(early.review_due_at);
+    expect(rows[0]?.querySelector('time')?.dateTime).toBe(early.review_due_at.slice(0, 10));
     expect(within(required(rows[0])).getByText(text('scr10.overdue'))).toBeTruthy();
     await waitFor(() => {
       expect(cache.client.isFetching()).toBe(0);

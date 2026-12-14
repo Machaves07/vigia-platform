@@ -196,9 +196,29 @@ describe('con permiso, cada grupo pinta su página', () => {
 describe('inicio', () => {
   it('/ lleva al panel de inicio del coordinador', async () => {
     const { router } = await renderAt(coordinator, '/');
-    expect(router.state.location.pathname).toBe('/home');
-    // El panel de inicio pinta el título de su propia página, no el nombre de navegación.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(text('scr08.home.title'));
+    expect(router.state.location.pathname).toBe('/metrics');
+  });
+
+  it('m_home_vieja: /home y /metrics/process llevan al coordinador a su inicio (A-141)', async () => {
+    for (const path of ['/home', '/metrics/process']) {
+      const { router, unmount } = await renderAt(coordinator, path);
+      expect(router.state.location.pathname).toBe('/metrics');
+      unmount();
+    }
+  });
+
+  it('m_paginas_de_otro_rol: las del menú del coordinador no existen para los demás', async () => {
+    const manager: NavigationPrincipal = {
+      effective_permissions: effectivePermissions('customer_organization', ['plant_manager']),
+      assignments: [{ role: 'plant_manager' }],
+    };
+    const missing = await renderAt(manager, NOT_FOUND);
+    missing.unmount();
+    for (const path of ['/pending', '/zones', '/history', '/reports']) {
+      const page = await renderAt(manager, path);
+      expect(page.html, path).toBe(missing.html);
+      page.unmount();
+    }
   });
 
   // VIG-363 (hallazgo 18): cada rol llega a su propio inicio, y el panel del coordinador lleva a
@@ -220,7 +240,6 @@ describe('inicio', () => {
     root.unmount();
     const coordinatorHome = await renderAt(principal, '/home');
     expect(coordinatorHome.router.state.location.pathname).toBe(home);
-    expect(screen.queryByRole('heading', { level: 1, name: text('scr08.home.title') })).toBeNull();
   });
 
   it('el proveedor llega a sus concesiones y /home lo lleva allí', async () => {
@@ -260,8 +279,8 @@ describe('precarga solo de código (PAT-APP-REN-02)', () => {
   it('el coordinador precarga su inicio y las pantallas enlazadas, sin ninguna petición', async () => {
     const groups = preloadGroups(coordinator);
     const ids = groups.map((group) => group.id);
-    expect(ids[0]).toBe('home');
-    expect(ids).toEqual(expect.arrayContaining(['classify', 'loop', 'queue', 'root_cause']));
+    expect(ids[0]).toBe('metrics');
+    expect(ids).toEqual(expect.arrayContaining(['pending', 'detail', 'classify', 'loop']));
     const loads = groups.map((group) => vi.spyOn(group, 'load'));
     await preloadHomeCode(coordinator);
     for (const load of loads) expect(load).toHaveBeenCalledTimes(1);

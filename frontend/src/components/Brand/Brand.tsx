@@ -19,7 +19,7 @@ const ACCENT_LETTERS = 3;
 export function BrandName(): ReactNode {
   const name = text('common.app_name');
   return (
-    <span className={styles.name}>
+    <span className={styles.name} data-part="brand_name">
       {name.slice(0, -ACCENT_LETTERS)}
       <span className={styles.accent}>{name.slice(-ACCENT_LETTERS)}</span>
     </span>

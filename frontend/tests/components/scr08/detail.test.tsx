@@ -642,8 +642,8 @@ describe('SCR-08 detalle: lo que ya existe (TASK-584)', { timeout: 60_000 }, () 
         part(item, 'action_assigned_at')?.querySelector('[data-part="zone"]')?.textContent,
       ]),
     ).toEqual([
-      ['2026-01-02T13:30:00.000Z', '2026-01-09T13:30:00.000Z', '(America/Bogota, UTC-05:00)'],
-      ['2026-01-04T14:15:00.000Z', '2026-01-11T14:15:00.000Z', '(America/Bogota, UTC-05:00)'],
+      ['2026-01-02T13:30:00.000Z', '2026-01-09', '(America/Bogota, UTC-05:00)'],
+      ['2026-01-04T14:15:00.000Z', '2026-01-11', '(America/Bogota, UTC-05:00)'],
     ]);
     expect(
       items.map((item) => part(item, 'action_assigned_at')?.querySelector('time')?.textContent),
@@ -896,8 +896,8 @@ describe('SCR-08 detalle: lo que ya existe (TASK-584)', { timeout: 60_000 }, () 
         afterDate(part(item, 'action_due_at')),
       ]),
     ).toEqual([
-      ['2026-01-02T13:00:00.000Z', marker, '2026-01-09T13:00:00.000Z', marker],
-      ['2026-01-02T13:00:00.000Z', marker, '2026-01-09T13:00:00.000Z', marker],
+      ['2026-01-02T13:00:00.000Z', marker, '2026-01-09', marker],
+      ['2026-01-02T13:00:00.000Z', marker, '2026-01-09', marker],
     ]);
     const signed = document.querySelector('[data-part="analysis_signed_at"]');
     expect([signed?.querySelector('time')?.getAttribute('dateTime'), afterDate(signed)]).toEqual([

@@ -8,6 +8,8 @@
  * - «Mes» conserva las vistas mensuales de siempre: métricas del programa, exposición confirmada con
  *   su cobertura y uso del panel. Quien solo tiene `exposure.read` entra por ahí.
  * - Sin nombres de personas ni de turnos: las franjas son horas.
+ * - Es el inicio del coordinador SST (A-141): con todas las zonas a la vista, AngeLIA le dice lo que
+ *   tiene pendiente de todos los días y por dónde empezar, y cada zona dice si la está viendo ahora.
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,9 +17,14 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
+import { isCoordinator } from '@/pages/shared/coordinator';
+import { guideOf, startOf } from '@/pages/shared/pendingWork';
+import { usePendingWork } from '@/pages/shared/usePendingWork';
+import { PendingTasks, StartLink } from '@/pages/shared/PendingTasks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
+import { BlindZones, nextOpening, useZonesNow } from '@/pages/shared/ZoneNow';
 import {
   measuredClock,
   measuredPort,
@@ -32,8 +39,9 @@ import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { Day } from './Day';
+import { DayPicker } from './DayPicker';
 import { fill, longDay } from './format';
-import { FIRST_DAY, readPlace, shiftDay, writePlace, type Place } from './location';
+import { readPlace, writePlace, type Place } from './location';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
@@ -293,6 +301,25 @@ function Metrics(): ReactNode {
   // Mientras carga otro día se conservan las del último: los botones no parpadean.
   const [lastHeard, setLastHeard] = useState(heard);
   if (heard !== null && heard !== lastHeard) setLastHeard(heard);
+  // El inicio del coordinador SST (A-141): lo que le toca, de todos los días, y si cada zona se ve.
+  const coordinator = isCoordinator(principal);
+  const pending = usePendingWork(coordinator);
+  const canFollow = coordinator && permissions.includes('findings.read');
+  const start =
+    pending.work === undefined || hierarchy.data === undefined
+      ? null
+      : startOf(
+          pending.work,
+          new Set(permissions),
+          (id) => plants.find((plant) => plant.plant_id === id)?.timezone ?? 'UTC',
+        );
+  const [opening, setOpening] = useState(nextOpening);
+  const atHome = coordinator && place.view === 'day' && place.zoneId === null;
+  const now = useZonesNow(
+    zones.map((zone) => zone.zone_id),
+    opening,
+    atHome,
+  );
   const entries = useMemo(
     () =>
       measured.data === undefined
@@ -384,33 +411,14 @@ function Metrics(): ReactNode {
           />
         )}
         {place.view === 'day' && (
-          <div className={styles.segmented}>
-            <button
-              type="button"
-              aria-label={text('scr13_day.previous_day')}
-              data-part="previous_day"
-              disabled={day <= FIRST_DAY}
-              onClick={() => {
-                go({ day: shiftDay(day, -1) });
-              }}
-            >
-              ‹
-            </button>
-            <span className={styles.date} data-part="day" aria-live="polite">
-              {longDay(day)}
-            </span>
-            <button
-              type="button"
-              aria-label={text('scr13_day.next_day')}
-              data-part="next_day"
-              disabled={day >= today}
-              onClick={() => {
-                go({ day: shiftDay(day, 1) });
-              }}
-            >
-              ›
-            </button>
-          </div>
+          <DayPicker
+            day={day}
+            today={today}
+            jumps={coordinator}
+            onPick={(next) => {
+              go({ day: next });
+            }}
+          />
         )}
       </div>
     </>
@@ -474,6 +482,16 @@ function Metrics(): ReactNode {
             elsewhere={answer.zoneId !== place.zoneId || answer.day !== day}
             scope={scope}
             concession={concession}
+            others={
+              // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a
+              // contarlas; si el recuento aún trae la recién respondida, no se ofrece volver a ella.
+              answer.left > 0 ||
+              start === null ||
+              (pending.work?.first_to_review ?? null) === null ||
+              pending.work?.first_to_review?.finding_state_id === answer.id
+                ? null
+                : { count: pending.work?.to_review ?? 0, to: start.to }
+            }
             onChange={() => {
               work.tell(null);
               review(answer.id, true, answer);
@@ -597,6 +615,23 @@ function Metrics(): ReactNode {
         canClassify={canClassify}
         zonePath={(zoneId) => pathOf({ zoneId })}
         pathTo={pathTo}
+        home={
+          !canFollow
+            ? null
+            : {
+                guide:
+                  pending.work !== undefined
+                    ? guideOf(pending.work)
+                    : text(
+                        pending.error === null
+                          ? 'coordinator.guide.counting'
+                          : 'coordinator.guide.unknown',
+                      ),
+                start: start === null ? null : <StartLink start={start} />,
+                tasks: <PendingTasks pending={pending} />,
+              }
+        }
+        now={coordinator ? now : null}
         onZone={(zoneId) => {
           go({ zoneId });
         }}
@@ -632,6 +667,7 @@ function Metrics(): ReactNode {
       </h1>
       {controls}
       {notes}
+      {atHome && <BlindZones zones={zones} now={now} />}
       {outdated && (
         <p role="status" className={styles.unsaved} data-part="outdated">
           {text('scr13_day.outdated')}
@@ -648,6 +684,8 @@ function Metrics(): ReactNode {
             refreshPolicy="on_demand"
             onRefresh={() => {
               void measured.refresh();
+              if (atHome) setOpening(nextOpening());
+              if (coordinator) void pending.refresh();
             }}
           />
         </footer>

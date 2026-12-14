@@ -71,6 +71,7 @@ from vigia_platform.loop.adapters.http.finding_photo_routes import finding_photo
 from vigia_platform.loop.adapters.http.findings_routes import findings_router
 from vigia_platform.loop.adapters.http.history_routes import closed_findings_router
 from vigia_platform.loop.adapters.http.overdue_routes import overdue_router
+from vigia_platform.loop.adapters.http.pending_routes import pending_router
 from vigia_platform.loop.adapters.http.review_routes import review_queue_router
 from vigia_platform.loop.adapters.http.root_cause_routes import root_cause_router
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
@@ -225,6 +226,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/loop/findings/{finding_state_id}/timeline"),
                 # TASK-586: el histórico de lo cerrado (otra lectura de SUP-U05-01).
                 ("GET", "/loop/closed-findings"),
+                # A-141: lo que espera algo, contado (otra lectura de SUP-U05-01).
+                ("GET", "/loop/pending"),
                 # TASK-589: la imagen de la foto del hallazgo (otra lectura de SUP-U05-02).
                 ("GET", "/loop/findings/{finding_state_id}/photos/{photo_id}/image"),
                 # TASK-621: la secuencia de fotos de un registro (otra lectura de SUP-U05-02).
@@ -250,6 +253,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             assert state[LOOP_STATE_KEY].timeline is not None
             assert state[LOOP_STATE_KEY].finding_photos is not None
             assert state[LOOP_STATE_KEY].history is not None
+            assert state[LOOP_STATE_KEY].pending is not None
             assert state[LOOP_STATE_KEY].treatment is not None
             assert set(state) == {ATTACHMENTS_STATE_KEY, LOOP_STATE_KEY}
             assert isinstance(state[ATTACHMENTS_STATE_KEY], ClosureAttachmentService)
@@ -373,6 +377,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
         assignees_router,  # TASK-583
         timeline_router,  # TASK-585
         closed_findings_router,  # TASK-586
+        pending_router,  # A-141
         finding_photo_router,  # TASK-589
         treatment_router,  # TASK-619
     ) == registration.ROUTERS

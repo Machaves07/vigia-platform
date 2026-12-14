@@ -26,7 +26,9 @@ const meets = (required: readonly string[], granted: readonly string[]): boolean
 
 function homeOf(role: string) {
   const screen = SCREENS.find((candidate) => candidate.home_for_roles.some((r) => r === role));
-  const group = screen?.route_groups.find((candidate) => candidate.id === screen.home_group);
+  // El del coordinador son las métricas; el del gerente, en la misma pantalla, su resumen (A-141).
+  const groupId = role === 'coordinator_sst' ? 'metrics' : screen?.home_group;
+  const group = screen?.route_groups.find((candidate) => candidate.id === groupId);
   if (screen === undefined || group === undefined) throw new Error(`${role} sin inicio`);
   return { screen, group };
 }

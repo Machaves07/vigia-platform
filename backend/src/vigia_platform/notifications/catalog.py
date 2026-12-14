@@ -49,6 +49,7 @@ from vigia_platform.loop.domain.enums import (
 from vigia_platform.shared.context import ActorUnit, Role
 
 __all__ = [
+    "ASKS_COORDINATOR",
     "CATALOG",
     "CLIENT_ROLES",
     "PROVIDER_STAFF",
@@ -599,6 +600,34 @@ CATALOG: Final[Mapping[str, CatalogEntry]] = {entry.event_name: entry for entry 
 
 if len(CATALOG) != len(_ENTRIES):  # pragma: no cover - defecto del propio catálogo
     raise RuntimeError("evento repetido en el catálogo de notificaciones")
+
+
+ASKS_COORDINATOR: Final = frozenset(
+    {
+        "finding_received",
+        "detection_for_review_received",
+        "review_overdue",
+        "finding_overdue",
+        "finding_escalated",
+        "unclosable_review_due",
+        "adoption_low",
+        "export_available",
+        "action_assigned",
+        "finding_reopened",
+    }
+)
+"""Los avisos que le piden algo al coordinador SST (A-141, encargo del punto 8): una observación
+nueva o dudosa, una acción vencida, una revisión que llegó a su fecha, una zona sin atender o un
+expediente listo, y una acción o una reapertura, que pueden ser suyas. El aviso no guarda de quién
+es la acción ni quién la puso, así que esas dos cuentan siempre: antes de más que escondidas.
+
+Además cuenta **todo lo inmediato** (``urgency``), que ninguna preferencia silencia (BR-LAZ-126):
+por ejemplo ``gate_state_changed`` si revocaron la compuerta y la zona dejó de estar activa. Los
+demás le cuentan algo (lo que él mismo hizo, o un cambio técnico del catálogo, las actas o las
+compuertas): siguen en su lista y no cuentan en la campana."""
+
+if not set(CATALOG) >= ASKS_COORDINATOR:  # pragma: no cover - defecto del propio catálogo
+    raise RuntimeError("ASKS_COORDINATOR cita un evento que no notifica")
 
 
 def catalog_entry(event_name: str) -> CatalogEntry | None:

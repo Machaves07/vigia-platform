@@ -2,7 +2,7 @@
 import { Link } from 'react-router';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import type { Notification } from '@/ports/scr15Notifications';
-import { text } from '@/texts';
+import { inOwnWords, text } from '@/texts';
 import { label } from '@/texts/labels';
 import styles from './scr15.module.css';
 
@@ -48,7 +48,7 @@ export function NotificationView({
   return (
     <dl className={styles.facts}>
       <dt>{text('scr15.type')}</dt>
-      <dd>{item.title_es}</dd>
+      <dd>{inOwnWords(`scr15.event.${item.event_name}`) ?? item.title_es}</dd>
       <dt>{text('scr15.level')}</dt>
       <dd>{label('notification_urgency', item.urgency)}</dd>
       <dt>{text('scr15.moment')}</dt>

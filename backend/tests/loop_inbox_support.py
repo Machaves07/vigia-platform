@@ -44,6 +44,7 @@ from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME, SessionCo
 from vigia_platform.ledger.application.coverage import CoverageService
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.application.pending import PendingService
 from vigia_platform.shared.api.middleware import ContextAuthorizer
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.db import Database
@@ -262,7 +263,14 @@ def inbox_stack(endpoint: PostgresEndpoint, prefix: str) -> Iterator[InboxStack]
                     provider_queries=LedgerProviderQueryLedger(stack.primary.writer),
                     clock=clock,
                 ),
-                "state": {LOOP_STATE_KEY: LoopHttp(inbox=service)},
+                "state": {
+                    LOOP_STATE_KEY: LoopHttp(
+                        inbox=service,
+                        pending=PendingService(
+                            database=database, authorizer=authz.authorizer, clock=clock
+                        ),
+                    )
+                },
             },
         )
         client = httpx.AsyncClient(

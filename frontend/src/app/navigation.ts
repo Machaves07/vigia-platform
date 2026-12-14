@@ -7,7 +7,8 @@
  * - El orden es el de `SCREENS` (fijo).
  * - El inicio (BR-APP-04) es el único punto que mira los roles, porque la regla elige «el panel
  *   del rol más operativo»: coordinador SST, administrador, proveedor o instalador, gerente de
- *   planta, mando de línea, COPASST. Solo compone las secciones con permiso.
+ *   planta, mando de línea, COPASST. Solo compone las secciones con permiso. El del coordinador
+ *   son las métricas con lo que le toca (A-141).
  */
 import type { Role, RouteGroup, ScreenDescriptor, ScreenId } from '@/app/descriptor';
 import { SCREENS } from '@/app/screens';
@@ -117,7 +118,8 @@ export function homeScreen(
     if (!roles.has(role)) continue;
     for (const screen of screens) {
       if (!screen.home_for_roles.includes(role)) continue;
-      const group = screen.route_groups.find((candidate) => candidate.id === screen.home_group);
+      const homeGroup = screen.home_group_for?.[role] ?? screen.home_group;
+      const group = screen.route_groups.find((candidate) => candidate.id === homeGroup);
       if (group === undefined || !canEnterGroup(group, permissions)) continue;
       return {
         role,

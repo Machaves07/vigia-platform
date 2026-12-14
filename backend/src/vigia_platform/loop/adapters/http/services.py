@@ -38,6 +38,7 @@ from vigia_platform.loop.application.evidence import EvidenceService
 from vigia_platform.loop.application.finding_photo import FindingPhotoReader
 from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.application.pending import PendingService
 from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
@@ -119,6 +120,8 @@ class LoopHttp:
     """``GET /loop/findings/{finding_state_id}/timeline``: la ficha de vida (TASK-585)."""
     history: ClosedFindingsService | None = None
     """``GET /loop/closed-findings``: el histórico de lo cerrado (TASK-586)."""
+    pending: PendingService | None = None
+    """``GET /loop/pending``: lo que espera algo, contado (A-141)."""
     finding_photos: FindingPhotoReader | None = None
     """``GET /loop/findings/{finding_state_id}/photos/{photo_id}/image`` (A-128, TASK-589)."""
     treatment: StandardTreatmentService | None = None
@@ -325,6 +328,9 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
         ),
         timeline=build_timeline(services, detail),
         history=ClosedFindingsService(database=services.database, authorizer=services.authorizer),
+        pending=PendingService(
+            database=services.database, authorizer=services.authorizer, clock=services.clock
+        ),
         finding_photos=build_finding_photos(services, detail),
         treatment=StandardTreatmentService(
             repository=PostgresStandardTreatmentRepository(),

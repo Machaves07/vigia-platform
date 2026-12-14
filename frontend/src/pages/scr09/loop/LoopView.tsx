@@ -4,6 +4,7 @@
  * acciones en el orden del servidor, y la zona que nombra el escalamiento. Ningún dato de persona
  * observada ni botón de editar o borrar (BR-APP-24, 33). Selección explícita de campos.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode } from 'react';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { ACTION_STATES, assigneeLine, shownActionState } from '@/pages/shared/actionState';
@@ -55,8 +56,7 @@ function ActionEntry({
         {text('scr09.loop.assigned_at')}:{' '}
         <TimestampWithOffset instant={action.assigned_at} timeZone={timeZone} />
         {' · '}
-        {text('scr09.loop.due_at')}:{' '}
-        <TimestampWithOffset instant={action.due_at} timeZone={timeZone} dateOnly />
+        {text('scr09.loop.due_at')}: <DueDay dueAt={action.due_at} timeZone={timeZone} />
       </p>
     </li>
   );

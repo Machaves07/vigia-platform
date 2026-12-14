@@ -2932,6 +2932,23 @@
       }
     },
     {
+      "operationId": "read_pending_loop_pending_get",
+      "method": "get",
+      "path": "/loop/pending",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/PendingWorkOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "finding_photo_image_loop_findings__finding_state_id__photos__photo_id__image_get",
       "method": "get",
       "path": "/loop/findings/{finding_state_id}/photos/{photo_id}/image",
@@ -15075,6 +15092,98 @@
       "required": [
         "current_password",
         "new_password"
+      ]
+    },
+    "PendingFindingOut": {
+      "properties": {
+        "finding_state_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurred_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_state_id",
+        "plant_id",
+        "zone_id",
+        "occurred_at"
+      ]
+    },
+    "PendingWorkOut": {
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "to_review": {
+          "type": "integer"
+        },
+        "doubtful": {
+          "type": "integer"
+        },
+        "without_action": {
+          "type": "integer"
+        },
+        "in_progress": {
+          "type": "integer"
+        },
+        "overdue": {
+          "type": "integer"
+        },
+        "due_soon": {
+          "type": "integer"
+        },
+        "first_to_review": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PendingFindingOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_without_action": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PendingFindingOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partitions": {
+          "items": {
+            "$ref": "#/components/schemas/PartitionOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "total",
+        "to_review",
+        "doubtful",
+        "without_action",
+        "in_progress",
+        "overdue",
+        "due_soon",
+        "first_to_review",
+        "first_without_action",
+        "partitions"
       ]
     },
     "PeriodBody": {

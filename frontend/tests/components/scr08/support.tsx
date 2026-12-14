@@ -81,7 +81,7 @@ afterEach(() => {
 });
 
 export async function fixture({
-  path = '/home',
+  path = '/findings',
   plants = [plant()],
   permissions = ['findings.read', 'coverage.read', 'catalog.read', 'executive_summary.read'],
 }: { path?: string; plants?: Plant[]; permissions?: string[] } = {}) {

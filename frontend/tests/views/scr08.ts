@@ -1,10 +1,8 @@
 /** RV-11 recorre los componentes de producción, incluidos los chips de zona no productiva. */
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router';
-import fc from 'fast-check';
 import { FindingsView } from '@/pages/scr08/inbox/FindingsView';
-import { ZoneCard } from '@/pages/scr08/home/HomeZones';
-import type { Gate, InboxPage, Zone, ZoneGate } from '@/ports/scr08Findings';
+import type { InboxPage, ZoneGate } from '@/ports/scr08Findings';
 import { readView } from '../generators';
 import type { ViewRegistration } from './types';
 
@@ -62,34 +60,6 @@ export default {
       'code',
       'since',
       'notice',
-    ],
-  },
-  homeZone: {
-    screen: 'SCR-08',
-    view: 'RV-11',
-    data: fc.record({ zone: readView('ZoneView'), gate: readView('GateStateOut') }),
-    render: (data) =>
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(ZoneCard, {
-          zone: data.zone as Zone,
-          gate: data.gate as Gate,
-          regression: 'current',
-          coverage: null,
-          timeZone: 'America/Bogota',
-        }),
-      ),
-    allowedFields: [
-      'zone',
-      'gate',
-      'name',
-      'usage',
-      'status',
-      'mounting',
-      'resulting_mode',
-      'agreement_id',
-      'decided_at',
     ],
   },
 } satisfies Record<string, ViewRegistration>;

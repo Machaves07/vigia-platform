@@ -5,6 +5,7 @@
  * página (VIG-363): el resumen del gerente deja de ser solo una dirección. `process` (TASK-625) ya no
  * es una pantalla: su dirección lleva a Métricas, que tiene el minuto a minuto en el Día y los
  * indicadores por turno, día y mes en Mes (A-139).
+ * `metrics` es el inicio del coordinador SST, con lo que le toca (A-141, BR-APP-04).
  */
 import type { ScreenDescriptor } from '@/app/descriptor';
 
@@ -19,6 +20,8 @@ export const descriptor: ScreenDescriptor = {
       paths: ['/metrics'],
       access: 'permission',
       required_permissions: ['metrics.read', 'exposure.read'],
+      // Desde el inicio del coordinador se abren las observaciones y sus pasos.
+      linked_screens: ['SCR-08', 'SCR-09'],
       menu: { title_text: 'navigation.menu.metrics' },
       load: () => import('./metrics'),
     },
@@ -46,10 +49,11 @@ export const descriptor: ScreenDescriptor = {
     { id: 'weekly_metrics', group: 'weekly', required_permissions: ['metrics.read'] },
     { id: 'process', group: 'process', required_permissions: ['metrics.read'] },
   ],
-  expected_roles: ['plant_manager'],
+  expected_roles: ['coordinator_sst', 'plant_manager'],
   backend_unit: 'U-04',
-  home_for_roles: ['plant_manager'],
+  home_for_roles: ['coordinator_sst', 'plant_manager'],
   home_group: 'weekly',
+  home_group_for: { coordinator_sst: 'metrics' },
   device_classes: ['desktop'],
   // Clasificar desde el día reutiliza la clasificación de SCR-09 y sus avisos (A-139).
   texts_from: ['SCR-09'],

@@ -14,6 +14,7 @@
  * - Con acción o vencida, junto al plazo, el responsable de la acción vigente por su nombre
  *   visible (O-16).
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useId } from 'react';
 import { Link } from 'react-router';
 import type { ScreenDescriptor } from '@/app/descriptor';
@@ -156,7 +157,7 @@ function Why({
       </p>
       {withAction && dueAt !== null && (
         <p data-part="due">
-          {text('next_step.due_at')}: <TimestampWithOffset instant={dueAt} timeZone={timeZone} />
+          {text('next_step.due_at')}: <DueDay dueAt={dueAt} timeZone={timeZone} />
         </p>
       )}
       {withAction && assignee !== null && <p data-part="assignee">{assigneeLine(assignee.name)}</p>}
@@ -199,25 +200,6 @@ function StepLink({
     >
       {text(`next_step.access.${access}`)}
     </Link>
-  );
-}
-
-/**
- * El siguiente paso de una fila (inicio y bandeja): solo la acción principal del estado, si la
- * sesión puede abrirla; nada en un estado sin acción principal o fuera de la lista cerrada.
- */
-export function NextStepLink({
-  findingId,
-  state,
-  permissions,
-}: {
-  readonly findingId: string;
-  readonly state: string;
-  readonly permissions: ReadonlySet<string>;
-}) {
-  const { primary } = offeredSteps(state, permissions);
-  return primary === null ? null : (
-    <StepLink access={primary} findingId={findingId} detectionId={null} primary={false} />
   );
 }
 

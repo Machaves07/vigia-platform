@@ -2,6 +2,7 @@
  * Resumen de planta con su permiso; sin él, los vencidos y escalamientos del propio lazo. Cada
  * fila nombra al responsable de la acción por su nombre visible (O-16), nunca por su identificador.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
@@ -47,7 +48,7 @@ export function OverdueView({
             {' · '}
             {label('finding_lifecycle_state', item.lifecycle_state)}
             {' · '}
-            <TimestampWithOffset instant={item.due_at} timeZone={timeZone} />
+            <DueDay dueAt={item.due_at} timeZone={timeZone} />
             {' · '}
             <span data-part="overdue_assignee">{assigneeLine(item.assignee_display_name)}</span>
             {' · '}
@@ -149,8 +150,7 @@ export function Overdue({
         </p>
         {local.map((action) => (
           <p key={action.action_id} data-part="overdue_action">
-            {action.action_description} ·{' '}
-            <TimestampWithOffset instant={action.due_at} timeZone={timeZone} /> ·{' '}
+            {action.action_description} · <DueDay dueAt={action.due_at} timeZone={timeZone} /> ·{' '}
             <span data-part="overdue_assignee">{assigneeLine(action.assignee_display_name)}</span>
           </p>
         ))}
@@ -158,7 +158,7 @@ export function Overdue({
           <p key={action.action_id} data-part="live_action">
             {action.action_description} ·{' '}
             <span data-part="due_on">{text('scr09.overdue.due_on')}</span>{' '}
-            <TimestampWithOffset instant={action.due_at} timeZone={timeZone} dateOnly /> ·{' '}
+            <DueDay dueAt={action.due_at} timeZone={timeZone} /> ·{' '}
             <span data-part="live_assignee">{assigneeLine(action.assignee_display_name)}</span>
           </p>
         ))}

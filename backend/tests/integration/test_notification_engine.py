@@ -180,6 +180,9 @@ def test_the_assignee_receives_it_only_with_a_role_over_the_zone(world: Notifica
         world.deliver(world.engine(), event)
         wanted = {coordinator.user_id} | ({person.user_id} if expected else set())
         assert _recipients(world.notifications(event.event_id)) == wanted
+        # A-141: el plazo se dice por su último día en la hora de la planta, no por el fin en UTC.
+        for notice in world.notifications(event.event_id):
+            assert "con plazo hasta el 31/10/2026" in notice["body_es"]
 
 
 def test_the_reopening_reaches_the_assignee_of_the_new_action(world: NotificationWorld) -> None:

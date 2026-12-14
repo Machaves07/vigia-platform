@@ -293,7 +293,7 @@ async function shellReady(page: Page): Promise<void> {
 }
 
 /** La navegación principal de la aplicación: el recorrido diario no escribe direcciones. */
-export async function openMenu(page: Page, name: string): Promise<void> {
+export async function openMenu(page: Page, name: string | RegExp): Promise<void> {
   await shellReady(page);
   const tab = page
     .getByRole('navigation', { name: 'Accesos rápidos' })
@@ -319,28 +319,18 @@ export async function openMenuWith(page: Page, name: string, value: string): Pro
 
 /**
  * Inicio propio del rol (VIG-363, hallazgo 18): la marca de la cabecera lleva al inicio del rol,
- * con su título, y el panel del coordinador (`/home`) lleva a cualquier otro rol a ese mismo
- * inicio. Nadie salvo el coordinador ve «Inicio del coordinador» ni su entrada en el menú.
+ * con su título, y la dirección del inicio que había (`/home`) lleva a cada rol al suyo (A-141).
  */
-export async function expectOwnHome(page: Page, title: string, path: string): Promise<void> {
+export async function expectOwnHome(
+  page: Page,
+  title: string | RegExp,
+  path: string,
+): Promise<void> {
   // Desde una pantalla que toda sesión abre (su cuenta), con la cabecera del armazón.
   await page.goto('/account');
   await page.getByRole('link', { name: 'AngeLIA', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-  // Todos los inicios se titulan «Inicio» (VIG-365): el del coordinador es el que vive en `/home`.
-  const coordinator = path === '/home';
-  // El inicio de cada rol se llama «Inicio» en el menú (VIG-364): solo el del coordinador lleva al
-  // panel `/home`. En tableta el menú lateral está plegado y el inicio va en la barra inferior.
-  await expect(
-    page.locator(
-      [
-        'nav[aria-label="Navegación principal"] a[href="/home"]:visible',
-        'nav[aria-label="Accesos rápidos"] a[href="/home"]:visible',
-      ].join(', '),
-    ),
-  ).toHaveCount(coordinator ? 1 : 0);
-  if (coordinator) return;
   await page.goto('/home');
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
@@ -365,8 +355,12 @@ async function settled(page: Page, target: Locator): Promise<void> {
 
 /** La bandeja completa, desde su entrada del menú (VIG-363: cada entrada con el nombre de su página). */
 export async function openInbox(page: Page): Promise<void> {
-  await openMenu(page, 'Hallazgos');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bandeja de hallazgos');
+  // El coordinador llega por «Pendientes» (A-141), y lee «observación».
+  await openMenu(page, /^Pendientes/);
+  await page.getByRole('link', { name: /^Todas las que esperan algo/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Observaciones que esperan algo',
+  );
   await settled(page, page.locator('tbody tr'));
 }
 
@@ -378,7 +372,7 @@ export async function openInbox(page: Page): Promise<void> {
  */
 export async function openFromInbox(page: Page, href: string): Promise<void> {
   const link = page.locator(`a[href="${href}"]`);
-  const more = page.getByRole('button', { name: 'Cargar más hallazgos', exact: true });
+  const more = page.getByRole('button', { name: 'Cargar más observaciones', exact: true });
   const rows = page.locator('tbody tr');
   await settled(page, rows);
   while ((await link.count()) === 0 && (await more.count()) > 0) {

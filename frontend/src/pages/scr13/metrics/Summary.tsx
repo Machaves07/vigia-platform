@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { MeasuredNode, MeasuredObservation } from '@/ports/scr13Measured';
+import { ZoneNow, type ZonesNow } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 import { Card, firstPending, Say, statesOf } from './Day';
 import { countsText, ZonesTable } from './Details';
@@ -24,7 +25,19 @@ export interface NodeDay {
   readonly zones: readonly ZoneDay[];
 }
 
+/** Lo del coordinador SST en su inicio (A-141). */
+interface Home {
+  /** Lo que tiene pendiente, de todos los días. */
+  readonly guide: string;
+  /** El único botón principal, o `null` si no hay por dónde empezar. */
+  readonly start: ReactNode;
+  readonly tasks: ReactNode;
+}
+
 interface Actions {
+  readonly home: Home | null;
+  /** Si cada zona se está viendo ahora; `null` si no se enseña. */
+  readonly now: ZonesNow | null | undefined;
   readonly today: string;
   readonly canClassify: boolean;
   readonly zonePath: (zoneId: string) => string;
@@ -46,8 +59,10 @@ function ZoneCard({
   entry,
   heading: Heading,
   zonePath,
+  now,
 }: {
   readonly entry: ZoneDay;
+  readonly now: Actions['now'];
   readonly heading: 'h2' | 'h3';
   readonly zonePath: (zoneId: string) => string;
 }): ReactNode {
@@ -70,6 +85,7 @@ function ZoneCard({
         <div>
           <Heading id={`scr13-${zone.zone_id}`}>{name}</Heading>
           {zone.standard_es !== null && <p className={styles.muted}>{zone.standard_es}</p>}
+          <ZoneNow zoneId={zone.zone_id} now={now} timeZone={zone.timezone} />
         </div>
         <Link
           className={styles.secondary}
@@ -103,9 +119,12 @@ function NodeSummary({
   entry,
   titled,
   all,
+  leads,
   actions,
 }: {
   readonly entry: NodeDay;
+  /** El primero: con él va lo que el coordinador tiene pendiente. */
+  readonly leads: boolean;
   /** ¿Son todas las zonas de la sesión? */
   readonly all: boolean;
   /** Con varios nodos, cada uno lleva su título. */
@@ -113,7 +132,10 @@ function NodeSummary({
   readonly actions: Actions;
 }): ReactNode {
   const { node, zones } = entry;
-  const { today, canClassify, zonePath, pathTo, onZone, onOpen } = actions;
+  const { today, zonePath, pathTo, onZone, onOpen, home, now } = actions;
+  // En su inicio, el coordinador tiene un solo botón principal, el de lo pendiente de todos los días.
+  const canClassify = actions.canClassify && home === null;
+  const own = leads ? home : null;
   const { totals, counts } = node;
   // Las cifras son de las que mandaron datos; las demás se dicen aparte.
   const heard = zones.filter(({ day }) => day.totals.minutes_received > 0);
@@ -130,6 +152,7 @@ function NodeSummary({
       : fill(all && silent === 0 ? 'scr13_day.place.zones' : 'scr13_day.place.zones_with_data', {
           count: heard.length,
         });
+  const speech = nodeSpeech(node, heard, place, today, canClassify);
   const start = canClassify ? startingZone(zones) : null;
   const first = start === null ? null : firstPending(start);
   const opens = zones.some(({ day }) => day.observations.some((o) => o.finding_state_id !== null));
@@ -141,7 +164,8 @@ function NodeSummary({
     >
       {titled && <h2 className={styles.nodeTitle}>{nodeTitle(entry)}</h2>}
       <Say
-        speech={nodeSpeech(node, heard, place, today, canClassify)}
+        speech={own === null ? speech : { said: speech.said, advice: own.guide }}
+        action={own?.start}
         to={start === null || first === null ? null : pathTo(start.zone.zone_id, first)}
         pending={start?.day.counts.pending ?? 0}
         onReview={() => {
@@ -214,9 +238,16 @@ function NodeSummary({
       </div>
       <div className={styles.zoneCards}>
         {zones.map((zone) => (
-          <ZoneCard key={zone.zone.zone_id} entry={zone} heading={Heading} zonePath={zonePath} />
+          <ZoneCard
+            key={zone.zone.zone_id}
+            entry={zone}
+            heading={Heading}
+            zonePath={zonePath}
+            now={now}
+          />
         ))}
       </div>
+      {own?.tasks}
       <section className={styles.card} data-part="zones_chart">
         <div className={styles.head}>
           <div>
@@ -240,20 +271,31 @@ export function Summary({
     zones.some(({ day }) => day.totals.minutes_received > 0),
   );
   const silent = nodes.filter((entry) => !measured.includes(entry));
+  const { home, now } = actions;
+  const quiet = silentSpeech(
+    nodes.flatMap(({ zones }) => zones),
+    actions.today,
+  );
   return (
     <>
       {measured.length === 0 && (
-        <Say
-          speech={silentSpeech(
-            nodes.flatMap(({ zones }) => zones),
-            actions.today,
-          )}
-        />
+        <>
+          <Say
+            speech={
+              home === null
+                ? quiet
+                : { said: quiet.said, advice: `${quiet.advice ?? ''} ${home.guide}` }
+            }
+            action={home?.start}
+          />
+          {home?.tasks}
+        </>
       )}
-      {measured.map((entry) => (
+      {measured.map((entry, index) => (
         <NodeSummary
           key={entry.node.node_id ?? entry.node.zone_ids[0]}
           entry={entry}
+          leads={index === 0}
           titled={measured.length > 1}
           all={silent.length === 0}
           actions={actions}
@@ -272,6 +314,7 @@ export function Summary({
                     <small>
                       {entry.name === null ? text('scr13_day.without_node') : nodeTitle(entry)}
                     </small>
+                    <ZoneNow zoneId={zone.zone_id} now={now} timeZone={zone.timezone} />
                   </span>
                   <Link
                     className={styles.secondary}

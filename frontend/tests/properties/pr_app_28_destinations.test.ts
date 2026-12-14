@@ -265,8 +265,8 @@ describe('PR-APP-28: destinos de red en la lista cerrada', () => {
       if (generated === undefined) throw new Error('Sin destinos generados.');
       for (const entry of SCREEN_ENTRIES) await flow(entry, [], generated);
 
-      const home = SCREEN_ENTRIES.find((entry) => entry.template === '/home');
-      if (home === undefined) throw new Error('Falta la entrada /home.');
+      const home = SCREEN_ENTRIES.find((entry) => entry.template === '/findings');
+      if (home === undefined) throw new Error('Falta la entrada /findings.');
       const { requests, navigations } = await flow(home, ACTIONS, generated);
       // La propiedad no es vacía: hubo `PUT` al depósito y el enlace del nodo se compuso.
       const origins = new Set(requests.map((url) => new URL(url).origin));

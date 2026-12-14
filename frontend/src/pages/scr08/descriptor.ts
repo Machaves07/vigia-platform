@@ -1,11 +1,10 @@
 /**
  * SCR-08 · Bandeja y detalle de hallazgo con semáforo; etiquetas (U-04; U-02). Grupos: `home` e
  * `inbox` (VIG-312), `detail` y `labels` (VIG-327). El detalle lleva `finding_state_id` (nota de
- * `frontend-components.md` §6). `home` es el panel de inicio del coordinador y compone solo las
- * secciones cuyo permiso tiene; la cola es visible con `findings.read` (diferencia 1 del PR #197).
- * Solo como inicio (VIG-363): `/home` lleva a cualquier otro rol a su propio inicio; en el menú,
- * «Inicio del coordinador» (solo el suyo) y «Bandeja de hallazgos», cada una con el nombre de su
- * página. `timeline` (TASK-585) es la ficha de vida de un hallazgo: va por `finding_state_id`, así
+ * `frontend-components.md` §6). `home` es la dirección del inicio que había: lleva a cada sesión al
+ * suyo (A-141). `pending` y `record` son «Pendientes» e «Historial» del menú del coordinador, que
+ * la entrega 6 sustituye. La cola es visible con `findings.read` (diferencia 1 del PR #197).
+ * `timeline` (TASK-585) es la ficha de vida de un hallazgo: va por `finding_state_id`, así
  * que no tiene entrada de menú (el menú solo elige zona o planta); se llega desde el detalle.
  * `history` (TASK-586, O-11) es el histórico de lo cerrado: los hallazgos cerrados y descartados,
  * aparte de la bandeja; tiene entrada de menú y se llega también desde la bandeja.
@@ -23,10 +22,24 @@ export const descriptor: ScreenDescriptor = {
       paths: ['/home'],
       access: 'permission',
       required_permissions: ['findings.read', 'coverage.read'],
-      linked_screens: ['SCR-09', 'SCR-10', 'SCR-11'],
       home_only: true,
-      menu: { title_text: 'navigation.menu.coordinator_home' },
       load: () => import('./home'),
+    },
+    {
+      id: 'pending',
+      paths: ['/pending'],
+      access: 'permission',
+      required_permissions: ['findings.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./pending'),
+    },
+    {
+      id: 'record',
+      paths: ['/history'],
+      access: 'permission',
+      required_permissions: ['findings.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./record'),
     },
     {
       id: 'inbox',
@@ -75,10 +88,7 @@ export const descriptor: ScreenDescriptor = {
     },
   ],
   sections: [
-    { id: 'observability', group: 'home', required_permissions: ['coverage.read'] },
-    { id: 'new_findings', group: 'home', required_permissions: ['findings.read'] },
-    { id: 'actions_due', group: 'home', required_permissions: ['findings.read'] },
-    { id: 'review_queue', group: 'home', required_permissions: ['findings.read'] },
+    { id: 'pending', group: 'pending', required_permissions: ['findings.read'] },
     { id: 'inbox', group: 'inbox', required_permissions: ['findings.read'] },
     { id: 'finding', group: 'detail', required_permissions: ['findings.read'] },
     { id: 'clips', group: 'detail', required_permissions: ['evidence.read'] },
@@ -89,7 +99,7 @@ export const descriptor: ScreenDescriptor = {
   ],
   expected_roles: ['coordinator_sst'],
   backend_unit: 'U-04',
-  home_for_roles: ['coordinator_sst'],
-  home_group: 'home',
+  home_for_roles: [],
+  home_group: null,
   device_classes: ['desktop'],
 };

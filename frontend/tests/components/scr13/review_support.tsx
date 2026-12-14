@@ -94,6 +94,7 @@ export interface Scene {
   /** Cambia el detalle que da el servidor. */
   readonly detail?: Parameters<typeof detail>[0];
   readonly single?: boolean;
+  readonly role?: 'administrator' | 'coordinator_sst';
   /** La jerarquía puede caerse después (`down.hierarchy`). */
   readonly hierarchyFails?: boolean;
   /** Cambia los momentos de presencia del día. */
@@ -118,6 +119,7 @@ export async function scene({
   day = {},
   detail: overrides = {},
   single = false,
+  role = 'administrator',
   hierarchyFails = false,
   presence = (points) => points,
 }: Scene = {}) {
@@ -125,6 +127,7 @@ export async function scene({
     timeZone: 'America/Bogota',
     now: NOW,
     route: `/metrics${route}`,
+    role,
   });
   const readable = permissions.includes('findings.read');
   const now: Seen[] = seen.map((each) => (readable ? each : { ...each, id: null }));

@@ -24,6 +24,7 @@
  * aviso del rol y ninguna petición. En «Cierre firmado» la descripción es «Descripción del
  * cierre» y el tipo de la acción no se repite.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import { useState, type ReactNode } from 'react';
 import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPreview';
 import { AttachmentReadLink } from '@/components/DirectUploadField/AttachmentReadLink';
@@ -185,7 +186,7 @@ function MilestoneDetails({
   add(
     'due_at',
     text('scr08.timeline.due_at'),
-    details.due_at === null ? null : <When instant={details.due_at} timeZone={timeZone} />,
+    details.due_at === null ? null : <DueDay dueAt={details.due_at} timeZone={timeZone} />,
   );
   add(
     'performed_at',
@@ -382,7 +383,7 @@ function Milestone({
             </span>
             {' · '}
             {text('scr08.timeline.deadline')}:{' '}
-            <When instant={deadline.due_at} timeZone={timeZone} />
+            <DueDay dueAt={deadline.due_at} timeZone={timeZone} />
           </p>
         )}
         {/* El sistema clasifica un «Riesgo controlado» por el tratamiento del estándar (TASK-623). */}

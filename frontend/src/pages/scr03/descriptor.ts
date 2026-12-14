@@ -19,6 +19,15 @@ export const descriptor: ScreenDescriptor = {
       load: () => import('./integrity'),
     },
     {
+      // «Zonas» del menú del coordinador (A-141): reúne las pantallas de la zona elegida.
+      id: 'zones',
+      paths: ['/zones'],
+      access: 'permission',
+      required_permissions: ['coverage.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./zones'),
+    },
+    {
       id: 'coverage',
       paths: ['/zones/:zone_id/coverage'],
       access: 'permission',
@@ -29,6 +38,7 @@ export const descriptor: ScreenDescriptor = {
   ],
   sections: [
     { id: 'integrity', group: 'integrity', required_permissions: ['integrity.verify'] },
+    { id: 'zones', group: 'zones', required_permissions: ['coverage.read'] },
     { id: 'coverage', group: 'coverage', required_permissions: ['coverage.read'] },
   ],
   expected_roles: ['plant_manager', 'coordinator_sst'],

@@ -37,6 +37,7 @@
 
 .brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
   color: var(--color-action);
   font-size: var(--font-size-large);
@@ -323,6 +324,149 @@
 .tab:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* Las cinco entradas del coordinador (A-141): nombre, frase y el número de lo pendiente. */
+.entry {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.entry small {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  font-size: 0.8125rem;
+}
+
+.entry:hover {
+  background: var(--color-bg);
+}
+
+.entry[aria-current='page'] {
+  background: var(--color-action-subtle);
+  box-shadow: inset 3px 0 0 var(--color-action);
+  color: var(--color-action);
+}
+
+.entryCount {
+  flex: none;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Cada entrada ocupa lo que mide su nombre: «Pendientes» no se corta por igualarla a «Zonas». */
+.entryItem {
+  display: flex;
+  flex: 1 1 auto;
+}
+
+.entryTab {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--touch-target-tablet);
+  margin: var(--space-1) 1px;
+  padding: 0 1px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.entryTab .entryCount {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  padding: 0 6px;
+  font-size: 0.6875rem;
+}
+
+.entryTab[aria-current='page'],
+.entryTab[aria-expanded='true'] {
+  background: var(--color-action-subtle);
+  box-shadow: inset 0 3px 0 var(--color-action);
+  color: var(--color-action);
+}
+
+.entry:focus-visible,
+.entryTab:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * En el teléfono nada se encima ni se corta: la cabecera pone la planta en su propia fila y deja solo
+ * la cara de la marca, y los nombres de abajo van enteros, en dos líneas si hace falta.
+ */
+@media (max-width: 600px) {
+  .tab {
+    margin: var(--space-1) 1px;
+    padding: 0 1px;
+    font-size: var(--font-size-xsmall);
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .shortBrand [data-part='brand_name'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .header {
+    flex-wrap: wrap;
+  }
+
+  .headerScope {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .headerActions {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: flex-end;
+  }
+
+  .headerActions .button {
+    padding-inline: var(--space-3);
+    font-size: var(--font-size-small);
+  }
 }
 
 @media (max-width: 960px) {

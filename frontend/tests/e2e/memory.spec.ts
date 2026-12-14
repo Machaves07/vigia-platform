@@ -108,16 +108,16 @@ test('NFR-APP-07: montón ≤ 200 MB con la bandeja de 200 filas', async ({
   };
 
   await page.goto('/findings');
-  await expect(page.getByRole('heading', { name: 'Bandeja de hallazgos' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Observaciones que esperan algo' })).toBeVisible();
   const rows = page.locator('main table tbody tr');
   await expect(rows).toHaveCount(PAGE_SIZE);
   await sample('página 1');
   for (let pages = 2; pages * PAGE_SIZE <= MAX_ROWS; pages++) {
-    await page.getByRole('button', { name: 'Cargar más hallazgos' }).click();
+    await page.getByRole('button', { name: 'Cargar más observaciones' }).click();
     await expect(rows).toHaveCount(pages * PAGE_SIZE);
     await sample(`página ${String(pages)}`);
   }
-  await expect(page.getByRole('button', { name: 'Cargar más hallazgos' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cargar más observaciones' })).toHaveCount(0);
 
   for (let refresh = 1; refresh <= REFRESHES; refresh++) {
     const before = served();

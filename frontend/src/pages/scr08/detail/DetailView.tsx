@@ -15,6 +15,7 @@
  * registro ancla (el primer tramo) se pide al abrir el detalle y la de los demás con «Ver foto».
  * Tras sus señales, los valores de proceso del tramo (TASK-596, A-129), del mismo detalle.
  */
+import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import platform from '../../../../../backend/resources/labels.platform.es.json';
@@ -381,7 +382,7 @@ function Actions({
                 </Field>
                 <Field name={text('scr08.detail.action_due_at')}>
                   <span data-part="action_due_at">
-                    <TimestampWithOffset instant={action.due_at} timeZone={timeZone} dateOnly />
+                    <DueDay dueAt={action.due_at} timeZone={timeZone} />
                     {aggregated && <> ({text('scr08.detail.aggregated')})</>}
                   </span>
                 </Field>

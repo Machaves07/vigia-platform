@@ -3,7 +3,7 @@ import { labels } from '@/contracts';
 import platform from '../../../backend/resources/labels.platform.es.json';
 import loop from '../../../backend/resources/labels.loop.es.json';
 import app from './app_labels.json';
-import { text } from './index';
+import { inOwnWords, text } from './index';
 
 const tables = new Map<string, Map<string, string>>();
 const sources: readonly Readonly<Record<string, Readonly<Record<string, string>>>>[] = [
@@ -44,7 +44,11 @@ export function label(enumName: string, value: string): string {
 
 /** La etiqueta tal como la da la unidad dueña, para el medio de una frase («de la sesión …»). */
 export function labelInline(enumName: string, value: string): string {
-  return tables.get(enumName)?.get(value) ?? text('common.unknown');
+  return (
+    inOwnWords(`label.${enumName}.${value}`) ??
+    tables.get(enumName)?.get(value) ??
+    text('common.unknown')
+  );
 }
 
 /** Una tabla de etiquetas leída directamente, con mayúscula inicial como `label()`. */

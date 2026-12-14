@@ -41,3 +41,43 @@
   background: var(--state-neutral-bg);
   color: var(--state-neutral-text);
 }
+
+.bellCount {
+  display: inline-block;
+  min-width: 1.25rem;
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-size: var(--font-size-xsmall);
+  font-weight: 600;
+  text-align: center;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .bellLink {
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-small);
+  }
+
+  /* El número basta a la vista; «Sin leer: 3» sigue entero para quien lo oye. */
+  .bellBadge {
+    font-size: 0;
+  }
+
+  .bellBadge::after {
+    content: attr(data-unread);
+    content: attr(data-unread) / '';
+    font-size: var(--font-size-xsmall);
+  }
+}

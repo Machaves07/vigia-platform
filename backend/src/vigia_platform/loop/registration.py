@@ -76,6 +76,7 @@ from vigia_platform.loop.adapters.http.finding_photo_routes import finding_photo
 from vigia_platform.loop.adapters.http.findings_routes import findings_router
 from vigia_platform.loop.adapters.http.history_routes import closed_findings_router
 from vigia_platform.loop.adapters.http.overdue_routes import overdue_router
+from vigia_platform.loop.adapters.http.pending_routes import pending_router
 from vigia_platform.loop.adapters.http.review_routes import review_queue_router
 from vigia_platform.loop.adapters.http.root_cause_routes import root_cause_router
 from vigia_platform.loop.adapters.http.services import loop_http_state
@@ -317,6 +318,7 @@ ROUTERS: Final[tuple[Callable[[], APIRouter], ...]] = (
     assignees_router,  # SUP-U05-07: responsables posibles (A-126, TASK-583)
     timeline_router,  # la ficha de vida del hallazgo (TASK-585)
     closed_findings_router,  # el histórico de lo cerrado (TASK-586)
+    pending_router,  # lo que espera algo, contado (A-141)
     finding_photo_router,  # la imagen de la foto del hallazgo (A-128, TASK-589)
     treatment_router,  # el tratamiento por estándar de la zona (TASK-619)
 )

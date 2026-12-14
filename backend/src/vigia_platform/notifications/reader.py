@@ -7,7 +7,8 @@ organización (la RLS lo asegura además), del más reciente al más antiguo, **
 ``(created_at, notification_id)`` sobre el índice ``notification_recipient_list``. Cada aviso
 declara el estado de su entrega por correo (``degraded_app_only`` se ve, BR-LAZ-130). Filtra por
 ``status`` (``unread``/``read``) y por periodo (``since``/``until`` sobre ``created_at``); lo
-archivado (``archived_at``) queda fuera por defecto y entra con ``include_archived``. Nada se
+archivado (``archived_at``) queda fuera por defecto y entra con ``include_archived``; ``asks`` deja
+solo lo que le pide algo al coordinador SST (A-141). Nada se
 borra por ninguna de estas vías (NFR-LAZ-09, nota de 2026-09-20).
 
 ``mark_read``: ``UPDATE`` condicional a ``read_at IS NULL`` (idempotente: marcar dos veces no es
@@ -43,11 +44,12 @@ from vigia_platform.identity.authz.authorize import (
     narrowed,
 )
 from vigia_platform.identity.authz.matrix import PermissionKey
-from vigia_platform.loop.domain.enums import NotificationChannel
+from vigia_platform.loop.domain.enums import NotificationChannel, NotificationUrgency
 from vigia_platform.notifications.adapters.postgres.tables import (
     NOTIFICATION,
     NOTIFICATION_DELIVERY,
 )
+from vigia_platform.notifications.catalog import ASKS_COORDINATOR
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -164,8 +166,10 @@ class NotificationReader:
         since: datetime | None = None,
         until: datetime | None = None,
         include_archived: bool = False,
+        asks: bool = False,
     ) -> NotificationPage:
-        """Una página de los avisos del actor, del más reciente al más antiguo."""
+        """Una página de los avisos del actor, del más reciente al más antiguo. Con ``asks``, solo
+        los que le piden algo al coordinador SST (A-141): ``ASKS_COORDINATOR`` y lo inmediato."""
         if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
             raise ValueError("limit debe estar entre 1 y 200")
         await self._own_scope(context)
@@ -176,6 +180,13 @@ class NotificationReader:
         ]
         if not include_archived:
             conditions.append(n.c.archived_at.is_(None))
+        if asks:
+            conditions.append(
+                or_(
+                    n.c.event_name.in_(sorted(ASKS_COORDINATOR)),
+                    n.c.urgency == NotificationUrgency.IMMEDIATE.value,
+                )
+            )
         if status is NotificationStatusFilter.UNREAD:
             conditions.append(n.c.read_at.is_(None))
         elif status is NotificationStatusFilter.READ:

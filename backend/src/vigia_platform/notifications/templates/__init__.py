@@ -20,10 +20,11 @@ import hashlib
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Final
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import jinja2
 
@@ -64,15 +65,16 @@ _COUNTS: Final = (
     "rows_diverged",
 )
 """Enteros de la carga que una plantilla puede citar (nunca negativos ni enormes)."""
+_DUE: Final = "due_at"
 _DATES: Final = {
-    "due_at": "due_date",
     "review_due_at": "review_due_date",
     "expires_at": "expires_date",
 }
-"""Marcas de la carga que una plantilla cita como fecha UTC ``AAAA-MM-DD``."""
+"""Marcas de la carga que una plantilla cita como fecha UTC ``AAAA-MM-DD``. ``review_due_at`` es el
+inicio del día que eligió la persona, no un fin: no se le resta nada."""
 _COUNT_MAX: Final = 1_000_000
 _FLAGS: Final = ("revoked", "manager_weekly")
-FACT_NAMES: Final = frozenset({*_COUNTS, *_DATES.values(), *_FLAGS})
+FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", *_DATES.values(), *_FLAGS})
 """Las únicas variables que una plantilla puede usar."""
 
 
@@ -120,27 +122,51 @@ def _count(value: object) -> int | None:
     return value
 
 
-def _date(value: object) -> str | None:
+def _moment(value: object) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    if moment.tzinfo is None:
+    return None if moment.tzinfo is None else moment
+
+
+def _date(value: object) -> str | None:
+    moment = _moment(value)
+    return None if moment is None else moment.astimezone(UTC).strftime("%Y-%m-%d")
+
+
+def _last_day(due_at: object, timezone: str | None) -> str | None:
+    """El último día del plazo en la hora de la planta, ``DD/MM/AAAA`` como en la consola (A-141).
+
+    ``due_at`` es el **fin exclusivo** (``loop.calendar.business_deadline``): la medianoche que
+    sigue al último día. Sin la zona horaria de la planta no hay fecha: mejor ninguna que una
+    equivocada.
+    """
+    moment = _moment(due_at)
+    if moment is None or timezone is None:
         return None
-    return moment.astimezone(UTC).strftime("%Y-%m-%d")
+    try:
+        last = (moment - timedelta(microseconds=1)).astimezone(ZoneInfo(timezone))
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        return None
+    return last.strftime("%d/%m/%Y")
 
 
-def facts_for(event_name: str, payload: Mapping[str, object]) -> dict[str, object]:
+def facts_for(
+    event_name: str, payload: Mapping[str, object], *, timezone: str | None = None
+) -> dict[str, object]:
     """Los hechos que la plantilla puede citar: números y fechas de la carga, y dos marcas.
 
     Un valor que falta o no tiene la forma esperada queda en ``None`` y la plantilla lo omite;
-    ninguna cadena de la carga llega a la plantilla.
+    ninguna cadena de la carga llega a la plantilla. ``timezone``: la de la planta del evento, para
+    decir el último día de un plazo.
     """
     facts: dict[str, object] = {name: _count(payload.get(name)) for name in _COUNTS}
     for source, name in _DATES.items():
         facts[name] = _date(payload.get(source))
+    facts["due_date"] = _last_day(payload.get(_DUE), timezone)
     facts[_FLAGS[0]] = event_name == "gate_state_changed" and payload.get("status") == "revoked"
     facts[_FLAGS[1]] = payload.get("escalation_level") == "manager_weekly"
     return facts

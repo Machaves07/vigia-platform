@@ -426,6 +426,27 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/loop/pending"): (
+        "SUP-U05-01",
+        Difference(
+            design="SUP-U05-01 solo con GET /loop/findings (las filas, sin recuento)",
+            code=(
+                "GET /loop/findings y GET /loop/pending (cuántas hay en cada grupo y la más "
+                "antigua por revisar y sin acción), misma clave, alcance y filas"
+            ),
+            reason=(
+                "A-141 (BR-APP-04): el inicio del coordinador dice cuántas observaciones esperan "
+                "algo, de todos los días, y por dónde empezar; contarlas en la consola obligaba a "
+                "recorrer la bandeja y daba un mínimo; PR-LAZ-62 lo cuenta como otra lectura de "
+                "SUP-U05-01"
+            ),
+            note=(
+                "**Lo pendiente** (inicio del coordinador y menú): además de `SUP-U05-01`, U-04 "
+                "sirve `GET /loop/pending` (`findings.read`, zona, sin parámetros), con los "
+                "recuentos de las mismas filas de la bandeja y sin auditoría de consulta."
+            ),
+        ),
+    ),
     ("GET", "/loop/closed-findings"): (
         "SUP-U05-01",
         Difference(
@@ -787,6 +808,11 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             found = {name: parameters[name] for name in SCOPE_PARAMETERS & set(parameters)}
             assert found == {"zone_id": False}
             assert _KINDS[(method, path)] is Kind.RESOURCE
+        elif path == "/loop/pending":
+            # A-141: las de la sesión, sin parámetros; su caso de aislamiento es ``OWN``.
+            assert scope == "zona"
+            assert not parameters
+            assert _KINDS[(method, path)] is Kind.OWN
         else:
             # TASK-586: el histórico de lo cerrado filtra por zona como la bandeja (SUP-U05-01):
             # ``zone_id`` opcional y ningún otro parámetro de alcance, igual que su operación.
