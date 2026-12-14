@@ -18,6 +18,9 @@
   "scr09.classify.doubt.timeout": "No sé si tu respuesta quedó registrada: el servidor tardó demasiado en contestar.",
   "scr09.classify.doubt.network": "No sé si tu respuesta quedó registrada: la conexión se cortó antes de que el servidor contestara.",
   "scr09.classify.doubt.server": "No sé si tu respuesta quedó registrada: el servidor contestó con un error.",
+  "scr09.classify.doubt.entry_timeout": "No sé si esto quedó registrado: el servidor tardó demasiado en contestar.",
+  "scr09.classify.doubt.entry_network": "No sé si esto quedó registrado: la conexión se cortó antes de que el servidor contestara.",
+  "scr09.classify.doubt.entry_server": "No sé si esto quedó registrado: el servidor contestó con un error.",
   "scr09.classify.doubt.checking": "Lo estoy comprobando. Lo que escribiste sigue aquí.",
   "scr09.classify.doubt.unchecked": "Tampoco pude comprobarlo. Compruébalo antes de registrar otra vez: podría quedar dos veces.",
   "scr09.classify.doubt.check": "Volver a comprobar",
@@ -83,5 +86,6 @@
   "scr09.classify.controlled_risk.treatment": "tratamiento",
   "scr09.classify.controlled_risk.of_standard": "del estándar",
   "scr09.classify.controlled_risk.since": "Tratamiento aplicado, vigente desde",
-  "scr09.classify.controlled_risk.why": "No se ofrece clasificar: el tratamiento del estándar dejó este hallazgo como riesgo controlado, sin plan de acción, avisos, recordatorios ni plazos. Cuenta en los indicadores."
+  "scr09.classify.controlled_risk.why": "No se ofrece clasificar: el tratamiento del estándar dejó este hallazgo como riesgo controlado, sin plan de acción, avisos, recordatorios ni plazos. Cuenta en los indicadores.",
+  "scr09.classify.doubt.entry_absent": "Lo comprobé: no quedó registrado. Lo que escribiste sigue aquí."
 }

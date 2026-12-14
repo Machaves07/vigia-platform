@@ -21,6 +21,13 @@ import { isCoordinator } from '@/pages/shared/coordinator';
 import { guideOf, startOf } from '@/pages/shared/pendingWork';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { PendingTasks, StartLink } from '@/pages/shared/PendingTasks';
+import {
+  observationPath,
+  originPlace,
+  readOrigin,
+  type Origin,
+  type Stop,
+} from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
@@ -36,6 +43,7 @@ import {
 } from '@/ports/scr13Measured';
 import { metricsFailure } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUnloadWarning } from '@/state/reducers/useLeaveGuard';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { Day } from './Day';
@@ -45,7 +53,15 @@ import { readPlace, writePlace, type Place } from './location';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
-import { isOpen, useWork, withSettled, type Settled } from './work';
+import {
+  isOpen,
+  isWritten,
+  useWork,
+  withSettled,
+  type Landed,
+  type Settled,
+  type Unsaved,
+} from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
@@ -248,7 +264,9 @@ function Metrics(): ReactNode {
   const permissions = principal?.effective_permissions ?? [];
   const canMeasure = permissions.includes('metrics.read');
   const canClassify = permissions.includes('findings.classify');
-  const { search } = useLocation();
+  const location = useLocation();
+  const { search } = location;
+  const origin = readOrigin(location.state);
   const navigate = useNavigate();
   const read = readPlace(new URLSearchParams(search));
   const place: Place = canMeasure ? read : { ...read, view: 'month' };
@@ -332,7 +350,9 @@ function Metrics(): ReactNode {
   const [seen, setSeen] = useState<string | null>(null);
   const [adjusting, setAdjusting] = useState(false);
   const work = useWork();
-  const { answer } = work;
+  const { landed } = work;
+  // Moverse por la aplicación no pierde lo escrito; recargar o cerrar la pestaña, sí.
+  useUnloadWarning([...work.unsaved.values()].some(isWritten));
   // Al salir se calla; lo que se sepa con la persona fuera la espera aquí.
   const hush = useRef(work.tell);
   useEffect(() => {
@@ -371,12 +391,21 @@ function Metrics(): ReactNode {
     void navigate(pathOf({ review: id, zoneId, day: its }), {
       // A la de otro sitio se va: «atrás» vuelve a donde se estaba.
       replace: zoneId === place.zoneId && its === day,
+      ...(origin === null ? {} : { state: { origin } }),
     });
     setSeen(id);
     setAdjusting(adjust);
   };
+  /** La siguiente de la cola de quien la abrió, que puede ser de otra zona u otro día. */
+  const follow = (stop: Stop, from: Origin) => {
+    void navigate(observationPath(stop), { replace: true, state: { origin: from } });
+    setSeen(stop.id);
+    setAdjusting(false);
+  };
   const close = (id: string) => {
-    void navigate(pathOf({ observation: id }), { replace: true });
+    void navigate(origin === null ? pathOf({ observation: id }) : originPlace(origin).to, {
+      replace: true,
+    });
     setSeen(id);
   };
 
@@ -464,51 +493,56 @@ function Metrics(): ReactNode {
     known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
   const reviewed = place.review === null ? undefined : entry;
   const scope = scopeOf(principal);
-  const others = [...work.unsaved].filter(([id]) => id !== place.review);
-  const stepOf = (id: string) => work.sending.get(id)?.step;
-  // La que va de camino, o en duda, no está «sin registrar».
-  const left = others.findLast(
-    ([id, { draft }]) => draft.reason.trim() !== '' && !isOpen(work.sending.get(id)),
+  const others = [...work.unsaved.values()].filter(({ id }) => id !== place.review);
+  const sendingOf = ({ id, entry: what }: Unsaved) => work.sendingOf(id, what);
+  // Lo que va de camino, o en duda, no está «sin registrar».
+  const left = others.findLast((each) => isWritten(each) && !isOpen(sendingOf(each)));
+  const doubtful = others.findLast((each) =>
+    ['checking', 'unsure'].includes(sendingOf(each)?.step ?? ''),
   );
-  const doubtful = others.findLast(([id]) => ['checking', 'unsure'].includes(stepOf(id) ?? ''));
+  const pathBack = ({ id, zoneId, day: its }: Unsaved) => pathOf({ zoneId, day: its, review: id });
+  // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a contarlas; si el
+  // recuento aún trae la recién registrada, no se ofrece volver a ella.
+  const elsewhereLeft = ({ kind, id, left: remaining }: Landed) => {
+    const [first, count, step] =
+      kind === 'answer'
+        ? [pending.work?.first_to_review, pending.work?.to_review, 'review']
+        : [pending.work?.first_without_action, pending.work?.without_action, 'action'];
+    return remaining > 0 ||
+      (kind !== 'answer' && kind !== 'action') ||
+      start?.id !== step ||
+      first == null ||
+      first.finding_state_id === id
+      ? null
+      : { count: count ?? 0, to: start.to };
+  };
   // Pegadas arriba: al volver, el día baja solo hasta la observación.
-  const notes = (answer !== null || left !== undefined || doubtful !== undefined) && (
+  const notes = (landed !== null || left !== undefined || doubtful !== undefined) && (
     <div className={styles.notices}>
-      {answer !== null && (
+      {landed !== null && (
         <Suspense fallback={null}>
           <Registered
-            key={answer.classificationId}
-            answer={answer}
-            elsewhere={answer.zoneId !== place.zoneId || answer.day !== day}
+            key={`${landed.id}:${landed.kind}:${String(landed.left)}`}
+            landed={landed}
+            timeZone={timeZone}
+            elsewhere={landed.zoneId !== place.zoneId || landed.day !== day}
             scope={scope}
             concession={concession}
-            others={
-              // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a
-              // contarlas; si el recuento aún trae la recién respondida, no se ofrece volver a ella.
-              answer.left > 0 ||
-              start === null ||
-              (pending.work?.first_to_review ?? null) === null ||
-              pending.work?.first_to_review?.finding_state_id === answer.id
-                ? null
-                : { count: pending.work?.to_review ?? 0, to: start.to }
-            }
-            onChange={() => {
+            others={elsewhereLeft(landed)}
+            onOpen={() => {
               work.tell(null);
-              review(answer.id, true, answer);
+              review(landed.id, landed.kind === 'answer', landed);
             }}
           />
         </Suspense>
       )}
       {doubtful !== undefined && (
         <p role="status" className={styles.unsaved} data-part="doubtful">
-          {fill('scr13_review.doubtful', { time: doubtful[1].time })}{' '}
-          {stepOf(doubtful[0]) === 'checking' ? (
+          {fill('scr13_review.doubtful', { time: doubtful.time })}{' '}
+          {sendingOf(doubtful)?.step === 'checking' ? (
             text('scr13_review.doubtful.checking')
           ) : (
-            <Link
-              to={pathOf({ zoneId: doubtful[1].zoneId, day: doubtful[1].day, review: doubtful[0] })}
-              replace={place.review !== null}
-            >
+            <Link to={pathBack(doubtful)} replace={place.review !== null}>
               {text('scr13_review.doubtful.check')}
             </Link>
           )}
@@ -516,11 +550,8 @@ function Metrics(): ReactNode {
       )}
       {left !== undefined && (
         <p role="status" className={styles.unsaved} data-part="unsaved">
-          {fill('scr13_review.unsaved', { time: left[1].time })}{' '}
-          <Link
-            to={pathOf({ zoneId: left[1].zoneId, day: left[1].day, review: left[0] })}
-            replace={place.review !== null}
-          >
+          {fill('scr13_review.unsaved', { time: left.time })}{' '}
+          <Link to={pathBack(left)} replace={place.review !== null}>
             {text('scr13_review.unsaved.open')}
           </Link>
         </p>
@@ -529,12 +560,25 @@ function Metrics(): ReactNode {
   );
   if (place.review !== null && reviewed !== undefined) {
     const id = place.review;
+    const stops = origin?.queue?.stops;
+    const move = (next: string, done: boolean) => {
+      const stop = stops?.find((each) => each.id === next);
+      if (origin?.queue === undefined || stop === undefined) review(next);
+      else
+        follow(stop, {
+          ...origin,
+          // La registrada ya no espera nada: sale de la cola.
+          queue: {
+            ...origin.queue,
+            stops: done ? origin.queue.stops.filter((each) => each.id !== id) : origin.queue.stops,
+          },
+        });
+    };
     return (
       <main className={styles.page}>
         <h1 className={styles.hidden}>
           {fill('scr13_day.heading', { place: where, day: longDay(day) })}
         </h1>
-        <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
         {notes}
         <Suspense fallback={<ScreenState state="loading" />}>
           <Review
@@ -544,39 +588,30 @@ function Metrics(): ReactNode {
             scope={scope}
             concession={concession}
             permissions={permissions}
-            draft={work.unsaved.get(id)?.draft ?? null}
-            sending={work.sending.get(id) ?? null}
+            code={zones.find((zone) => zone.zone_id === place.zoneId)?.code ?? null}
+            back={origin === null ? reviewed.name : text(originPlace(origin).title_text)}
+            queue={
+              origin?.queue === undefined || stops === undefined
+                ? null
+                : { kind: origin.queue.kind, ids: stops.map((stop) => stop.id) }
+            }
             adjusting={adjusting}
-            onDraft={(draft, time) => {
-              work.keep(
-                id,
-                draft.outcome === '' ? null : { draft, time, zoneId: reviewed.zone.zone_id, day },
-              );
-            }}
-            userId={principal?.user_id ?? ''}
-            onSending={(sending) => {
-              work.track(id, sending);
-            }}
-            onRejected={(tell) => {
-              work.settle(id, tell ? 'failed' : 'rejected');
-            }}
             onMove={(next) => {
               work.tell(null);
-              review(next);
+              move(next, false);
             }}
             onClose={() => {
               work.tell(null);
               close(id);
             }}
-            onAnswered={(written, next) => {
-              work.settle(id, 'registered');
+            onLanded={(written, next) => {
               work.tell(written);
               setSettled((last) => ({
                 data: measured.data,
                 states: new Map(last.data === measured.data ? last.states : []).set(id, written),
               }));
               if (next === null) close(id);
-              else if (next !== undefined) review(next);
+              else if (next !== undefined) move(next, true);
             }}
             onStale={() => {
               // Lo que cambió es lo que se acaba de registrar: el día ya se está pidiendo.

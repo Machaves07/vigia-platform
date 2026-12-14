@@ -46,7 +46,9 @@ export function assigneeLine(name: string | null): string {
  * cerrada; `null` si no hay ninguna. Una reapertura deja la acción anterior `assigned` (el cierre
  * no reescribe su fila) y asigna otra después: la vigente es la última.
  */
-function currentAction<T extends { readonly state: string }>(actions: readonly T[]): T | null {
+export function currentAction<T extends { readonly state: string }>(
+  actions: readonly T[],
+): T | null {
   for (let index = actions.length - 1; index >= 0; index -= 1) {
     const action = actions[index];
     if (action !== undefined && LIVE_ACTION_STATES.includes(action.state)) return action;

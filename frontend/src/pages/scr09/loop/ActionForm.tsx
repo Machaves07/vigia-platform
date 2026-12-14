@@ -26,11 +26,12 @@ import {
   type Action,
   type ActionBody,
 } from '@/ports/scr09Classify';
-import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
+import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import type { LoopContext } from '../classify/common';
 import { AssigneePicker } from './AssigneePicker';
+import { useLoopConfiguration } from './loopReads';
 
 const ACTION_FIELDS: Readonly<Record<string, string>> = {
   loop_action_type_not_allowed: 'action_type',
@@ -58,18 +59,7 @@ export function ActionForm({
   const [expectedLimits] = useState(() => reasonLimits(assignBody, 'expected_outcome'));
   const id = useId();
   const canReadConfiguration = context.permissions.includes('hierarchy.read');
-  const configuration = useScreenQuery({
-    key: screenKey({
-      screen: 'scr09',
-      operation: 'GET /loop/plants/{plant_id}/configuration',
-      scope: context.scope,
-      concession: context.concession,
-      params: { plant_id: plantId },
-    }),
-    policy: policyFor('GET /loop/plants/{plant_id}/configuration'),
-    enabled: canReadConfiguration,
-    read: ({ signal }) => classifyPort.configuration.read({ path: { plant_id: plantId } }, signal),
-  });
+  const configuration = useLoopConfiguration(context, plantId);
   const mutation = useScreenMutation({
     write: (body: ActionBody) =>
       classifyPort.assign.write({ path: { finding_state_id: context.findingId }, body }),

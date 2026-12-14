@@ -172,6 +172,7 @@ export async function fixture(
     now = Date.parse('2026-01-15T12:00:00.000Z'),
     // «Mes» conserva las vistas mensuales; el Día y el Resumen, en `measured_support`.
     route = '/metrics?v=mes',
+    license = null as string | null,
     nodes = [] as readonly { readonly node_id: string; readonly code: string }[],
     zones = [ZONE, OTHER] as readonly string[],
     role = ANY_ROLE,
@@ -183,12 +184,15 @@ export async function fixture(
     clock,
     gates: { isVisible: () => true, canReadPlatform: () => true, isActive: () => true },
   });
-  const me = meResponse({
-    idleExpiresAt: clock.now() + 1_800_000,
-    absoluteExpiresAt: clock.now() + 28_800_000,
-    permissions,
-    role,
-  });
+  const me = {
+    ...meResponse({
+      idleExpiresAt: clock.now() + 1_800_000,
+      absoluteExpiresAt: clock.now() + 28_800_000,
+      permissions,
+      role,
+    }),
+    professional_license: license,
+  };
   const session = createSessionStore({
     clock,
     port: { me: { read: () => Promise.resolve(me) }, logout: { write: () => Promise.resolve() } },
@@ -257,5 +261,6 @@ export async function fixture(
       </SessionProvider>
     );
   }
-  return { Wrapper, clock, cache, session, organizationId: me.organization.organization_id };
+  const organizationId = me.organization.organization_id;
+  return { Wrapper, clock, connection, cache, session, organizationId };
 }

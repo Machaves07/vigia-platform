@@ -19,6 +19,7 @@ import { FakeClock } from '../support/fakeClock';
 import { AttachmentReadLink } from '@/components/DirectUploadField/AttachmentReadLink';
 import {
   DirectUploadField,
+  type DirectUploadFieldProps,
   type UploadFailure,
   type UploadResult,
   type UploadTarget,
@@ -169,7 +170,11 @@ afterEach(() => {
   server.events.removeAllListeners();
 });
 
-function renderField(target: UploadTarget, notice?: Notice) {
+function renderField(
+  target: UploadTarget,
+  notice?: Notice,
+  more: Partial<DirectUploadFieldProps> = {},
+) {
   const onUploaded = vi.fn<(result: UploadResult) => void>();
   const onFailure = vi.fn<(failure: UploadFailure) => void>();
   const result = render(
@@ -180,6 +185,7 @@ function renderField(target: UploadTarget, notice?: Notice) {
         onUploaded={onUploaded}
         onFailure={onFailure}
         notice={notice}
+        {...more}
       />
     </main>,
   );
@@ -313,6 +319,29 @@ describe('adjunto de cierre de U-04 (SUP-U05-09)', () => {
     expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(fieldError().id);
     expect(grants).toEqual([]);
     expect(seen).toEqual([]);
+  });
+
+  it('m_sube_sin_declarar: sin botón, la casilla sube el archivo; antes no sale nada', async () => {
+    attachmentGrant();
+    serveStore(ATTACHMENT_KEY);
+    const steps: string[] = [];
+    const { input, onUploaded } = renderField(ATTACHMENT_TARGET, undefined, {
+      uploadOnDeclare: true,
+      onPicked: (name) => steps.push(name ?? 'nada'),
+      onStart: () => steps.push('sube'),
+    });
+    const box = screen.getByRole('checkbox', { name: t('media.upload.declaration') });
+    expect((box as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: t('media.upload.submit') })).toBeNull();
+    await user().upload(input, abcFile());
+    expect(steps).toEqual(['captura.png']);
+    expect(seen).toEqual([]);
+    await user().click(box);
+    await waitFor(() => {
+      expect(onUploaded).toHaveBeenCalledTimes(1);
+    }, WAIT);
+    expect(steps).toEqual(['captura.png', 'sube']);
+    expect(grants).toHaveLength(1);
   });
 
   it('con la casilla, concesión con metadatos y resultado con la declaración', async () => {

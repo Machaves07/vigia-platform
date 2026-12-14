@@ -41,6 +41,7 @@ import { isPortError } from '@/ports/shared';
 import type { Clock, TimerHandle } from '@/state/clock';
 import { text } from '@/texts';
 
+import { Enlargeable } from './Enlargeable';
 import { EpisodePhotoPanel, type InstantView } from './EpisodePhotoPanel';
 import styles from './EpisodePhotoPanel.module.css';
 
@@ -82,6 +83,11 @@ export interface PhotoSequencePlayerProps {
   readonly instant: InstantView;
   /** Los datos de la foto, a su lado (por omisión) o plegados debajo. */
   readonly facts?: 'beside' | 'folded';
+  /**
+   * `stage` (A-141): la foto primero, 16:9 a todo el ancho y ampliable, y debajo la tira de la
+   * secuencia; por omisión, los botones encima.
+   */
+  readonly layout?: 'controls' | 'stage';
 }
 
 function reducedMotion(): boolean {
@@ -144,6 +150,7 @@ export function PhotoSequencePlayer({
   clock,
   instant,
   facts = 'beside',
+  layout = 'controls',
 }: PhotoSequencePlayerProps) {
   const [segmentIndex, setSegmentIndex] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -494,8 +501,17 @@ export function PhotoSequencePlayer({
       instant={instant}
       media={
         <div className={styles.media} data-part="photo_media">
+          {layout === 'stage' ? (
+            <Enlargeable
+              onEnlarge={() => {
+                setPlaying(false);
+              }}
+            >
+              {frame}
+            </Enlargeable>
+          ) : null}
           {controls}
-          {frame}
+          {layout === 'stage' ? null : frame}
           {notices.length > 0 && (
             <NoticeStack
               notices={notices}

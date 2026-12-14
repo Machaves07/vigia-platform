@@ -1,6 +1,6 @@
 /**
- * A-139 · Clasificar desde el día: la observación con sus fotos, «¿Pasó de verdad?» y la vuelta al
- * mismo punto. Cada garantía lleva el nombre de su mutación (`m_…`).
+ * A-139 y A-141 · El primer paso de la observación: «¿Pasó de verdad?», sus fotos, la cola y la vuelta
+ * al mismo punto. Los demás pasos, en `steps.test.tsx`. Cada garantía lleva el nombre de su mutación.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -8,16 +8,18 @@ import { axe } from 'vitest-axe';
 
 import { counted, duration, fill } from '@/pages/scr13/metrics/format';
 import { stateName } from '@/pages/scr13/metrics/marks';
-import { OUTCOMES, reasonCategories, CLASSIFICATION_REASON_LIMITS } from '@/ports/scr09Classify';
-import { suggestionsOf } from '@/pages/scr13/metrics/review/Question';
+import { OUTCOMES, reasonCategories } from '@/ports/scr09Classify';
+import { helpsFor, helpsOf } from '@/pages/shared/helps';
 import { hasText, text } from '@/texts';
 import { findingId, MEASURED_DAY, type Seen } from '../../support/measured';
 import {
+  beat,
   COORDINATOR,
   gate,
   need,
   one,
   part,
+  press,
   ready,
   respond,
   reviewing,
@@ -40,6 +42,18 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
 });
 
+const left = (count: number) => fill('scr13_steps.queue.pending', { count });
+/** «La observación de las 08:20 quedó como «…».» */
+const answeredAt = (time: string, state: string) =>
+  fill('scr13_steps.done.answer', {
+    where: fill('scr13_steps.done.where', { time }),
+    state: state.toLocaleLowerCase('es-CO'),
+  });
+/** Abre el primer paso de una ya respondida, para cambiar la respuesta. */
+const adjust = (view: Awaited<ReturnType<typeof scene>>) => {
+  fireEvent.click(one(view, '[data-step="answer"]:is(button)'));
+  fireEvent.click(need(part(view, 'change')));
+};
 const quiet = (value: string) => value.toLocaleLowerCase('es-CO');
 
 describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
@@ -61,83 +75,85 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
       'Nadie dentro con la máquina en marcha (sintético).',
     );
     expect(view.asked).toEqual({ detail: [findingId(1)], history: [], day: 1 });
-    // Los puntos: todas menos la de riesgo controlado, con su estado.
-    const dots = [...view.container.querySelectorAll<HTMLElement>('[data-dot]')];
-    expect(dots.map((dot) => dot.dataset.dot)).toEqual([
-      'false_alarm',
-      'pending',
-      'confirmed',
-      'pending',
-      'pending',
-      'confirmed',
-    ]);
-    expect(dots[1]?.getAttribute('aria-current')).toBe('true');
-    expect(part(view, 'left')?.textContent).toBe(counted('scr13_review.left', 3));
+    expect(view.loop.asked).toEqual({ records: 0, lastAction: 0 });
+    expect(part(view, 'left')?.textContent).toBe(left(3));
+    expect(part(view, 'back')?.textContent).toBe(
+      `‹ ${fill('scr13_steps.back', { place: 'Zona sintética 1' })}`,
+    );
     expect(await axe(view.container)).toHaveNoViolations();
 
-    fireEvent.click(need(part(view, 'next')));
-    await ready(view, 2);
-    expect(view.asked.detail).toEqual([findingId(1), findingId(2)]);
+    fireEvent.click(need(part(view, 'skip')));
+    await ready(view, 3);
+    expect(view.asked.detail).toEqual([findingId(1), findingId(3)]);
   });
 
-  it('cada porqué tiene sus palabras y cada respuesta, una frase que el servidor admite', () => {
+  it('cada categoría tiene sus palabras y cada respuesta, sus ayudas', () => {
     for (const outcome of OUTCOMES) {
       for (const category of reasonCategories(outcome).values)
         expect(hasText(`scr13_review.why.${category}`), category).toBe(true);
-      const sentences = suggestionsOf(outcome);
-      expect(sentences.length, outcome).toBeGreaterThan(0);
-      for (const sentence of sentences)
-        expect(sentence.length).toBeGreaterThanOrEqual(CLASSIFICATION_REASON_LIMITS.minLength);
+      expect(helpsOf(helpsFor(null), outcome).length, outcome).toBeGreaterThan(0);
     }
   });
 
-  it('m_frase_rellenada: la frase sugerida solo se añade al pulsarla, y se puede editar', async () => {
+  it('m_frase_rellenada: elegir arma la frase, que se ve y se cambia; sin elegir no hay frase', async () => {
     const view = await scene({ route: reviewing(1) });
     await ready(view, 1);
     expect(view.container.querySelector('textarea')).toBeNull();
     fireEvent.click(one(view, '[data-answer="false_positive"]'));
-    expect(textarea(view).value).toBe('');
-    const suggestion = (index: number) =>
-      need(view.container.querySelectorAll('[data-part="suggestion"]')[index]);
-    fireEvent.click(suggestion(0));
-    const added = text('scr13_review.suggestion.false_positive_1');
-    expect(textarea(view).value).toBe(added);
-    fireEvent.click(suggestion(0));
-    expect(textarea(view).value).toBe(added);
-    fireEvent.change(textarea(view), { target: { value: `${added} Lo digo yo.` } });
-    fireEvent.click(suggestion(1));
-    expect(textarea(view).value).toBe(
-      `${added} Lo digo yo. ${text('scr13_review.suggestion.false_positive_2')}`,
-    );
-    // Lo propio se queda al cambiar de respuesta; el porqué se elige otra vez.
-    fireEvent.click(one(view, '[data-category="no_person_present"]'));
+    // Con la respuesta sola no hay ninguna frase escrita.
+    expect(view.container.querySelector('textarea')).toBeNull();
+    const helps = helpsOf(helpsFor(null), 'false_positive');
+    const press_ = (name: string) => {
+      fireEvent.click(one(view, `[data-help="${name}"]`));
+    };
+    press_(need(helps[0]).name);
+    expect(textarea(view).value).toBe(need(helps[0]).sentence);
+    // Otra ayuda cambia una frase que nadie tocó…
+    press_(need(helps[1]).name);
+    expect(textarea(view).value).toBe(need(helps[1]).sentence);
+    // …pero no lo que escribió la persona.
+    fireEvent.change(textarea(view), { target: { value: 'Lo escribo yo, con mis palabras.' } });
+    press_(need(helps[2]).name);
+    expect(textarea(view).value).toBe('Lo escribo yo, con mis palabras.');
     fireEvent.click(one(view, '[data-answer="confirmed"]'));
-    expect(textarea(view).value).toContain('Lo digo yo.');
-    expect(view.container.querySelector('[data-category][aria-pressed="true"]')).toBeNull();
-    // Si solo eran frases sugeridas, dirían lo contrario: se van.
-    fireEvent.change(textarea(view), { target: { value: '' } });
-    fireEvent.click(suggestion(0));
-    fireEvent.click(one(view, '[data-answer="false_positive"]'));
-    expect(textarea(view).value).toBe('');
+    expect(textarea(view).value).toBe('Lo escribo yo, con mis palabras.');
+    expect(view.container.querySelector('[data-help][aria-pressed="true"]')).toBeNull();
   });
 
-  it('sin porqué o con una frase corta no se envía, y se dice qué falta', async () => {
+  it('m_frase_contraria: al cambiar de respuesta, la frase que armó una ayuda se va', async () => {
+    const view = await scene({ route: reviewing(1) });
+    await ready(view, 1);
+    fireEvent.click(one(view, '[data-answer="false_positive"]'));
+    fireEvent.click(need(view.container.querySelector('[data-help]')));
+    fireEvent.click(one(view, '[data-answer="confirmed"]'));
+    expect(view.container.querySelector('textarea')).toBeNull();
+  });
+
+  it('m_sin_elegir: sin el porqué o con una frase corta no se envía, y el aviso se va al corregirlo', async () => {
     const view = await scene({ route: reviewing(1) });
     await ready(view, 1);
     fireEvent.click(one(view, '[data-answer="confirmed"]'));
     fireEvent.click(submit(view));
-    expect(part(view, 'missing_why')?.textContent).toBe(text('scr13_review.why.missing'));
-    fireEvent.click(one(view, '[data-category="guard_bypassed"]'));
+    await beat();
+    expect(view.posted).toEqual([]);
+    expect(part(view, 'missing_why')?.textContent).toBe(text('scr13_steps.answer.missing_doing'));
+    fireEvent.click(one(view, '[data-help="other"]'));
+    expect(part(view, 'missing_why')).toBeNull();
     fireEvent.change(textarea(view), { target: { value: 'Muy corta' } });
     fireEvent.click(submit(view));
     expect(part(view, 'local_error')).not.toBeNull();
+    fireEvent.change(textarea(view), { target: { value: SENTENCE } });
+    expect(part(view, 'local_error')).toBeNull();
     expect(view.posted).toEqual([]);
+    fireEvent.click(submit(view));
+    await ready(view, 3);
+    expect(view.posted.at(-1)?.body.reason_category).toBe('other_confirmed');
   });
 
   it('m_siguiente_equivocada: registrar pasa a la siguiente por revisar, con su comprobante', async () => {
     const view = await scene({ route: reviewing(1) });
     await ready(view, 1);
-    expect(submitTextOf(view, 'confirmed')).toBe(text('scr13_review.submit.next'));
+    expect(submitTextOf(view, 'confirmed')).toBe(text('scr13_steps.answer.next'));
     respond(view);
     fireEvent.click(submit(view));
     // La 2 ya estaba confirmada: se salta.
@@ -155,9 +171,9 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     ]);
     expect(view.asked.detail).toEqual([findingId(1), findingId(3)]);
     expect((await shown(view, 'registered')).querySelector('[role="status"]')?.textContent).toBe(
-      `${fill('scr13_review.done', { time: '01:22', state: quiet(stateName('confirmed')) })} ${counted('scr13_review.done.left', 2)}`,
+      `${answeredAt('01:22', stateName('confirmed'))} ${counted('scr13_review.done.left', 2)}`,
     );
-    expect(part(view, 'left')?.textContent).toBe(counted('scr13_review.left', 2));
+    expect(part(view, 'left')?.textContent).toBe(left(2));
     // El foco, en el panel de la nueva: otro Intro no registra nada.
     await waitFor(() => {
       expect(document.activeElement).toBe(part(view, 'panel'));
@@ -201,7 +217,7 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     await ready(view, 1);
     respond(view);
     fireEvent.click(submit(view));
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[0]));
+    press(view, 'ArrowLeft');
     await ready(view, 0);
     await shown(view, 'registered');
     expect(view.posted).toHaveLength(1);
@@ -216,9 +232,11 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
   it('m_aviso_despues: cambiar una respuesta avisa de que suspende el lazo antes de registrar', async () => {
     const view = await scene({ route: reviewing(2) });
     await ready(view, 2);
+    // Confirmada y sin acción: lo que toca es la acción; la respuesta queda a un toque.
+    expect(title(view)).toBe(text('scr13_steps.action.title_todo'));
+    fireEvent.click(one(view, '[data-step="answer"]:is(button)'));
     expect(title(view)).toBe(stateName('confirmed'));
     expect(view.container.querySelector('[data-answer]')).toBeNull();
-    expect(part(view, 'action')?.getAttribute('href')).toBe(`/findings/${findingId(2)}/loop`);
     expect(await axe(view.container)).toHaveNoViolations();
     fireEvent.click(need(part(view, 'change')));
     expect(title(view)).toBe(text('scr13_review.adjust.title'));
@@ -226,7 +244,7 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     // La respuesta anterior sigue a la vista.
     expect(part(view, 'history')?.querySelectorAll('li')).toHaveLength(1);
     expect(view.posted).toEqual([]);
-    respond(view, 'false_positive', 'no_person_present');
+    respond(view, 'false_positive', 1);
     fireEvent.click(submit(view));
     // Sin declarar el motivo reforzado, el servidor lo rechaza como hoy.
     await waitFor(() => {
@@ -237,9 +255,14 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     expect(await axe(view.container)).toHaveNoViolations();
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
-    await shown(view, 'observations');
+    // La persona se queda y ve cómo quedó; la anterior sigue en el historial.
+    await shown(view, 'registered');
+    await waitFor(() => {
+      expect(title(view)).toBe(stateName('false_alarm'));
+      expect(part(view, 'history')?.querySelectorAll('li')).toHaveLength(2);
+    }, WAIT);
+    expect(search().get('ver')).toBe(findingId(2));
     expect(view.posted.at(-1)?.body.reinforced_reason).toBe(true);
-    expect(one(view, '[data-index="2"]').dataset.state).toBe('false_alarm');
   });
 
   it('m_transicion_muda: el cierre de otra persona también se dice, y lo escrito no se pierde', async () => {
@@ -251,6 +274,9 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     fireEvent.click(submit(view));
     expect((await shown(view, 'clash')).textContent).toContain(text('scr13_review.clash'));
     expect(view.asked.detail).toEqual([findingId(1), findingId(1)]);
+    // Ya confirmada, su «Sí, pasó» no cabe; lo escrito sigue a la vista y entra en la que se elija.
+    expect(part(view, 'kept_reason')?.textContent).toContain(SENTENCE);
+    fireEvent.click(one(view, '[data-answer="false_positive"]'));
     expect(textarea(view).value).toBe(SENTENCE);
   });
 
@@ -270,11 +296,11 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     expect(one(view, '[data-answer="confirmed"]').getAttribute('aria-pressed')).toBe('true');
     // El día también se vuelve a pedir: ya no falta.
     await waitFor(() => {
-      expect(part(view, 'left')?.textContent).toBe(counted('scr13_review.left', 2));
+      expect(part(view, 'left')?.textContent).toBe(left(2));
     }, WAIT);
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
-    await shown(view, 'observations');
+    await shown(view, 'registered');
     expect(view.posted).toHaveLength(2);
   });
 });
@@ -291,7 +317,7 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     fireEvent.click(one(view, '[data-part="say"] a'));
     await ready(view, 3);
     expect(submitTextOf(view, 'false_positive')).toBe(text('scr13_review.submit.last'));
-    respond(view, 'false_positive', 'no_person_present');
+    respond(view, 'false_positive', 1);
     fireEvent.click(submit(view));
     await shown(view, 'observations');
     expect(search().get('ver')).toBeNull();
@@ -313,7 +339,7 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     await shown(view, 'observations');
     fireEvent.click(one(view, '[data-index="1"] a'));
     await ready(view, 1);
-    fireEvent.click(need(part(view, 'next')));
+    press(view, 'ArrowRight');
     await ready(view, 2);
     fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
     await shown(view, 'observations');
@@ -338,11 +364,12 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
       expect(document.activeElement).toBe(panel);
     }, WAIT);
     fireEvent.keyDown(document.body, { key: '1' });
-    fireEvent.keyDown(need(part(view, 'next')), { key: '1' });
+    fireEvent.keyDown(need(part(view, 'skip')), { key: '1' });
     fireEvent.keyDown(panel, { key: '1', ctrlKey: true });
     expect(pressed()).toBeUndefined();
     fireEvent.keyDown(panel, { key: '2' });
     expect(pressed()).toBe('false_positive');
+    fireEvent.click(one(view, '[data-help]'));
     for (const key of ['1', 'ArrowRight', 'Escape']) fireEvent.keyDown(textarea(view), { key });
     expect(pressed()).toBe('false_positive');
     fireEvent.keyDown(panel, { key: 'ArrowLeft', repeat: true });
@@ -362,8 +389,8 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
   });
 
   it('m_foco_perdido: «Dejarla como está» devuelve el foco al panel', async () => {
-    const view = await scene({ route: reviewing(2) });
-    await ready(view, 2);
+    const view = await scene({ route: reviewing(0) });
+    await ready(view, 0);
     fireEvent.click(need(part(view, 'change')));
     const cancel = need(part(view, 'cancel_change'));
     cancel.focus();
@@ -403,17 +430,17 @@ describe('Clasificar desde el día · ir y volver', { timeout: 60_000 }, () => {
     view.answer(findingId(1), 'confirmed');
     fireEvent.click(one(view, '[data-index="1"] a'));
     await ready(view, 1);
-    expect(title(view)).toBe(stateName('confirmed'));
+    expect(part(view, 'state')?.textContent).toBe(stateName('confirmed'));
     await waitFor(() => {
       expect(view.asked.day).toBe(2);
-      expect(one(view, '[data-dot][aria-current="true"]').dataset.dot).toBe('confirmed');
+      expect(part(view, 'left')?.textContent).toBe(left(2));
     }, WAIT);
     expect(view.asked.detail).toHaveLength(1);
   });
 });
 
 describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () => {
-  const REASON = ['false_positive', 'no_person_present'] as const;
+  const REASON = ['false_positive', 1] as const;
 
   /** La 2, confirmada, se cambia a falsa alarma y el envío se queda en la red. */
   async function slow() {
@@ -421,7 +448,7 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     await ready(view, 2);
     const net = gate();
     view.held.posts = net.wait;
-    fireEvent.click(need(part(view, 'change')));
+    adjust(view);
     respond(view, ...REASON);
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
@@ -430,19 +457,19 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     }, WAIT);
     return { view, net };
   }
-  const goTo = async (view: Awaited<ReturnType<typeof scene>>, dot: number, id: number) => {
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[dot]));
+  const goTo = async (view: Awaited<ReturnType<typeof scene>>, key: string, id: number) => {
+    press(view, key);
     await ready(view, id);
   };
 
   it('m_cambio_dos_veces: irse y volver mientras viaja no deja registrarlo otra vez', async () => {
     const { view, net } = await slow();
     expect(submit(view).textContent).toBe(text('scr13_review.sending.button'));
-    await goTo(view, 1, 1);
+    await goTo(view, 'ArrowLeft', 1);
     // Va de camino: no está «sin registrar».
     expect(part(view, 'unsaved')).toBeNull();
-    await goTo(view, 2, 2);
-    fireEvent.click(need(part(view, 'change')));
+    await goTo(view, 'ArrowRight', 2);
+    adjust(view);
     expect(one(view, 'fieldset[data-part="fields"]').hasAttribute('disabled')).toBe(true);
     expect(part(view, 'sending')?.textContent).toBe(text('scr13_review.sending'));
     expect(await axe(view.container)).toHaveNoViolations();
@@ -466,14 +493,14 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
 
   it('m_envio_perdido: si no se registró y la persona estaba en otra, se dice y lo escrito sigue', async () => {
     const { view, net } = await slow();
-    await goTo(view, 1, 1);
+    await goTo(view, 'ArrowLeft', 1);
     view.refuse.code = 'loop_blocked_vocabulary_term';
     net.open();
     const note = await shown(view, 'unsaved');
     fireEvent.click(need(note.querySelector('a')));
     await ready(view, 2);
-    fireEvent.click(need(part(view, 'change')));
-    expect(part(view, 'send_failed')?.textContent).toBe(text('scr13_review.send_failed'));
+    adjust(view);
+    expect(part(view, 'send_failed')?.textContent).toBe(text('scr13_steps.failed.answer'));
     expect(textarea(view).value).toBe(SENTENCE);
     expect(submit(view).textContent).toBe(text('scr13_review.submit.change'));
     // Al tocarla, el aviso ya se leyó.
@@ -504,8 +531,7 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     // El día nuevo no ha llegado: ya está en la siguiente y la de antes no cuenta como pendiente.
     await ready(view, 3);
     expect(view.asked.day).toBe(2);
-    expect(part(view, 'left')?.textContent).toBe(counted('scr13_review.left', 2));
-    expect(one(view, '[data-dot="confirmed"]').getAttribute('aria-label')).toContain('01:22');
+    expect(part(view, 'left')?.textContent).toBe(left(2));
     net.open();
     view.held.days = null;
     await waitFor(() => {
@@ -513,13 +539,15 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     }, WAIT);
     expect(view.asked.day).toBe(2);
     // Y al cambiar una respuesta, igual.
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[0]));
-    await ready(view, 0);
+    for (const id of [2, 1, 0]) {
+      press(view, 'ArrowLeft');
+      await ready(view, id);
+    }
     fireEvent.click(need(part(view, 'change')));
     respond(view);
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
-    await shown(view, 'observations');
+    await shown(view, 'registered');
     await waitFor(() => {
       expect(view.cache.client.isFetching()).toBe(0);
     }, WAIT);
@@ -544,10 +572,12 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     net.open();
     const note = await shown(view, 'registered');
     expect(note.querySelector('[role="status"]')?.textContent).toBe(
-      fill('scr13_review.done.elsewhere', {
-        time: '08:21',
-        day: 'martes 10 de marzo',
-        zone: 'Zona sintética 1',
+      fill('scr13_steps.done.answer', {
+        where: fill('scr13_steps.done.where_else', {
+          time: '08:21',
+          day: 'martes 10 de marzo',
+          zone: 'Zona sintética 1',
+        }),
         state: quiet(stateName('confirmed')),
       }),
     );
@@ -565,7 +595,7 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     const view = await scene({ route: reviewing(2) });
     await ready(view, 2);
     view.answer(findingId(2), 'authorized_operation');
-    fireEvent.click(need(part(view, 'change')));
+    adjust(view);
     respond(view, ...REASON);
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
@@ -581,8 +611,8 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
   /** La 2, confirmada, pasa a falsa alarma: en una ya respondida, el servidor admitiría dos. */
   async function change(view: Awaited<ReturnType<typeof scene>>) {
     await ready(view, 2);
-    fireEvent.click(need(part(view, 'change')));
-    respond(view, 'false_positive', 'no_person_present');
+    adjust(view);
+    respond(view, 'false_positive', 1);
     fireEvent.click(one(view, 'input[name="reinforced_reason"]'));
     fireEvent.click(submit(view));
     await waitFor(() => {
@@ -620,17 +650,17 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
       fireEvent.submit(one(view, '[data-part="panel"] form'));
       expect(await axe(view.container)).toHaveNoViolations();
       net.open();
-      await shown(view, 'observations');
       const note = await shown(view, 'registered');
-      expect(note.textContent).toContain(
-        fill('scr13_review.done', { time: '05:00', state: quiet(stateName('false_alarm')) }),
-      );
+      expect(note.textContent).toContain(answeredAt('05:00', stateName('false_alarm')));
+      await waitFor(() => {
+        expect(title(view)).toBe(stateName('false_alarm'));
+      }, WAIT);
       expect(part(view, 'overtaken')).toBeNull();
       expect(part(view, 'unsaved')).toBeNull();
       expect(part(view, 'doubtful')).toBeNull();
       expect(view.posted).toHaveLength(1);
-      // Una lectura al abrir y otra al comprobar.
-      expect(view.asked.detail).toEqual([findingId(2), findingId(2)]);
+      // Una lectura al abrir, otra al comprobar y otra para enseñar cómo quedó.
+      expect(view.asked.detail).toEqual([findingId(2), findingId(2), findingId(2)]);
     },
   );
 
@@ -681,7 +711,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     view.held.posts = net.wait;
     view.lost.how = 'network';
     await change(view);
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    press(view, 'ArrowLeft');
     await ready(view, 1);
     net.open();
     expect((await shown(view, 'registered')).textContent).toContain('05:00');
@@ -696,7 +726,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     view.held.posts = net.wait;
     view.lost.how = 'network';
     await change(view);
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    press(view, 'ArrowLeft');
     await ready(view, 1);
     view.down.detail = true;
     net.open();
@@ -722,12 +752,12 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     view.held.posts = post.wait;
     view.lost.how = 'network';
     await change(view);
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[1]));
+    press(view, 'ArrowLeft');
     await ready(view, 1);
     // Vuelve con el envío en camino, y el servidor lee el hallazgo antes de registrarlo.
     const read = gate();
     view.held.details = read.wait;
-    fireEvent.click(need(view.container.querySelectorAll('[data-dot]')[2]));
+    press(view, 'ArrowRight');
     await waitFor(() => {
       expect(view.asked.detail).toHaveLength(3);
     }, WAIT);
@@ -737,7 +767,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     read.open();
     await ready(view, 2);
     expect(part(view, 'check_again')).not.toBeNull();
-    fireEvent.click(need(part(view, 'change')));
+    adjust(view);
     expect(part(view, 'send_failed')).toBeNull();
     expect(submit(view).matches(':disabled')).toBe(true);
     view.down.detail = false;
@@ -790,7 +820,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     view.held.days = gate().wait;
     fireEvent.click(one(view, '[data-index="1"] a'));
     await ready(view, 1);
-    expect(title(view)).toBe(stateName('confirmed'));
+    expect(part(view, 'state')?.textContent).toBe(stateName('confirmed'));
     expect(part(view, 'already')).toBeNull();
   });
 
@@ -813,7 +843,7 @@ describe('Clasificar desde el día · el día que no se actualiza', { timeout: 6
   );
   const registerLast = async (view: Awaited<ReturnType<typeof scene>>) => {
     await ready(view, 3);
-    respond(view, 'false_positive', 'no_person_present');
+    respond(view, 'false_positive', 1);
     fireEvent.click(submit(view));
     await shown(view, 'registered');
   };
@@ -898,20 +928,27 @@ describe('Clasificar desde el día · lo escrito dura lo que la sesión', { time
 });
 
 describe('Clasificar desde el día · solo consulta', { timeout: 60_000 }, () => {
-  it.each([
-    [5, 'controlled'],
-    [6, 'closed'],
-  ] as const)(
-    'm_controlado_con_formulario: la %i (%s) no se responde aquí',
-    async (id, standing) => {
-      const view = await scene({ route: reviewing(id) });
-      await ready(view, id);
-      expect(part(view, 'read')?.dataset.standing).toBe(standing);
-      fireEvent.keyDown(need(part(view, 'panel')), { key: '1' });
-      expect(view.container.querySelector('[data-answer], textarea')).toBeNull();
-      expect(part(view, 'change')).toBeNull();
-    },
-  );
+  it('m_controlado_con_formulario: la de riesgo controlado no se responde aquí', async () => {
+    const view = await scene({ route: reviewing(5) });
+    await ready(view, 5);
+    expect(part(view, 'read')?.dataset.standing).toBe('controlled');
+    fireEvent.keyDown(need(part(view, 'panel')), { key: '1' });
+    expect(view.container.querySelector('[data-answer], textarea')).toBeNull();
+    expect(part(view, 'change')).toBeNull();
+    // Ni cola: no espera nada de la persona.
+    expect(part(view, 'left')).toBeNull();
+  });
+
+  it('m_cerrada_con_formulario: la cerrada con firma enseña su cierre y no se cambia', async () => {
+    const view = await scene({ route: reviewing(6) });
+    await ready(view, 6);
+    expect(title(view)).toBe(text('scr13_steps.closure.title_done'));
+    fireEvent.click(one(view, '[data-step="answer"]:is(button)'));
+    expect(part(view, 'read')?.dataset.standing).toBe('closed');
+    fireEvent.keyDown(need(part(view, 'panel')), { key: '1' });
+    expect(view.container.querySelector('[data-answer], textarea')).toBeNull();
+    expect(part(view, 'change')).toBeNull();
+  });
 
   it('m_estado_del_dia: el estado y «cerrada» los dice el servidor, no el día descargado', async () => {
     const view = await scene({
@@ -922,7 +959,7 @@ describe('Clasificar desde el día · solo consulta', { timeout: 60_000 }, () =>
     const chip = need(part(view, 'state'));
     expect(chip.dataset.state).toBe('confirmed');
     expect(chip.textContent).toBe(text('scr13_day.state.closed'));
-    expect(part(view, 'read')?.dataset.standing).toBe('closed');
+    expect(title(view)).toBe(text('scr13_steps.closure.title_done'));
     expect(view.container.querySelector('[data-answer]')).toBeNull();
   });
 
@@ -1019,9 +1056,7 @@ describe('Clasificar desde el día · solo consulta', { timeout: 60_000 }, () =>
       presence: (points) => points.filter((point) => point.observation === 0),
     });
     await ready(view, 0);
-    expect(view.container.querySelector('[data-dot]')?.getAttribute('aria-label')).toBe(
-      fill('scr13_review.dot', { time: '08:20:00', state: stateName('pending') }),
-    );
+    expect(need(part(view, 'review')).querySelector('h2')?.textContent).toContain('08:20:00');
     // Lo medido en ese minuto está en una de las dos: la otra lo dice, en vez de una raya muda.
     expect(part(view, 'shared_minute')).toBeNull();
     respond(view);

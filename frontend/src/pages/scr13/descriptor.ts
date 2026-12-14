@@ -55,6 +55,7 @@ export const descriptor: ScreenDescriptor = {
   home_group: 'weekly',
   home_group_for: { coordinator_sst: 'metrics' },
   device_classes: ['desktop'],
-  // Clasificar desde el día reutiliza la clasificación de SCR-09 y sus avisos (A-139).
-  texts_from: ['SCR-09'],
+  // La observación en cuatro pasos (A-141) reutiliza la clasificación y el lazo de SCR-09 y la causa
+  // raíz de SCR-11, con sus avisos.
+  texts_from: ['SCR-09', 'SCR-11'],
 };

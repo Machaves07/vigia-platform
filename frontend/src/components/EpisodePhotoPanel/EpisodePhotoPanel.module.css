@@ -148,3 +148,75 @@
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }
+
+/* --- La foto que manda (A-141): 16:9 a todo el ancho, ampliable --------------------------------- */
+
+.stage {
+  position: relative;
+}
+
+.stage figure > div:first-of-type,
+.stage > p {
+  aspect-ratio: 16 / 9;
+  min-height: 0;
+}
+
+.stage > p {
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.stage canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* El botón cubre la foto entera: un toque en cualquier parte la amplía. */
+.enlarge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: zoom-in;
+}
+
+.enlarge span {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-action);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.enlarge:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.stage[data-large='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  padding: var(--space-3);
+  background: rgb(0 18 43 / 94%);
+}
+
+.stage[data-large='true'] figure > div:first-of-type {
+  aspect-ratio: auto;
+  height: calc(100dvh - 2 * var(--space-3));
+}
+
+.stage[data-large='true'] .enlarge {
+  cursor: zoom-out;
+}

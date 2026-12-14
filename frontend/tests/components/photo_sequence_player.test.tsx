@@ -228,7 +228,11 @@ function classificationDetail(one: SequenceSegment): FindingDetail {
   };
 }
 
-function player(segments: readonly SequenceSegment[], aggregated = false) {
+function player(
+  segments: readonly SequenceSegment[],
+  aggregated = false,
+  layout: 'controls' | 'stage' = 'controls',
+) {
   const [first] = segments;
   if (first === undefined) throw new Error('Sin tramos.');
   return mount(
@@ -244,6 +248,7 @@ function player(segments: readonly SequenceSegment[], aggregated = false) {
       aggregated={aggregated}
       clock={clock}
       headingLevel={2}
+      layout={layout}
     />,
   );
 }
@@ -459,6 +464,39 @@ describe('reproductor de la secuencia', { timeout: TEST_TIMEOUT }, () => {
     expect(root.querySelector('[data-part="fact_frame_at"] time')?.getAttribute('datetime')).toBe(
       '2026-12-12T01:09:23.427Z',
     );
+  });
+
+  it('m_ampliar_pide_otra: ampliar es el mismo lienzo, detiene la secuencia y no pide nada más', async () => {
+    const traffic = serve([segment(1, 5)]);
+    const outside = vi.fn();
+    const root = await ready(player([segment(1, 5)], false, 'stage'));
+    document.addEventListener('keydown', outside);
+    const stage = root.querySelector<HTMLElement>('[data-part="photo_stage"]');
+    const canvas = root.querySelector('canvas');
+    if (stage === null || canvas === null) throw new Error('Sin la foto.');
+    // La foto va primero; los mandos, debajo.
+    expect(
+      stage.compareDocumentPosition(playButton(root)) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(
+      within(root).getByRole('button', { name: text('episode_photo_panel.finding.enlarge') }),
+    );
+    const dialog = within(root).getByRole('dialog');
+    expect(dialog.querySelector('canvas')).toBe(canvas);
+    expect(playButton(root).textContent).toBe(text('episode_photo_panel.sequence.play'));
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(await axe(root)).toHaveNoViolations();
+    outside.mockClear();
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+    // Cierra la foto, no lo que hay debajo.
+    expect(outside.mock.calls.every(([event]) => (event as Event).defaultPrevented)).toBe(true);
+    expect(within(root).queryByRole('dialog')).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+    expect(traffic.sequence).toHaveLength(1);
+    expect(traffic.image).toEqual([]);
+    document.removeEventListener('keydown', outside);
   });
 
   it('movimiento reducido: empieza en pausa (m_ignora_movimiento_reducido)', async () => {

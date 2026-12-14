@@ -11,8 +11,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BRAND_DIRECTORY,
   brandDirectory,
+  brandHelps,
   brandIcon,
+  HELPS_FILE,
+  helpsFile,
   LOCAL_BRAND_DIRECTORY,
+  typeErrors,
 } from '../../../config/marca.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -63,6 +67,43 @@ describe('carpeta de la marca', () => {
     }
     expect(transform()).toBe('<link rel="icon" href="/marca-local/angelia-observa.svg" />');
   });
+
+  it('m_ayudas_obligatorias: sin ayudas propias se construye igual, con las comunes', () => {
+    writeFileSync(join(root, BRAND_DIRECTORY, HELPS_FILE), '');
+    mkdirSync(join(root, LOCAL_BRAND_DIRECTORY));
+    for (const name of ['a.svg', 'cliente.ts'])
+      writeFileSync(join(root, LOCAL_BRAND_DIRECTORY, name), '');
+    expect(brandDirectory(root)).toBe(join(root, LOCAL_BRAND_DIRECTORY));
+    expect(helpsFile(root)).toBe(join(root, BRAND_DIRECTORY, HELPS_FILE));
+    writeFileSync(join(root, LOCAL_BRAND_DIRECTORY, HELPS_FILE), '');
+    expect(helpsFile(root)).toBe(join(root, LOCAL_BRAND_DIRECTORY, HELPS_FILE));
+  });
+
+  it('m_categoria_inventada: unas ayudas con una categoría que no existe detienen la construcción', () => {
+    // Al lado de las de verdad: los alias y el contrato son los de la aplicación.
+    const folder = mkdtempSync(join(ROOT, 'tests', 'ayudas-'));
+    const write = (category: string) => {
+      const file = join(folder, HELPS_FILE);
+      writeFileSync(
+        file,
+        `import type { Helps } from '@/pages/shared/helps';
+         import { helps as common } from '@/marca/ayudas';
+         export const helps: Helps = { ...common, byZone: { Z: { confirmed: [
+           { name: 'Sintética', sentence: 'Una frase sintética de prueba.', category: '${category}' },
+         ] } } };`,
+      );
+      return typeErrors(ROOT, file);
+    };
+    try {
+      expect(write('real_coexistence')).toEqual([]);
+      expect(write('no_existe').join()).toContain('no_existe');
+      // Existe, pero es de otra respuesta.
+      expect(write('no_person_present')).toHaveLength(1);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+    expect(brandHelps(ROOT).apply).toBe('build');
+  }, 60_000);
 
   it('git ignora marca-local/ y la marca del repositorio no trae firma de cliente', () => {
     const ignored = execFileSync(

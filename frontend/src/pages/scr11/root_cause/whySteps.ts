@@ -22,6 +22,19 @@ export interface WhyDraft {
   readonly category: string;
 }
 
+export interface RootDraft {
+  readonly category: string;
+  readonly statement: string;
+  readonly conclusion: string;
+}
+
+/** Lo escrito en un análisis y aún sin guardar ni firmar, para quien lo conserve al salir (A-141). */
+export interface RootCauseDraft {
+  readonly analysisId: string;
+  readonly whys: readonly WhyDraft[];
+  readonly root: RootDraft;
+}
+
 type SavedWhy = Analysis['why_steps'][number];
 
 export function savedStep(analysis: Analysis, index: number): SavedWhy | undefined {

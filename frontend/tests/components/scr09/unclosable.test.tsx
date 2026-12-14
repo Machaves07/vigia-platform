@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -8,6 +8,7 @@ import { apiError, exampleFor } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import { changeDate } from '../../support/dateFields';
 import { FakeClock } from '../../support/fakeClock';
+import { meResponse } from '../../support/session';
 import {
   DECLARATION,
   DESCRIPTION,
@@ -289,4 +290,49 @@ describe('SCR-09 incerrable desde la revisión destacada del lazo (VIG-363)', ()
       expect(visible(text('scr09.unclosable.title'))).toBe(true);
     },
   );
+
+  it('m_declara_dos: si la declaración quedó y su respuesta se perdió, se comprueba y no se repite', async () => {
+    await renderClosure('unclosable', { records: [] });
+    const user = await load();
+    const sent: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`http://localhost/loop/findings/${FINDING}/unclosable`, async ({ request }) => {
+        sent.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse('<html>Gateway</html>', { status: 502 });
+      }),
+      http.get('http://localhost/ledger/records', () =>
+        HttpResponse.json({
+          items: sent.map((body) => ({
+            ...ledgerRecord('unclosable_state_declared', {
+              ...body,
+              declaration_id: DECLARATION,
+              signer: { user_id: USER, display_name: 'Firma', professional_license: LICENSE },
+            }),
+            organization_id: meResponse({ idleExpiresAt: 0, absoluteExpiresAt: 0 }).organization
+              .organization_id,
+          })),
+          next_cursor: null,
+        }),
+      ),
+    );
+    const wizard = await wizardToReview(user);
+    changeDate(within(wizard).getByLabelText(text('scr09.unclosable.review_due_at')), '2026-10-25');
+    await user.click(
+      within(wizard).getByRole('button', { name: text('components_forms.signature.sign') }),
+    );
+    await user.click(
+      within(wizard).getByRole('button', { name: text('components_structure.wizard.next') }),
+    );
+    await user.click(
+      within(wizard).getByRole('button', { name: text('components_structure.wizard.submit') }),
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-part="doubt"]')).toBeNull();
+      expect(
+        within(wizard).queryByRole('button', { name: text('components_structure.wizard.submit') }),
+      ).toBeNull();
+    }, WAIT);
+    expect(sent).toHaveLength(1);
+    expect(screen.queryByText(text('components_structure.wizard.submit_failed'))).toBeNull();
+  });
 });

@@ -223,12 +223,38 @@ export function Day({
   }, [returned]);
   const opens = day.observations.some((each) => each.finding_state_id !== null);
   const first = canClassify ? firstPending(entry) : null;
+  // Sin ninguna por revisar, lo que sigue son las confirmadas que aún no tienen acción.
+  const bare = day.observations.filter(
+    (each) =>
+      each.finding_state_id !== null &&
+      each.state === 'confirmed' &&
+      each.lifecycle_state === 'open',
+  );
+  const toAct =
+    first === null && session.permissions.includes('actions.manage') ? (bare[0] ?? null) : null;
+  const actPath = toAct === null ? null : pathTo(toAct);
   return (
     <>
       <Say
         speech={zoneSpeech(entry, today, canClassify)}
         to={first === null ? null : pathTo(first)}
         pending={day.counts.pending}
+        action={
+          toAct === null || actPath === null ? null : (
+            <Link
+              className={styles.primary}
+              to={actPath}
+              data-part="act"
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpen(toAct);
+              }}
+            >
+              {counted('scr13_steps.day.action', bare.length)} ›
+            </Link>
+          )
+        }
         onReview={() => {
           if (first !== null) onOpen(first);
         }}
@@ -262,6 +288,7 @@ export function Day({
         filter={place.filter}
         order={place.order}
         canClassify={canClassify}
+        canAct={session.permissions.includes('actions.manage')}
         pointed={fromChart}
         returned={returned}
         onFilter={onFilter}

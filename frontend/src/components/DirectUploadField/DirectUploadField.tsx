@@ -45,6 +45,12 @@ export interface DirectUploadFieldProps {
   /** El fallo de la subida, para que la pantalla lo presente con `NoticeStack`. */
   readonly onFailure?: (failure: UploadFailure) => void;
   readonly disabled?: boolean;
+  /** Sin botón de subir: marcar la declaración sube el archivo (A-141). */
+  readonly uploadOnDeclare?: boolean;
+  /** Se eligió un archivo, por su nombre, o se quitó. */
+  readonly onPicked?: (filename: string | null) => void;
+  /** La subida empieza; acaba en `onUploaded` o en `onFailure`. */
+  readonly onStart?: () => void;
   /** `PUT` al depósito; solo lo sustituyen las pruebas. */
   readonly putObject?: PutObject;
 }
@@ -116,6 +122,9 @@ export function DirectUploadField({
   notice,
   onFailure,
   disabled = false,
+  uploadOnDeclare = false,
+  onPicked,
+  onStart,
   putObject,
 }: DirectUploadFieldProps) {
   const id = useId();
@@ -145,11 +154,12 @@ export function DirectUploadField({
         : null;
   const invalid = notice !== undefined || localError !== null;
 
-  const submit = () => {
+  const submit = (confirmed = declared) => {
     if (file === null || busy) return;
     const chosen = file;
+    onStart?.();
     uploadFile(target, chosen, {
-      declared,
+      declared: confirmed,
       onStage: (stage) => {
         setPhase(
           stage === 'uploading'
@@ -189,6 +199,7 @@ export function DirectUploadField({
         aria-describedby={fieldError === null ? helpId : `${helpId} ${errorId}`}
         onChange={(event) => {
           setFile(event.target.files?.[0] ?? null);
+          onPicked?.(event.target.files?.[0]?.name ?? null);
           setDeclared(false);
           setPhase(IDLE);
         }}
@@ -204,23 +215,28 @@ export function DirectUploadField({
             checked={declared}
             required
             aria-required="true"
-            disabled={disabled || busy}
+            disabled={disabled || busy || (uploadOnDeclare && file === null)}
             onChange={(event) => {
               setDeclared(event.target.checked);
+              if (uploadOnDeclare && event.target.checked) submit(true);
             }}
           />
           <label htmlFor={declarationId}>{text('media.upload.declaration')}</label>
         </div>
       ) : null}
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.button}
-          disabled={disabled || busy || file === null}
-          onClick={submit}
-        >
-          {text(phase.kind === 'failed' ? 'media.upload.retry' : 'media.upload.submit')}
-        </button>
+        {(!uploadOnDeclare || phase.kind === 'failed') && (
+          <button
+            type="button"
+            className={styles.button}
+            disabled={disabled || busy || file === null}
+            onClick={() => {
+              submit();
+            }}
+          >
+            {text(phase.kind === 'failed' ? 'media.upload.retry' : 'media.upload.submit')}
+          </button>
+        )}
         <span role="status" className={styles.status} data-phase={phase.kind}>
           {phase.kind === 'hashing'
             ? text('media.upload.hashing')

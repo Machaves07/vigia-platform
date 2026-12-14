@@ -1,61 +1,114 @@
-/* La observación del día (A-139): los tonos de cada estado vienen de `metrics.module.css`. */
+/*
+ * La observación en cuatro pasos (A-141). Los tonos de cada estado vienen de `metrics.module.css`.
+ * Medida que manda: a 1366×768, el botón del paso se ve sin desplazarse también con la acción entera.
+ */
 .review {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
 }
 
-.queue {
+.top {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   align-items: center;
 }
 
-.dots {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-wrap: wrap;
-  max-height: 3.75rem;
-  overflow-y: auto;
+.review .title {
+  margin-right: auto;
+  font-size: var(--font-size-large);
 }
 
-.dots button {
+/* --- Los pasos --- */
+.steps {
   display: grid;
-  place-items: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: var(--radius);
-  background: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
-.dots button:hover {
+.steps button {
+  display: grid;
+  justify-items: start;
+  min-height: 3.125rem;
+  padding: 6px var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  line-height: 1.3;
+  text-align: left;
+}
+
+.steps button:disabled {
+  background: var(--color-background);
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.steps button:hover:not(:disabled) {
   background: var(--color-action-subtle);
 }
 
-.dots button[aria-current='true'] {
-  border-color: var(--color-action);
-  background: var(--color-surface);
+.steps button[aria-current='step'] {
+  border: 2px solid var(--color-action);
+  background: var(--color-next-step);
 }
 
+.steps span {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.steps small {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.steps small span {
+  color: var(--color-action);
+}
+
+/* --- La foto manda: a la izquierda, con sus datos debajo; el paso, a la derecha --- */
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 29rem);
+  grid-template-areas:
+    'what panel'
+    'facts panel';
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 29.5rem);
   gap: var(--space-3);
   align-items: start;
 }
 
 .what {
   display: grid;
+  grid-area: what;
+  gap: var(--space-2);
+}
+
+.around {
+  display: grid;
+  grid-area: facts;
   gap: var(--space-3);
 }
 
-.review .title {
-  font-size: var(--font-size-large);
+.around > details {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.around summary {
+  color: var(--color-action);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.around svg {
+  width: 100%;
+  height: auto;
 }
 
 .chip {
@@ -91,14 +144,13 @@
   font-size: 0.8125rem;
 }
 
-.around {
-  width: 100%;
-  height: auto;
-}
-
-/* --- «¿Pasó de verdad?» --- */
+/* --- El paso --- */
 .panel {
+  position: sticky;
+  top: var(--space-3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-area: panel;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -124,19 +176,9 @@
   font-size: var(--font-size-heading);
 }
 
-.asks {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.asks img {
-  width: 3.25rem;
-  height: 3.25rem;
-}
-
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -144,42 +186,62 @@
   display: contents;
 }
 
-.answers {
+.offer {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: var(--font-size-small);
+}
+
+.answers,
+.kinds {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
-.answers button {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.kinds {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.answers button,
+.kinds button {
   min-height: 3.25rem;
   padding: 4px 10px;
   border-radius: var(--radius-card);
+  font-weight: 600;
   line-height: 1.25;
+}
+
+.kinds button {
+  display: grid;
+  justify-items: start;
   text-align: left;
 }
 
-.answers button:hover {
+.kinds small {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.answers button:hover,
+.kinds button:hover {
   background: var(--color-action-subtle);
 }
 
-.answers button[aria-pressed='true'] {
+.answers button[aria-pressed='true'],
+.kinds button[aria-pressed='true'] {
   border-color: var(--color-action);
   background: var(--color-action);
   color: var(--color-on-action);
 }
 
-.answers kbd {
-  padding: 0 6px;
-  border: 1px solid currentcolor;
-  border-radius: 4px;
-  font-family: inherit;
-  font-size: var(--font-size-xsmall);
-}
-
-/* Los porqués son muchos y van juntos: más bajos que un botón suelto, con 6 px entre ellos. */
+/* Las ayudas son varias y van juntas: más bajas que un botón suelto, con 6 px entre ellas. */
 .form [role='group'] > div > button {
   min-height: 34px;
 }
@@ -191,8 +253,42 @@
 }
 
 .label {
+  display: block;
+  margin-bottom: 4px;
   font-size: var(--font-size-small);
   font-weight: 600;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.two label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.two input,
+.two select {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+
+/* La fecha y su hora, en una línea. */
+.when > span:last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 4.5rem);
+  gap: 6px;
+}
+
+.due {
+  font-size: var(--font-size-small);
 }
 
 .suggestions {
@@ -215,52 +311,131 @@
   min-height: 3.75rem;
 }
 
-.form button[type='submit'] {
-  justify-self: end;
+.send {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.send button[type='submit'] {
+  flex: none;
+}
+
+.error {
+  color: var(--color-error, #8a5200);
+  font-size: var(--font-size-small);
+  font-weight: 600;
 }
 
 .warning {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid #c77700;
   background: var(--color-surface);
   font-size: var(--font-size-small);
 }
 
+.aside {
+  padding-top: var(--space-2);
+  border-top: 1px solid #c9d6e2;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
 .link {
   justify-self: start;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--color-action);
+  font-size: inherit;
   font-weight: 600;
   text-decoration: underline;
 }
 
-.read {
+.quote {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-action);
+  background: var(--color-surface);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.quote small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px var(--space-4);
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.summary dt {
+  color: var(--color-text-muted);
+}
+
+.summary dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-small);
+  list-style: none;
+}
+
+.read,
+.inside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.buttons {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.read > p {
-  flex: 1 1 100%;
-}
-
 .history {
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-small);
 }
 
 .history ol {
   display: grid;
   gap: var(--space-2);
-  margin: var(--space-1) 0 0;
+  margin: var(--space-1) 0 var(--space-2);
   padding: 0;
   list-style: none;
 }
 
+.history p {
+  margin: 0;
+}
+
 .history svg {
+  width: auto;
   vertical-align: -2px;
 }
 
@@ -285,18 +460,93 @@
   font-size: 0.9375rem;
 }
 
+/* Una columna: la foto, la pregunta y los datos, en ese orden. */
 @media (max-width: 1100px) {
   .columns {
+    grid-template-areas: 'what' 'panel' 'facts';
+    grid-template-rows: auto;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel {
+    position: static;
+  }
+
+  .keys {
+    display: none;
   }
 }
 
 @media (max-width: 560px) {
-  .answers {
+  /* Los cuatro, en una línea: solo el nombre. */
+  .steps {
+    gap: 4px;
+  }
+
+  .steps button {
+    align-content: center;
+    min-height: 2.75rem;
+    padding: 4px 6px;
+  }
+
+  .steps span {
+    font-size: 0.78125rem;
+    line-height: 1.2;
+  }
+
+  .steps small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .review .title {
+    flex-basis: 100%;
+    order: -1;
+    font-size: 1.0625rem;
+  }
+
+  /* «Volver», cuántas quedan y «Saltar», en una línea. */
+  .top {
+    gap: var(--space-1) var(--space-2);
+    justify-content: space-between;
+  }
+
+  .top button {
+    padding: 0 0.75rem;
+    font-size: var(--font-size-small);
+  }
+
+  .what {
+    padding: var(--space-3);
+  }
+
+  /* Los tres mandos de la foto, también. */
+  .what [data-part='photo_navigation'] {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .what [data-part='photo_navigation'] button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+    font-size: var(--font-size-small);
+    white-space: nowrap;
+  }
+
+  .answers button {
+    padding: 4px 6px;
+    font-size: 0.875rem;
+  }
+
+  .two {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .form button[type='submit'] {
-    width: 100%;
+  .send {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

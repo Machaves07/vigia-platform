@@ -7,7 +7,7 @@
  * A-126 (TASK-580): opcional, recorte de los extremos en los textos del lazo, aviso en vivo de los
  * saltos de línea con «Unir en una línea» y el motivo real de cada rechazo del servidor.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -503,5 +503,42 @@ describe('límites de un campo anulable del esquema generado', () => {
 
   it('sin longitudes en la rama de texto sigue siendo un error de programación', () => {
     expect(() => reasonLimits(nullable({ type: 'string' }), 'note')).toThrow(RangeError);
+  });
+});
+
+describe('el aviso al salir del campo', () => {
+  it('m_clic_perdido: pulsando fuera, el aviso espera a que se suelte; con el teclado, sale ya', async () => {
+    const { container } = render(
+      <ReasonField
+        label="Motivo"
+        value="corto"
+        limits={{ minLength: 20, maxLength: 100 }}
+        onChange={() => undefined}
+      />,
+    );
+    const box = screen.getByRole('textbox');
+    const error = () => container.querySelector('[data-part="local_error"]');
+    fireEvent.mouseDown(document.body);
+    fireEvent.blur(box);
+    expect(error()).toBeNull();
+    fireEvent.mouseUp(document.body);
+    // El clic sale aquí, con todo en su sitio.
+    expect(error()).toBeNull();
+    await waitFor(() => {
+      expect(error()).not.toBeNull();
+    });
+  });
+
+  it('sin pulsar nada, sale al perder el foco', () => {
+    const { container } = render(
+      <ReasonField
+        label="Motivo"
+        value="corto"
+        limits={{ minLength: 20, maxLength: 100 }}
+        onChange={() => undefined}
+      />,
+    );
+    fireEvent.blur(screen.getByRole('textbox'));
+    expect(container.querySelector('[data-part="local_error"]')).not.toBeNull();
   });
 });

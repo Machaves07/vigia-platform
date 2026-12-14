@@ -36,7 +36,7 @@ import {
   screenTextsChunkName,
   vendorChunkName,
 } from './config/build.ts';
-import { brandDirectory, brandIcon } from './config/marca.ts';
+import { brandDirectory, brandHelps, brandIcon, helpsFile } from './config/marca.ts';
 import { vigiaBootstrap } from './config/bootstrap.ts';
 import { vigiaRelease } from './config/release.ts';
 import { systemClock } from './src/state/clock.ts';
@@ -78,6 +78,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       brandIcon(root),
+      brandHelps(root),
       vigiaBootstrap({ root }),
       vigiaRelease({ release, sourcemapDir }),
     ],
@@ -87,6 +88,7 @@ export default defineConfig(({ mode }) => {
     },
     resolve: {
       alias: {
+        '@marca/ayudas': helpsFile(root),
         '@marca': brandDirectory(root),
         '@': fileURLToPath(new URL('./src', import.meta.url)),
       },

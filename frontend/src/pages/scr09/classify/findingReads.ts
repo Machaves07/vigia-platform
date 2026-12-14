@@ -9,8 +9,8 @@ import { useAuditedRead, type LoopContext } from './common';
 export {
   CLASSIFICATION_REASON_LIMITS,
   classifyClock,
+  localFailure,
   loopFailure,
-  reasonCategories,
 } from '@/ports/scr09Classify';
 export type { FindingDetail } from '@/ports/scr09Classify';
 
@@ -28,6 +28,11 @@ export function useFindingDetail(context: Reading, opening: number, enabled = tr
     (signal) => classifyPort.detail.read({ path: { finding_state_id: context.findingId } }, signal),
     enabled,
   );
+}
+
+/** El detalle de otro hallazgo, porque la persona lo pidió: una lectura auditada. */
+export function readFinding(findingId: string, signal: AbortSignal) {
+  return classifyPort.detail.read({ path: { finding_state_id: findingId } }, signal);
 }
 
 /** El historial auditado, con la resolución de la cola: una petición por apertura. */

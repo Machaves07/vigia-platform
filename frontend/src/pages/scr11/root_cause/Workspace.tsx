@@ -19,7 +19,7 @@
  *   «pendiente de información» con lo que falta y `409 loop_transition_not_allowed` (diferencia 9)
  *   se muestra anclado. «Enviar» del resumen y «Firmar» envían la misma y única firma.
  */
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { AssistantDraftPanel } from '@/components/AssistantDraftPanel/AssistantDraftPanel';
 import { useAssistantDraft } from '@/components/AssistantDraftPanel/useAssistantDraft';
@@ -46,6 +46,7 @@ import {
   type AnalysisSignatureBody,
   type AnalysisStepBody,
 } from '@/ports/scr11RootCause';
+import { doubtOf } from '@/pages/shared/safeWrite';
 import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -62,18 +63,14 @@ import {
   whyComplete,
   whyHasChanges,
   whyOptional,
+  type RootCauseDraft,
+  type RootDraft,
   type WhyDraft,
 } from './whySteps';
 import { ZoneContextPanel } from './ZoneContextPanel';
 
 /** Las tres categorías cerradas de causa (proceso, ingeniería, organización). */
 const CAUSE_CATEGORIES = ['process', 'engineering', 'organization'] as const;
-
-interface RootDraft {
-  readonly category: string;
-  readonly statement: string;
-  readonly conclusion: string;
-}
 
 const EMPTY_ROOT: RootDraft = { category: '', statement: '', conclusion: '' };
 const EMPTY_WHY: WhyDraft = { statement: '', category: '' };
@@ -291,11 +288,22 @@ function rootInvalid(root: RootDraft): boolean {
 
 export function Workspace({
   initial,
+  findingId,
   resumeRequestId = null,
+  kept = null,
+  onDraft,
+  onSigned,
 }: {
   readonly initial: Analysis;
+  readonly findingId: string;
   /** La última solicitud al asistente del análisis retomado: su borrador se vuelve a mostrar. */
   readonly resumeRequestId?: string | null;
+  /** Lo que se dejó escrito en este mismo análisis al salir. */
+  readonly kept?: RootCauseDraft | null;
+  /** Cada cambio sin guardar, o `null` cuando no queda ninguno: quien lo guarda es quien la abrió. */
+  readonly onDraft?: (draft: RootCauseDraft | null) => void;
+  /** Dentro de otra pantalla (A-141): sin cabecera, y lo firmado se entrega. */
+  readonly onSigned?: (analysis: Analysis) => void;
 }) {
   const clock = rootCauseClock();
   const { principal } = useUiSession();
@@ -304,8 +312,10 @@ export function Workspace({
     professional_license: principal?.professional_license ?? null,
   }));
   const [analysis, setAnalysis] = useState(initial);
-  const [whys, setWhys] = useState<WhyDraft[]>(() => draftsFrom(initial));
-  const [root, setRoot] = useState<RootDraft>(EMPTY_ROOT);
+  const [whys, setWhys] = useState<WhyDraft[]>(() =>
+    kept === null ? draftsFrom(initial) : [...kept.whys],
+  );
+  const [root, setRoot] = useState<RootDraft>(kept?.root ?? EMPTY_ROOT);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [saving, setSaving] = useState<number | null>(null);
   const [missing, setMissing] = useState<readonly string[] | null>(null);
@@ -313,6 +323,8 @@ export function Workspace({
   const [whyErrors, setWhyErrors] = useState<readonly number[]>([]);
   const [rootErrors, setRootErrors] = useState(false);
   const signing = useRef<Promise<void> | null>(null);
+  /** Una firma no tuvo respuesta segura: antes de cualquier otra se mira si quedó. */
+  const doubtful = useRef(false);
   /** El último guardado pedido de cada porqué mientras sigue en vuelo, por `offset`. */
   const inFlight = useRef(new Map<number, StepSave>());
   const analysisId = initial.analysis_id;
@@ -447,22 +459,43 @@ export function Workspace({
       cause_effect_branches: [],
     };
     setNotice('signature', null);
-    const run = signMutation
-      .run(body)
-      .then(
-        (signed) => {
-          setAnalysis(signed);
-          setMissing(null);
-        },
-        (error: unknown) => {
-          const value = notice('signature', error);
-          setNotice('signature', value);
-          if (value.error.detail_code === 'loop_analysis_information_insufficient') {
-            setMissing(missingAfter(analysis, body));
-          }
-          throw error;
-        },
-      )
+    const finish = (signed: Analysis) => {
+      setAnalysis(signed);
+      setMissing(null);
+      // También con la persona en otro sitio: lo firmado ya no está a medias.
+      onDraft?.(null);
+      onSigned?.(signed);
+    };
+    /** Sin firmar sigue en curso; si ya no lo está, quedó firmado. */
+    const signedAlready = async (): Promise<boolean> => {
+      doubtful.current = true;
+      const now = await rootCausePort.inProgress.read({ path: { finding_state_id: findingId } });
+      return now.analysis?.analysis_id !== analysisId;
+    };
+    const mine: Analysis = {
+      ...analysis,
+      state: 'signed',
+      root_cause_category: body.root_cause_category ?? null,
+      root_cause_statement: body.root_cause_statement ?? null,
+      conclusion: body.conclusion ?? null,
+    };
+    const run = (
+      doubtful.current
+        ? signedAlready().then((already) => (already ? mine : signMutation.run(body)))
+        : signMutation.run(body)
+    )
+      .catch(async (error: unknown) => {
+        if (doubtOf(error) !== null && (await signedAlready().catch(() => false))) return mine;
+        throw error;
+      })
+      .then(finish, (error: unknown) => {
+        const value = notice('signature', error);
+        setNotice('signature', value);
+        if (value.error.detail_code === 'loop_analysis_information_insufficient') {
+          setMissing(missingAfter(analysis, body));
+        }
+        throw error;
+      })
       .finally(() => {
         signing.current = null;
       });
@@ -482,6 +515,13 @@ export function Workspace({
       !blank(root.statement) ||
       !blank(root.conclusion) ||
       root.category !== '');
+  const keep = useRef(onDraft);
+  useLayoutEffect(() => {
+    keep.current = onDraft;
+  });
+  useEffect(() => {
+    keep.current?.(dirty ? { analysisId, whys, root } : null);
+  }, [dirty, analysisId, whys, root]);
   const signatureNotice = noticeForField(notices, 'signature');
   // Un rechazo de los textos de la causa raíz dice su motivo real junto a la firma (A-126).
   const textNotice =
@@ -553,9 +593,11 @@ export function Workspace({
     </div>
   );
 
+  const embedded = onSigned !== undefined;
+  const Wrapper = embedded ? 'div' : 'main';
   return (
-    <main className={styles.layout}>
-      <h1>{text('navigation.scr11')}</h1>
+    <Wrapper className={styles.layout} data-embedded={embedded} data-part="root_cause">
+      {!embedded && <h1>{text('navigation.scr11')}</h1>}
       <NoticeStack
         notices={notices}
         clock={clock}
@@ -563,18 +605,20 @@ export function Workspace({
           setNotices((current) => current.filter((entry) => entry.id !== id));
         }}
       />
-      <dl className={styles.facts}>
-        <dt>{text('scr11.state')}</dt>
-        <dd data-part="analysis-state">{label('root_cause_analysis_state', analysis.state)}</dd>
-        <dt>{text('scr11.created_at')}</dt>
-        <dd>
-          <TimestampWithOffset instant={analysis.created_at} timeZone={timeZone} />
-        </dd>
-        <dt>{text('scr11.updated_at')}</dt>
-        <dd>
-          <TimestampWithOffset instant={analysis.updated_at} timeZone={timeZone} />
-        </dd>
-      </dl>
+      {!embedded && (
+        <dl className={styles.facts}>
+          <dt>{text('scr11.state')}</dt>
+          <dd data-part="analysis-state">{label('root_cause_analysis_state', analysis.state)}</dd>
+          <dt>{text('scr11.created_at')}</dt>
+          <dd>
+            <TimestampWithOffset instant={analysis.created_at} timeZone={timeZone} />
+          </dd>
+          <dt>{text('scr11.updated_at')}</dt>
+          <dd>
+            <TimestampWithOffset instant={analysis.updated_at} timeZone={timeZone} />
+          </dd>
+        </dl>
+      )}
       {pendingItems === null || signed ? null : <PendingInformation items={pendingItems} />}
       <div className={styles.columns}>
         <div className={styles.main}>
@@ -585,7 +629,8 @@ export function Workspace({
               title={text('scr11.wizard_title')}
               steps={steps}
               summary={summary}
-              dirty={dirty}
+              // Si quien la abrió lo guarda, salir no pierde nada: no hay de qué avisar.
+              dirty={dirty && onDraft === undefined}
               serverProgressRef={analysisId}
               onSubmit={sign}
               onSavePartial={savePartial}
@@ -613,6 +658,6 @@ export function Workspace({
           <ZoneContextPanel context={analysis.zone_context} timeZone={timeZone} />
         </aside>
       </div>
-    </main>
+    </Wrapper>
   );
 }

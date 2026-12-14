@@ -4,10 +4,15 @@
  * antes de enviarlo, los rechazos del servidor y qué cambia en el lazo; cada pantalla pone sus
  * palabras. El servidor decide (BR-APP-43).
  */
-import { useRef } from 'react';
 import { reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
 import type { Notice } from '@/components/NoticeStack/notice';
 import { findingAccess, RESUMING_STATE } from '@/pages/shared/FindingActions';
+import {
+  useSafeWrite,
+  type SafeWrite,
+  type Sent as SafeSent,
+  type WriteEnd,
+} from '@/pages/shared/safeWrite';
 import {
   CLASSIFICATION_REASON_LIMITS,
   classifyPort,
@@ -17,8 +22,6 @@ import {
   type ClassificationBody,
   type FindingDetail,
 } from '@/ports/scr09Classify';
-import { isPortError } from '@/ports/shared';
-import { useScreenMutation } from '@/state/query';
 import { useUiSession } from '@/state/session';
 
 const REASON_FIELDS: Readonly<Record<string, string>> = {
@@ -39,13 +42,23 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = { outcome: '', category: '', reason: '', reinforced: false };
 
-/** ¿Falta la salida, la categoría o un motivo que el servidor admita? */
-function incomplete({ outcome, category, reason }: Draft): boolean {
-  return (
-    outcome === '' ||
+/** Lo que se envía, o `null` si falta la salida, la categoría o un motivo que el servidor admita. */
+export function bodyOf({
+  outcome,
+  category,
+  reason,
+  reinforced,
+}: Draft): ClassificationBody | null {
+  return outcome === '' ||
     category === '' ||
     reasonIssueKey(reason, CLASSIFICATION_REASON_LIMITS, { loopText: true }) !== null
-  );
+    ? null
+    : {
+        outcome,
+        reason_category: category,
+        reason_text: submittedText(reason),
+        reinforced_reason: reinforced,
+      };
 }
 
 export interface Standing {
@@ -74,31 +87,9 @@ export function standingOf(state: string | null, previous: number): Standing {
   };
 }
 
-/** Por qué no se sabe si un envío quedó registrado. */
-type Doubt = 'timeout' | 'network' | 'server';
-
-/**
- * Un fallo tras el que el servidor pudo haberla registrado: sin respuesta (tiempo agotado, corte), o
- * con un 5xx, que puede poner un intermediario o salir después de escribir. Lo que no llegó a salir
- * (sin conexión desde antes, un cuerpo que no cumple su esquema) y un rechazo 4xx no dejan duda.
- */
-function doubtOf(error: unknown): Doubt | null {
-  if (!isPortError(error)) return 'network';
-  const { failure } = error;
-  if (failure.kind === 'timeout') return 'timeout';
-  if (failure.kind === 'network' || failure.kind === 'aborted') return 'network';
-  if (failure.kind !== 'http') return null;
-  if (failure.error.status === 408) return 'timeout';
-  return failure.error.status >= 500 ? 'server' : null;
-}
-
-/** Un envío sin respuesta segura: lo que hace falta para reconocerlo después. */
-export interface Sent {
-  readonly body: ClassificationBody;
-  /** Cuántas respuestas había al enviarlo. */
-  readonly before: number;
-  readonly why: Doubt;
-}
+/** Un envío en duda; `before`, cuántas respuestas había. */
+export type Sent = SafeSent<ClassificationBody, number>;
+export type ClassificationEnd = WriteEnd<ClassificationBody, number, Recorded, FindingDetail>;
 
 /** Lo registrado, lo diga el 201 o una comprobación posterior. */
 export interface Recorded {
@@ -147,127 +138,42 @@ export interface ClassificationWrite {
   readonly notice: Notice | null;
   readonly local: ReturnType<typeof localFailure>;
   readonly reset: () => void;
-  /**
-   * Envía `draft` si está completo y dice si salió; mientras un envío sigue en vuelo, o en duda,
-   * otro no hace nada. `before`: cuántas respuestas tiene el hallazgo.
-   */
+  /** Envía `draft` si está completo y dice si salió (`SafeWrite.submit`). */
   readonly submit: (draft: Draft, before: number, then: ClassificationEnd) => boolean;
-  /** Comprueba un envío en duda: una lectura del hallazgo, nunca otro envío. */
   readonly check: (sent: Sent, then: ClassificationEnd) => void;
-}
-
-export interface ClassificationEnd {
-  /** Registrada: con el 201, sin esperar a volver a pedir lo que cambió, o al comprobarla. */
-  readonly recorded?: (written: Recorded) => void;
-  /** Registrada y con las lecturas que cambió ya pedidas. */
-  readonly settled?: (written: Recorded) => void;
-  /** El servidor la rechazó, con su `detail_code`, o no llegó a salir (`''`). */
-  readonly rejected?: (code: string) => void;
-  /** No se sabe si quedó: se está comprobando. */
-  readonly doubted?: (sent: Sent) => void;
-  /** Comprobado: no quedó. `detail` es lo que el servidor dice ahora. */
-  readonly absent?: (detail: FindingDetail) => void;
-  /** La comprobación tampoco llegó: sigue en duda. */
-  readonly unchecked?: (sent: Sent) => void;
-}
-
-interface Sending {
-  readonly body: ClassificationBody;
-  readonly before: number;
-  readonly then: ClassificationEnd;
+  /** La escritura, para quien la sigue más allá de su pantalla. */
+  readonly write: SafeWrite<ClassificationBody, number, Recorded, FindingDetail>;
 }
 
 export function useClassification(findingId: string): ClassificationWrite {
   const { principal } = useUiSession();
-  const userId = principal?.user_id ?? '';
-  const sending = useRef(false);
-
-  const check = (sent: Sent, then: ClassificationEnd) => {
-    sending.current = true;
-    then.doubted?.(sent);
-    classifyPort.detail.read({ path: { finding_state_id: findingId } }).then(
-      (detail) => {
-        sending.current = false;
-        const found = recordedIn(detail, sent, userId);
-        if (found === null) {
-          then.absent?.(detail);
-          return;
-        }
-        then.recorded?.(found);
-        then.settled?.(found);
-      },
-      () => {
-        then.unchecked?.(sent);
-      },
-    );
-  };
-
-  const mutation = useScreenMutation({
-    write: async ({ body, before, then }: Sending): Promise<Recorded> => {
-      try {
-        const written = await classifyPort.classify.write({
-          path: { finding_state_id: findingId },
-          body,
-        });
-        const recorded: Recorded = {
-          classification_id: written.classification_id,
-          sequence_in_subject: written.sequence_in_subject,
-          outcome: written.outcome,
-          lifecycle_state: written.lifecycle_state,
-          current_outcome: written.outcome,
-          overtaken: written.sequence_in_subject !== before + 1,
-        };
-        then.recorded?.(recorded);
-        return recorded;
-      } catch (error) {
-        // Aquí y no al final: las lecturas que se vuelven a pedir también pueden tardar o fallar.
-        const why = doubtOf(error);
-        if (why !== null) check({ body, before, why }, then);
-        else {
-          sending.current = false;
-          then.rejected?.(
-            isPortError(error) && error.failure.kind === 'http'
-              ? (error.failure.error.detail_code ?? '')
-              : '',
-          );
-        }
-        throw error;
-      }
+  const path = { finding_state_id: findingId };
+  const write = useSafeWrite<ClassificationBody, number, Recorded, FindingDetail>({
+    write: async (body, before) => {
+      const written = await classifyPort.classify.write({ path, body });
+      return {
+        classification_id: written.classification_id,
+        sequence_in_subject: written.sequence_in_subject,
+        outcome: written.outcome,
+        lifecycle_state: written.lifecycle_state,
+        current_outcome: written.outcome,
+        overtaken: written.sequence_in_subject !== before + 1,
+      };
     },
+    read: () => classifyPort.detail.read({ path }),
+    find: (detail, sent) => recordedIn(detail, sent, principal?.user_id ?? ''),
     invalidates: { screen: 'scr09', resources: ['classifications', 'findings'] },
   });
-  // De un envío en duda habla la comprobación, no el error que la provocó.
-  const error = mutation.error !== null && doubtOf(mutation.error) === null ? mutation.error : null;
   return {
-    pending: mutation.status === 'pending',
-    notice: writeNotice(error, REASON_FIELDS),
-    local: localFailure(error),
-    reset: mutation.reset,
-    check,
+    pending: write.pending,
+    notice: writeNotice(write.error, REASON_FIELDS),
+    local: localFailure(write.error),
+    reset: write.reset,
+    check: write.check,
+    write,
     submit: (draft, before, then) => {
-      // El botón tarda un ciclo en deshabilitarse: un doble clic llega antes.
-      if (sending.current || incomplete(draft)) return false;
-      sending.current = true;
-      mutation
-        .run({
-          body: {
-            outcome: draft.outcome,
-            reason_category: draft.category,
-            reason_text: submittedText(draft.reason),
-            reinforced_reason: draft.reinforced,
-          },
-          before,
-          then,
-        })
-        .then(
-          (written) => {
-            sending.current = false;
-            then.settled?.(written);
-          },
-          // El fallo ya se contó al llegar.
-          () => undefined,
-        );
-      return true;
+      const body = bodyOf(draft);
+      return body !== null && write.submit(body, before, then);
     },
   };
 }

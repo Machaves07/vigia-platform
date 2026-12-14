@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { doubtOf } from '@/pages/shared/safeWrite';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
   correlationIdOf,
@@ -30,6 +31,7 @@ import { text } from '@/texts';
 import { label, labelInline } from '@/texts/labels';
 
 import { Workspace } from './Workspace';
+import type { RootCauseDraft } from './whySteps';
 
 type Start =
   | { readonly status: 'idle' | 'pending' }
@@ -130,16 +132,49 @@ function InProgress({
 
 export default function Page() {
   const { finding_state_id = '' } = useParams();
+  return <RootCause findingId={finding_state_id} />;
+}
+
+/** El análisis de `findingId`: en su pantalla o, con `onSigned`, dentro de otra (A-141). */
+export function RootCause({
+  findingId: finding_state_id,
+  kept = null,
+  onDraft,
+  onSigned,
+}: {
+  readonly findingId: string;
+  /** Lo que se dejó escrito al salir; `onDraft` lo guarda. */
+  readonly kept?: RootCauseDraft | null;
+  readonly onDraft?: (draft: RootCauseDraft | null) => void;
+  readonly onSigned?: (analysis: Analysis) => void;
+}) {
   const [attempt, setAttempt] = useState(0);
   const current = useInProgress(finding_state_id, attempt);
   const [start, setStart] = useState<Start>({ status: 'idle' });
+  /** El análisis que se dejó a medias: al volver se entra en él directamente. */
+  const [left] = useState(kept?.analysisId ?? null);
+  const resumed: Start =
+    start.status === 'idle' &&
+    left !== null &&
+    current.status === 'ready' &&
+    current.value.analysis?.analysis_id === left
+      ? {
+          status: 'started',
+          analysis: current.value.analysis,
+          resumeRequestId: current.value.assistant_request_id,
+        }
+      : start;
 
-  if (start.status === 'started') {
+  if (resumed.status === 'started') {
     return (
       <Workspace
-        key={start.analysis.analysis_id}
-        initial={start.analysis}
-        resumeRequestId={start.resumeRequestId}
+        key={resumed.analysis.analysis_id}
+        initial={resumed.analysis}
+        findingId={finding_state_id}
+        resumeRequestId={resumed.resumeRequestId}
+        kept={kept?.analysisId === resumed.analysis.analysis_id ? kept : null}
+        {...(onDraft === undefined ? {} : { onDraft })}
+        {...(onSigned === undefined ? {} : { onSigned })}
       />
     );
   }
@@ -161,21 +196,55 @@ export default function Page() {
         setStart({ status: 'started', analysis, resumeRequestId: null });
       },
       (error: unknown) => {
-        setStart({ status: 'failed', error });
+        // Cada inicio crea un análisis: si no se sabe si quedó, se vuelve a mirar, no a iniciar.
+        if (doubtOf(error) !== null) {
+          setStart({ status: 'idle' });
+          setAttempt((value) => value + 1);
+        } else setStart({ status: 'failed', error });
       },
     );
   };
   const saved = current.status === 'ready' ? current.value.analysis : null;
+  const embedded = onSigned !== undefined;
+  const Wrapper = embedded ? 'div' : 'main';
   return (
-    <main>
-      <nav aria-label={text('navigation.scr11')}>
-        <Link to={`/findings/${encodeURIComponent(finding_state_id)}`}>
-          {text('scr11.back_to_finding')}
-        </Link>
-      </nav>
-      <h1>{text('navigation.scr11')}</h1>
-      <p>{text('scr11.intro')}</p>
+    <Wrapper data-part="root_cause">
+      {!embedded && (
+        <>
+          <nav aria-label={text('navigation.scr11')}>
+            <Link to={`/findings/${encodeURIComponent(finding_state_id)}`}>
+              {text('scr11.back_to_finding')}
+            </Link>
+          </nav>
+          <h1>{text('navigation.scr11')}</h1>
+          <p>{text('scr11.intro')}</p>
+        </>
+      )}
       {current.status === 'loading' || pending ? <ScreenState state="loading" /> : null}
+      {current.status === 'ready' && kept !== null && kept.analysisId === left ? (
+        <div role="alert" data-part="left_behind">
+          <p>{text('scr11.left_behind')}</p>
+          <p>
+            «
+            {[
+              ...kept.whys.map(({ statement }) => statement),
+              kept.root.statement,
+              kept.root.conclusion,
+            ]
+              .filter((written) => written.trim() !== '')
+              .join(' · ')}
+            »
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onDraft?.(null);
+            }}
+          >
+            {text('scr11.left_discard')}
+          </button>
+        </div>
+      ) : null}
       {failure === 'standard_text_unavailable' ? (
         <p role="alert" data-part="standard-text-unavailable">
           {text('scr11.standard_text_unavailable')}
@@ -222,6 +291,6 @@ export default function Page() {
           <p>{text('scr11.start_new_notice')}</p>
         </>
       ) : null}
-    </main>
+    </Wrapper>
   );
 }

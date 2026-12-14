@@ -2,10 +2,10 @@
  * Un día sintético que se puede clasificar (A-139): un servidor que recuerda lo registrado y cuenta
  * lo que se le pide, porque cada lectura del detalle queda en la auditoría.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router';
+import { createMemoryRouter, Outlet, RouterProvider, useLocation, useNavigate } from 'react-router';
 import { expect } from 'vitest';
 
 import Page from '@/pages/scr13/metrics';
@@ -25,7 +25,10 @@ import {
 } from '../../support/measured';
 import { USER_A } from '../../support/session';
 import { classification, detail } from '../scr09/classify_support';
-import { API, fixture, OTHER, WAIT, ZONE } from './support';
+import { ScreenQueryProvider } from '@/state/query';
+import { SessionProvider } from '@/state/session';
+import { loopServer, noAnswer, type LostHow } from './loop_server';
+import { API, fixture, OTHER, PLANT, WAIT, ZONE } from './support';
 
 export const COORDINATOR = [
   'metrics.read',
@@ -33,7 +36,11 @@ export const COORDINATOR = [
   'findings.classify',
   'actions.manage',
   'evidence.read',
+  'findings.close_and_sign',
+  'root_cause.analyze',
+  'hierarchy.read',
 ];
+export const LICENSE = 'LICENCIA-SINTETICA';
 const NOW = Date.parse('2026-03-11T15:00:00.000Z');
 export const ZONE_DAY = `?z=${ZONE}&d=${MEASURED_DAY}`;
 export const SENTENCE = 'Se ve a una persona dentro, al lado de la máquina.';
@@ -94,22 +101,21 @@ export interface Scene {
   /** Cambia el detalle que da el servidor. */
   readonly detail?: Parameters<typeof detail>[0];
   readonly single?: boolean;
+  /** La licencia del perfil. */
+  readonly license?: string | null;
+  /** La planta tiene cargada la política para lo que no se puede cerrar. */
+  readonly policy?: boolean;
+  /** Lo que ya pasó en el lazo antes de abrir. */
+  readonly before?: (loop: ReturnType<typeof loopServer>) => void;
+  /** Lecturas que fallan desde el principio. */
+  readonly down?: { readonly records?: boolean; readonly detail?: boolean };
+  /** Lo que trae la navegación: de dónde se abre. */
+  readonly state?: unknown;
   readonly role?: 'administrator' | 'coordinator_sst';
   /** La jerarquía puede caerse después (`down.hierarchy`). */
   readonly hierarchyFails?: boolean;
   /** Cambia los momentos de presencia del día. */
   readonly presence?: (points: MeasuredDay['presence']) => MeasuredDay['presence'];
-}
-
-/** Lo que le llega a la consola cuando la respuesta del servidor se pierde. */
-async function noAnswer(how: 'network' | 'timeout' | 500 | 502 | 504) {
-  if (how === 'timeout') await new Promise(() => undefined);
-  return typeof how === 'number'
-    ? new HttpResponse('<html>Bad Gateway</html>', {
-        status: how,
-        headers: { 'content-type': 'text/html' },
-      })
-    : HttpResponse.error();
 }
 
 export async function scene({
@@ -119,6 +125,11 @@ export async function scene({
   day = {},
   detail: overrides = {},
   single = false,
+  license = LICENSE,
+  policy = true,
+  before,
+  down: fails = {},
+  state = null,
   role = 'administrator',
   hierarchyFails = false,
   presence = (points) => points,
@@ -128,6 +139,7 @@ export async function scene({
     now: NOW,
     route: `/metrics${route}`,
     role,
+    license,
   });
   const readable = permissions.includes('findings.read');
   const now: Seen[] = seen.map((each) => (readable ? each : { ...each, id: null }));
@@ -141,14 +153,15 @@ export async function scene({
     posts: Promise<void> | null;
     days: Promise<void> | null;
     details: Promise<void> | null;
-  } = { posts: null, days: null, details: null };
+    records: Promise<void> | null;
+  } = { posts: null, days: null, details: null, records: null };
   /** Lecturas que fallan. */
-  const down = { day: false, hierarchy: false, detail: false };
+  const down = { day: false, hierarchy: false, detail: false, records: false, ...fails };
   /**
    * El envío no tiene respuesta segura: se corta, no llega o llega un error de un intermediario.
    * `recorded`: aun así, el servidor lo registró.
    */
-  const lost: { how: 'network' | 'timeout' | 500 | 502 | 504 | null; recorded: boolean } = {
+  const lost: { how: LostHow | null; recorded: boolean } = {
     how: null,
     recorded: true,
   };
@@ -160,6 +173,18 @@ export async function scene({
       (before === null || before === 'controlled_risk' ? [] : [classification(1, before)])
     );
   };
+  const loop = loopServer(
+    { lost, refuse, held, down },
+    {
+      organizationId: f.organizationId,
+      user: { id: USER_A, name: 'Persona sintética' },
+      lifecycleOf: (id) => {
+        const found = now[position(id)];
+        return found?.closed === true ? 'closed' : (LIFECYCLE[found?.state ?? 'pending'] ?? '');
+      },
+      policy,
+    },
+  );
   /** Alguien registra una respuesta; con `body`, la persona en sesión la suya. */
   const answer = (id: string, outcome: string, body?: ClassificationBody) => {
     const items = answersOf(id);
@@ -177,6 +202,12 @@ export async function scene({
     const at = position(id);
     const last = now[at];
     if (last !== undefined) now[at] = { ...last, state: stateOfOutcome(outcome) };
+    // Con una acción en marcha, dejar de confirmarla la pone en pausa; confirmarla la retoma.
+    if (loop.states.has(id))
+      loop.states.set(
+        id,
+        outcome === 'confirmed' ? 'action_assigned' : 'suspended_by_reclassification',
+      );
     return item;
   };
   server.use(
@@ -191,7 +222,12 @@ export async function scene({
       // El estado del lazo, como lo da el servidor.
       const observations = plain.observations.map((each) => ({
         ...each,
-        lifecycle_state: each.closed ? 'closed' : (LIFECYCLE[each.state] ?? ''),
+        ...(each.finding_state_id === null
+          ? { lifecycle_state: LIFECYCLE[each.state] ?? '' }
+          : {
+              lifecycle_state: loop.stateOf(each.finding_state_id),
+              closed: loop.stateOf(each.finding_state_id) === 'closed',
+            }),
         ...(single ? { exposure_ms: null } : {}),
       }));
       const shown = single
@@ -225,7 +261,12 @@ export async function scene({
       return HttpResponse.json(
         detail({
           finding_state_id: id,
-          lifecycle_state: found?.closed === true ? 'closed' : (LIFECYCLE[state] ?? ''),
+          subject_id: id,
+          plant_id: PLANT,
+          zone_id: ZONE,
+          lifecycle_state: loop.stateOf(id),
+          actions: loop.actionsOf(id),
+          analyses: [],
           classification_outcome: OUTCOME[state] ?? null,
           classification_count: items.length,
           classifications: items,
@@ -265,6 +306,14 @@ export async function scene({
         return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
       if (answersOf(id).length > 0 && !body.reinforced_reason)
         return apiError('invalid_request', 400, { detailCode: 'loop_reason_required' });
+      // Una confirmada no se vuelve a confirmar, y una en pausa solo se confirma.
+      const from = loop.stateOf(id);
+      const confirms = body.outcome === 'confirmed';
+      if (
+        (confirms && ['open', 'action_assigned', 'overdue'].includes(from)) ||
+        (!confirms && from === 'suspended_by_reclassification')
+      )
+        return apiError('conflict', 409, { detailCode: 'loop_transition_not_allowed' });
       if (lost.how !== null && !lost.recorded) return noAnswer(lost.how);
       const item = answer(id, body.outcome ?? '', body);
       if (lost.how !== null) return noAnswer(lost.how);
@@ -279,7 +328,7 @@ export async function scene({
           is_reclassification: item.is_reclassification,
           reinforced_reason: body.reinforced_reason,
           effect_on_loop: item.effect_on_loop,
-          lifecycle_state: LIFECYCLE[stateOfOutcome(body.outcome ?? '')] ?? '',
+          lifecycle_state: loop.stateOf(id),
           classification_count: item.sequence_in_subject,
           closed_with_later_different_classification: false,
           classified_at: item.classified_at,
@@ -289,20 +338,45 @@ export async function scene({
       );
     }),
   );
-  const view = render(
-    <>
-      <Routes>
-        <Route path="/metrics" element={<Page />} />
-        <Route path="*" element={<Elsewhere />} />
-      </Routes>
-      <Browser />
-    </>,
-    { wrapper: f.Wrapper },
+  server.use(...loop.handlers);
+  before?.(loop);
+  // Con enrutador de datos, como la aplicación: el asistente pide confirmar antes de salir.
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Outlet />
+            <Browser />
+          </>
+        ),
+        children: [
+          { path: '/metrics', element: <Page /> },
+          { path: '*', element: <Elsewhere /> },
+        ],
+      },
+    ],
+    { initialEntries: [{ pathname: '/metrics', search: route, state }] },
   );
-  return { ...f, ...view, asked, posted, answer, held, refuse, lost, down };
+  const view = render(
+    <SessionProvider store={f.session}>
+      <ScreenQueryProvider cache={f.cache}>
+        <RouterProvider router={router} />
+      </ScreenQueryProvider>
+    </SessionProvider>,
+  );
+  return { ...f, ...view, router, asked, posted, answer, held, refuse, lost, down, loop };
 }
 
 export type View = Awaited<ReturnType<typeof scene>>;
+
+/** Deja salir lo que el último toque hubiera enviado. */
+export const beat = () =>
+  act(async () => {
+    await new Promise((done) => {
+      setTimeout(done, 60);
+    });
+  });
 
 export function need<T>(found: T | null | undefined): T {
   if (found == null) throw new Error('Falta un elemento de la pantalla');
@@ -324,7 +398,9 @@ export async function ready(view: View, id: number) {
   await waitFor(() => {
     expect(search().get('ver')).toBe(findingId(id));
     expect(
-      view.container.querySelector('[data-part="panel"] :is([data-answer], [data-part="read"])'),
+      view.container.querySelector(
+        '[data-part="panel"] :is([data-answer], [data-part$="read"], [data-part="fields"], [data-part="not_yours"], [data-part="cause"], [data-part="cannot_close"])',
+      ),
     ).not.toBeNull();
   }, WAIT);
 }
@@ -343,10 +419,16 @@ export function gate() {
   };
 }
 
-export function respond(view: View, outcome = 'confirmed', category = 'real_coexistence') {
+/** Responde con una ayuda y cambia la frase que arma. */
+export function respond(view: View, outcome = 'confirmed', help = 0) {
   fireEvent.click(one(view, `[data-answer="${outcome}"]`));
-  fireEvent.click(one(view, `[data-category="${category}"]`));
+  fireEvent.click(need(view.container.querySelectorAll('[data-help]')[help]));
   fireEvent.change(textarea(view), { target: { value: SENTENCE } });
+}
+
+/** Pasa a otra de la misma zona por el teclado. */
+export function press(view: View, key: string) {
+  fireEvent.keyDown(need(part(view, 'panel')), { key });
 }
 
 /** El texto del botón de registrar, tras elegir una respuesta. */

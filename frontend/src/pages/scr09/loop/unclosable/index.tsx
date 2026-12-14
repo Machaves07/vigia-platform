@@ -44,8 +44,9 @@ export default function Page() {
           <div hidden={reviewing}>
             <Declaration
               context={context}
-              plantId={detail.plant_id}
+              detail={detail}
               timeZone={timeZone}
+              records={records}
               onWritten={onWritten}
             />
           </div>
