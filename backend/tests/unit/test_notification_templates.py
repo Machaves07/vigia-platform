@@ -149,7 +149,7 @@ def test_render_produces_one_line_with_the_facts() -> None:
         {**dict.fromkeys(FACT_NAMES), "due_date": SAMPLE_DATE, "days_overdue": 3},
     )
     assert rendered.title_es == "Acción correctiva vencida"
-    assert f"del {SAMPLE_DATE} (UTC) hace 3 días." in rendered.body_es
+    assert f"del {SAMPLE_DATE} hace 3 días." in rendered.body_es
     assert "\n" not in rendered.body_es
 
 
