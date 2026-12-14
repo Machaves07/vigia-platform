@@ -25,14 +25,15 @@ import {
   type IndicatorGroup,
   type IndicatorLevel,
   type Indicators,
+  type ProcessPlant,
   type Totals,
   type ZoneFacts,
 } from '@/ports/scr13Process';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { fill, minutes, number, percent } from './format';
-import type { ScopeProps } from './MinuteView';
 import { ProblemOr } from './Problem';
 import { signalCodes } from './series';
 import styles from './process.module.css';
@@ -44,7 +45,16 @@ const SHIFT_LABEL = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
 
+interface ScopeProps {
+  readonly plants: readonly ProcessPlant[];
+  readonly organizationId: string;
+  readonly concession: string | null;
+  readonly permissions: readonly string[];
+}
+
 export interface IndicatorsProps extends ScopeProps {
+  /** La zona con la que se llega (de la dirección de Métricas), ya elegida; `null`, ninguna. */
+  readonly initialZone: string | null;
   /** La organización de la jerarquía autorizada (la del cliente bajo concesión). */
   readonly organizationTarget: string;
   readonly organizationName: string;
@@ -183,58 +193,63 @@ function IndicatorsTable({
   });
   return (
     <>
-      <table className={styles.table} data-part="indicators">
-        <caption>{fill('scr13_process.indicators.table', { name: total })}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{text('scr13_process.indicators.period')}</th>
-            <th scope="col">{text('scr13_process.indicators.part')}</th>
-            <th scope="col">{text('scr13_process.indicators.minutes')}</th>
-            <th scope="col">{text('scr13_process.indicators.exposure')}</th>
-            <th scope="col">{text('scr13_process.indicators.controlled')}</th>
-            {codes.map((code) => (
-              <th key={code} scope="col">
-                {fill('scr13_process.indicators.availability', { code })}
-              </th>
-            ))}
-            {codes.map((code) => (
-              <th key={code} scope="col">
-                {fill('scr13_process.indicators.deasserts', { code })}
-              </th>
-            ))}
-            {conditions.map((id) => (
-              <th key={id} scope="col">
-                {fill('scr13_process.indicators.entries', { name: conditionName(id) })}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.groups.map((group) => {
-            const period = groupLabel(group, data.group_by);
-            const key = `${group.period}:${group.shift_label ?? ''}`;
-            return [
-              <tr key={key} data-part="group" data-period={group.period}>
-                <th scope="row">{period}</th>
-                <td>{text('scr13_process.indicators.total')}</td>
-                <TotalsCells totals={group.totals} codes={codes} conditions={conditions} />
-              </tr>,
-              ...group.parts.map((part) => (
-                <tr
-                  key={`${key}:${part.id}`}
-                  data-part="part"
-                  data-level={part.level}
-                  data-id={part.id}
-                >
+      <ScrollBox
+        label={fill('scr13_process.indicators.table', { name: total })}
+        className={styles.scroll}
+      >
+        <table className={styles.table} data-part="indicators">
+          <caption>{fill('scr13_process.indicators.table', { name: total })}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{text('scr13_process.indicators.period')}</th>
+              <th scope="col">{text('scr13_process.indicators.part')}</th>
+              <th scope="col">{text('scr13_process.indicators.minutes')}</th>
+              <th scope="col">{text('scr13_process.indicators.exposure')}</th>
+              <th scope="col">{text('scr13_process.indicators.controlled')}</th>
+              {codes.map((code) => (
+                <th key={code} scope="col">
+                  {fill('scr13_process.indicators.availability', { code })}
+                </th>
+              ))}
+              {codes.map((code) => (
+                <th key={code} scope="col">
+                  {fill('scr13_process.indicators.deasserts', { code })}
+                </th>
+              ))}
+              {conditions.map((id) => (
+                <th key={id} scope="col">
+                  {fill('scr13_process.indicators.entries', { name: conditionName(id) })}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.groups.map((group) => {
+              const period = groupLabel(group, data.group_by);
+              const key = `${group.period}:${group.shift_label ?? ''}`;
+              return [
+                <tr key={key} data-part="group" data-period={group.period}>
                   <th scope="row">{period}</th>
-                  <td>{name(part.id)}</td>
-                  <TotalsCells totals={part.totals} codes={codes} conditions={conditions} />
-                </tr>
-              )),
-            ];
-          })}
-        </tbody>
-      </table>
+                  <td>{text('scr13_process.indicators.total')}</td>
+                  <TotalsCells totals={group.totals} codes={codes} conditions={conditions} />
+                </tr>,
+                ...group.parts.map((part) => (
+                  <tr
+                    key={`${key}:${part.id}`}
+                    data-part="part"
+                    data-level={part.level}
+                    data-id={part.id}
+                  >
+                    <th scope="row">{period}</th>
+                    <td>{name(part.id)}</td>
+                    <TotalsCells totals={part.totals} codes={codes} conditions={conditions} />
+                  </tr>
+                )),
+              ];
+            })}
+          </tbody>
+        </table>
+      </ScrollBox>
       <MetricsChart
         title={text('scr13_process.indicators.chart')}
         valueLabel={text('scr13_process.indicators.exposure')}
@@ -327,17 +342,17 @@ function Results({
 }
 
 export function IndicatorsView(props: IndicatorsProps) {
-  const { plants, organizationId, organizationTarget, organizationName } = props;
+  const { plants, organizationId, organizationTarget, organizationName, initialZone } = props;
   const first = plants[0]?.timezone;
   // Solo para las fechas por defecto: el servidor cuenta los días en la hora de cada planta.
   const timeZone = validTimeZone(first) ? first : 'UTC';
   const nowMs = processClock().now();
   const shiftDay = (days: number) =>
     formatInTimeZone(nowMs - days * 86_400_000, timeZone, 'yyyy-MM-dd');
-  const [level, setLevel] = useState<IndicatorLevel>('area');
+  const [level, setLevel] = useState<IndicatorLevel>(initialZone === null ? 'area' : 'zone');
   const [plantId, setPlantId] = useState(plants.length === 1 ? (plants[0]?.plant_id ?? '') : '');
   const [areaId, setAreaId] = useState('');
-  const [zoneId, setZoneId] = useState('');
+  const [zoneId, setZoneId] = useState(initialZone ?? '');
   const [from, setFrom] = useState(() => shiftDay(7));
   const [to, setTo] = useState(() => shiftDay(1));
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
@@ -388,6 +403,7 @@ export function IndicatorsView(props: IndicatorsProps) {
   return (
     <section className={styles.section} aria-labelledby="scr13-process-indicators">
       <h2 id="scr13-process-indicators">{text('scr13_process.indicators.title')}</h2>
+      <p>{text('scr13_process.names_note')}</p>
       <form
         noValidate
         onSubmit={(event) => {
@@ -456,7 +472,6 @@ export function IndicatorsView(props: IndicatorsProps) {
             }}
           />
         )}
-        {level === 'area' && areaId === '' && <p>{text('scr13_process.indicators.choose_area')}</p>}
         {level === 'zone' && (
           <label>
             {text('scr13_process.zone')}
@@ -517,6 +532,7 @@ export function IndicatorsView(props: IndicatorsProps) {
         </label>
         <button type="submit">{text('scr13_process.indicators.consult')}</button>
       </form>
+      {level === 'area' && areaId === '' && <p>{text('scr13_process.indicators.choose_area')}</p>}
       {single && (
         <>
           <p className={styles.notice} data-part="shift_hidden">

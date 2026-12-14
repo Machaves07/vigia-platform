@@ -10,12 +10,13 @@
  * - Sin nombres de personas ni de turnos: las franjas son horas.
  */
 import { formatInTimeZone } from 'date-fns-tz';
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import {
   measuredClock,
@@ -33,15 +34,24 @@ import { text } from '@/texts';
 import { Day } from './Day';
 import { fill, longDay } from './format';
 import { FIRST_DAY, readPlace, shiftDay, writePlace, type Place } from './location';
-import { observationPath } from './ObservationList';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
+import { isOpen, useWork, withSettled, type Settled } from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
   default: (await import('../ProgramPage')).ProgramPage,
 }));
+
+/** Los indicadores del minuto a minuto, también solo en «Mes». */
+const IndicatorsView = lazy(async () => ({
+  default: (await import('../process/IndicatorsView')).IndicatorsView,
+}));
+
+/** La observación llega con las fotos y la clasificación al abrir la primera. */
+const Review = lazy(() => import('./review/Review'));
+const Registered = lazy(() => import('./review/Registered'));
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
@@ -291,21 +301,56 @@ function Metrics(): ReactNode {
     [measured.data, plants, hierarchy.data],
   );
 
+  /** La última observación que se abrió: al volver, la lista la enseña. */
+  const [seen, setSeen] = useState<string | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
+  const work = useWork();
+  const { answer } = work;
+  // Al salir se calla; lo que se sepa con la persona fuera la espera aquí.
+  const hush = useRef(work.tell);
+  useEffect(() => {
+    const { current } = hush;
+    return () => {
+      current(null);
+    };
+  }, []);
+  const [settled, setSettled] = useState<Settled>({ data: undefined, states: new Map() });
+
   const pathOf = (next: Partial<Place>) =>
-    `/metrics?${writePlace({ ...place, day, observation: null, ...next }).toString()}`;
+    `/metrics?${writePlace({ ...place, day, observation: null, review: null, ...next }).toString()}`;
   /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
   const go = (next: Partial<Place>, replace = false) => {
     void navigate(pathOf(next), { replace, preventScrollReset: replace });
+    setSeen(null);
+    work.tell(null);
   };
-  const open = (observation: MeasuredObservation) => {
-    const path = observationPath(observation, canClassify);
-    if (path === null) return;
+  const pathTo = (zoneId: string, observation: MeasuredObservation) =>
+    observation.finding_state_id === null
+      ? null
+      : pathOf({ zoneId, review: observation.finding_state_id });
+  const open = (zoneId: string, observation: MeasuredObservation) => {
+    const id = observation.finding_state_id;
+    if (id === null) return;
     // La dirección se queda con la observación: «atrás» vuelve a este mismo punto.
-    void navigate(pathOf({ observation: observation.finding_state_id }), {
-      replace: true,
-      preventScrollReset: true,
+    void navigate(pathOf({ observation: id }), { replace: true, preventScrollReset: true });
+    void navigate(pathOf({ zoneId, review: id }));
+    setSeen(id);
+    work.tell(null);
+    setAdjusting(false);
+  };
+  /** Pasar de una a otra no entra en el historial: «atrás» vuelve al día desde cualquiera. */
+  const review = (id: string, adjust = false, at: Partial<Pick<Place, 'zoneId' | 'day'>> = {}) => {
+    const { zoneId = place.zoneId, day: its = day } = at;
+    void navigate(pathOf({ review: id, zoneId, day: its }), {
+      // A la de otro sitio se va: «atrás» vuelve a donde se estaba.
+      replace: zoneId === place.zoneId && its === day,
     });
-    void navigate(path);
+    setSeen(id);
+    setAdjusting(adjust);
+  };
+  const close = (id: string) => {
+    void navigate(pathOf({ observation: id }), { replace: true });
+    setSeen(id);
   };
 
   const zoneName = zones.find((zone) => zone.zone_id === place.zoneId)?.name;
@@ -377,20 +422,173 @@ function Metrics(): ReactNode {
         <ProgramPage
           key={place.zoneId ?? ''}
           {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
-          {...(canMeasure && hierarchy.data !== undefined ? { header: controls } : {})}
+          {...(canMeasure && hierarchy.data !== undefined
+            ? {
+                header: controls,
+                footer: (
+                  <Suspense fallback={<ScreenState state="loading" />}>
+                    <IndicatorsView
+                      plants={plants}
+                      organizationId={organizationId}
+                      concession={concession}
+                      permissions={permissions}
+                      organizationTarget={hierarchy.data.organization.organization_id}
+                      organizationName={hierarchy.data.organization.name}
+                      initialZone={place.zoneId}
+                    />
+                  </Suspense>
+                ),
+              }
+            : {})}
         />
       </Suspense>
     );
 
   let body: ReactNode;
-  const entry = entries
-    .flatMap((each) => each.zones)
-    .find(({ zone }) => zone.zone_id === place.zoneId);
-  if (hierarchy.error !== null) body = <ScreenState state={failureOf(hierarchy.error)} />;
+  const inZone = (groups: readonly NodeDay[]) =>
+    groups.flatMap((each) => each.zones).find(({ zone }) => zone.zone_id === place.zoneId);
+  const served = inZone(entries);
+  // Desde el Resumen ya se tiene el día de la zona: vale mientras llega el suyo, o si no llega.
+  const known =
+    served ??
+    (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, [])));
+  const entry =
+    known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
+  const reviewed = place.review === null ? undefined : entry;
+  const scope = scopeOf(principal);
+  const others = [...work.unsaved].filter(([id]) => id !== place.review);
+  const stepOf = (id: string) => work.sending.get(id)?.step;
+  // La que va de camino, o en duda, no está «sin registrar».
+  const left = others.findLast(
+    ([id, { draft }]) => draft.reason.trim() !== '' && !isOpen(work.sending.get(id)),
+  );
+  const doubtful = others.findLast(([id]) => ['checking', 'unsure'].includes(stepOf(id) ?? ''));
+  // Pegadas arriba: al volver, el día baja solo hasta la observación.
+  const notes = (answer !== null || left !== undefined || doubtful !== undefined) && (
+    <div className={styles.notices}>
+      {answer !== null && (
+        <Suspense fallback={null}>
+          <Registered
+            key={answer.classificationId}
+            answer={answer}
+            elsewhere={answer.zoneId !== place.zoneId || answer.day !== day}
+            scope={scope}
+            concession={concession}
+            onChange={() => {
+              work.tell(null);
+              review(answer.id, true, answer);
+            }}
+          />
+        </Suspense>
+      )}
+      {doubtful !== undefined && (
+        <p role="status" className={styles.unsaved} data-part="doubtful">
+          {fill('scr13_review.doubtful', { time: doubtful[1].time })}{' '}
+          {stepOf(doubtful[0]) === 'checking' ? (
+            text('scr13_review.doubtful.checking')
+          ) : (
+            <Link
+              to={pathOf({ zoneId: doubtful[1].zoneId, day: doubtful[1].day, review: doubtful[0] })}
+              replace={place.review !== null}
+            >
+              {text('scr13_review.doubtful.check')}
+            </Link>
+          )}
+        </p>
+      )}
+      {left !== undefined && (
+        <p role="status" className={styles.unsaved} data-part="unsaved">
+          {fill('scr13_review.unsaved', { time: left[1].time })}{' '}
+          <Link
+            to={pathOf({ zoneId: left[1].zoneId, day: left[1].day, review: left[0] })}
+            replace={place.review !== null}
+          >
+            {text('scr13_review.unsaved.open')}
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+  if (place.review !== null && reviewed !== undefined) {
+    const id = place.review;
+    return (
+      <main className={styles.page}>
+        <h1 className={styles.hidden}>
+          {fill('scr13_day.heading', { place: where, day: longDay(day) })}
+        </h1>
+        <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
+        {notes}
+        <Suspense fallback={<ScreenState state="loading" />}>
+          <Review
+            key={id}
+            entry={reviewed}
+            id={id}
+            scope={scope}
+            concession={concession}
+            permissions={permissions}
+            draft={work.unsaved.get(id)?.draft ?? null}
+            sending={work.sending.get(id) ?? null}
+            adjusting={adjusting}
+            onDraft={(draft, time) => {
+              work.keep(
+                id,
+                draft.outcome === '' ? null : { draft, time, zoneId: reviewed.zone.zone_id, day },
+              );
+            }}
+            userId={principal?.user_id ?? ''}
+            onSending={(sending) => {
+              work.track(id, sending);
+            }}
+            onRejected={(tell) => {
+              work.settle(id, tell ? 'failed' : 'rejected');
+            }}
+            onMove={(next) => {
+              work.tell(null);
+              review(next);
+            }}
+            onClose={() => {
+              work.tell(null);
+              close(id);
+            }}
+            onAnswered={(written, next) => {
+              work.settle(id, 'registered');
+              work.tell(written);
+              setSettled((last) => ({
+                data: measured.data,
+                states: new Map(last.data === measured.data ? last.states : []).set(id, written),
+              }));
+              if (next === null) close(id);
+              else if (next !== undefined) review(next);
+            }}
+            onStale={() => {
+              // Lo que cambió es lo que se acaba de registrar: el día ya se está pidiendo.
+              if (settled.data === measured.data && settled.states.has(id)) return;
+              void measured.refresh();
+            }}
+          />
+        </Suspense>
+        {measured.data !== undefined && (
+          <footer className={styles.foot}>
+            <p data-part="usage_notice">{measured.data.usage_notice_es}</p>
+          </footer>
+        )}
+      </main>
+    );
+  }
+  // El día que ya se tenía sigue valiendo si no se puede actualizar; se dice.
+  const usable = measured.data !== undefined || (measured.error !== null && entry !== undefined);
+  const outdated = usable && (measured.error !== null || hierarchy.error !== null);
+  if (hierarchy.error !== null && hierarchy.data === undefined)
+    body = <ScreenState state={failureOf(hierarchy.error)} />;
   else if (hierarchy.data !== undefined && zones.length === 0)
     body = <ScreenState state="empty" message={text('scr13_day.no_zones')} />;
-  else if (measured.error !== null) body = <ScreenState state={failureOf(measured.error)} />;
-  else if (measured.data === undefined) body = <ScreenState state="loading" />;
+  else if (!usable)
+    body =
+      measured.error === null ? (
+        <ScreenState state="loading" />
+      ) : (
+        <ScreenState state={failureOf(measured.error)} />
+      );
   else if (place.zoneId === null)
     body = (
       <Summary
@@ -398,12 +596,11 @@ function Metrics(): ReactNode {
         today={today}
         canClassify={canClassify}
         zonePath={(zoneId) => pathOf({ zoneId })}
+        pathTo={pathTo}
         onZone={(zoneId) => {
           go({ zoneId });
         }}
-        onOpen={(_zoneId, observation) => {
-          open(observation);
-        }}
+        onOpen={open}
       />
     );
   else if (entry !== undefined)
@@ -412,15 +609,19 @@ function Metrics(): ReactNode {
         key={`${place.zoneId}:${day}`}
         entry={entry}
         today={today}
-        place={place}
+        place={{ ...place, observation: seen ?? place.observation }}
         canClassify={canClassify}
+        session={{ organizationId, concession, permissions }}
         onFilter={(filter) => {
           go({ filter }, true);
         }}
         onOrder={(order) => {
           go({ order }, true);
         }}
-        onOpen={open}
+        pathTo={(observation) => pathTo(entry.zone.zone_id, observation)}
+        onOpen={(observation) => {
+          open(entry.zone.zone_id, observation);
+        }}
       />
     );
 
@@ -430,6 +631,12 @@ function Metrics(): ReactNode {
         {fill('scr13_day.heading', { place: where, day: longDay(day) })}
       </h1>
       {controls}
+      {notes}
+      {outdated && (
+        <p role="status" className={styles.unsaved} data-part="outdated">
+          {text('scr13_day.outdated')}
+        </p>
+      )}
       {body}
       {measured.data !== undefined && (
         <footer className={styles.foot}>

@@ -40,7 +40,8 @@ from vigia_platform.fleet.application.indicators import (
     expected_minutes,
     shift_label,
 )
-from vigia_platform.loop.domain.enums import StandardTreatment
+from vigia_platform.loop.domain.enums import StandardTreatment, SubjectKind
+from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES, widest_window
 from vigia_platform.shared.db import ReadRows
 
 __all__ = ["PlantPlace", "ZoneMinuteQueries", "ZonePlace", "ZoneRow"]
@@ -135,6 +136,17 @@ _TREATMENTS: Final = text(
     "SELECT zone_id, standard_id, version, treatment, effective_from FROM loop.standard_treatment"
     " WHERE organization_id = :organization_id AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
 )
+# Los hallazgos marcados de una ventana (la mayor) antes y después: la suya puede tocar el periodo.
+_MARKED: Final = text(
+    "SELECT e.started_at, e.ended_at, fs.aggregation_window_minutes AS window_minutes"
+    " FROM loop.episode AS e"
+    " JOIN loop.finding_state AS fs ON fs.organization_id = e.organization_id"
+    " AND fs.plant_id = e.plant_id AND fs.zone_id = e.zone_id"
+    " AND fs.subject_kind = :subject_kind AND fs.subject_id = e.episode_id"
+    " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
+    " AND e.zone_id = :zone_id AND fs.single_occupancy_zone"
+    " AND e.started_at < :end AND (e.ended_at > :start OR e.started_at >= :start)"
+)
 _MINUTES: Final = text(
     'SELECT node_id, minute, running_ms, presence_ms, presence_running_ms, entries, "values"'
     " FROM fleet.zone_minute WHERE organization_id = :organization_id AND zone_id = :zone_id"
@@ -203,6 +215,26 @@ class ZoneMinuteQueries:
             return None
         row = found[0]
         return ZonePlace(_uuid(row.plant_id), _uuid(row.zone_id), str(row.timezone))
+
+    async def marked_window(
+        self, rows: ReadRows, place: ZonePlace, start: datetime, end: datetime
+    ) -> int | None:
+        """La mayor ventana de los hallazgos que se marcaron unipersonales al ocurrir y cuya
+        ventana toca ``[start, end)`` (``widest_window``), o ``None`` si no hay ninguno."""
+        margin = timedelta(minutes=MAX_WINDOW_MINUTES)
+        found = await rows(
+            _MARKED,
+            self._scope(
+                plant_id=place.plant_id,
+                zone_id=place.zone_id,
+                subject_kind=SubjectKind.FINDING.value,
+                start=start - margin,
+                end=end + margin,
+            ),
+        )
+        return widest_window(
+            ((row.started_at, row.ended_at, row.window_minutes) for row in found), start, end
+        )
 
     async def area(self, rows: ReadRows, area_id: uuid.UUID) -> uuid.UUID | None:
         """La planta del área, o ``None`` si no existe en la organización."""

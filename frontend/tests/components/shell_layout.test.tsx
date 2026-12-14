@@ -9,14 +9,15 @@
  * Las aserciones comparan claves del catálogo, rutas y atributos exactos; nunca subcadenas con
  * datos (VIG-194). Datos sintéticos.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Role } from '@/app/descriptor';
 import { buildNavigationMap } from '@/app/navigation';
-import { menuSections, navItems, tabItems, MENU_PROFILES, itemLabel } from '@/app/NavMenu';
+import { itemLabel, menuSections, MENU_PROFILES, NavMenu, navItems, tabItems } from '@/app/NavMenu';
 import { SCREENS } from '@/app/screens';
 import { TABLET_QUERY } from '@/app/useTabletLayout';
 import { text } from '@/texts';
@@ -49,6 +50,34 @@ function navigationOf(role: Role) {
 }
 
 const slot = (item: { screen_id: string; group: string }) => `${item.screen_id}:${item.group}`;
+
+describe('la entrada marcada es la más específica', () => {
+  const navigation = buildNavigationMap(
+    {
+      effective_permissions: ['metrics.read', 'executive_summary.read', 'findings.read'],
+      assignments: [{ role: 'plant_manager' }],
+    },
+    SCREENS,
+  );
+  it.each([
+    ['/metrics', ['SCR-13:metrics']],
+    ['/metrics/weekly', ['SCR-13:weekly']],
+    ['/findings/closed', ['SCR-08:history']],
+    // Un detalle sin entrada propia sigue marcando la suya.
+    ['/findings/0190a1b2-0000-7000-8000-000000000001', ['SCR-08:inbox']],
+  ] as const)('m_dos_marcadas: en %s, solo %s', (path, expected) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <NavMenu navigation={navigation} screens={SCREENS} />
+      </MemoryRouter>,
+    );
+    const marked = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page')
+      .map((link) => `${link.dataset.screen ?? ''}:${link.dataset.group ?? ''}`);
+    expect(marked).toEqual(expected);
+  });
+});
 
 describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
   it.each(ROLES)('%s: agrupar no añade, no repite ni pierde entradas', (role) => {
@@ -86,7 +115,6 @@ describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
           ['navigation.menu.coverage', '/zones/:zone_id/coverage'],
           ['navigation.menu.monthly', '/zones/monthly'],
           ['navigation.menu.metrics', '/metrics'],
-          ['navigation.menu.process', '/metrics/process'],
           ['navigation.menu.weekly', '/metrics/weekly'],
         ],
       ],
@@ -118,7 +146,6 @@ describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
     expect(first?.items.map((item) => [itemLabel(item, navigation.home), item.path])).toEqual([
       ['navigation.menu.home', '/metrics/weekly'],
       ['navigation.menu.metrics', '/metrics'],
-      ['navigation.menu.process', '/metrics/process'],
       ['navigation.menu.monthly', '/zones/monthly'],
     ]);
   });

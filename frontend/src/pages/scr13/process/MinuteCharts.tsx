@@ -32,18 +32,38 @@ export interface ChartPoint {
   readonly value: number | null;
 }
 
+interface Titled {
+  readonly title: string;
+  /** El código del catálogo, como detalle del nombre; sin él, el título es el código. */
+  readonly code?: string | undefined;
+}
+
+function Caption({ title, code }: Titled) {
+  return (
+    <figcaption>
+      {title}
+      {code !== undefined && code !== title && (
+        <>
+          {' '}
+          <small data-part="code">{code}</small>
+        </>
+      )}
+    </figcaption>
+  );
+}
+
 export function LineFigure({
   title,
+  code,
   data,
   threshold,
-}: {
-  readonly title: string;
+}: Titled & {
   readonly data: readonly ChartPoint[];
   readonly threshold?: { readonly value: number; readonly label: string } | null;
 }) {
   return (
     <figure className={styles.figure} data-part="line">
-      <figcaption>{title}</figcaption>
+      <Caption title={title} code={code} />
       <LineChart
         width={SIZE.width}
         height={SIZE.height}
@@ -79,14 +99,14 @@ export function LineFigure({
 
 export function BarFigure({
   title,
+  code,
   data,
-}: {
-  readonly title: string;
+}: Titled & {
   readonly data: readonly ChartPoint[];
 }) {
   return (
     <figure className={styles.figure} data-part="bars">
-      <figcaption>{title}</figcaption>
+      <Caption title={title} code={code} />
       <BarChart
         width={SIZE.width}
         height={SIZE.height}
@@ -108,16 +128,16 @@ export function BarFigure({
 /** Franja 0/1: tramos seguidos del mismo estado, cada uno con su texto (no solo su trama). */
 export function Strip({
   title,
+  code,
   segments,
   timeZone,
-}: {
-  readonly title: string;
+}: Titled & {
   readonly segments: readonly Segment[];
   readonly timeZone: string;
 }) {
   return (
-    <figure className={styles.figure} data-part="strip" data-signal={title}>
-      <figcaption>{title}</figcaption>
+    <figure className={styles.figure} data-part="strip" data-signal={code ?? title}>
+      <Caption title={title} code={code} />
       <ol className={styles.strip} aria-label={title}>
         {segments.map((segment) => {
           const label = fill('scr13_process.minute.segment', {

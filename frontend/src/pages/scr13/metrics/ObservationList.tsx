@@ -15,12 +15,12 @@ import type {
   MeasuredZone,
   MinuteState,
 } from '@/ports/scr13Measured';
+import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import type { Span } from './DayChart';
 import { clockAt, counted, duration, edgeAt, fill } from './format';
 import type { Filter, Order } from './location';
 import { StateIcon, stateName } from './marks';
-import { ScrollBox } from './ScrollBox';
 import styles from './metrics.module.css';
 
 const FILTERS: readonly Filter[] = [
@@ -45,22 +45,16 @@ const matches = (filter: Filter, state: MinuteState) =>
  * las de riesgo controlado, se enseñan esas.
  */
 export function effectiveFilter(
-  filter: Filter,
+  asked: Filter,
   observations: readonly { readonly state: MinuteState }[],
+  returned: number | null = null,
 ): Filter {
+  // Al volver de una que ya no cabe en el filtro (acaba de revisarse), se enseñan todas: con ella.
+  const back = returned === null ? undefined : observations[returned];
+  const filter = back === undefined || matches(asked, back.state) ? asked : 'all';
   const has = (candidate: Filter) => observations.some(({ state }) => matches(candidate, state));
   const wanted = filter === 'all' || filter === 'pending' || has(filter) ? filter : 'all';
   return wanted === 'all' && !has('all') && has('controlled') ? 'controlled' : wanted;
-}
-
-/** La dirección de la observación: a clasificarla si falta y la sesión puede; si no, su detalle. */
-export function observationPath(
-  observation: MeasuredObservation,
-  canClassify: boolean,
-): string | null {
-  if (observation.finding_state_id === null) return null;
-  const path = `/findings/${observation.finding_state_id}`;
-  return observation.state === 'pending' && canClassify ? `${path}/classify` : path;
 }
 
 function actionText(observation: MeasuredObservation, canClassify: boolean): string {
@@ -93,13 +87,15 @@ export interface ObservationListProps {
   readonly onOrder: (order: Order) => void;
   readonly onPoint: (observation: number | null) => void;
   readonly onVisible: (span: Span | null) => void;
+  /** La dirección de la observación, o `null` si la sesión no puede abrirla. */
+  readonly pathTo: (observation: MeasuredObservation) => string | null;
   readonly onOpen: (observation: MeasuredObservation) => void;
 }
 
 export function ObservationList(props: ObservationListProps): ReactNode {
   const { zone, day, order, canClassify, pointed, returned, onPoint, onVisible, onOpen } = props;
   const box = useRef<HTMLDivElement>(null);
-  const filter = effectiveFilter(props.filter, day.observations);
+  const filter = effectiveFilter(props.filter, day.observations, returned);
   const all: readonly Row[] = day.observations.map((observation, index) => ({
     index,
     observation,
@@ -162,6 +158,7 @@ export function ObservationList(props: ObservationListProps): ReactNode {
       pointed={pointed === entry.index}
       returned={returned === entry.index}
       onPoint={onPoint}
+      path={props.pathTo(entry.observation)}
       onOpen={onOpen}
     />
   );
@@ -278,6 +275,7 @@ function ObservationRow({
   canClassify,
   pointed,
   returned,
+  path,
   onPoint,
   onOpen,
 }: Row & {
@@ -286,10 +284,10 @@ function ObservationRow({
   readonly canClassify: boolean;
   readonly pointed: boolean;
   readonly returned: boolean;
+  readonly path: string | null;
   readonly onPoint: (observation: number | null) => void;
   readonly onOpen: (observation: MeasuredObservation) => void;
 }): ReactNode {
-  const path = observationPath(observation, canClassify);
   const state = observation.closed ? text('scr13_day.state.closed') : stateName(observation.state);
   const exposure = observation.exposure_ms ?? 0;
   const length = exposure > 0 ? duration(exposure) : '—';

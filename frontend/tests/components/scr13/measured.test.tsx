@@ -5,7 +5,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -46,21 +46,6 @@ const SEEN: readonly Seen[] = [
 function Where(): ReactNode {
   const { pathname, search } = useLocation();
   return <output data-testid="where">{`${pathname}${search}`}</output>;
-}
-
-/** Otra pantalla, con el «atrás» del navegador. */
-function Elsewhere(): ReactNode {
-  const navigate = useNavigate();
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigate(-1);
-      }}
-    >
-      {'atrás'}
-    </button>
-  );
 }
 
 function where(): URL {
@@ -108,11 +93,13 @@ async function open({
       return given instanceof Response ? given : HttpResponse.json(given);
     }),
   );
+  // La observación abierta se prueba en `review.test.tsx`.
+  server.use(http.get(`${API}/loop/findings/:id`, () => apiError('not_found', 404)));
   const view = render(
     <>
       <Routes>
         <Route path="/metrics" element={<Page />} />
-        <Route path="*" element={<Elsewhere />} />
+        <Route path="*" element={<p>{'otra pantalla'}</p>} />
       </Routes>
       <Where />
     </>,
@@ -227,16 +214,13 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(view.asked).toHaveLength(1);
   });
 
-  it('m_fila_sin_destino: la que falta abre su clasificación y la revisada, su detalle', async () => {
+  it('m_fila_sin_destino: cada fila abre su observación, y dice a qué', async () => {
     const view = await open({ route: ZONE_DAY });
     await shown(view.container, 'observations');
     const hrefs = rows(view.container).map((row) => row.querySelector('a')?.getAttribute('href'));
-    expect(hrefs).toEqual([
-      `/findings/${findingId(0)}`,
-      `/findings/${findingId(1)}/classify`,
-      `/findings/${findingId(2)}`,
-      `/findings/${findingId(3)}/classify`,
-    ]);
+    expect(hrefs).toEqual(
+      [0, 1, 2, 3].map((index) => `/metrics${ZONE_DAY}&ver=${findingId(index)}`),
+    );
     const action = (index: number) =>
       rows(view.container)[index]?.querySelector('[data-strong]')?.firstChild?.textContent;
     expect([0, 1, 2].map(action)).toEqual([
@@ -246,15 +230,7 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     ]);
   });
 
-  it('abre la observación y, al volver, enseña la misma fila con el foco en ella', async () => {
-    const view = await open({ route: `${ZONE_DAY}&f=pending` });
-    await shown(view.container, 'observations');
-    fireEvent.click(need(rows(view.container)[1]?.querySelector('a')));
-    await waitFor(() => {
-      expect(where().pathname).toBe(`/findings/${findingId(3)}/classify`);
-    }, WAIT);
-    view.unmount();
-
+  it('la dirección con la observación de la que se vuelve enseña su fila, con el foco', async () => {
     const back = await open({ route: `${ZONE_DAY}&f=pending&obs=${findingId(3)}` });
     await shown(back.container, 'observations');
     const returned = rows(back.container).filter((row) => row.dataset.returned === 'true');
@@ -263,26 +239,13 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(part(back.container, 'framed')).not.toBeNull();
   });
 
-  it('m_atras_sin_fila: «atrás» vuelve a la misma fila, con el foco, el filtro y sin pedir otra vez', async () => {
-    const view = await open({ route: `${ZONE_DAY}&f=pending` });
-    await shown(view.container, 'observations');
-    fireEvent.click(need(rows(view.container)[1]?.querySelector('a')));
-    fireEvent.click(await screen.findByRole('button', { name: 'atrás' }, WAIT));
-    await shown(view.container, 'observations');
-    expect(where().search).toBe(`${ZONE_DAY}&f=pending&obs=${findingId(3)}`);
-    const returned = rows(view.container).filter((row) => row.dataset.returned === 'true');
-    expect(returned.map((row) => row.dataset.at)).toEqual(['700']);
-    expect(document.activeElement).toBe(returned[0]?.querySelector('a'));
-    expect(view.asked).toHaveLength(1);
-  });
-
   it('AngeLIA ofrece un botón: la primera por revisar', async () => {
     const view = await open({ route: ZONE_DAY });
     const review = await shown(view.container, 'review');
     expect(review.textContent).toBe(`${counted('scr13_day.review', 2)} ›`);
     fireEvent.click(review);
     await waitFor(() => {
-      expect(where().pathname).toBe(`/findings/${findingId(1)}/classify`);
+      expect(where().searchParams.get('ver')).toBe(findingId(1));
     }, WAIT);
   });
 
@@ -293,8 +256,8 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     });
     await shown(reader.container, 'observations');
     expect(part(reader.container, 'review')).toBeNull();
-    expect(rows(reader.container)[1]?.querySelector('a')?.getAttribute('href')).toBe(
-      `/findings/${findingId(1)}`,
+    expect(rows(reader.container)[1]?.querySelector('[data-strong]')?.firstChild?.textContent).toBe(
+      text('scr13_day.list.see'),
     );
     reader.unmount();
 
@@ -339,7 +302,7 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(part(chart, 'tip')).toBeNull();
     fireEvent.click(surface, { clientX });
     await waitFor(() => {
-      expect(where().pathname).toBe(`/findings/${findingId(3)}/classify`);
+      expect(where().searchParams.get('ver')).toBe(findingId(3));
     }, WAIT);
   });
 
@@ -587,6 +550,48 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     expect(view.container.querySelector('[data-note="signals_off"]')).toBeNull();
   });
 
+  it('m_bajadas_encima: varias bajadas se dicen en su línea, debajo de las marcas', async () => {
+    const stops = [883, 1051, 1074, 1257].map((at) => ({ at, duration_ms: 60_000 }));
+    const guard = {
+      signal_code: 'GUARDA-1',
+      asserted_ms: 500,
+      valid_ms: 1_000,
+      changes: 2,
+      active: [{ from: 10, to: 20 }],
+    };
+    const bottoms = async (count: number) => {
+      const view = await open({
+        route: ZONE_DAY,
+        answer: () =>
+          measured([
+            measuredZone(
+              ZONE,
+              measuredDay({ seen: SEEN, stops: stops.slice(0, count), signals: [guard] }),
+              { signals: [{ signal_code: 'GUARDA-1', role: 'guard', description_es: 'Tope' }] },
+            ),
+          ]),
+      });
+      const label = await shown(view.container, 'stops');
+      const track = need(part(view.container, 'guard')).querySelector('rect');
+      const found = {
+        text: label.textContent,
+        y: Number(label.getAttribute('y')),
+        guard: Number(track?.getAttribute('y')),
+      };
+      view.unmount();
+      return found;
+    };
+    const once = await bottoms(1);
+    const four = await bottoms(4);
+    expect(once.text).not.toContain('17:31');
+    expect(four.text).toBe(
+      `${fill('scr13_day.chart.fell_other', { threshold: '50 m/min', count: 4 })}: 14:43, 17:31, 17:54 y 20:57`,
+    );
+    // Las marcas acaban 11 px debajo de la línea; el rótulo mide 12.
+    expect(four.y - once.y).toBeGreaterThanOrEqual(12);
+    expect(four.guard).toBeGreaterThan(four.y);
+  });
+
   it('una respuesta de otro día o de otra zona no se pinta', async () => {
     const other = await open({
       route: ZONE_DAY,
@@ -668,7 +673,7 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
     );
     fireEvent.click(need(part(view.container, 'review')));
     await waitFor(() => {
-      expect(where().pathname).toBe(`/findings/${findingId(1)}/classify`);
+      expect(where().searchParams.get('ver')).toBe(findingId(1));
     }, WAIT);
   });
 
@@ -922,6 +927,49 @@ describe('Métricas · elegir la zona cuando hay muchas', { timeout: 60_000 }, (
   });
 });
 
+describe('Métricas · el minuto a minuto y los indicadores', { timeout: 60_000 }, () => {
+  it('m_minutos_sin_abrir: «Señales minuto a minuto» no pide nada hasta abrirlo', async () => {
+    const view = await open({ route: ZONE_DAY });
+    const asked: URL[] = [];
+    server.use(
+      http.get(`${API}/zones/:zone_id/minutes`, ({ request }) => {
+        asked.push(new URL(request.url));
+        return apiError('period_too_long', 400);
+      }),
+    );
+    await shown(view.container, 'observations');
+    const minutes = need(part(view.container, 'minutes')) as HTMLDetailsElement;
+    expect(minutes.open).toBe(false);
+    expect(minutes.previousElementSibling?.getAttribute('data-part')).toBe('notes');
+    expect(asked).toEqual([]);
+    minutes.open = true;
+    fireEvent(minutes, new Event('toggle'));
+    await waitFor(() => {
+      expect(asked).toHaveLength(1);
+    }, WAIT);
+    // La zona y el día de la dirección, sin formulario.
+    expect(asked[0]?.pathname).toBe(`/zones/${ZONE}/minutes`);
+    expect(asked[0]?.searchParams.get('from')).toBe('2026-03-10T05:00:00.000Z');
+    expect(asked[0]?.searchParams.get('to')).toBe('2026-03-11T05:00:00.000Z');
+    expect(minutes.querySelector('form')).toBeNull();
+  });
+
+  it('en Mes están los indicadores, con la zona elegida; sin metrics.read, no', async () => {
+    const view = await open({ route: `?z=${ZONE}&v=mes` });
+    const form = need(
+      (await screen.findByRole('heading', { name: text('scr13_process.indicators.title') }, WAIT))
+        .parentElement,
+    );
+    expect(form.querySelector<HTMLSelectElement>('[name="indicator_zone"]')?.value).toBe(ZONE);
+    view.unmount();
+    await open({ permissions: ['exposure.read'] });
+    await screen.findByRole('button', { name: text('scr13.consult') }, WAIT);
+    expect(
+      screen.queryByRole('heading', { name: text('scr13_process.indicators.title') }),
+    ).toBeNull();
+  });
+});
+
 describe('Métricas · «Mes» conserva las vistas mensuales', { timeout: 60_000 }, () => {
   it('se llega con la pestaña, con la zona ya elegida, y se vuelve al día', async () => {
     const view = await open({ route: ZONE_DAY });
@@ -931,8 +979,11 @@ describe('Métricas · «Mes» conserva las vistas mensuales', { timeout: 60_000
     expect(
       await screen.findByRole('heading', { name: text('scr13.title'), level: 1 }, WAIT),
     ).toBeDefined();
-    const zone = await screen.findByLabelText(text('scr13.zone'), {}, WAIT);
-    expect((zone as HTMLSelectElement).value).toBe(ZONE);
+    const zone = await waitFor(
+      () => need(view.container.querySelector<HTMLSelectElement>('select[name="zone"]')),
+      WAIT,
+    );
+    expect(zone.value).toBe(ZONE);
     fireEvent.click(screen.getByRole('button', { name: text('scr13_day.view_day') }));
     await shown(view.container, 'observations');
     expect(where().search).toBe(ZONE_DAY);

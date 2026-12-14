@@ -145,6 +145,8 @@ export interface EpisodePhotoPanelProps {
   readonly media: ReactNode;
   /** Lo que va debajo, a todo el ancho (los valores de proceso del episodio en SCR-06, TASK-596). */
   readonly below?: ReactNode;
+  /** Los datos, al lado de la foto o plegados debajo de ella. */
+  readonly facts?: 'beside' | 'folded';
 }
 
 interface Row {
@@ -264,6 +266,16 @@ export function EpisodePhotoPanel(props: EpisodePhotoPanelProps) {
       ))}
     </dl>
   );
+  if (props.facts === 'folded')
+    return (
+      <div className={styles.block} data-part="episode_photo_panel" data-mode={props.mode}>
+        {props.media}
+        <details data-part="photo_facts">
+          <summary>{text('episode_photo_panel.facts')}</summary>
+          {facts}
+        </details>
+      </div>
+    );
   return (
     <div className={styles.layout} data-part="episode_photo_panel" data-mode={props.mode}>
       {props.media}

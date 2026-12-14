@@ -336,6 +336,7 @@ function Selection({
   weekly,
   initialZone,
   header,
+  footer,
 }: Required<Pick<ProgramPageProps, 'weekly'>> & ProgramPageProps) {
   const { principal } = useUiSession();
   const organizationId = principal?.organization.organization_id ?? '';
@@ -495,6 +496,7 @@ function Selection({
           }}
         />
       )}
+      {footer}
     </main>
   );
 }
@@ -505,6 +507,8 @@ export interface ProgramPageProps {
   readonly initialZone?: string;
   /** Los controles de Métricas, encima del título. */
   readonly header?: ReactNode;
+  /** Lo que Métricas añade debajo. */
+  readonly footer?: ReactNode;
 }
 
 export function ProgramPage({ weekly = false, ...rest }: ProgramPageProps) {

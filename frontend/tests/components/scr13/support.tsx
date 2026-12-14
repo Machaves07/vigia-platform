@@ -252,5 +252,5 @@ export async function fixture(
       </SessionProvider>
     );
   }
-  return { Wrapper, clock, cache, organizationId: me.organization.organization_id };
+  return { Wrapper, clock, cache, session, organizationId: me.organization.organization_id };
 }

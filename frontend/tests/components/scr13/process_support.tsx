@@ -5,9 +5,18 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach } from 'vitest';
 import { createPortConnection, createTransport, installTransport } from '@/ports/base';
+import { IndicatorsView } from '@/pages/scr13/process/IndicatorsView';
+import { MinuteView } from '@/pages/scr13/process/MinuteView';
+import { measuredPort } from '@/ports/scr13Measured';
 import type { Indicators, MinutePoint, MinuteSeries, Totals } from '@/ports/scr13Process';
-import { createScreenQueryCache, ScreenQueryProvider } from '@/state/query';
-import { createSessionStore, SessionProvider } from '@/state/session';
+import {
+  createScreenQueryCache,
+  policyFor,
+  screenKey,
+  ScreenQueryProvider,
+  useScreenQuery,
+} from '@/state/query';
+import { createSessionStore, SessionProvider, useUiSession } from '@/state/session';
 import { FakeClock } from '../../support/fakeClock';
 import { meResponse } from '../../support/session';
 import { server } from '../../msw/server';
@@ -251,6 +260,60 @@ export function echo(data: Indicators, query: URLSearchParams): Indicators {
   };
 }
 
+function useSession() {
+  const { principal } = useUiSession();
+  return {
+    organizationId: principal?.organization.organization_id ?? '',
+    concession: principal?.concession_id ?? null,
+    permissions: principal?.effective_permissions ?? [],
+  };
+}
+
+/** El minuto a minuto del 01-12 de una zona, como lo monta el Día de Métricas al abrirlo. */
+export function MinuteHost({
+  windowMinutes = null,
+  descriptions = new Map(),
+}: {
+  readonly windowMinutes?: number | null;
+  readonly descriptions?: ReadonlyMap<string, string>;
+}) {
+  return (
+    <MinuteView
+      {...useSession()}
+      zoneId={POPE}
+      zoneName="Zona Azul Pope"
+      day="2026-12-01"
+      timeZone={TZ}
+      windowMinutes={windowMinutes}
+      descriptions={descriptions}
+    />
+  );
+}
+
+/** Los indicadores con la jerarquía de la sesión, como los monta «Mes». */
+export function IndicatorsHost({ initialZone = null }: { readonly initialZone?: string | null }) {
+  const session = useSession();
+  const found = useScreenQuery({
+    key: screenKey({
+      screen: 'scr13',
+      operation: 'GET /hierarchy',
+      scope: session.organizationId,
+      concession: session.concession,
+    }),
+    policy: policyFor('GET /hierarchy'),
+    read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
+  });
+  return found.data === undefined ? null : (
+    <IndicatorsView
+      {...session}
+      plants={found.data.plants}
+      organizationTarget={found.data.organization.organization_id}
+      organizationName={found.data.organization.name}
+      initialZone={initialZone}
+    />
+  );
+}
+
 const disposers: (() => void)[] = [];
 afterEach(() => {
   cleanup();
@@ -280,7 +343,7 @@ export async function fixture(
     port: { me: { read: () => Promise.resolve(me) }, logout: { write: () => Promise.resolve() } },
     cache,
     clearPreferences: () => undefined,
-    currentRoute: () => '/metrics/process',
+    currentRoute: () => '/metrics',
     navigate: () => undefined,
     storages: [],
   });

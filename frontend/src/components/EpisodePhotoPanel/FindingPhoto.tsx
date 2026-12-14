@@ -58,6 +58,8 @@ export interface FindingPhotoProps {
   readonly aggregated: boolean;
   readonly clock: Clock;
   readonly headingLevel: 2 | 3 | 4;
+  /** Los datos de la foto, a su lado (por omisión) o plegados debajo. */
+  readonly facts?: 'beside' | 'folded';
 }
 
 function isNotFound(error: unknown): boolean {
@@ -107,6 +109,7 @@ export function FindingPhoto({
   aggregated,
   clock,
   headingLevel,
+  facts = 'beside',
 }: FindingPhotoProps) {
   const [opened, setOpened] = useState(request === 'on_mount' && !folded);
   const [unfolded, setUnfolded] = useState(!folded);
@@ -234,6 +237,7 @@ export function FindingPhoto({
           aggregated={aggregated}
           clock={clock}
           instant={instant}
+          facts={facts}
         />
       </div>
     );
@@ -262,6 +266,7 @@ export function FindingPhoto({
     panel = (
       <EpisodePhotoPanel
         mode="finding"
+        facts={facts}
         photo={current}
         segment={shown.segment}
         durationMs={current.episode_duration_ms}

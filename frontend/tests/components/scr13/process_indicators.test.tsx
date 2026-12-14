@@ -8,7 +8,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
-import Page from '@/pages/scr13/process';
 import { fill, percent } from '@/pages/scr13/process/format';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
@@ -24,6 +23,7 @@ import {
   echo,
   fixture,
   hierarchy,
+  IndicatorsHost,
   totals,
 } from './process_support';
 import type { Indicators } from '@/ports/scr13Process';
@@ -79,7 +79,7 @@ async function table(container: HTMLElement) {
 describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60_000 }, () => {
   it('el área Fabricación: total y desglose por sus zonas, valores sin recalcular y axe', async () => {
     const f = await fixture();
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -133,9 +133,29 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
+  it('m_zona_sin_elegir: con una zona en la dirección, llega con ella elegida', async () => {
+    const f = await fixture();
+    render(<IndicatorsHost initialZone={POPE} />, { wrapper: f.Wrapper });
+    const form = await section();
+    expect(
+      within(form).getByLabelText<HTMLSelectElement>(text('scr13_process.indicators.level')).value,
+    ).toBe('zone');
+    expect(within(form).getByLabelText<HTMLSelectElement>(text('scr13_process.zone')).value).toBe(
+      POPE,
+    );
+    consult(form);
+    await waitFor(() => {
+      const asked = f.requests.find((url) => url.pathname === '/indicators/shifts');
+      expect([asked?.searchParams.get('level'), asked?.searchParams.get('id')]).toEqual([
+        'zone',
+        POPE,
+      ]);
+    }, WAIT);
+  });
+
   it('un turno con menos minutos de los esperados lleva su aviso', async () => {
     const f = await fixture();
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -170,7 +190,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         });
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form, 'day');
     consult(form);
@@ -191,7 +211,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         });
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form, 'month');
     consult(form);
@@ -212,7 +232,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         });
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -237,7 +257,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         ),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await within(form).findByRole('option', { name: 'Fabricación' }, WAIT);
     fireEvent.change(within(form).getByLabelText(text('area_filter.label')), {
@@ -267,7 +287,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         apiError('invalid_request', 400, { detailCode: detail }),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -280,7 +300,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
   it('más de 366 días: el límite se explica', async () => {
     const f = await fixture(READ);
     server.use(http.get(`${API}/indicators/shifts`, () => apiError('period_too_long', 400)));
-    render(<Page />, { wrapper: f.Wrapper });
+    render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -298,7 +318,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         }),
       ),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     consult(form);
@@ -308,7 +328,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
 
   it('una fecha final anterior a la inicial no consulta', async () => {
     const f = await fixture();
-    render(<Page />, { wrapper: f.Wrapper });
+    render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form);
     const [from, to] = within(form).getAllByPlaceholderText(
@@ -342,7 +362,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         return HttpResponse.json(data);
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await within(form).findByRole('option', { name: 'Fabricación' }, WAIT);
     fireEvent.change(within(form).getByLabelText(text('scr13_process.indicators.level')), {
@@ -383,7 +403,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         });
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await chooseArea(form, 'day');
     consult(form);
@@ -435,7 +455,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         return HttpResponse.json(data);
       }),
     );
-    const view = render(<Page />, { wrapper: f.Wrapper });
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     fireEvent.change(within(form).getByLabelText(text('scr13_process.indicators.level')), {
       target: { value: 'zone' },
@@ -463,7 +483,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         return HttpResponse.json(catalogVersion(String(params.zone_id)));
       }),
     );
-    render(<Page />, { wrapper: f.Wrapper });
+    render(<IndicatorsHost />, { wrapper: f.Wrapper });
     const form = await section();
     await within(form).findByRole('option', { name: 'Fabricación' }, WAIT);
     fireEvent.change(within(form).getByLabelText(text('area_filter.label')), {

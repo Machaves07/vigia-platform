@@ -292,6 +292,34 @@
   font-size: var(--font-size-small);
 }
 
+.notices {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.notices ~ [data-part='day_chart'] {
+  scroll-margin-top: 4.5rem;
+}
+
+.unsaved {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 3px solid var(--measure-pending);
+  background: var(--color-surface);
+}
+
+.minutes > summary h2 {
+  display: inline;
+}
+
+.minutes[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
 /* --- Estados --- */
 .segments {
   display: flex;
@@ -464,6 +492,10 @@
   stroke: var(--color-surface);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+.paper {
+  fill: var(--color-surface);
 }
 
 .gridline {

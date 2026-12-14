@@ -43,6 +43,8 @@ interface Shape {
   readonly libPad?: number;
   readonly withScreen?: boolean;
   readonly missing?: string;
+  /** La porción compartida exporta un nombre que no declara. */
+  readonly broken?: boolean;
 }
 
 let counter = 0;
@@ -80,7 +82,9 @@ function dist(shape: Shape = {}): string {
       'import{x}from"./shared-GGGGGGGG.js";\nimport{a}from"./lib-DDDDDDDD.js";\n' +
       `export const r="${noise(screenPad, 2)}";\n`,
     'assets/scr02-FFFFFFFF.css': '.scr02{color:inherit}',
-    'assets/shared-GGGGGGGG.js': `export const x="${noise(sharedPad, 3)}";\n`,
+    'assets/shared-GGGGGGGG.js':
+      `const x="${noise(sharedPad, 3)}";\n` +
+      (shape.broken === true ? 'export{x,shared_exports as t};\n' : 'export{x};\n'),
     'assets/later-HHHHHHHH.js': 'export const later=1;\n',
   };
   for (const [name, content] of Object.entries(files)) {
@@ -188,5 +192,14 @@ describe('size.mjs', () => {
     expect(run(dist(), '--chunk', '1').status).toBe(2);
     expect(run(dist(), '--chunk-kb', '0').status).toBe(2);
     expect(run(dist(), '--initial-kb', 'x').status).toBe(2);
+  });
+
+  it('m_modulo_roto: un archivo que exporta lo que no declara no pasa, aunque quepa', () => {
+    const result = spawnSync(process.execPath, [CHECK, dist({ broken: true })], {
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('assets/shared-GGGGGGGG.js');
+    expect(result.stderr).toContain('shared_exports');
   });
 });
