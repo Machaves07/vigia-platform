@@ -347,14 +347,14 @@ describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
     expect(view.asked.coverage.slice(ZONES.length)).toEqual([ZONES[3]]);
   });
 
-  it('m_salta_de_zona: sin haber pasado por el inicio, la primera, aunque esté caída', async () => {
+  it('m_salta_de_zona: sin haber pasado por el inicio, la primera, aunque esté sin activar', async () => {
     const view = await world({
       route: '/zones',
-      standings: ZONES.map(() => ['not_observable', ['no_communication']] as const),
+      standings: ZONES.map(() => ['not_observable', ['zone_not_active']] as const),
     });
     expect((await choosing()).value).toBe(ZONES[0]);
     await waitFor(() => {
-      expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('offline');
+      expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('inactive');
     }, WAIT);
     expect((await choosing()).value).toBe(ZONES[0]);
     expect(view.asked.coverage).toEqual([ZONES[0]]);

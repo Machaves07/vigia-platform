@@ -65,9 +65,9 @@ function Failure({ error, onRetry }: { readonly error: Error; readonly onRetry: 
 export default function Page() {
   const { principal } = useUiSession();
   const { finding_state_id: findingId = '' } = useParams();
-  const { state } = useLocation();
+  const location = useLocation();
   const navigate = useNavigate();
-  const observation = readObservation(state);
+  const observation = readObservation(location.state);
   const [opening] = useState(() => (openings += 1));
   const scope = `${principal?.organization.organization_id ?? 'none'}:${
     principal?.assignments
@@ -106,7 +106,7 @@ export default function Page() {
           <>
             <Link
               to={observationPath(observation)}
-              state={{ origin: readOrigin(state) }}
+              state={{ origin: readOrigin(location.state) }}
               data-part="to_observation"
               onClick={(event) => {
                 // Se llegó desde ella: volver atrás no deja dos veces la misma en el historial.

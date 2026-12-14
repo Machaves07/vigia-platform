@@ -296,6 +296,23 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     expect(submit(view).matches(':disabled')).toBe(true);
   });
 
+  it('m_dos_avisos: con la conexión cortada no dice «no salió» y «no sé si quedó» a la vez', async () => {
+    const view = await start(flow);
+    await flow.write(view);
+    Object.assign(view.lost, { how: 504, recorded: false });
+    fireEvent.click(submit(view));
+    await shown(view, 'send_failed');
+    act(() => {
+      for (let cut = 0; cut < 4; cut += 1)
+        view.connection.register('platform', { ok: false, error: { kind: 'network' } });
+    });
+    fireEvent.click(submit(view));
+    const doubt = await shown(view, 'doubt');
+    expect(doubt.textContent).toContain(text('scr09.classify.doubt.unchecked'));
+    expect(part(view, 'local_failure')).toBeNull();
+    expect(sent(view, flow)).toHaveLength(1);
+  });
+
   it('m_irse_y_volver: con el envío en camino, al volver sigue bloqueado y sale uno solo', async () => {
     const view = await start(flow);
     await flow.write(view);
