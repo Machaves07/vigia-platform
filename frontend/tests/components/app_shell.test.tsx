@@ -227,7 +227,8 @@ describe('arranque: GET /me y GET /hierarchy (PAT-APP-REN-01, PAT-APP-RES-07)', 
         order.push('me:start');
         await meGate;
         order.push('me:end');
-        return HttpResponse.json(shellMe(PERMISSIONS));
+        // Otro rol: el coordinador, con una sola planta, no tiene selector (A-141).
+        return HttpResponse.json(shellMe(PERMISSIONS, { role: 'plant_manager' }));
       }),
       http.get(`${ORIGIN}/hierarchy`, () => {
         order.push('hierarchy');
@@ -294,7 +295,6 @@ describe('UI-07 NavMenu: solo pantallas visibles, en orden fijo (BR-APP-01, 03)'
       ['SCR-01', '/admin/users'],
       ['SCR-03', '/zones/:zone_id/coverage'],
       ['SCR-07', '/fleet'],
-      ['SCR-08', '/home'],
       ['SCR-08', '/findings'],
       ['SCR-08', '/findings/loops'],
       ['SCR-08', '/findings/closed'],

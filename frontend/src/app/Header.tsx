@@ -8,6 +8,8 @@
  * - «Cerrar sesión» (`logout`) es `state.session`: `POST /auth/logout` y, aunque falle, borra la
  *   caché, `UiPreferences`, la selección de planta, la concesión y todo lo que hay en memoria.
  * - La cabecera no muestra el nombre ni el correo de la persona; sí el rol con el que trabaja.
+ * - El coordinador SST (A-141) tiene «Avisos» en lugar de «Notificaciones», con solo lo que le pide
+ *   algo, y sin selector de planta si solo hay una: no hay nada que elegir.
  * - Sistema visual v1 (VIG-364): una fila de 60 px (64 en tableta) con los elementos separados.
  */
 import { useEffect, useId, useState, type ReactNode } from 'react';
@@ -16,7 +18,7 @@ import { Link } from 'react-router';
 import { Brand } from '@/components/Brand/Brand';
 import { ScopeSelector } from '@/components/ScopeSelector/ScopeSelector';
 import { Bell } from '@/pages/scr15/Bell';
-import type { ScopeStore } from '@/state/scope';
+import { useScope, type ScopeStore } from '@/state/scope';
 import { useSession } from '@/state/session';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
@@ -108,16 +110,21 @@ export function Header({
   /** Rol con el que la persona trabaja (el de su inicio), que se muestra junto a «Cuenta». */
   readonly role?: string | null;
 }): ReactNode {
+  const coordinator = role === 'coordinator_sst';
+  const { availablePlants } = useScope(scope);
+  const onePlant = coordinator && availablePlants?.length === 1;
   return (
     <header className={styles.header}>
       <Link className={styles.brand} to="/">
         <Brand />
       </Link>
-      <div className={styles.headerScope}>
-        <ScopeSelector store={scope} />
-      </div>
+      {!onePlant && (
+        <div className={styles.headerScope}>
+          <ScopeSelector store={scope} />
+        </div>
+      )}
       <div className={styles.headerActions}>
-        <Bell />
+        <Bell coordinator={coordinator} />
         <AccountMenu role={role} />
       </div>
     </header>

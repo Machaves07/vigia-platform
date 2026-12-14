@@ -3,6 +3,7 @@
  * lleva el rol con que escribió el servidor, que solo está en el historial: se pide al abrirlo.
  */
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
 import { Result, useAuditedRead, useOpening } from '@/pages/scr09/classify/common';
@@ -20,6 +21,8 @@ interface RegisteredProps {
   readonly answer: Answered;
   readonly scope: string;
   readonly concession: string | null;
+  /** Las que quedan por revisar de otros días, o `null`. */
+  readonly others: { readonly count: number; readonly to: string } | null;
   readonly onChange: () => void;
 }
 
@@ -27,7 +30,7 @@ const nameOf = ({ outcome }: Answered) =>
   stateName(stateOfOutcome(outcome)).toLocaleLowerCase('es-CO');
 
 export default function Registered(props: RegisteredProps): ReactNode {
-  const { answer, onChange } = props;
+  const { answer, others, onChange } = props;
   const [receipt, setReceipt] = useState(false);
   return (
     <div className={styles.registered} data-part="registered">
@@ -37,6 +40,11 @@ export default function Registered(props: RegisteredProps): ReactNode {
           ? text('scr13_review.done.left_none')
           : counted('scr13_review.done.left', answer.left)}
       </p>
+      {others !== null && (
+        <Link className={styles.link} to={others.to} replace data-part="other_days">
+          {counted('scr13_review.done.others', others.count)} ›
+        </Link>
+      )}
       <button type="button" className={styles.link} data-part="change_answer" onClick={onChange}>
         {text('scr13_review.done.change')}
       </button>

@@ -1,6 +1,7 @@
 /** Etiquetas de las unidades dueñas, importadas en construcción; nunca una copia local. */
 import platform from '../../../../backend/resources/labels.platform.es.json';
 import loop from '../../../../backend/resources/labels.loop.es.json';
+import { inOwnWords } from '@/texts';
 
 const detailLabels: Readonly<Record<string, string>> = Object.freeze({
   ...platform.catalog_detail_code,
@@ -11,7 +12,8 @@ const detailLabels: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export function detailLabel(code: string): string | undefined {
-  return Object.hasOwn(detailLabels, code) ? detailLabels[code] : undefined;
+  if (!Object.hasOwn(detailLabels, code)) return undefined;
+  return inOwnWords(`label.loop_detail_code.${code}`) ?? detailLabels[code];
 }
 
 export function exportStateLabel(state: string): string | undefined {

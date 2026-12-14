@@ -59,6 +59,29 @@ def _reader(world: NotificationWorld) -> NotificationReader:
     )
 
 
+ASKED = {
+    "finding_received",
+    "detection_for_review_received",
+    "review_overdue",
+    "finding_overdue",
+    "finding_escalated",
+    "unclosable_review_due",
+    "adoption_low",
+    "export_available",
+}
+"""Lo que le pide algo al coordinador SST (A-141), escrito aquí de forma literal."""
+QUIET = {
+    "catalog_updated",
+    "gate_state_changed",
+    "regression_marked",
+    "regression_cleared",
+    "zone_activated",
+    "finding_confirmed",
+    "finding_reclassified",
+}
+"""Cambios técnicos y ecos de lo que él mismo hizo: no cuentan en la campana."""
+
+
 def _preferences(world: NotificationWorld) -> NotificationPreferences:
     return NotificationPreferences(
         database=world.database,
@@ -79,6 +102,7 @@ def _bulk_seed(
     zone_id: uuid.UUID,
     recipient_user_id: uuid.UUID,
     count: int,
+    event_name: str = "finding_received",
 ) -> list[uuid.UUID]:
     """Inserta ``count`` avisos directamente, por SQL en bloque (rápido): no por eso deja de ser
     la misma forma que ``seed_delivery``, solo que de una vez."""
@@ -90,7 +114,7 @@ def _bulk_seed(
             organization_id,
             plant_id,
             zone_id,
-            "finding_received",
+            event_name,
             fresh_uuid7(),
             "normal",
             "Aviso sintético",
@@ -166,6 +190,26 @@ def test_status_filter_separates_read_from_unread(world: NotificationWorld) -> N
 
     read_page = world.run(reader.list_own(context, status=NotificationStatusFilter.READ))
     assert {item.notification_id for item in read_page.items} == {read_id}
+
+
+def test_asks_leaves_only_what_asks_the_coordinator_for_something(
+    world: NotificationWorld,
+) -> None:
+    """A-141: los avisos técnicos no cuentan, pero siguen en la lista completa."""
+    organization_id, plant_id, zone_id = world.new_organization()
+    member = _member(world, organization_id, zone_id)
+    reader = _reader(world)
+    context = world.member_context(member)
+    seeded = {
+        event_name: _bulk_seed(
+            world, organization_id, plant_id, zone_id, member.user_id, 1, event_name
+        )[0]
+        for event_name in ASKED | QUIET
+    }
+    asked = world.run(reader.list_own(context, asks=True, status=NotificationStatusFilter.UNREAD))
+    assert {item.event_name for item in asked.items} == ASKED
+    everything = world.run(reader.list_own(context))
+    assert {item.notification_id for item in everything.items} == set(seeded.values())
 
 
 def test_period_filter_bounds_by_created_at(world: NotificationWorld) -> None:

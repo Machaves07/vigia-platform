@@ -84,6 +84,8 @@
   "scr13_review.done.left_one": "Queda {count} por revisar.",
   "scr13_review.done.left_other": "Quedan {count} por revisar.",
   "scr13_review.done.left_none": "No queda ninguna por revisar en este día.",
+  "scr13_review.done.others_one": "Seguir con la que queda de otro día",
+  "scr13_review.done.others_other": "Seguir con las {count} de otros días",
   "scr13_review.done.change": "Cambiar esta respuesta",
   "scr13_review.done.receipt": "Ver el comprobante",
   "scr13_review.done.record": "Clasificación {sequence}: {state}",

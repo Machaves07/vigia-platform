@@ -1,0 +1,225 @@
+"""Lo pendiente del lazo: ``GET /loop/pending`` (A-141; BR-LAZ-01, 06, 09, 12 y 156; P9).
+
+Sobre PostgreSQL 16 real como ``vigia_app`` y la aplicación real (``tests/loop_inbox_support``). El
+oráculo es la bandeja: cada grupo cuenta exactamente las filas que ``GET /loop/findings`` da con
+los estados del grupo, y la primera es la última de esa lista. Solo datos generados.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any, Final
+
+import pytest
+
+from tests.integration.conftest import PostgresEndpoint
+from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, inbox_stack
+from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
+from vigia_platform.loop.adapters.http.pending_routes import PENDING_PATH
+from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES
+from vigia_platform.loop.application.pending import PENDING_GROUPS
+from vigia_platform.shared.context import Role, ScopeLevel
+
+pytestmark = pytest.mark.integration
+
+GROUPS: Final = {
+    "to_review": ["received"],
+    "doubtful": ["in_review"],
+    "without_action": ["open"],
+    "in_progress": ["action_assigned", "unclosable", "suspended_by_reclassification"],
+    "overdue": ["overdue"],
+}
+"""Los grupos, escritos aquí de forma literal (oráculo, no la constante)."""
+
+
+def _columns(state: str) -> dict[str, Any]:
+    if state in ("received", "in_review"):
+        return {
+            "lifecycle_state": state,
+            "classification_count": 0,
+            "current_classification_outcome": None,
+        }
+    columns: dict[str, Any] = {
+        "lifecycle_state": state,
+        "classification_count": 1,
+        "current_classification_outcome": "confirmed",
+    }
+    if state == "suspended_by_reclassification":
+        columns["previous_lifecycle_state"] = "open"
+    return columns
+
+
+@pytest.fixture(scope="module")
+def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[InboxStack]:
+    with inbox_stack(postgres_endpoint, "loop_pending") as built:
+        for kind in ("mounting", "usage"):
+            gate(built, kind, "approved")
+        yield built
+
+
+def pending(stack: InboxStack, who: Who, params: Any = None) -> Any:
+    headers = {**SAME_ORIGIN, "Cookie": f"{SESSION_COOKIE_NAME}={who.value}"}
+    return stack.run(stack.client.get(PENDING_PATH, params=params, headers=headers))
+
+
+def body(stack: InboxStack, who: Who) -> dict[str, Any]:
+    response = pending(stack, who)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    return dict(response.json())
+
+
+def gate(stack: InboxStack, kind: str, status: str) -> None:
+    """La compuerta ``kind`` de la zona del sitio pasa a ``status`` ahora, como la deja U-03."""
+    site = stack.world.a.site
+    stack.world.stack.authz.sessions.clock.advance(1)
+    stack.execute(
+        "UPDATE catalog.gate_state_history SET effective_until = $3"
+        " WHERE zone_id = $1 AND gate = $2 AND effective_until IS NULL",
+        site.zone_id,
+        kind,
+        stack.now(),
+    )
+    stack.execute(
+        "INSERT INTO catalog.gate_state_history (organization_id, plant_id, zone_id, gate,"
+        " status, effective_from, decided_by, reason_es, ledger_record_id, record_id)"
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        site.organization_id,
+        site.plant_id,
+        site.zone_id,
+        kind,
+        status,
+        stack.now(),
+        stack.world.stack.authz.operator_id,
+        None if status == "approved" else "Retirada sintética",
+        uuid.uuid4(),
+        uuid.uuid4(),
+    )
+
+
+def test_groups_partition_the_active_states() -> None:
+    grouped = [state for states in PENDING_GROUPS.values() for state in states]
+    assert sorted(grouped) == sorted(INBOX_STATES)
+    assert {name: [s.value for s in states] for name, states in PENDING_GROUPS.items()} == GROUPS
+
+
+def test_each_group_counts_the_rows_the_inbox_shows(stack: InboxStack) -> None:
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    now = stack.now()
+    amounts = {"received": 11, "open": 17, "in_review": 2, "action_assigned": 3, "overdue": 1}
+    hours = 0
+    for state, amount in amounts.items():
+        for _ in range(amount):
+            hours += 1
+            moment = now - timedelta(days=2, hours=hours)
+            stack.row(
+                finding,
+                occurred_at_exact=moment,
+                occurred_at_bucket=moment,
+                **_columns(state),
+            )
+    stack.row(finding, **_columns("unclosable"))
+    stack.row(finding, **_columns("suspended_by_reclassification"))
+    # Lo terminado no espera nada.
+    stack.row(finding, **(_columns("open") | {"lifecycle_state": "closed"}))
+    found = body(stack, who)
+    for group, states in GROUPS.items():
+        assert found[group] == len(stack.ids(who, {"lifecycle_state": states})), group
+    assert (found["to_review"], found["without_action"]) == (12, 17)
+    assert found["total"] == sum(found[group] for group in GROUPS)
+    assert found["total"] == len(stack.ids(who))
+    # Se empieza por la más antigua: la última de la lista, que va de la más nueva a la más vieja.
+    for first, state in (("first_to_review", "received"), ("first_without_action", "open")):
+        assert found[first]["finding_state_id"] == stack.ids(who, {"lifecycle_state": state})[-1]
+    assert found["first_to_review"]["zone_id"] == str(stack.world.a.site.zone_id)
+    assert found["partitions"] == []
+
+
+def test_due_soon_is_the_part_of_in_progress_within_seven_days(stack: InboxStack) -> None:
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    before = body(stack, who)
+    for days in (1, 6, 8):
+        stack.row(finding, due_at=stack.now() + timedelta(days=days), **_columns("action_assigned"))
+    after = body(stack, who)
+    assert after["due_soon"] - before["due_soon"] == 2
+    assert after["in_progress"] - before["in_progress"] == 3
+
+
+def test_other_organization_and_other_plant_are_never_counted(stack: InboxStack) -> None:
+    other = stack.member(stack.world.b)
+    before = body(stack, other)
+    stack.finding()
+    assert body(stack, other) == before
+    # Con alcance sobre otra zona, nada de esta.
+    zone = stack.zone_in(stack.world.a, stack.world.a.plant_id)
+    narrow = stack.member(stack.world.a, Role.COORDINATOR_SST, ScopeLevel.ZONE, zone)
+    found = body(stack, narrow)
+    assert (found["total"], found["first_to_review"]) == (0, None)
+
+
+def test_a_finding_without_an_approved_gate_at_the_event_does_not_count(
+    stack: InboxStack,
+) -> None:
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    before = body(stack, who)["total"]
+    stack.row(finding, zone_gate_status_at_event="pending", **_columns("received"))
+    assert body(stack, who)["total"] == before
+
+
+def test_a_partition_that_is_not_healthy_is_declared_and_not_counted(stack: InboxStack) -> None:
+    who = stack.member(stack.world.a)
+    stack.finding()
+    assert body(stack, who)["total"] > 0
+    stack.checkpoint_state(stack.world.a, "rebuilding")
+    try:
+        found = body(stack, who)
+    finally:
+        stack.checkpoint_state(stack.world.a, "healthy")
+    assert found["total"] == 0
+    assert found["partitions"] == [
+        {"plant_id": str(stack.world.a.plant_id), "notice": "projection_rebuilding"}
+    ]
+
+
+def test_only_what_the_lists_show_counts(stack: InboxStack) -> None:
+    """La consola no enseña los hallazgos de una zona que hoy no es productiva, salvo con el
+    acuerdo revocado: contarlos daría un número sin salida (P9)."""
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    shown = body(stack, who)["total"]
+    assert shown > 0
+    gate(stack, "mounting", "revoked")
+    try:
+        assert body(stack, who)["total"] == 0
+        stack.row(
+            finding,
+            zone_agreement_revoked=True,
+            zone_agreement_revoked_at=stack.now(),
+            **_columns("received"),
+        )
+        assert body(stack, who)["total"] == 1
+    finally:
+        gate(stack, "mounting", "approved")
+    assert body(stack, who)["total"] == shown + 1
+
+
+def test_one_statement_no_audit_and_no_parameters(stack: InboxStack) -> None:
+    who = stack.member(stack.world.a)
+    count = "SELECT count(*) AS n FROM shared.audit_entry WHERE organization_id = $1"
+    (before,) = stack.fetch(count, stack.world.a.organization_id)
+    with stack.counting() as log:
+        body(stack, who)
+    assert sum("partition_health" in statement for statement in log.queries) == 1
+    (after,) = stack.fetch(count, stack.world.a.organization_id)
+    assert after["n"] == before["n"]
+    assert pending(stack, who, {"user_id": str(uuid.uuid4())}).status_code == 400
+
+
+def test_a_role_without_the_key_gets_not_found(stack: InboxStack) -> None:
+    who = stack.member(stack.world.a, Role.COPASST)
+    assert pending(stack, who).status_code == 404

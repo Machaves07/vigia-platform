@@ -19036,6 +19036,7 @@ const schema127 = {
     since: { anyOf: [{ type: 'string', format: 'date-time' }, { type: 'null' }] },
     until: { anyOf: [{ type: 'string', format: 'date-time' }, { type: 'null' }] },
     include_archived: { type: 'boolean' },
+    asks: { type: 'boolean' },
   },
   additionalProperties: false,
 };
@@ -19108,7 +19109,8 @@ function validate221(
         key0 === 'status' ||
         key0 === 'since' ||
         key0 === 'until' ||
-        key0 === 'include_archived'
+        key0 === 'include_archived' ||
+        key0 === 'asks'
       )) {
         const err0 = {
           instancePath,
@@ -19478,17 +19480,33 @@ function validate221(
         errors++;
       }
     }
+    if (data.asks !== undefined) {
+      if (typeof data.asks !== 'boolean') {
+        const err19 = {
+          instancePath: instancePath + '/asks',
+          schemaPath: '#/properties/asks/type',
+          keyword: 'type',
+          params: { type: 'boolean' },
+        };
+        if (vErrors === null) {
+          vErrors = [err19];
+        } else {
+          vErrors.push(err19);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err19 = {
+    const err20 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err19];
+      vErrors = [err20];
     } else {
-      vErrors.push(err19);
+      vErrors.push(err20);
     }
     errors++;
   }

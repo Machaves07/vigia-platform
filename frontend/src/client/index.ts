@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 173 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 174 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -415,6 +415,7 @@ export const OPERATIONS = {
     path: '/loop/findings/{finding_state_id}/timeline',
   },
   list_closed_findings_loop_closed_findings_get: { method: 'get', path: '/loop/closed-findings' },
+  read_pending_loop_pending_get: { method: 'get', path: '/loop/pending' },
   finding_photo_image_loop_findings__finding_state_id__photos__photo_id__image_get: {
     method: 'get',
     path: '/loop/findings/{finding_state_id}/photos/{photo_id}/image',

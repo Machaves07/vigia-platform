@@ -50,7 +50,13 @@ export function notificationsFailure(
 }
 
 /** El servidor usa `after`/`next_after` (no `cursor`) y no entrega un total. */
-export async function readNotificationPages(pages: number, signal: AbortSignal, unread = false) {
+export async function readNotificationPages(
+  pages: number,
+  signal: AbortSignal,
+  unread = false,
+  /** Solo lo que le pide algo al coordinador SST (A-141). */
+  asks = false,
+) {
   const items = new Map<string, Notification>();
   const seen = new Set<string>();
   let after: string | null = null;
@@ -60,6 +66,7 @@ export async function readNotificationPages(pages: number, signal: AbortSignal, 
         query: {
           limit: unread ? 200 : 50,
           ...(unread ? { status: 'unread' } : {}),
+          ...(asks ? { asks: true } : {}),
           ...(after === null ? {} : { after }),
         },
       },

@@ -4,6 +4,9 @@
  * Sistema visual v1 (VIG-364): un control de 44 px (48 en tableta) con la insignia de no leídas a
  * su lado, separada del nombre. «Actualizar» solo aparece cuando el recuento no está disponible:
  * el sondeo periódico sigue igual y la cabecera cabe en una fila.
+ *
+ * Al coordinador SST solo le cuenta lo que le pide algo (A-141): los cambios técnicos siguen en la
+ * lista completa, pero no en su número.
  */
 import { Link } from 'react-router';
 import { readNotificationPages } from '@/ports/scr15Notifications';
@@ -11,20 +14,39 @@ import { text } from '@/texts';
 import { NotificationsRefresh, useNotificationsContext, useNotificationsRead } from './shared';
 import styles from './Bell.module.css';
 
-export function Bell() {
+export function Bell({ coordinator = false }: { readonly coordinator?: boolean }) {
+  const name = text(coordinator ? 'coordinator.notices' : 'navigation.bell');
   const { concession } = useNotificationsContext();
   const query = useNotificationsRead(
     'GET /notifications',
-    { status: 'unread', all_pages: true },
-    (signal) => readNotificationPages(Infinity, signal, true),
+    { status: 'unread', all_pages: true, ...(coordinator ? { asks: true } : {}) },
+    (signal) => readNotificationPages(Infinity, signal, true, coordinator),
     true,
   );
   const count = query.error === null ? query.data?.items.length : undefined;
   if (concession !== null) return <span>{text('scr15.own_without_concession')}</span>;
+  if (coordinator && count !== undefined)
+    return (
+      <Link className={styles.bellLink} to="/notifications" data-part="notices">
+        {name}
+        <span role="status" aria-live="polite" aria-atomic="true" data-unread={String(count)}>
+          {count > 0 && (
+            <>
+              <span className={styles.bellCount} aria-hidden="true">
+                {count}
+              </span>
+              <span className={styles.hidden}>
+                : {count} {text('coordinator.notices.count')}
+              </span>
+            </>
+          )}
+        </span>
+      </Link>
+    );
   return (
     <div className={styles.bell}>
-      <Link className={styles.bellLink} to="/notifications" aria-label={text('navigation.bell')}>
-        {text('navigation.bell')}
+      <Link className={styles.bellLink} to="/notifications" aria-label={name}>
+        {name}
       </Link>
       <span
         className={count === undefined ? styles.bellUnavailable : styles.bellBadge}

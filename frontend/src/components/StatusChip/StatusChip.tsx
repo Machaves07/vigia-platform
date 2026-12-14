@@ -25,14 +25,14 @@ const TONES: Readonly<Record<string, string>> = {
 };
 
 /** Días que se consideran «esta semana» para el plazo de una acción asignada. */
-export const DUE_SOON_DAYS = 7;
+const DUE_SOON_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
 const relative = new Intl.RelativeTimeFormat('es-CO', { numeric: 'always' });
 
 /** Días enteros que faltan hasta `dueAt` desde `now` (0 si vence hoy o ya pasó la hora). */
-export function daysUntil(dueAt: string, now: number): number | null {
+function daysUntil(dueAt: string, now: number): number | null {
   const due = Date.parse(dueAt);
   if (!Number.isFinite(due)) return null;
   return Math.max(0, Math.ceil((due - now) / DAY_MS));

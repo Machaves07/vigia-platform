@@ -100,7 +100,6 @@ describe('menú por rol con la tabla real (BR-APP-01, 04)', () => {
     [
       'coordinator_sst',
       [
-        ['navigation.menu.coordinator_home', '/home'],
         ['navigation.menu.findings', '/findings'],
         ['navigation.menu.loops', '/findings/loops'],
         ['navigation.menu.history', '/findings/closed'],
@@ -122,8 +121,9 @@ describe('menú por rol con la tabla real (BR-APP-01, 04)', () => {
     expect(findings.map((item) => [item.title_text, item.path])).toEqual(expected);
   });
 
-  it('nadie salvo el coordinador tiene en el menú el panel del coordinador', () => {
+  it('nadie tiene en el menú la dirección del inicio que había', () => {
     const roles: Role[] = [
+      'coordinator_sst',
       'administrator',
       'plant_manager',
       'line_manager',
@@ -301,7 +301,7 @@ describe('«No disponible en tu alcance» orienta (BR-APP-03, 77)', () => {
     ['plant_manager', 'navigation.menu.weekly', '/metrics/weekly'],
     ['copasst', 'navigation.menu.transparency', '/transparency'],
     ['administrator', 'navigation.menu.fleet', '/fleet'],
-    ['coordinator_sst', 'navigation.menu.coordinator_home', '/home'],
+    ['coordinator_sst', 'navigation.menu.metrics', '/metrics'],
   ] as const)('%s: lleva a su inicio %s', async (role, title, path) => {
     const { container, dispose } = await withSession(role, <NotAvailableInScope />);
     const link = container.querySelector('a[data-part="own_home"]');
@@ -321,12 +321,7 @@ describe('«No disponible en tu alcance» orienta (BR-APP-03, 77)', () => {
   });
 });
 
-/**
- * VIG-365 (S3-05): el menú agrupado del coordinador con sus permisos reales. «Mi trabajo» lleva
- * «Lazos de cierre», y «Más» solo las pantallas que el servidor le deja leer: «Plantas y zonas»
- * (`hierarchy.read`), «Catálogo de estándares» y «Admisión de familias» (`catalog.read`), y
- * «Compuertas y acuerdos por zona» y la política de planta (`catalog.read` y `agreements.sign`).
- */
+/** El del coordinador, con sus cinco entradas, se prueba en `coordinator/menu.test.tsx` (A-141). */
 describe('menú agrupado por rol con la tabla real (VIG-365)', () => {
   function sectionsOf(role: Role) {
     const navigation = buildNavigationMap(principal(role), SCREENS);
@@ -335,49 +330,6 @@ describe('menú agrupado por rol con la tabla real (VIG-365)', () => {
       section.items.map((item) => `${item.screen_id}:${item.group}`),
     ]);
   }
-
-  it('el coordinador: mi trabajo con «Lazos de cierre», planta, expediente y «Más» legible', () => {
-    expect(sectionsOf('coordinator_sst')).toEqual([
-      [
-        'navigation.menu.group.work',
-        ['SCR-08:home', 'SCR-08:inbox', 'SCR-10:queue', 'SCR-08:loops', 'SCR-08:history'],
-      ],
-      [
-        'navigation.menu.group.plant',
-        ['SCR-03:coverage', 'SCR-12:entry', 'SCR-13:metrics', 'SCR-13:weekly'],
-      ],
-      ['navigation.menu.group.record', ['SCR-03:integrity', 'SCR-14:exports', 'SCR-16:entry']],
-      [
-        'navigation.menu.group.more',
-        [
-          'SCR-01:hierarchy',
-          'SCR-04:catalog',
-          'SCR-04:admissions',
-          'SCR-05:gates',
-          'SCR-05:policy',
-        ],
-      ],
-    ]);
-  });
-
-  it('cada entrada de «Más» del coordinador se abre con una clave de lectura que tiene', () => {
-    const granted = new Set(principal('coordinator_sst').effective_permissions);
-    const read = new Map([
-      ['SCR-01:hierarchy', ['hierarchy.read']],
-      ['SCR-04:catalog', ['catalog.read']],
-      ['SCR-04:admissions', ['catalog.read']],
-      ['SCR-05:gates', ['catalog.read', 'agreements.sign']],
-      ['SCR-05:policy', ['catalog.read', 'agreements.sign']],
-    ]);
-    for (const [slot, keys] of read) {
-      const [screenId, groupId] = slot.split(':');
-      const group = SCREENS.find((entry) => entry.screen_id === screenId)?.route_groups.find(
-        (candidate) => candidate.id === groupId,
-      );
-      const opening = group?.required_permissions.filter((key) => granted.has(key)) ?? [];
-      expect(opening).toEqual(keys);
-    }
-  });
 
   it('el gerente: «Lazos de cierre» en seguimiento, sin «Más»', () => {
     const sections = sectionsOf('plant_manager');

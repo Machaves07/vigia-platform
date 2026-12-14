@@ -79,6 +79,7 @@ from vigia_platform.loop.application.evidence import EvidenceService
 from vigia_platform.loop.application.finding_photo import FindingPhotoReader
 from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.application.pending import PendingService
 from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
@@ -246,6 +247,9 @@ def _loop(services: LazServices) -> Mapping[str, object]:
             detail=_detail(services),  # TASK-342
             timeline=_timeline(services),  # TASK-585
             finding_photos=_finding_photos(services),  # TASK-589
+            pending=PendingService(  # A-141
+                database=database, authorizer=services.authorizer, clock=services.clock
+            ),
             history=ClosedFindingsService(  # TASK-586
                 database=database, authorizer=services.authorizer
             ),
@@ -699,6 +703,8 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             lambda i: Call("GET", "/loop/closed-findings", params={"zone_id": str(i.zone)}),
         ),
     ),
+    # A-141: lo pendiente es del alcance de la sesión, sin identificador: nunca cuenta lo de B.
+    (("GET", "/loop/pending"), Case(Kind.OWN, lambda i: Call("GET", "/loop/pending"))),
     # VIG-232 (TASK-342): el detalle y el historial de un hallazgo de B responden igual que los de
     # uno inexistente (not_found, nunca gate_state_unavailable ni una sección degradada); no se
     # lee el expediente de B ni se pide ninguna URL de sus clips.
@@ -1049,7 +1055,10 @@ Los demás RESOURCE deben alcanzar 2xx; ningún 404 ni 400 genérico satisface l
 LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     # TASK-586: el histórico de lo cerrado es otra lectura de la proyección de la bandeja
     # (listar_bandeja) con los dos estados que la bandeja no sirve.
-    "SUP-U05-01": frozenset({("GET", "/loop/findings"), ("GET", "/loop/closed-findings")}),
+    # A-141: lo pendiente, contado, es otra lectura de la misma proyección.
+    "SUP-U05-01": frozenset(
+        {("GET", "/loop/findings"), ("GET", "/loop/closed-findings"), ("GET", "/loop/pending")}
+    ),
     # TASK-585: la ficha de vida es otra lectura del mismo detalle (ver_detalle_hallazgo).
     "SUP-U05-02": frozenset(
         {
@@ -1131,7 +1140,7 @@ además el análisis en curso para retomarlo (VIG-363), ``SUP-U05-07`` lista ade
 responsables posibles de la acción (TASK-583), ``SUP-U05-02`` también la ficha de vida del
 mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SUP-U05-01``
 también el histórico de lo cerrado (TASK-586), y la secuencia de fotos (TASK-621); por eso las 41
-operaciones ocupan 48 rutas declaradas y 48 casos de aislamiento.
+operaciones ocupan 49 rutas declaradas y 49 casos de aislamiento.
 """
 
 LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
@@ -1142,7 +1151,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 51 rutas declaradas y 51 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 52 rutas declaradas y 52 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(

@@ -25,10 +25,12 @@ import type { QueueItem } from '@/ports/scr10ReviewQueue';
 import { text } from '@/texts';
 
 import { server } from '../msw/server';
+import { workOf } from '../components/coordinator/support';
 import { node } from '../components/scr07/support';
 import { finding, gate, page, plant, zone, PLANT } from '../components/scr08/support';
 import { notification } from '../components/scr15/support';
 import { mountShell, ORIGIN, serveSession, shellMe, type ShellFixture } from '../support/appShell';
+import { measured, measuredDay, measuredZone } from '../support/measured';
 import { settle } from '../support/queryCache';
 
 const WAIT = { timeout: 10_000 };
@@ -43,6 +45,7 @@ const PERMISSIONS = [
   'labels.read',
   'notifications.read',
   'fleet.read',
+  'metrics.read',
 ];
 const UNREAD_PAGE = 200;
 /** Cursores opacos sintéticos: la página `i + 1` de no leídas se pide con `CURSORS[i]`. */
@@ -147,6 +150,11 @@ function serveApi(options: { readonly unreadPages?: number } = {}): void {
         source_record_ids: [],
       }),
     ),
+    http.get(`${ORIGIN}/accreditation/measured-exposure`, ({ request }) => {
+      const day = new URL(request.url).searchParams.get('from') ?? '';
+      return HttpResponse.json(measured([measuredZone(zone().zone_id, measuredDay({ day }))]));
+    }),
+    http.get(`${ORIGIN}/loop/pending`, () => HttpResponse.json(workOf())),
     http.get(`${ORIGIN}/loop/findings`, () => HttpResponse.json(page(findings))),
     http.get(`${ORIGIN}/loop/review-queue`, () =>
       HttpResponse.json({
@@ -237,14 +245,15 @@ function live(path: string): number {
 
 describe('NFR-APP-05: consumo de la API en reposo', { timeout: 120_000 }, () => {
   it.each([
-    // Inicio del coordinador: bandeja y cola en el panel, campana y semáforo de observabilidad.
-    { path: '/home', screenRead: '/loop/findings', unreadPages: 1 },
+    // Inicio del coordinador (A-141): lo que le toca se cuenta una vez para el menú y la página; la
+    // cobertura, solo al abrir.
+    { path: '/metrics', screenRead: '/loop/pending', unreadPages: 1 },
     { path: '/findings', screenRead: '/loop/findings', unreadPages: 1 },
     { path: '/review-queue', screenRead: '/loop/review-queue', unreadPages: 1 },
     // Panel de salud de la flota (SCR-07).
     { path: '/fleet', screenRead: '/fleet/nodes', unreadPages: 1 },
     // Peor caso de la campana: 1 000 no leídas, cinco páginas por sondeo (VIG-318).
-    { path: '/home', screenRead: '/loop/findings', unreadPages: 5 },
+    { path: '/metrics', screenRead: '/loop/pending', unreadPages: 5 },
   ])(
     '$path con $unreadPages página(s) de no leídas: ≤ 30 por minuto en 5 minutos',
     async ({ path, screenRead, unreadPages }) => {
@@ -271,7 +280,7 @@ describe('NFR-APP-05: consumo de la API en reposo', { timeout: 120_000 }, () => 
 
   it('con la pestaña oculta no sale ninguna petición en 5 minutos; al volver se reanuda', async () => {
     serveApi();
-    const fixture = await mount('/home', '/loop/findings');
+    const fixture = await mount('/findings', '/loop/findings');
     const loaded = requests.length;
     expect(loaded).toBeGreaterThan(0);
 

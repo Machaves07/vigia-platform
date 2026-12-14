@@ -2378,6 +2378,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/loop/pending': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lo pendiente del lazo: cuántas observaciones esperan algo y por dónde empezar */
+    get: operations['read_pending_loop_pending_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/loop/findings/{finding_state_id}/photos/{photo_id}/image': {
     parameters: {
       query?: never;
@@ -7950,6 +7967,47 @@ export interface components {
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /** PendingFindingOut */
+    PendingFindingOut: {
+      /**
+       * Finding State Id
+       * Format: uuid
+       */
+      finding_state_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Occurred At */
+      occurred_at: string;
+    };
+    /** PendingWorkOut */
+    PendingWorkOut: {
+      /** Total */
+      total: number;
+      /** To Review */
+      to_review: number;
+      /** Doubtful */
+      doubtful: number;
+      /** Without Action */
+      without_action: number;
+      /** In Progress */
+      in_progress: number;
+      /** Overdue */
+      overdue: number;
+      /** Due Soon */
+      due_soon: number;
+      first_to_review: components['schemas']['PendingFindingOut'] | null;
+      first_without_action: components['schemas']['PendingFindingOut'] | null;
+      /** Partitions */
+      partitions: components['schemas']['PartitionOut'][];
     };
     /**
      * PeriodBody
@@ -16380,6 +16438,35 @@ export interface operations {
       };
     };
   };
+  read_pending_loop_pending_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PendingWorkOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   finding_photo_image_loop_findings__finding_state_id__photos__photo_id__image_get: {
     parameters: {
       query?: never;
@@ -17030,6 +17117,7 @@ export interface operations {
         since?: string | null;
         until?: string | null;
         include_archived?: boolean;
+        asks?: boolean;
       };
       header?: never;
       path?: never;

@@ -17,7 +17,7 @@
 import { type ComponentType, type ReactNode, useEffect, useMemo } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router';
 
-import type { RouteGroup, ScreenDescriptor } from '@/app/descriptor';
+import type { Role, RouteGroup, ScreenDescriptor } from '@/app/descriptor';
 import {
   canEnterGroup,
   homeScreen,
@@ -26,7 +26,7 @@ import {
 } from '@/app/navigation';
 import { SCREENS } from '@/app/screens';
 import { NotAvailableInScope, ScreenState } from '@/pages/shared/ScreenState';
-import { loadScreenTexts } from '@/texts';
+import { loadObservationWords, loadScreenTexts, sayObservation } from '@/texts';
 
 import { guardChunkLoad } from './chunkLoadGuard';
 
@@ -53,12 +53,16 @@ function groupRoute(
   open: boolean,
   anonymous: boolean,
   ownHome: HomeScreen | null | 'this',
+  role: Role | null,
 ): RouteObject {
   // Tras logout, una URL protegida exige volver a iniciar sesión (TASK-450).
   // Una sesión activa sin permiso conserva la respuesta uniforme de alcance.
   if (anonymous && group.access !== 'public')
     return { path, element: <Navigate to={LOGIN_PATH} replace /> };
   if (!open) return { path, Component: NotAvailableInScope };
+  // Las páginas del menú de un rol no existen para los demás (A-141).
+  if (group.for_role !== undefined && role !== group.for_role)
+    return { path, Component: NotAvailableInScope };
   // El panel de inicio de otro rol lleva a la sesión a su propio inicio (VIG-363, BR-APP-04).
   if (group.home_only === true && ownHome !== 'this') {
     return ownHome === null
@@ -72,6 +76,8 @@ function groupRoute(
       const [module] = await Promise.all([
         guardChunkLoad(group.load),
         guardChunkLoad(() => loadScreenTexts(screenTextIds(screen))),
+        // El coordinador lee «observación» (A-141): sus palabras llegan antes de pintar.
+        ...(role === 'coordinator_sst' ? [guardChunkLoad(loadObservationWords)] : []),
       ]);
       return { Component: module.default };
     },
@@ -107,7 +113,15 @@ export function createAppRoutes(
       const isHome = home?.screen_id === screen.screen_id && home.group === group.id;
       for (const path of group.paths)
         children.push(
-          groupRoute(path, screen, group, open, principal === null, isHome ? 'this' : home),
+          groupRoute(
+            path,
+            screen,
+            group,
+            open,
+            principal === null,
+            isHome ? 'this' : home,
+            home?.role ?? null,
+          ),
         );
     }
   }
@@ -203,6 +217,10 @@ export function AppRouter({
   const key = navigationKey(principal);
   // `key` resume el `Principal`: el resto de sus campos no cambia las rutas ni la precarga.
   const router = useMemo(() => {
+    const permissions = new Set(principal?.effective_permissions);
+    sayObservation(
+      homeScreen(principal?.assignments ?? [], permissions, screens)?.role === 'coordinator_sst',
+    );
     const routes = createAppRoutes(principal, {
       screens,
       ...(fallback === undefined ? {} : { fallback }),

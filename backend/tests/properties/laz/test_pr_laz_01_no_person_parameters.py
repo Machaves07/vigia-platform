@@ -283,7 +283,7 @@ def test_pr_laz_01_no_registered_loop_operation_has_a_person_parameter_or_field(
 
 def test_pr_laz_01_no_u04_operation_has_a_person_parameter_or_field() -> None:
     """La misma ausencia estructural se mantiene en la acreditación y las notificaciones."""
-    assert len(REGISTERED_U04) == 51
+    assert len(REGISTERED_U04) == 52
     assert violations(REGISTERED_U04, ("/loop", "/accreditation", "/notifications")) == []
 
 

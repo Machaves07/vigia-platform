@@ -82,6 +82,7 @@ export const DECLARED_ROUTES: readonly string[] = [
   '/fleet/nodes/:node_id/enrollment',
   '/fleet/nodes/:node_id/lifecycle',
   '/fleet/target-versions',
+  '/history',
   '/home',
   '/integrity',
   '/invitations/:token',

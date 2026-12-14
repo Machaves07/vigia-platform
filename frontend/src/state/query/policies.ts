@@ -46,6 +46,8 @@ const POLICY_KINDS = {
   // Bandeja, cola, notificaciones y panel de salud (60 s con refresco periódico).
   'GET /loop/findings': 'live',
   'GET /loop/review-queue': 'live',
+  // Lo pendiente, contado (A-141): el menú y el inicio del coordinador.
+  'GET /loop/pending': 'live',
   'GET /notifications': 'live',
   'GET /fleet/nodes': 'live',
   'GET /fleet/alarms': 'live',

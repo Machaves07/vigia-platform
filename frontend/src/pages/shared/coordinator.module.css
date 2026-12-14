@@ -1,0 +1,179 @@
+/* Piezas del flujo del coordinador SST (A-141): lo que te toca, los grupos del menú y las zonas. */
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.page h1 {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+}
+
+.group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.tasks,
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.task {
+  display: flex;
+  gap: 0.875rem;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 4.375rem;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.task:hover {
+  background: var(--color-action-subtle);
+}
+
+.task b {
+  font-weight: 600;
+}
+
+.task small {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  font-size: var(--font-size-small);
+}
+
+.task .number {
+  min-width: 2.5rem;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.arrow {
+  margin-left: auto;
+  color: var(--color-action);
+  font-weight: 600;
+}
+
+.note {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.primary {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--touch-target-min);
+  padding: 0 1.125rem;
+  border: 1px solid var(--color-action);
+  border-radius: var(--radius-card);
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.primary:hover {
+  background: var(--color-action-hover);
+}
+
+.task:focus-visible,
+.primary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.zone {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 24rem;
+  font-weight: 600;
+}
+
+/* Las zonas que no se están viendo, juntas y arriba. */
+.blind {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-left: 3px solid var(--color-degraded);
+  background: var(--state-due-soon-bg);
+  color: var(--state-due-soon-text);
+  font-size: var(--font-size-small);
+}
+
+/* Si la zona se está viendo ahora: icono y texto siempre; el fondo solo refuerza. */
+.now {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  width: fit-content;
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.now b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.warns {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--state-due-soon-bg);
+  color: var(--state-due-soon-text);
+}
+
+.warns b {
+  color: inherit;
+}
+
+.eye {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+@media (max-width: 40rem) {
+  .primary {
+    width: 100%;
+  }
+}

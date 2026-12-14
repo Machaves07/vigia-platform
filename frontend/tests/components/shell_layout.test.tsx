@@ -26,8 +26,8 @@ import { label } from '@/texts/labels';
 import { effectivePermissions } from '../generators';
 import { mountShell, serveSession, shellMe, syntheticScreen, WAIT } from '../support/appShell';
 
+/** Sin el coordinador: su menú es otro (A-141, `coordinator/menu.test.tsx`). */
 const ROLES: readonly Role[] = [
-  'coordinator_sst',
   'administrator',
   'provider_installer',
   'plant_manager',
@@ -88,55 +88,6 @@ describe('menú agrupado por tarea (sistema visual v1, «Estructura»)', () => {
     const inHeader = items.filter((item) => !grouped.includes(item)).map(slot);
     expect(inHeader.every((entry) => ['SCR-01:account', 'SCR-15:list'].includes(entry))).toBe(true);
     expect(grouped.every((item) => items.includes(item))).toBe(true);
-  });
-
-  it('el coordinador: Mi trabajo, Planta y Expediente, con «Inicio» primero; el resto en «Más»', () => {
-    const navigation = navigationOf('coordinator_sst');
-    const sections = menuSections(navItems(navigation, SCREENS), navigation.home);
-    expect(
-      sections.map((section) => [
-        section.title_text,
-        section.items.map((item) => [itemLabel(item, navigation.home), item.path]),
-      ]),
-    ).toEqual([
-      [
-        'navigation.menu.group.work',
-        [
-          ['navigation.menu.home', '/home'],
-          ['navigation.menu.findings', '/findings'],
-          ['navigation.menu.review_queue', '/review-queue'],
-          ['navigation.menu.loops', '/findings/loops'],
-          ['navigation.menu.history', '/findings/closed'],
-        ],
-      ],
-      [
-        'navigation.menu.group.plant',
-        [
-          ['navigation.menu.coverage', '/zones/:zone_id/coverage'],
-          ['navigation.menu.monthly', '/zones/monthly'],
-          ['navigation.menu.metrics', '/metrics'],
-          ['navigation.menu.weekly', '/metrics/weekly'],
-        ],
-      ],
-      [
-        'navigation.menu.group.record',
-        [
-          ['navigation.menu.integrity', '/integrity'],
-          ['navigation.menu.exports', '/exports'],
-          ['navigation.menu.transparency', '/transparency'],
-        ],
-      ],
-      [
-        'navigation.menu.group.more',
-        [
-          ['navigation.menu.hierarchy', '/admin/hierarchy'],
-          ['navigation.menu.catalog', '/zones/:zone_id/catalog'],
-          ['navigation.menu.admissions', '/plants/:plant_id/admissions'],
-          ['navigation.menu.gates', '/zones/:zone_id/gates'],
-          ['navigation.menu.policy', '/plants/:plant_id/policy'],
-        ],
-      ],
-    ]);
   });
 
   it('el gerente empieza por su resumen semanal, llamado «Inicio»', () => {
@@ -315,11 +266,11 @@ describe('armazón en tableta (768 px)', { timeout: 30_000 }, () => {
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      // El orden es el del menú agrupado del coordinador: Mi trabajo, Planta, Expediente y Más.
+      // El orden del menú: el de las pantallas, con el inicio primero.
       [text('navigation.menu.home'), '/findings'],
-      [text('navigation.scr12'), '/zones/monthly'],
-      [text('navigation.scr14'), '/exports'],
       [text('navigation.scr10'), '/review-queue'],
+      [text('navigation.scr12'), '/zones/monthly'],
+      [text('navigation.scr13'), '/metrics'],
     ]);
     const user = userEvent.setup();
     const toggle = within(tabs).getByRole('button', { name: text('navigation.menu.open') });
@@ -335,14 +286,14 @@ describe('armazón en tableta (768 px)', { timeout: 30_000 }, () => {
     await user.click(
       within(screen.getByRole('navigation', { name: text('app_shell.nav.label') })).getByRole(
         'link',
-        { name: text('navigation.scr13') },
+        { name: text('navigation.scr14') },
       ),
     );
-    await screen.findByRole('heading', { name: 'Métricas sintéticas' }, WAIT);
+    await screen.findByRole('heading', { name: 'Exportación sintética' }, WAIT);
     // La ruta de los servicios la publica un efecto del enrutador, que puede llegar una tarea
     // después del título: bajo carga, leerla sin esperar devolvía aún '/findings'.
     await waitFor(() => {
-      expect(fixture.route()).toBe('/metrics');
+      expect(fixture.route()).toBe('/exports');
     }, WAIT);
     await waitFor(() => {
       expect(screen.queryByRole('navigation', { name: text('app_shell.nav.label') })).toBeNull();

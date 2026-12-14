@@ -162,6 +162,9 @@ afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
   installTransport(null);
 });
+/** El rol de la sesión: de él depende qué inicio es Métricas (A-141). */
+const ANY_ROLE: 'administrator' | 'coordinator_sst' | 'plant_manager' = 'administrator';
+
 export async function fixture(
   permissions = ['metrics.read', 'exposure.read', 'executive_summary.read', 'coverage.read'],
   {
@@ -171,6 +174,7 @@ export async function fixture(
     route = '/metrics?v=mes',
     nodes = [] as readonly { readonly node_id: string; readonly code: string }[],
     zones = [ZONE, OTHER] as readonly string[],
+    role = ANY_ROLE,
   } = {},
 ) {
   const clock = new FakeClock(now);
@@ -183,6 +187,7 @@ export async function fixture(
     idleExpiresAt: clock.now() + 1_800_000,
     absoluteExpiresAt: clock.now() + 28_800_000,
     permissions,
+    role,
   });
   const session = createSessionStore({
     clock,

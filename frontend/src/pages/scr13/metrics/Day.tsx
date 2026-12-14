@@ -23,8 +23,11 @@ export function Say({
   to,
   pending,
   onReview,
+  action,
 }: {
   readonly speech: Speech;
+  /** Otro botón principal en lugar del de revisar (el inicio del coordinador). */
+  readonly action?: ReactNode;
   /** La primera por revisar, si la hay y la sesión puede clasificar. */
   readonly to?: string | null;
   readonly pending?: number;
@@ -42,6 +45,7 @@ export function Say({
         <span>{speech.said}</span>
         {speech.advice !== null && <small>{speech.advice}</small>}
       </p>
+      {action}
       {to != null && pending !== undefined && pending > 0 && (
         <Link
           className={styles.primary}

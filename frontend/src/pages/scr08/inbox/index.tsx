@@ -10,6 +10,9 @@
  * Filtro por área (TASK-622): el área se traduce a las zonas actuales del área (`AreaFilter`) y se
  * envía como `zone_id`; la URL lo conserva (`?area=`). Una zona elegida prevalece sobre el área. El
  * selector de zona agrupa las zonas por su área.
+ *
+ * `?state=` (A-141), repetible, abre la bandeja con solo esos estados: es la salida de los recuentos
+ * del coordinador, y la pantalla dice cuáles son y cómo volver a verlas todas.
  */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -59,14 +62,20 @@ export function InboxScreen({
   const area = searchParams.get('area') ?? '';
   const [areaDraft, setAreaDraft] = useState(area);
   const timeZone = filterTimeZone(context.plants, zoneId === '' ? null : zoneId);
+  const admitted =
+    states === undefined ? INBOX_STATES : INBOX_STATES.filter((state) => states.includes(state));
+  const [asked] = useState(() =>
+    admitted.filter((state) => searchParams.getAll('state').includes(state)),
+  );
   const base: InboxFilters = states === undefined ? {} : { lifecycle_state: [...states] };
   const [selection, setSelection] = useState<{ filters: InboxFilters; pages: number }>({
-    filters: base,
+    filters: asked.length === 0 ? base : { lifecycle_state: [...asked] },
     pages: 1,
   });
   // O-11: el filtro solo ofrece lo que admite la bandeja (cerrado y descartado darían 400).
-  const offered =
-    states === undefined ? INBOX_STATES : INBOX_STATES.filter((state) => states.includes(state));
+  const offered = admitted;
+  // Con un solo estado, el filtro lo enseña; con varios, los dice una línea.
+  const [several, setSeveral] = useState(asked.length > 1);
   const operation = 'GET /loop/findings';
   // El área, por sus zonas actuales (nunca por el nombre); una zona elegida prevalece.
   const areaZones =
@@ -133,10 +142,12 @@ export function InboxScreen({
               const next = new URLSearchParams(previous);
               if (typeof chosenArea === 'string' && chosenArea !== '') next.set('area', chosenArea);
               else next.delete('area');
+              next.delete('state');
               return next;
             },
             { replace: true },
           );
+          setSeveral(false);
           setSelection({
             pages: 1,
             filters: {
@@ -167,7 +178,10 @@ export function InboxScreen({
         {(['family', 'tier', 'state'] as const).map((kind) => (
           <label key={kind}>
             {text(`scr08.inbox.${kind}`)}
-            <select name={kind}>
+            <select
+              name={kind}
+              defaultValue={kind === 'state' && asked.length === 1 ? asked[0] : ''}
+            >
               <option value="">{text('scr08.inbox.all')}</option>
               {(kind === 'family' ? FAMILIES : kind === 'tier' ? TIERS : offered).map((value) => (
                 <option key={value} value={value}>
@@ -193,6 +207,30 @@ export function InboxScreen({
         </label>
         <button type="submit">{text('scr08.inbox.apply')}</button>
       </form>
+      {several && (
+        <p data-part="asked_states">
+          {text('scr08.inbox.only')}{' '}
+          {asked.map((state) => findingLabel('state', state).toLocaleLowerCase('es-CO')).join('; ')}
+          .{' '}
+          <button
+            type="button"
+            onClick={() => {
+              setSeveral(false);
+              setSearchParams(
+                (previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete('state');
+                  return next;
+                },
+                { replace: true },
+              );
+              setSelection({ filters: base, pages: 1 });
+            }}
+          >
+            {text('scr08.inbox.only.all')}
+          </button>
+        </p>
+      )}
       {invalidPeriod && <p role="alert">{text('scr08.inbox.invalid_period')}</p>}
       {emptyArea && <ScreenState state="empty" message={text('area_filter.empty_area')} />}
       <Result query={query}>

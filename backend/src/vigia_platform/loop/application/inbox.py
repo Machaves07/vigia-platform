@@ -59,6 +59,7 @@ from vigia_platform.shared.db import Transaction
 
 __all__ = [
     "MAX_INBOX_PAGE",
+    "PARTITION_NOTICES",
     "FindingNotice",
     "InboxItem",
     "InboxPage",
@@ -75,7 +76,7 @@ MAX_INBOX_PAGE: Final = 200
 """Página máxima de la bandeja (LC-LAZ-05)."""
 
 _READ: Final = PermissionKey.FINDINGS_READ
-_PARTITION_NOTICES: Final[Mapping[str, InboxPartitionNotice]] = {
+PARTITION_NOTICES: Final[Mapping[str, InboxPartitionNotice]] = {
     "rebuilding": InboxPartitionNotice.PROJECTION_REBUILDING,
     "diverged": InboxPartitionNotice.PROJECTION_DIVERGED,
 }
@@ -332,7 +333,7 @@ class InboxService:
             zones=zones,
             partitions=tuple(
                 PartitionDeclaration(
-                    uuid.UUID(str(row["plant_id"])), _PARTITION_NOTICES[str(row["state"])]
+                    uuid.UUID(str(row["plant_id"])), PARTITION_NOTICES[str(row["state"])]
                 )
                 for row in rows.partitions
             ),

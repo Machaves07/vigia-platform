@@ -5571,6 +5571,25 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/pending":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Lo pendiente del lazo: cuántas observaciones esperan algo y por dónde empezar"
+      "operationId": "read_pending_loop_pending_get"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/PendingWorkOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/loop/findings/{finding_state_id}/photos/{photo_id}/image":
     "get":
       "tags":
@@ -6297,6 +6316,13 @@
             "type": "boolean"
             "default": false
             "title": "Include Archived"
+        - "name": "asks"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+            "title": "Asks"
       "responses":
         "200":
           "description": "Successful Response"
@@ -15829,6 +15855,81 @@
         - "current_password"
         - "new_password"
       "title": "PasswordChangeRequest"
+    "PendingFindingOut":
+      "properties":
+        "finding_state_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Finding State Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "occurred_at":
+          "type": "string"
+          "title": "Occurred At"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "finding_state_id"
+        - "plant_id"
+        - "zone_id"
+        - "occurred_at"
+      "title": "PendingFindingOut"
+    "PendingWorkOut":
+      "properties":
+        "total":
+          "type": "integer"
+          "title": "Total"
+        "to_review":
+          "type": "integer"
+          "title": "To Review"
+        "doubtful":
+          "type": "integer"
+          "title": "Doubtful"
+        "without_action":
+          "type": "integer"
+          "title": "Without Action"
+        "in_progress":
+          "type": "integer"
+          "title": "In Progress"
+        "overdue":
+          "type": "integer"
+          "title": "Overdue"
+        "due_soon":
+          "type": "integer"
+          "title": "Due Soon"
+        "first_to_review":
+          "anyOf":
+            - "$ref": "#/components/schemas/PendingFindingOut"
+            - "type": "null"
+        "first_without_action":
+          "anyOf":
+            - "$ref": "#/components/schemas/PendingFindingOut"
+            - "type": "null"
+        "partitions":
+          "items":
+            "$ref": "#/components/schemas/PartitionOut"
+          "type": "array"
+          "title": "Partitions"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "total"
+        - "to_review"
+        - "doubtful"
+        - "without_action"
+        - "in_progress"
+        - "overdue"
+        - "due_soon"
+        - "first_to_review"
+        - "first_without_action"
+        - "partitions"
+      "title": "PendingWorkOut"
     "PeriodBody":
       "properties":
         "from":

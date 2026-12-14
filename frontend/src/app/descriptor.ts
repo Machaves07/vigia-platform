@@ -76,6 +76,11 @@ export interface RouteGroup {
    * propio inicio y el menú no lo ofrece. No es una barrera: el servidor autoriza cada lectura.
    */
   readonly home_only?: true;
+  /**
+   * Solo para quien tiene su inicio con este rol (A-141): las páginas que reúnen las pantallas de
+   * cada entrada del menú del coordinador. Para los demás, la ruta no existe, como hasta ahora.
+   */
+  readonly for_role?: Role;
   /** Entrada propia del menú (VIG-363); ver `GroupMenu`. */
   readonly menu?: GroupMenu;
   readonly load: () => Promise<ScreenModule>;
@@ -118,6 +123,8 @@ export interface ScreenDescriptor {
   readonly home_for_roles: readonly Role[];
   /** Grupo de rutas que hace de inicio; `null` si y solo si `home_for_roles` está vacía. */
   readonly home_group: string | null;
+  /** Los roles cuyo inicio es otro grupo de la misma pantalla (A-141). */
+  readonly home_group_for?: Readonly<Partial<Record<Role, string>>>;
   readonly device_classes: readonly [DeviceClass, ...DeviceClass[]];
   /**
    * Otras pantallas cuyos textos usa esta (VIG-364): el enrutador carga con la ruta los textos de

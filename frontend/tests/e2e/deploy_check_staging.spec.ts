@@ -101,11 +101,9 @@ test('el despliegue activa la invitación y recorre el panel sin violaciones de 
   await expect(page).not.toHaveURL(/\/login(?:\/|$)/);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Inicio/ })).toBeVisible();
-  await page
-    .getByRole('link', { name: /bandeja/i })
-    .first()
-    .click();
-  await expect(page.getByRole('heading', { name: /Bandeja/ })).toBeVisible();
+  await page.getByRole('link', { name: /^Pendientes/ }).click();
+  await page.getByRole('link', { name: /^Todas las que esperan algo/ }).click();
+  await expect(page.getByRole('heading', { name: 'Observaciones que esperan algo' })).toBeVisible();
   await page.getByRole('button', { name: 'Cuenta', exact: true }).click();
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);

@@ -14,12 +14,15 @@
  *   persona a su propio inicio.
  *
  * Presentación (sistema visual v1, VIG-364): las mismas entradas, agrupadas por tarea según el rol
- * del inicio (`MENU_PROFILES`: coordinación, gerencia y administración), con «Inicio» primero. El
+ * del inicio (`MENU_PROFILES`: gerencia y administración), con «Inicio» primero. El
  * grupo es solo presentación: qué entradas hay lo deciden los permisos, y una entrada visible que
  * no está en ningún grupo del perfil va en «Más». Los demás roles tienen un menú corto, sin grupos.
  * «Mi cuenta» y «Notificaciones» están en la cabecera y no se repiten en el menú agrupado. En
  * tableta (`useTabletLayout`) no hay menú lateral: una barra inferior lleva a «Inicio» y a los
  * primeros destinos del rol, y «Menú» despliega el menú completo.
+ *
+ * El coordinador SST tiene otro menú (A-141): sus cinco entradas (`coordinatorMenu`), también abajo
+ * en el teléfono. Quien además tiene otro rol ve el resto de sus entradas en «Más».
  */
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
@@ -32,6 +35,13 @@ import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
 import styles from './AppShell.module.css';
+import {
+  COORDINATOR_MENU,
+  coordinatorEntries,
+  OUT_OF_MENU,
+  type CoordinatorEntry,
+} from './coordinatorMenu';
+import { CoordinatorEntries, useCurrentEntry } from './CoordinatorNav';
 import { useTabletLayout } from './useTabletLayout';
 
 export interface NavItem {
@@ -105,23 +115,6 @@ interface SectionSpec {
  * lo cerrado» (TASK-586), lo cerrado y descartado, aparte de la cola.
  */
 export const MENU_PROFILES: Readonly<Partial<Record<Role, readonly SectionSpec[]>>> = {
-  coordinator_sst: [
-    {
-      id: 'work',
-      title_text: 'navigation.menu.group.work',
-      slots: ['SCR-08:home', 'SCR-08:inbox', 'SCR-10:queue', 'SCR-08:loops', 'SCR-08:history'],
-    },
-    {
-      id: 'plant',
-      title_text: 'navigation.menu.group.plant',
-      slots: ['SCR-03:coverage', 'SCR-12:*', 'SCR-13:metrics', 'SCR-13:weekly'],
-    },
-    {
-      id: 'record',
-      title_text: 'navigation.menu.group.record',
-      slots: ['SCR-03:integrity', 'SCR-14:*', 'SCR-16:*'],
-    },
-  ],
   plant_manager: [
     {
       id: 'summary',
@@ -213,6 +206,16 @@ export function menuSections(items: readonly NavItem[], home: HomeScreen | null)
     sections.push({ id: 'more', title_text: 'navigation.menu.group.more', items: rest });
   }
   return sections.filter((section) => section.items.length > 0);
+}
+
+/**
+ * Lo que queda fuera de las cinco entradas del coordinador (A-141): nada, si solo tiene ese rol. Con
+ * otro más, las entradas de ese otro y las que el coordinador ya no lleva, que pueden ser suyas.
+ */
+export function beyondCoordinator(items: readonly NavItem[]): readonly NavItem[] {
+  const inside = new Set(COORDINATOR_MENU.flatMap((entry) => entry.slots));
+  const out = items.filter((item) => !inside.has(slotOf(item)) && !IN_HEADER.has(slotOf(item)));
+  return out.every((item) => OUT_OF_MENU.includes(slotOf(item))) ? [] : out;
 }
 
 /** Pestañas de la barra inferior de la tableta: cuatro destinos como máximo. */
@@ -420,20 +423,9 @@ function TabBar({
   );
 }
 
-export function NavMenu({
-  navigation,
-  screens,
-}: {
-  readonly navigation: NavigationMap;
-  readonly screens: readonly ScreenDescriptor[];
-}): ReactNode {
-  const items = navItems(navigation, screens);
-  const { home } = navigation;
-  const sections = menuSections(items, home);
-  const tablet = useTabletLayout();
-  const id = useId();
+/** El menú desplegado en la tableta vale para la ruta en que se abrió: navegar lo pliega. */
+function useDrawer(tablet: boolean) {
   const { pathname } = useLocation();
-  // El menú desplegado en la tableta vale para la ruta en que se abrió: navegar lo pliega.
   const [openAt, setOpenAt] = useState<string | null>(null);
   const open = tablet && openAt === pathname;
   useEffect(() => {
@@ -446,6 +438,113 @@ export function NavMenu({
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+  return {
+    open,
+    toggle: () => {
+      setOpenAt(open ? null : pathname);
+    },
+  };
+}
+
+export function NavMenu({
+  navigation,
+  screens,
+}: {
+  readonly navigation: NavigationMap;
+  readonly screens: readonly ScreenDescriptor[];
+}): ReactNode {
+  const items = navItems(navigation, screens);
+  const entries = coordinatorEntries(navigation);
+  return entries === null ? (
+    <RoleMenu items={items} home={navigation.home} />
+  ) : (
+    <CoordinatorMenu entries={entries} items={items} screens={screens} />
+  );
+}
+
+/** Las cinco entradas del coordinador y, si tiene otro rol, las de ese otro en «Más». */
+function CoordinatorMenu({
+  entries,
+  items,
+  screens,
+}: {
+  readonly entries: readonly CoordinatorEntry[];
+  readonly items: readonly NavItem[];
+  readonly screens: readonly ScreenDescriptor[];
+}): ReactNode {
+  const tablet = useTabletLayout();
+  const current = useCurrentEntry(screens);
+  const drawer = useDrawer(tablet);
+  const id = useId();
+  const beyond = beyondCoordinator(items);
+  const more = beyond.length > 0 && (
+    <div className={styles.navSection} data-section="more">
+      <p className={styles.navHeading} id={`${id}-more`}>
+        {text('navigation.menu.group.more')}
+      </p>
+      <ul className={styles.navList} aria-labelledby={`${id}-more`}>
+        {beyond.map((item) => (
+          <li key={slotOf(item)}>
+            <Entry item={item} items={beyond} home={null} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  if (!tablet)
+    return (
+      <nav className={styles.nav} aria-label={text('app_shell.nav.label')}>
+        <ul className={styles.navList}>
+          <CoordinatorEntries entries={entries} current={current} compact={false} />
+        </ul>
+        {more}
+      </nav>
+    );
+  return (
+    <>
+      {more !== false && (
+        <nav
+          id={`${id}-menu`}
+          className={styles.navPanel}
+          aria-label={text('navigation.menu.group.more')}
+          hidden={!drawer.open}
+        >
+          {more}
+        </nav>
+      )}
+      <nav className={styles.tabbar} aria-label={text('app_shell.nav.label')}>
+        <ul className={styles.tabList}>
+          <CoordinatorEntries entries={entries} current={current} compact />
+          {more !== false && (
+            <li className={styles.tabItem}>
+              <button
+                type="button"
+                className={styles.entryTab}
+                aria-expanded={drawer.open}
+                aria-controls={`${id}-menu`}
+                onClick={drawer.toggle}
+              >
+                {text('navigation.menu.group.more')}
+              </button>
+            </li>
+          )}
+        </ul>
+      </nav>
+    </>
+  );
+}
+
+function RoleMenu({
+  items,
+  home,
+}: {
+  readonly items: readonly NavItem[];
+  readonly home: HomeScreen | null;
+}): ReactNode {
+  const sections = menuSections(items, home);
+  const tablet = useTabletLayout();
+  const id = useId();
+  const { open, toggle } = useDrawer(tablet);
   const menu = (
     <nav
       id={`${id}-menu`}
@@ -478,15 +577,7 @@ export function NavMenu({
   return (
     <>
       {menu}
-      <TabBar
-        items={items}
-        home={home}
-        menuId={`${id}-menu`}
-        open={open}
-        onToggle={() => {
-          setOpenAt(open ? null : pathname);
-        }}
-      />
+      <TabBar items={items} home={home} menuId={`${id}-menu`} open={open} onToggle={toggle} />
     </>
   );
 }

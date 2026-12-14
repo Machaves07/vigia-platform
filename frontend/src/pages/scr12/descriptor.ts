@@ -21,6 +21,15 @@ export const descriptor: ScreenDescriptor = {
       load: () => import('./entry'),
     },
     {
+      // «Informes» del menú del coordinador (A-141): el mes y la auditoría.
+      id: 'reports',
+      paths: ['/reports'],
+      access: 'permission',
+      required_permissions: ['review_package.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./reports'),
+    },
+    {
       id: 'package',
       paths: ['/zones/:zone_id/monthly/:period'],
       access: 'permission',
@@ -29,6 +38,7 @@ export const descriptor: ScreenDescriptor = {
     },
   ],
   sections: [
+    { id: 'reports', group: 'reports', required_permissions: ['review_package.read'] },
     { id: 'package', group: 'package', required_permissions: ['review_package.read'] },
     { id: 'sample_review', group: 'package', required_permissions: ['findings.classify'] },
     { id: 'commitments', group: 'package', required_permissions: ['commitments.write'] },

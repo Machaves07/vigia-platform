@@ -61,7 +61,11 @@ function routes(world: World, role: Role): readonly string[] {
   switch (role) {
     case 'coordinator_sst':
       return [
-        '/home',
+        '/metrics',
+        '/pending',
+        '/zones',
+        '/history',
+        '/reports',
         '/findings',
         '/findings/labels',
         '/review-queue',

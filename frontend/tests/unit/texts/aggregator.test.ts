@@ -166,6 +166,6 @@ describe('textos por ruta (VIG-364)', () => {
   it('cargar otra vez los textos de una pantalla no repite claves ni falla', async () => {
     await loadScreenTexts(['SCR-08', 'SCR-09']);
     await loadScreenTexts(['SCR-08']);
-    expect(hasText('scr08.home.title')).toBe(true);
+    expect(hasText('scr08.inbox.title')).toBe(true);
   });
 });

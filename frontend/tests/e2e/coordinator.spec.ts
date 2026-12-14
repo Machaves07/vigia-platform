@@ -31,49 +31,23 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     `Perfil ${world.journeys.profile}; semilla ${String(world.journeys.seed)}\n`,
   );
 
-  await test.step('TOTP del arnés, inicio con lo urgente primero y bandeja con vencidos', async () => {
-    // VIG-363: el inicio propio del coordinador es su panel, con su título y su entrada.
-    await expectOwnHome(page, 'Inicio', '/home');
-    // VIG-365 (S3-02): lo urgente antes que la cobertura, y la cobertura llega cargada (S3-04).
-    const urgent = page.getByRole('region', { name: 'Exige acción hoy', exact: true });
-    const zones = page.getByRole('region', { name: 'Cobertura por zona', exact: true });
-    await expect(urgent.locator('[data-card]')).toHaveCount(3);
-    await expect(page.getByRole('button', { name: 'Consultar cobertura actual' })).toHaveCount(0);
-    await expect(
-      zones
-        .getByRole('group', {
-          name: /^Estado de observabilidad: (Observable|Degradada|No observable)$/,
-        })
-        .first(),
-    ).toBeVisible();
-    await expect(
-      zones.getByRole('group', { name: 'Estado de observabilidad: Desconocido', exact: true }),
-    ).toHaveCount(0);
-    expect(
-      await urgent.evaluate(
-        (node, other) => node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING,
-        await zones.elementHandle(),
-      ),
-    ).toBeTruthy();
+  await test.step('TOTP del arnés, inicio con lo que le toca y bandeja con vencidos', async () => {
+    // A-141: su inicio son las métricas, con lo que le toca de todos los días y un solo botón.
+    await expectOwnHome(page, /^Inicio: Todas las zonas, /, '/metrics');
+    const tasks = page.locator('[data-part="tasks"]');
+    for (const task of ['to_review', 'without_action', 'in_progress'])
+      await expect(tasks.locator(`[data-task="${task}"] [data-value]`)).toHaveText(/^\d+$/);
+    await expect(page.locator('a[data-start]')).toHaveCount(1);
+    // Cinco entradas, y una sola marcada.
+    const menu = page.getByRole('navigation', { name: 'Navegación principal' });
+    await expect(menu.getByRole('link')).toHaveCount(5);
+    await expect(menu.locator('[aria-current="page"]')).toHaveCount(1);
+    // H-11: alguna zona dice si se está viendo ahora.
+    await expect(page.locator('[data-part="zone_now"]').first()).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expectOneRefresh(page);
-    // S3-10: la tabla queda en su caja, sin desborde de la página a 1280 px.
     expect(page.viewportSize()?.width).toBe(1280);
     await expectNoPageOverflow(page);
-    const nonProductive = zones.getByRole('article', { name: 'Zona no productiva' });
-    await expect(nonProductive).toBeVisible();
-    await expect(nonProductive.getByRole('group', { name: 'Estado de compuertas' })).toHaveText(
-      'Sin acta de alcance',
-    );
-    await expect(
-      nonProductive.getByRole('group', { name: /^Estado de observabilidad:/ }),
-    ).toHaveCount(0);
-    await expect(nonProductive).not.toContainText(/\d|hallazgos|personas/i);
-    await page
-      .getByRole('region', { name: 'Hallazgos nuevos: los 5 más recientes', exact: true })
-      .getByRole('link', { name: /^Abrir la bandeja completa \((Más de )?\d+\)$/ })
-      .click();
-    await expect(page.getByRole('heading', { name: 'Bandeja de hallazgos' })).toBeVisible();
+    await openInbox(page);
     await expect(page.locator('tbody tr').first()).toBeVisible();
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await expectOneRefresh(page);
@@ -116,7 +90,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     // VIG-365 (S3-13): título humano, chip de estado, paso a paso y el panel «Siguiente paso».
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/ en /);
     await expect(page.locator('main [data-part="status_chip"]').first()).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Ciclo del hallazgo' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Ciclo de la observación' })).toBeVisible();
     await expect(nextSteps(page).locator('[data-primary="true"]')).toHaveCount(1);
     await expectNextStepBeside(page);
     const play = page.getByRole('button', { name: 'Reproducir clip', exact: true }).first();
@@ -155,7 +129,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
       'Coexistencia real observada junto al acceso de la zona sintética',
     );
     // VIG-363 (hallazgo 29): se clasifica viendo el resumen y el clip; la URL, solo al pulsar.
-    const summary = page.getByRole('region', { name: 'Resumen del hallazgo', exact: true });
+    const summary = page.getByRole('region', { name: 'Resumen de la observación', exact: true });
     await expect(summary).toBeVisible();
     const play = summary.getByRole('button', { name: 'Reproducir clip', exact: true }).first();
     await expect(play).toBeVisible();
@@ -174,7 +148,9 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     // VIG-365 (S3-20): el recibo ofrece «Ir al lazo», y el lazo llega cargado (S3-22).
     await page.getByRole('link', { name: 'Ir al lazo', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/findings/${selected.closure}/loop$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lazo de cierre del hallazgo');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Lazo de cierre de la observación',
+    );
     await expect(page.locator('[data-part="lifecycle_state"]')).toHaveAttribute(
       'data-value',
       'open',
@@ -248,14 +224,18 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     await expect(resolution).toContainText('Confirmado en revisión');
     await expect(resolution).toContainText('Coordinador SST');
     await page.locator('main [data-part="loop_link"]').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lazo de cierre del hallazgo');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Lazo de cierre de la observación',
+    );
   });
 
   await test.step('acción, PNG declarado sin personas y cierre firmado', async () => {
     // De la bandeja al lazo con el acceso de la fila (VIG-359).
     await openInbox(page);
     await openFromInbox(page, `/findings/${selected.closure}/loop`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lazo de cierre del hallazgo');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Lazo de cierre de la observación',
+    );
     // VIG-365 (S3-24): el lazo llega cargado y «Comprometer una acción» es el siguiente paso.
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await expectOneRefresh(page);
@@ -329,7 +309,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
       'data-value',
       'closed',
     );
-    const banner = page.getByRole('region', { name: 'Cerrado y firmado', exact: true });
+    const banner = page.getByRole('region', { name: 'Cerrada y firmada', exact: true });
     await expect(banner).toContainText('SST-SINTETICA-E2E');
     await expect(nextSteps(page).getByRole('link')).toHaveText(['Registrar una reapertura']);
     await expect(nextSteps(page).getByRole('button')).toHaveCount(0);
@@ -368,7 +348,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     await action.getByRole('button', { name: 'Registrar la acción', exact: true }).click();
     await expect(page.getByText('Acción registrada con plazo', { exact: false })).toBeVisible();
     await nextSteps(page)
-      .getByRole('link', { name: 'Declarar el hallazgo incerrable', exact: true })
+      .getByRole('link', { name: 'Declarar que no hay alternativa segura', exact: true })
       .click();
     await expect(page).toHaveURL(new RegExp(`/findings/${selected.unclosable}/loop/unclosable$`));
     await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
@@ -376,7 +356,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
       'Criterios sintéticos de hallazgos sin alternativa segura',
     );
     const declaration = page.getByRole('region', {
-      name: 'Declarar hallazgo incerrable',
+      name: 'Declarar que no hay alternativa segura',
       exact: true,
     });
     await declaration
@@ -468,7 +448,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     // notificaciones están en la cabecera (VIG-364), no en el menú agrupado del coordinador.
     await page
       .getByRole('banner')
-      .getByRole('link', { name: 'Notificaciones', exact: true })
+      .getByRole('link', { name: /^Avisos/ })
       .click();
     const leave = page.getByRole('button', { name: 'Salir sin guardar', exact: true });
     await expect(leave).toBeVisible();
@@ -497,13 +477,13 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     expect(starts).toEqual([]);
     await page
       .getByRole('banner')
-      .getByRole('link', { name: 'Notificaciones', exact: true })
+      .getByRole('link', { name: /^Avisos/ })
       .click();
     await expect(page).toHaveURL(/\/notifications$/);
   });
 
   await test.step('notificación leída y cierre de sesión sin almacenamiento residual', async () => {
-    const notifications = page.getByRole('list', { name: 'Notificaciones', exact: true });
+    const notifications = page.getByRole('list', { name: 'Avisos', exact: true });
     const mark = notifications.getByRole('button', { name: 'Marcar leída', exact: true }).first();
     await expect(mark).toBeVisible();
     const read = notifications.getByText('Leída', { exact: true });

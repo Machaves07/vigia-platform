@@ -202,25 +202,6 @@ function StepLink({
   );
 }
 
-/**
- * El siguiente paso de una fila (inicio y bandeja): solo la acción principal del estado, si la
- * sesión puede abrirla; nada en un estado sin acción principal o fuera de la lista cerrada.
- */
-export function NextStepLink({
-  findingId,
-  state,
-  permissions,
-}: {
-  readonly findingId: string;
-  readonly state: string;
-  readonly permissions: ReadonlySet<string>;
-}) {
-  const { primary } = offeredSteps(state, permissions);
-  return primary === null ? null : (
-    <StepLink access={primary} findingId={findingId} detectionId={null} primary={false} />
-  );
-}
-
 /** «¿Pasó de verdad?»: AngeLIA cuenta lo que vio y decide la persona. */
 function Question({
   findingId,
