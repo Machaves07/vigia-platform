@@ -94,7 +94,7 @@ afterEach(() => {
   installTransport(null);
 });
 
-export async function fixture(realRouter = false) {
+export async function fixture(realRouter = false, path = '/exports') {
   const clock = new FakeClock(Date.parse(INSTANT));
   const connection = createPortConnection(clock);
   const cache = createScreenQueryCache({
@@ -192,7 +192,7 @@ export async function fixture(realRouter = false) {
       <SessionProvider store={session}>
         <ScreenQueryProvider cache={cache}>
           {router === null ? (
-            <MemoryRouter initialEntries={['/exports']}>{children}</MemoryRouter>
+            <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
           ) : (
             <RouterProvider router={router} />
           )}

@@ -35,6 +35,15 @@ async function clickEnabled(find: () => HTMLElement) {
 }
 
 describe('SCR-14 estado y descargas', { timeout: 30_000 }, () => {
+  it('m_exportacion_sin_abrir: desde el aviso abre la suya; con otra cosa en la dirección, ninguna', async () => {
+    const { view } = await fixture(false, `/exports?export_id=${EXPORT}`);
+    const opened = await screen.findByRole('region', { name: EXPORT }, WAIT);
+    await within(opened).findByText(label('export_state', job().export_state), {}, WAIT);
+    view.unmount();
+    await fixture(false, '/exports?export_id=../otra');
+    expect(screen.queryByRole('heading', { name: text('scr14.status') })).toBeNull();
+  });
+
   it('no consulta estado ni descargas al montar ni en cinco minutos; solo por acción explícita', async () => {
     const { clock } = await fixture(true);
     const counts = { status: 0, document: 0, volumes: 0, verifier: 0, checkpoints: 0 };

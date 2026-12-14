@@ -14416,6 +14416,37 @@
         "pending_legal_text"
       ]
     },
+    "NotificationObservationOut": {
+      "properties": {
+        "finding_state_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "subject_kind": {
+          "type": "string"
+        },
+        "lifecycle_state": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "day": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_state_id",
+        "subject_kind",
+        "lifecycle_state",
+        "zone_id",
+        "day"
+      ]
+    },
     "NotificationOut": {
       "properties": {
         "notification_id": {
@@ -14464,6 +14495,16 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/NotificationObservationOut"
             },
             {
               "type": "null"

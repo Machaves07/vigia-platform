@@ -52,6 +52,7 @@ __all__ = [
     "ASKS_COORDINATOR",
     "CATALOG",
     "CLIENT_ROLES",
+    "OBSERVATION_EVENTS",
     "PROVIDER_STAFF",
     "CatalogEntry",
     "ImmediateWhen",
@@ -628,6 +629,36 @@ compuertas): siguen en su lista y no cuentan en la campana."""
 
 if not set(CATALOG) >= ASKS_COORDINATOR:  # pragma: no cover - defecto del propio catálogo
     raise RuntimeError("ASKS_COORDINATOR cita un evento que no notifica")
+
+
+OBSERVATION_EVENTS: Final = frozenset(
+    {
+        "finding_received",
+        "detection_for_review_received",
+        "finding_confirmed",
+        "finding_discarded",
+        "finding_reclassified",
+        "loop_suspended",
+        "loop_resumed",
+        "review_confirmed",
+        "review_discarded",
+        "review_overdue",
+        "action_assigned",
+        "action_evidence_added",
+        "finding_closed",
+        "finding_unclosable",
+        "unclosable_review_due",
+        "unclosable_reviewed",
+        "finding_reopened",
+        "finding_overdue",
+        "finding_escalated",
+        "root_cause_analysis_signed",
+        "late_segment_attached",
+    }
+)
+"""Los avisos de **una** observación: su enlace la abre (``notifications.observations``)."""
+if not set(CATALOG) >= OBSERVATION_EVENTS:  # pragma: no cover - defecto del propio catálogo
+    raise RuntimeError("OBSERVATION_EVENTS cita un evento que no notifica")
 
 
 def catalog_entry(event_name: str) -> CatalogEntry | None:
