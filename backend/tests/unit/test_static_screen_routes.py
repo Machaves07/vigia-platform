@@ -13,6 +13,7 @@ La aplicación es la de producción (``platform_units``) con el ``dist/`` sinté
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from vigia_platform.shared.api.errors import ApiErrorBody
 from vigia_platform.shared.api.static import SCREEN_ROUTES, is_screen_path
 
 FIXTURE: Path = Path(__file__).resolve().parents[1] / "fixtures" / "static"
+PAGES: Path = Path(__file__).resolve().parents[3] / "frontend" / "src" / "pages"
 PLANT = "0192f0c4-7d1e-7a3b-9c4d-5e6f7a8b9c0d"
 NAVIGATE = {"Sec-Fetch-Mode": "navigate", "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
 RELOAD = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
@@ -112,3 +114,20 @@ def test_a_navigation_post_to_admissions_never_receives_index_html(client: TestC
     )
     assert response.headers["content-type"] == "application/json"
     assert response.status_code != 200
+
+
+def _console_paths() -> list[str]:
+    """Las rutas que declaran los descriptores de pantalla, con un valor en cada parámetro."""
+    found: set[str] = set()
+    for descriptor in PAGES.glob("*/descriptor.ts"):
+        for group in re.findall(r"\bpaths:\s*\[(.*?)\]", descriptor.read_text("utf-8"), re.DOTALL):
+            found.update(re.findall(r"'(/[^']*)'", group))
+    return sorted(re.sub(r":[a-z_]+\??", PLANT, path) for path in found)
+
+
+def test_the_server_answers_every_route_the_console_declares() -> None:
+    """Una pantalla que falta aquí se abre desde el menú, pero da ``not_found`` al recargar o al
+    entrar por su enlace (pasó con ``/pending``, ``/history`` y ``/reports``, A-141)."""
+    paths = _console_paths()
+    assert len(paths) >= 30 and "/pending" in paths  # el patrón sigue leyendo los descriptores
+    assert [path for path in paths if not is_screen_path(path)] == []
