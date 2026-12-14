@@ -5571,6 +5571,35 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/closed-findings/summary":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Resumen del histórico: totales por zona y riesgo controlado por día"
+      "operationId": "summarize_closed_findings_loop_closed_findings_summary_get"
+      "parameters":
+        - "name": "before"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              - "type": "null"
+            "title": "Before"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ClosedSummaryOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/loop/pending":
     "get":
       "tags":
@@ -8533,6 +8562,9 @@
           "type": "string"
           "format": "uuid"
           "title": "Finding State Id"
+        "subject_kind":
+          "type": "string"
+          "title": "Subject Kind"
         "plant_id":
           "type": "string"
           "format": "uuid"
@@ -8576,10 +8608,25 @@
             - "type": "integer"
             - "type": "null"
           "title": "Aggregation Window Minutes"
+        "exposure_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Exposure Ms"
+        "closed_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Closed At"
+        "action":
+          "anyOf":
+            - "$ref": "#/components/schemas/ListedActionOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
         - "finding_state_id"
+        - "subject_kind"
         - "plant_id"
         - "zone_id"
         - "family"
@@ -8592,6 +8639,9 @@
         - "occurred_at"
         - "time_aggregated"
         - "aggregation_window_minutes"
+        - "exposure_ms"
+        - "closed_at"
+        - "action"
       "title": "ClosedFindingOut"
     "ClosedFindingsPageOut":
       "properties":
@@ -8617,6 +8667,37 @@
         - "partitions"
         - "next_cursor"
       "title": "ClosedFindingsPageOut"
+    "ClosedSummaryOut":
+      "properties":
+        "zones":
+          "items":
+            "$ref": "#/components/schemas/ZoneTotalsOut"
+          "type": "array"
+          "title": "Zones"
+        "controlled_days":
+          "items":
+            "$ref": "#/components/schemas/ControlledDayOut"
+          "type": "array"
+          "title": "Controlled Days"
+        "next_before":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Next Before"
+        "partitions":
+          "items":
+            "$ref": "#/components/schemas/PartitionOut"
+          "type": "array"
+          "title": "Partitions"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zones"
+        - "controlled_days"
+        - "next_before"
+        - "partitions"
+      "title": "ClosedSummaryOut"
     "ClosureBody":
       "properties":
         "closure_description":
@@ -9537,6 +9618,37 @@
       "required":
         - "result"
       "title": "ContractNoticeView"
+    "ControlledDayOut":
+      "properties":
+        "day":
+          "type": "string"
+          "format": "date"
+          "title": "Day"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "count":
+          "type": "integer"
+          "title": "Count"
+        "exposure_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Exposure Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "day"
+        - "plant_id"
+        - "zone_id"
+        - "count"
+        - "exposure_ms"
+      "title": "ControlledDayOut"
     "CorrectionBody":
       "properties":
         "started_at":
@@ -12528,6 +12640,10 @@
         "subject_kind":
           "type": "string"
           "title": "Subject Kind"
+        "subject_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Subject Id"
         "plant_id":
           "type": "string"
           "format": "uuid"
@@ -12587,11 +12703,36 @@
             "$ref": "#/components/schemas/FindingNoticeOut"
           "type": "array"
           "title": "Notices"
+        "pending":
+          "type": "boolean"
+          "title": "Pending"
+        "exposure_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Exposure Ms"
+        "answer_last_day":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Answer Last Day"
+        "action":
+          "anyOf":
+            - "$ref": "#/components/schemas/ListedActionOut"
+            - "type": "null"
+        "unclosable_review_day":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Unclosable Review Day"
       "additionalProperties": false
       "type": "object"
       "required":
         - "finding_state_id"
         - "subject_kind"
+        - "subject_id"
         - "plant_id"
         - "zone_id"
         - "family"
@@ -12609,6 +12750,11 @@
         - "aggregation_window_minutes"
         - "evidence_flagged"
         - "notices"
+        - "pending"
+        - "exposure_ms"
+        - "answer_last_day"
+        - "action"
+        - "unclosable_review_day"
       "title": "InboxItemOut"
     "InboxOrder":
       "type": "string"
@@ -13219,6 +13365,27 @@
         - "items"
         - "next_cursor"
       "title": "LedgerRecordPage"
+    "ListedActionOut":
+      "properties":
+        "summary":
+          "type": "string"
+          "title": "Summary"
+        "assignee_display_name":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Assignee Display Name"
+        "has_evidence":
+          "type": "boolean"
+          "title": "Has Evidence"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "summary"
+        - "assignee_display_name"
+        - "has_evidence"
+      "title": "ListedActionOut"
+      "description": "La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto."
     "LiveStatus":
       "properties":
         "status":
@@ -15903,6 +16070,9 @@
           "type": "string"
           "format": "uuid"
           "title": "Zone Id"
+        "subject_kind":
+          "type": "string"
+          "title": "Subject Kind"
         "occurred_at":
           "type": "string"
           "title": "Occurred At"
@@ -15912,6 +16082,7 @@
         - "finding_state_id"
         - "plant_id"
         - "zone_id"
+        - "subject_kind"
         - "occurred_at"
       "title": "PendingFindingOut"
     "PendingWorkOut":
@@ -20698,6 +20869,29 @@
         - "catalog_version"
         - "coverage_ok"
       "title": "ZoneStateView"
+    "ZoneTotalsOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "closed":
+          "type": "integer"
+          "title": "Closed"
+        "discarded":
+          "type": "integer"
+          "title": "Discarded"
+        "controlled_risk":
+          "type": "integer"
+          "title": "Controlled Risk"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "closed"
+        - "discarded"
+        - "controlled_risk"
+      "title": "ZoneTotalsOut"
     "ZoneView":
       "properties":
         "zone_id":

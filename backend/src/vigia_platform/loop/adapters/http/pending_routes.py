@@ -50,6 +50,8 @@ class PendingFindingOut(_Strict):
     finding_state_id: uuid.UUID
     plant_id: uuid.UUID
     zone_id: uuid.UUID
+    subject_kind: str
+    """``finding`` o ``detection`` (confirmada desde la cola, sin episodio medido)."""
     occurred_at: str
     """Exacta, o el inicio de la ventana de agregación si la zona es unipersonal."""
 
@@ -77,6 +79,7 @@ def _finding_view(found: PendingFinding | None) -> PendingFindingOut | None:
         finding_state_id=found.finding_state_id,
         plant_id=found.plant_id,
         zone_id=found.zone_id,
+        subject_kind=found.subject_kind,
         occurred_at=format_timestamp(found.occurred_at),
     )
 

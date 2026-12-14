@@ -136,7 +136,29 @@ def test_each_group_counts_the_rows_the_inbox_shows(stack: InboxStack) -> None:
     for first, state in (("first_to_review", "received"), ("first_without_action", "open")):
         assert found[first]["finding_state_id"] == stack.ids(who, {"lifecycle_state": state})[-1]
     assert found["first_to_review"]["zone_id"] == str(stack.world.a.site.zone_id)
+    assert found["first_to_review"]["subject_kind"] == "finding"
     assert found["partitions"] == []
+
+
+def test_the_inbox_says_which_rows_the_count_includes(stack: InboxStack) -> None:
+    """``pending`` de cada fila: la consola enseña esas, y son las que cuenta el total."""
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    stack.row(finding, zone_agreement_revoked=True, zone_agreement_revoked_at=stack.now())
+
+    def listed() -> tuple[int, int]:
+        items = stack.get(who).json()["items"]
+        return len(items), sum(item["pending"] for item in items)
+
+    rows, counted = listed()
+    assert rows == counted == body(stack, who)["total"]
+    gate(stack, "usage", "pending")
+    try:
+        # La zona deja de ser productiva: solo queda la del acuerdo revocado.
+        assert listed() == (rows, 1)
+        assert body(stack, who)["total"] == 1
+    finally:
+        gate(stack, "usage", "approved")
 
 
 def test_due_soon_is_the_part_of_in_progress_within_seven_days(stack: InboxStack) -> None:

@@ -7,7 +7,9 @@ siete estados activos), ``from`` y ``to`` (periodo ``[from, to)`` sobre la marca
 Responde ``{items, zones, partitions, next_cursor}``:
 
 - ``items``: los elementos, con sus avisos (acuerdo revocado, acta no vigente, evidencia marcada,
-  tramos faltantes) y, en zona unipersonal, todas sus marcas agregadas (``time_aggregated``);
+  tramos faltantes) y, en zona unipersonal, todas sus marcas agregadas (``time_aggregated``).
+  Desde A-141, también lo que una lista dice de cada uno: ``exposure_ms``, ``answer_last_day``,
+  ``action`` en corto, ``unclosable_review_day`` y ``pending`` (si cuenta en ``/loop/pending``);
 - ``zones``: **cada** zona consultada con su aviso cerrado (``coverage_unavailable``,
   ``not_observed`` o ``no_node_assigned``), su nodo y su ``communication_state``, haya o no
   elementos: la bandeja nunca dice «sin hallazgos» (P2);
@@ -45,7 +47,7 @@ import binascii
 import enum
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -84,6 +86,7 @@ from vigia_platform.loop.application.inbox import (
     InboxRequestInvalid,
     ZoneDeclaration,
 )
+from vigia_platform.loop.application.listed import ListedAction
 from vigia_platform.loop.detail_codes import HTTP_STATUS_BY_DETAIL_CODE, LoopDetailCode
 from vigia_platform.loop.domain.enums import (
     FindingDetailNotice,
@@ -107,12 +110,14 @@ __all__ = [
     "FindingPhotoOut",
     "InboxOrder",
     "InboxPageOut",
+    "ListedActionOut",
     "decode_inbox_cursor",
     "detail_view",
     "encode_inbox_cursor",
     "finding_photo_out",
     "findings_router",
     "history_view",
+    "listed_action_out",
 ]
 
 PATH: Final = "/loop/findings"
@@ -152,9 +157,21 @@ class InboxStandardOut(_Strict):
     """La versión con la que se evaluó, para siempre (H-16)."""
 
 
+class ListedActionOut(_Strict):
+    """La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto."""
+
+    summary: str
+    """El principio de lo que se hará (160 caracteres); cortado, termina en «…»."""
+    assignee_display_name: str | None
+    """El responsable: un usuario de la plataforma, nunca una persona observada (A-126)."""
+    has_evidence: bool
+    """Ya se registró lo que se hizo: solo falta la firma."""
+
+
 class InboxItemOut(_Strict):
     finding_state_id: uuid.UUID
     subject_kind: str
+    subject_id: uuid.UUID
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     family: str
@@ -173,6 +190,15 @@ class InboxItemOut(_Strict):
     aggregation_window_minutes: int | None
     evidence_flagged: bool
     notices: tuple[FindingNoticeOut, ...]
+    pending: bool
+    """Cuenta en ``GET /loop/pending``; si no, su zona no es productiva hoy."""
+    exposure_ms: int | None
+    """La exposición medida; ``null`` si no se midió o la zona es unipersonal."""
+    answer_last_day: date | None
+    """El último día, en la planta, para responderla; ``null`` si ya se respondió."""
+    action: ListedActionOut | None
+    unclosable_review_day: date | None
+    """El día en que toca volver a mirar lo que no se puede cerrar."""
 
 
 class ZoneOut(_Strict):
@@ -223,10 +249,21 @@ def _stamp(moment: datetime | None) -> str | None:
     return None if moment is None else format_timestamp(moment.astimezone(UTC))
 
 
+def listed_action_out(action: ListedAction | None) -> ListedActionOut | None:
+    if action is None:
+        return None
+    return ListedActionOut(
+        summary=action.summary,
+        assignee_display_name=action.assignee_display_name,
+        has_evidence=action.has_evidence,
+    )
+
+
 def item_view(item: InboxItem) -> InboxItemOut:
     return InboxItemOut(
         finding_state_id=item.finding_state_id,
         subject_kind=item.subject_kind,
+        subject_id=item.subject_id,
         plant_id=item.plant_id,
         zone_id=item.zone_id,
         family=item.family,
@@ -247,6 +284,11 @@ def item_view(item: InboxItem) -> InboxItemOut:
             FindingNoticeOut(code=notice.code, since=_stamp(notice.since), cause=notice.cause)
             for notice in item.notices
         ),
+        pending=item.pending,
+        exposure_ms=item.exposure_ms,
+        answer_last_day=item.answer_last_day,
+        action=listed_action_out(item.action),
+        unclosable_review_day=item.unclosable_review_day,
     )
 
 

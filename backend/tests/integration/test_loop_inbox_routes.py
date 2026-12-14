@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
@@ -303,6 +304,13 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "aggregation_window_minutes",
         "evidence_flagged",
         "notices",
+        # A-141: lo que una lista dice de cada una.
+        "subject_id",
+        "pending",
+        "exposure_ms",
+        "answer_last_day",
+        "action",
+        "unclosable_review_day",
     }
     assert (item["family"], item["tier"], item["lifecycle_state"]) == (
         row["family"],
@@ -314,6 +322,91 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "version": row["standard_version"],
     }
     assert item["observability_state_at_event"] == row["observability_state_at_event"]
+
+
+def test_the_action_is_told_in_short_with_its_assignee_and_its_evidence(stack: InboxStack) -> None:
+    organization = stack.world.organization()
+    who = stack.member(organization)
+    finding = stack.finding(organization)
+    authz = stack.world.stack.authz
+    responsible = authz.add_user(organization.organization_id)
+    (account,) = stack.fetch(
+        "SELECT display_name FROM identity.user_account WHERE user_id = $1", responsible
+    )
+    long = "Poner un resguardo fijo con enclavamiento en el acceso.\n" + "Detalle sintético " * 20
+    cases = {"corta": ("Poner un resguardo fijo en el acceso", False), "larga": (long, True)}
+    rows: dict[str, uuid.UUID] = {}
+    for name, (description, evidence) in cases.items():
+        action, subject = uuid.uuid4(), uuid.uuid4()
+        place = (organization.organization_id, organization.plant_id, organization.zone_id)
+        stack.execute(
+            "INSERT INTO loop.corrective_action (action_id, organization_id, plant_id, zone_id,"
+            " subject_kind, subject_id, record_id, action_type, action_description,"
+            " assignee_user_id, assigned_by, assigned_at, due_at, state, counts_as_overdue)"
+            " VALUES ($1, $2, $3, $4, 'finding', $5, gen_random_uuid(), 'engineering', $6, $7,"
+            " '{}', $8, $9, 'open', false)",
+            action,
+            *place,
+            subject,
+            description,
+            responsible,
+            stack.now(),
+            stack.now() + timedelta(days=3),
+        )
+        if evidence:
+            stack.execute(
+                "INSERT INTO loop.action_evidence_entry (evidence_entry_id, organization_id,"
+                " plant_id, zone_id, action_id, record_id, description, performed_at,"
+                " performed_by_role, attachment_ids, added_by, added_at) VALUES"
+                " (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(),"
+                " 'Evidencia sintética del resguardo', $5, 'Mantenimiento', '{}', '{}', $5)",
+                *place,
+                action,
+                stack.now(),
+            )
+        rows[name] = stack.row(
+            finding,
+            subject_id=subject,
+            lifecycle_state="action_assigned",
+            classification_count=1,
+            current_classification_outcome="confirmed",
+            current_action_id=action,
+        )
+    items = {item["finding_state_id"]: item for item in _body(stack.get(who))["items"]}
+    assert items[str(rows["corta"])]["action"] == {
+        "summary": "Poner un resguardo fijo en el acceso",
+        "assignee_display_name": account["display_name"],
+        "has_evidence": False,
+    }
+    told = items[str(rows["larga"])]["action"]
+    assert told["has_evidence"] is True
+    assert len(told["summary"]) <= 160 and told["summary"].endswith("…")
+    assert told["summary"].startswith("Poner un resguardo fijo con enclavamiento en el acceso. Det")
+    # Sin acción, nada que decir.
+    assert items[str(finding.record_id)]["action"] is None
+
+
+def test_the_day_to_review_what_cannot_be_closed_is_the_one_of_the_plant(
+    stack: InboxStack,
+) -> None:
+    organization = stack.world.organization()
+    who = stack.member(organization)
+    finding = stack.finding(organization)
+    (plant,) = stack.fetch(
+        "SELECT timezone FROM identity.plant WHERE plant_id = $1", organization.plant_id
+    )
+    # El inicio del día elegido en la planta.
+    chosen = datetime(2027, 1, 29, tzinfo=ZoneInfo(plant["timezone"]))
+    columns: dict[str, Any] = {
+        "classification_count": 1,
+        "current_classification_outcome": "confirmed",
+        "unclosable_review_due_at": chosen,
+    }
+    unclosable = stack.row(finding, lifecycle_state="unclosable", **columns)
+    other = stack.row(finding, lifecycle_state="open", **columns)
+    items = {item["finding_state_id"]: item for item in _body(stack.get(who))["items"]}
+    assert items[str(unclosable)]["unclosable_review_day"] == "2027-01-29"
+    assert items[str(other)]["unclosable_review_day"] is None
 
 
 # --- filtros ------------------------------------------------------------------------------------

@@ -226,6 +226,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/loop/findings/{finding_state_id}/timeline"),
                 # TASK-586: el histórico de lo cerrado (otra lectura de SUP-U05-01).
                 ("GET", "/loop/closed-findings"),
+                # A-141: su resumen, por zona y por día (otra lectura de SUP-U05-01).
+                ("GET", "/loop/closed-findings/summary"),
                 # A-141: lo que espera algo, contado (otra lectura de SUP-U05-01).
                 ("GET", "/loop/pending"),
                 # TASK-589: la imagen de la foto del hallazgo (otra lectura de SUP-U05-02).

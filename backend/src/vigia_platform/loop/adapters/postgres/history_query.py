@@ -16,6 +16,16 @@ de la transacción) sobre la proyección ``loop.finding_state`` y devuelve, en u
   con el mismo cálculo que la bandeja (``rebuilding``, ``diverged`` o la frontera de ingesta
   atrasada, BR-LAZ-156): sus filas no se sirven hasta recuperar la proyección (DR-LAZ-01).
 
+Cada fila de la página lleva además la exposición medida y la acción en corto (``list_facts``,
+A-141).
+
+``ClosedFindingsQuery.summary`` es la otra sentencia (A-141): cuántas hay de cada estado por zona, y
+las de riesgo controlado **por día de la planta y zona**, que son cientos y nadie abre una a una:
+los ``CONTROLLED_DAYS`` días más recientes que tienen alguna (o los anteriores a ``before``), con
+cuántas y cuánta exposición. La exposición del día son los minutos que toca alguna de ellas y
+ninguna otra observación (``accreditation.measured.compute.owner``: la de riesgo controlado cede el
+minuto); en zona unipersonal no sale (BR-LAZ-06) y el día es el de la ventana.
+
 **Sin auditoría de consulta** (BR-LAZ-09): la sentencia nunca lee el expediente; la ficha de vida
 que abre cada fila sí se audita. **Alcance** (BR-LAZ-01): la seguridad a nivel de fila acota la
 organización; las zonas son las del alcance de la sesión con ``findings.read`` y, de ellas, las
@@ -31,6 +41,7 @@ import json
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -40,6 +51,11 @@ from vigia_platform.loop.adapters.postgres.inbox_query import (
     InboxFilters,
     SessionScope,
 )
+from vigia_platform.loop.adapters.postgres.list_facts import (
+    ACTION_SQL,
+    EXPOSURE_SQL,
+    covers_sql,
+)
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES
 from vigia_platform.shared.context import repository
@@ -47,9 +63,12 @@ from vigia_platform.shared.db import Transaction
 
 __all__ = [
     "CLOSED_STATES",
+    "CONTROLLED_DAYS",
     "ClosedFindingsQuery",
     "ClosedRows",
+    "SummaryRows",
     "closed_findings_statement",
+    "closed_summary_statement",
 ]
 
 CLOSED_STATES: Final = (
@@ -61,11 +80,14 @@ CLOSED_STATES: Final = (
 laz_0050 también ``controlled_risk``, TASK-619: un hallazgo de riesgo controlado se ve en la lista
 con su estado, nunca como pendiente)."""
 
+CONTROLLED_DAYS: Final = 14
+"""Los días con riesgo controlado que da cada resumen; los anteriores, con ``before``."""
+
 _STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in CLOSED_STATES)
 _MARGIN_SQL: Final = f"interval '{MAX_WINDOW_MINUTES} minutes'"
 """Prefiltro por cubo del borde inferior del periodo, como la bandeja (``inbox_query``)."""
 
-_TEMPLATE: Final = """
+_SCOPE: Final = """
 WITH zones AS (
     SELECT z.organization_id, z.plant_id, z.zone_id
     FROM identity.zone z
@@ -90,8 +112,10 @@ partition_health AS MATERIALIZED (
     LEFT JOIN loop.loop_projection_checkpoint c
       ON c.organization_id = :organization_id AND c.plant_id = p.plant_id
 ),
-page AS (
-    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.family, f.tier, f.lifecycle_state,
+"""
+_TEMPLATE: Final = """@SCOPE@page AS (
+    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.subject_id,
+           f.current_action_id, f.closed_at, f.family, f.tier, f.lifecycle_state,
            f.current_classification_outcome, f.current_reason_category,
            f.current_action_id IS NOT NULL AS has_action,
            f.has_signed_root_cause, f.single_occupancy_zone, f.aggregation_window_minutes,
@@ -122,14 +146,95 @@ page AS (
               < (CAST(:after_bucket AS timestamptz), CAST(:after_id AS uuid)))
     ORDER BY f.occurred_at_bucket DESC, f.finding_state_id DESC
     LIMIT :limit
+),
+listed AS (
+    SELECT p.*, @EXPOSURE@ AS exposure_ms, @ACTION@ AS action FROM page p
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(to_jsonb(p)
                                ORDER BY p.occurred_at_bucket DESC, p.finding_state_id DESC),
                      '[]'::jsonb)
-       FROM page p) AS items,
+       FROM listed p) AS items,
     (SELECT COALESCE(jsonb_agg(z.zone_id ORDER BY z.zone_id), '[]'::jsonb)
        FROM zones z) AS zones,
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
+                               ORDER BY h.plant_id), '[]'::jsonb)
+       FROM partition_health h WHERE h.state <> 'healthy') AS partitions
+"""
+
+_SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
+    SELECT f.plant_id, f.zone_id, f.lifecycle_state, f.subject_kind, f.subject_id,
+           f.single_occupancy_zone,
+           (CASE WHEN f.single_occupancy_zone
+                 THEN date_bin(make_interval(mins => f.aggregation_window_minutes),
+                               f.occurred_at_exact, TIMESTAMPTZ 'epoch')
+                 ELSE f.occurred_at_exact END AT TIME ZONE pl.timezone)::date AS day
+    FROM loop.finding_state f
+    JOIN zones z
+      ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
+     AND f.zone_id = z.zone_id
+    JOIN identity.plant pl
+      ON pl.organization_id = f.organization_id AND pl.plant_id = f.plant_id
+    WHERE f.organization_id = :organization_id
+      AND f.lifecycle_state IN (@STATES@)
+      AND f.zone_gate_status_at_event = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM partition_health h
+                      WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
+),
+earlier AS MATERIALIZED (
+    SELECT DISTINCT f.day FROM finished f
+    WHERE f.lifecycle_state = 'controlled_risk'
+      AND (CAST(:before AS date) IS NULL OR f.day < CAST(:before AS date))
+    ORDER BY f.day DESC LIMIT @DAYS@ + 1
+),
+shown AS MATERIALIZED (SELECT e.day FROM earlier e ORDER BY e.day DESC LIMIT @DAYS@),
+controlled AS MATERIALIZED (
+    SELECT f.* FROM finished f JOIN shown s ON s.day = f.day
+    WHERE f.lifecycle_state = 'controlled_risk'
+),
+others AS MATERIALIZED (
+    SELECT o.zone_id, o.started_at, o.ended_at
+    FROM loop.finding_state f
+    JOIN loop.episode o
+      ON o.organization_id = f.organization_id AND o.episode_id = f.subject_id
+    WHERE f.organization_id = :organization_id AND f.subject_kind = 'finding'
+      AND f.zone_id IN (SELECT c.zone_id FROM controlled c)
+      AND f.lifecycle_state <> 'controlled_risk'
+      AND o.ended_at >= (SELECT min(s.day) FROM shown s) - interval '1 day'
+),
+minutes AS (
+    SELECT DISTINCT ON (c.zone_id, m.minute, m.node_id)
+           c.zone_id, c.day, m.presence_running_ms
+    FROM controlled c
+    JOIN loop.episode e
+      ON e.organization_id = :organization_id AND e.episode_id = c.subject_id
+    JOIN fleet.zone_minute m
+      ON m.organization_id = e.organization_id AND m.plant_id = e.plant_id
+     AND m.zone_id = e.zone_id AND @COVERS@
+    WHERE c.subject_kind = 'finding' AND NOT c.single_occupancy_zone
+      AND m.presence_running_ms > 0
+      AND NOT EXISTS (SELECT 1 FROM others o
+                      WHERE o.zone_id = c.zone_id AND @OTHER_COVERS@)
+    ORDER BY c.zone_id, m.minute, m.node_id, e.started_at
+),
+measured AS (
+    SELECT m.zone_id, m.day, CAST(sum(m.presence_running_ms) AS bigint) AS exposure_ms
+    FROM minutes m GROUP BY m.zone_id, m.day
+),
+days AS (
+    SELECT c.day, c.plant_id, c.zone_id, count(*) AS total, e.exposure_ms
+    FROM controlled c
+    LEFT JOIN measured e ON e.zone_id = c.zone_id AND e.day = c.day
+    GROUP BY c.day, c.plant_id, c.zone_id, e.exposure_ms
+)
+SELECT
+    (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.zone_id, t.lifecycle_state), '[]'::jsonb)
+       FROM (SELECT f.zone_id, f.lifecycle_state, count(*) AS total
+               FROM finished f GROUP BY f.zone_id, f.lifecycle_state) t) AS totals,
+    (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.day DESC, d.zone_id), '[]'::jsonb)
+       FROM days d) AS days,
+    (SELECT CASE WHEN count(*) > @DAYS@
+                 THEN (SELECT min(s.day) FROM shown s) END FROM earlier) AS next_before,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
                                ORDER BY h.plant_id), '[]'::jsonb)
        FROM partition_health h WHERE h.state <> 'healthy') AS partitions
@@ -138,10 +243,28 @@ SELECT
 
 def closed_findings_statement() -> str:
     """La sentencia del histórico (solo constantes)."""
-    return _TEMPLATE.replace("@STATES@", _STATES_SQL).replace("@MARGIN@", _MARGIN_SQL)
+    return (
+        _TEMPLATE.replace("@SCOPE@", _SCOPE)
+        .replace("@STATES@", _STATES_SQL)
+        .replace("@MARGIN@", _MARGIN_SQL)
+        .replace("@EXPOSURE@", EXPOSURE_SQL)
+        .replace("@ACTION@", ACTION_SQL)
+    )
+
+
+def closed_summary_statement() -> str:
+    """La sentencia del resumen del histórico (solo constantes)."""
+    return (
+        _SUMMARY.replace("@SCOPE@", _SCOPE)
+        .replace("@STATES@", _STATES_SQL)
+        .replace("@DAYS@", str(CONTROLLED_DAYS))
+        .replace("@COVERS@", covers_sql("e"))
+        .replace("@OTHER_COVERS@", covers_sql("o"))
+    )
 
 
 _STATEMENT: Final = text(closed_findings_statement())
+_SUMMARY_STATEMENT: Final = text(closed_summary_statement())
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +273,16 @@ class ClosedRows:
 
     items: tuple[dict[str, Any], ...]
     zone_ids: tuple[uuid.UUID, ...]
+    partitions: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryRows:
+    """La fila única del resumen, ya decodificada."""
+
+    totals: tuple[dict[str, Any], ...]
+    days: tuple[dict[str, Any], ...]
+    next_before: date | None
     partitions: tuple[dict[str, Any], ...]
 
 
@@ -203,5 +336,32 @@ class ClosedFindingsQuery:
         return ClosedRows(
             items=tuple(dict(entry) for entry in _loaded(row.items)),
             zone_ids=tuple(uuid.UUID(str(zone)) for zone in _loaded(row.zones)),
+            partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),
+        )
+
+    async def summary(
+        self,
+        transaction: Transaction,
+        *,
+        organization_id: uuid.UUID,
+        scope: SessionScope,
+        before: date | None,
+    ) -> SummaryRows:
+        result = await transaction.execute(
+            _SUMMARY_STATEMENT,
+            {
+                "organization_id": organization_id,
+                "organization_wide": scope.organization_wide,
+                "scope_plant_ids": _array(scope.plant_ids),
+                "scope_zone_ids": _array(scope.zone_ids),
+                "zone_ids": None,
+                "before": before,
+            },
+        )
+        row = result.one()
+        return SummaryRows(
+            totals=tuple(dict(entry) for entry in _loaded(row.totals)),
+            days=tuple(dict(entry) for entry in _loaded(row.days)),
+            next_before=row.next_before,
             partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),
         )

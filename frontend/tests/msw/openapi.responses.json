@@ -2932,6 +2932,23 @@
       }
     },
     {
+      "operationId": "summarize_closed_findings_loop_closed_findings_summary_get",
+      "method": "get",
+      "path": "/loop/closed-findings/summary",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ClosedSummaryOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "read_pending_loop_pending_get",
       "method": "get",
       "path": "/loop/pending",
@@ -5994,6 +6011,9 @@
           "type": "string",
           "format": "uuid"
         },
+        "subject_kind": {
+          "type": "string"
+        },
         "plant_id": {
           "type": "string",
           "format": "uuid"
@@ -6052,12 +6072,43 @@
               "type": "null"
             }
           ]
+        },
+        "exposure_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ListedActionOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "type": "object",
       "required": [
         "finding_state_id",
+        "subject_kind",
         "plant_id",
         "zone_id",
         "family",
@@ -6069,7 +6120,10 @@
         "has_signed_root_cause",
         "occurred_at",
         "time_aggregated",
-        "aggregation_window_minutes"
+        "aggregation_window_minutes",
+        "exposure_ms",
+        "closed_at",
+        "action"
       ]
     },
     "ClosedFindingsPageOut": {
@@ -6103,6 +6157,47 @@
         "items",
         "partitions",
         "next_cursor"
+      ]
+    },
+    "ClosedSummaryOut": {
+      "properties": {
+        "zones": {
+          "items": {
+            "$ref": "#/components/schemas/ZoneTotalsOut"
+          },
+          "type": "array"
+        },
+        "controlled_days": {
+          "items": {
+            "$ref": "#/components/schemas/ControlledDayOut"
+          },
+          "type": "array"
+        },
+        "next_before": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partitions": {
+          "items": {
+            "$ref": "#/components/schemas/PartitionOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zones",
+        "controlled_days",
+        "next_before",
+        "partitions"
       ]
     },
     "ClosureBody": {
@@ -7278,6 +7373,44 @@
       "type": "object",
       "required": [
         "result"
+      ]
+    },
+    "ControlledDayOut": {
+      "properties": {
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "day",
+        "plant_id",
+        "zone_id",
+        "count",
+        "exposure_ms"
       ]
     },
     "CorrectionBody": {
@@ -10900,6 +11033,10 @@
         "subject_kind": {
           "type": "string"
         },
+        "subject_id": {
+          "type": "string",
+          "format": "uuid"
+        },
         "plant_id": {
           "type": "string",
           "format": "uuid"
@@ -10976,6 +11113,51 @@
             "$ref": "#/components/schemas/FindingNoticeOut"
           },
           "type": "array"
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "exposure_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answer_last_day": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ListedActionOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unclosable_review_day": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -10983,6 +11165,7 @@
       "required": [
         "finding_state_id",
         "subject_kind",
+        "subject_id",
         "plant_id",
         "zone_id",
         "family",
@@ -10999,7 +11182,12 @@
         "time_aggregated",
         "aggregation_window_minutes",
         "evidence_flagged",
-        "notices"
+        "notices",
+        "pending",
+        "exposure_ms",
+        "answer_last_day",
+        "action",
+        "unclosable_review_day"
       ]
     },
     "InboxOrder": {
@@ -11779,6 +11967,33 @@
       "required": [
         "items",
         "next_cursor"
+      ]
+    },
+    "ListedActionOut": {
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "assignee_display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "has_evidence": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "summary",
+        "assignee_display_name",
+        "has_evidence"
       ]
     },
     "LiveStatus": {
@@ -15149,6 +15364,9 @@
           "type": "string",
           "format": "uuid"
         },
+        "subject_kind": {
+          "type": "string"
+        },
         "occurred_at": {
           "type": "string"
         }
@@ -15159,6 +15377,7 @@
         "finding_state_id",
         "plant_id",
         "zone_id",
+        "subject_kind",
         "occurred_at"
       ]
     },
@@ -21439,6 +21658,31 @@
         "observability_state",
         "catalog_version",
         "coverage_ok"
+      ]
+    },
+    "ZoneTotalsOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "closed": {
+          "type": "integer"
+        },
+        "discarded": {
+          "type": "integer"
+        },
+        "controlled_risk": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "closed",
+        "discarded",
+        "controlled_risk"
       ]
     },
     "ZoneView": {

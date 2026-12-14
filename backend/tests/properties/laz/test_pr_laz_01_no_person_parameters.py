@@ -186,6 +186,10 @@ SIGNER_FIELDS: Final = frozenset(
         # §2.2); nunca una persona observada. Sin parámetro de persona.
         ("GET", "/loop/findings/{finding_state_id}", "response", "assignee_display_name"),
         ("GET", "/loop/overdue", "response", "assignee_display_name"),
+        # La acción en corto de las listas (``ListedActionOut``, A-141): el mismo nombre visible del
+        # responsable que ya da el detalle con la misma clave.
+        ("GET", "/loop/findings", "response", "assignee_display_name"),
+        ("GET", "/loop/closed-findings", "response", "assignee_display_name"),
         # La declaración de privacidad de un adjunto de evidencia (VIG-223, TASK-310): afirma que
         # **ninguna** persona identificable aparece; es la guarda de P3, no un dato de persona.
         ("POST", "/loop/actions/{action_id}/evidence", "body", "no_identifiable_person_declared"),
@@ -226,8 +230,8 @@ SIGNER_FIELDS: Final = frozenset(
 """Excepciones nombradas una a una: el **firmante** de un cambio (P8) es un usuario de la
 plataforma que decide, nunca una persona observada (DE §2.2, ``assignee_user_id``), la
 declaración de que un adjunto no muestra a nadie es la guarda de P3, y el hash del documento de la
-política de la planta cita el texto que el abogado firmó. La bandeja no tiene ninguna; VIG-242
-decide sobre el catálogo completo."""
+política de la planta cita el texto que el abogado firmó. La bandeja y el histórico solo tienen al
+responsable de la acción; VIG-242 decide sobre el catálogo completo."""
 
 
 def violations(routes: Iterable[Any], prefixes: tuple[str, ...] = ("/loop",)) -> list[str]:

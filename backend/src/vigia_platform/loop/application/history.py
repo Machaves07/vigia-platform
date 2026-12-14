@@ -17,25 +17,36 @@ activos), **solo desde la proyección** y con **una sola sentencia** (``ClosedFi
 5. **Agregación temporal** (BR-LAZ-06): en una zona unipersonal la hora del hecho es el inicio de
    su ventana; la marca exacta nunca sale de este módulo.
 
-Por fila, solo campos de zona: zona, familia, tier, estado, hora del hecho, resultado y categoría
-de la clasificación vigente, si tuvo acción y si tiene causa raíz firmada. Ningún dato de persona.
+Por fila: zona, familia, tier, estado, hora del hecho, resultado y categoría de la clasificación
+vigente, si tiene causa raíz firmada y, desde A-141, la exposición medida, cuándo se cerró y la
+acción en corto con el nombre visible de su responsable (un usuario de la plataforma, A-126).
+Ningún dato de una persona observada.
+
+``ClosedFindingsService.summary(context, before=...)`` (A-141) es el resumen: cuántas hay de cada
+estado por zona y, por día de la planta, las de riesgo controlado. Mismo alcance, mismas filas y sin
+auditoría de consulta.
 """
 
 from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Final, Protocol
 
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, narrowed
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.loop.adapters.postgres.history_query import CLOSED_STATES, ClosedFindingsQuery
 from vigia_platform.loop.adapters.postgres.inbox_query import InboxCursor, InboxFilters
-from vigia_platform.loop.application.inbox import PartitionDeclaration, session_scope
-from vigia_platform.loop.domain.enums import FindingLifecycleState, InboxPartitionNotice
+from vigia_platform.loop.application.inbox import (
+    PARTITION_NOTICES,
+    PartitionDeclaration,
+    session_scope,
+)
+from vigia_platform.loop.application.listed import ListedAction, listed_action
+from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -46,7 +57,10 @@ __all__ = [
     "ClosedFinding",
     "ClosedFindingsPage",
     "ClosedFindingsService",
+    "ClosedSummary",
+    "ControlledDay",
     "HistoryRequestInvalid",
+    "ZoneTotals",
     "closed_finding",
 ]
 
@@ -56,10 +70,6 @@ DEFAULT_HISTORY_PAGE: Final = 50
 """Página por defecto del histórico (BR-APP-53)."""
 
 _READ: Final = PermissionKey.FINDINGS_READ
-_PARTITION_NOTICES: Final[Mapping[str, InboxPartitionNotice]] = {
-    "rebuilding": InboxPartitionNotice.PROJECTION_REBUILDING,
-    "diverged": InboxPartitionNotice.PROJECTION_DIVERGED,
-}
 
 
 class HistoryRequestInvalid(Exception):
@@ -78,6 +88,7 @@ class ClosedFinding:
     persona (BR-LAZ-02 y 03)."""
 
     finding_state_id: uuid.UUID
+    subject_kind: str
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     family: str
@@ -92,6 +103,11 @@ class ClosedFinding:
     occurred_at: datetime
     time_aggregated: bool
     aggregation_window_minutes: int | None
+    exposure_ms: int | None
+    """La exposición medida; ``None`` si no se midió o la zona es unipersonal."""
+    closed_at: datetime | None
+    """Cuándo se firmó el cierre, agregada en zona unipersonal; ``None`` si no se cerró."""
+    action: ListedAction | None
     cursor: InboxCursor
 
 
@@ -100,6 +116,35 @@ class ClosedFindingsPage:
     items: tuple[ClosedFinding, ...]
     partitions: tuple[PartitionDeclaration, ...]
     next_cursor: InboxCursor | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ZoneTotals:
+    zone_id: uuid.UUID
+    closed: int
+    discarded: int
+    controlled_risk: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ControlledDay:
+    """Las de riesgo controlado de una zona en un día de la planta."""
+
+    day: date
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    count: int
+    exposure_ms: int | None
+    """``None`` si no se midió o la zona es unipersonal."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClosedSummary:
+    zones: tuple[ZoneTotals, ...]
+    controlled_days: tuple[ControlledDay, ...]
+    next_before: date | None
+    """Con días anteriores, el ``before`` con que se piden."""
+    partitions: tuple[PartitionDeclaration, ...]
 
 
 def _instant(value: Any) -> datetime:
@@ -114,8 +159,11 @@ def closed_finding(row: Mapping[str, Any]) -> ClosedFinding:
     single = bool(row["single_occupancy_zone"])
     window = int(row["aggregation_window_minutes"])
     finding_state_id = uuid.UUID(str(row["finding_state_id"]))
+    exposure = row["exposure_ms"]
+    closed_at = None if row["closed_at"] is None else _instant(row["closed_at"])
     return ClosedFinding(
         finding_state_id=finding_state_id,
+        subject_kind=str(row["subject_kind"]),
         plant_id=uuid.UUID(str(row["plant_id"])),
         zone_id=uuid.UUID(str(row["zone_id"])),
         family=str(row["family"]),
@@ -130,7 +178,21 @@ def closed_finding(row: Mapping[str, Any]) -> ClosedFinding:
         ),
         time_aggregated=single,
         aggregation_window_minutes=window if single else None,
+        exposure_ms=None if single or exposure is None else int(exposure),
+        closed_at=(
+            None
+            if closed_at is None or row["lifecycle_state"] != FindingLifecycleState.CLOSED
+            else presented(closed_at, single_occupancy=single, window_minutes=window)
+        ),
+        action=listed_action(row["action"]),
         cursor=InboxCursor(_instant(row["occurred_at_bucket"]), finding_state_id),
+    )
+
+
+def _partitions(rows: Iterable[Mapping[str, Any]]) -> tuple[PartitionDeclaration, ...]:
+    return tuple(
+        PartitionDeclaration(uuid.UUID(str(row["plant_id"])), PARTITION_NOTICES[str(row["state"])])
+        for row in rows
     )
 
 
@@ -204,11 +266,50 @@ class ClosedFindingsService:
         more = len(rows.items) > limit
         return ClosedFindingsPage(
             items=items,
-            partitions=tuple(
-                PartitionDeclaration(
-                    uuid.UUID(str(row["plant_id"])), _PARTITION_NOTICES[str(row["state"])]
-                )
-                for row in rows.partitions
-            ),
+            partitions=_partitions(rows.partitions),
             next_cursor=items[-1].cursor if more and items else None,
+        )
+
+    async def summary(self, context: ScopeContext, *, before: date | None = None) -> ClosedSummary:
+        """Cuántas hay de cada estado por zona, y las de riesgo controlado por día (A-141)."""
+        reduced = narrowed(
+            context, _READ, provider_organization_id=self._authorizer.provider_organization_id
+        )
+        if reduced is None:
+            await self._authorizer.deny(
+                context, _READ, Resource.organization(context.organization_id)
+            )
+        async with self._database.transaction(reduced) as transaction:
+            rows = await self._query.summary(
+                transaction,
+                organization_id=context.organization_id,
+                scope=session_scope(reduced),
+                before=before,
+            )
+        counted: dict[uuid.UUID, dict[str, int]] = {}
+        for row in rows.totals:
+            zone = counted.setdefault(uuid.UUID(str(row["zone_id"])), {})
+            zone[str(row["lifecycle_state"])] = int(row["total"])
+        return ClosedSummary(
+            zones=tuple(
+                ZoneTotals(
+                    zone_id=zone_id,
+                    closed=totals.get(FindingLifecycleState.CLOSED, 0),
+                    discarded=totals.get(FindingLifecycleState.DISCARDED, 0),
+                    controlled_risk=totals.get(FindingLifecycleState.CONTROLLED_RISK, 0),
+                )
+                for zone_id, totals in counted.items()
+            ),
+            controlled_days=tuple(
+                ControlledDay(
+                    day=date.fromisoformat(str(row["day"])),
+                    plant_id=uuid.UUID(str(row["plant_id"])),
+                    zone_id=uuid.UUID(str(row["zone_id"])),
+                    count=int(row["total"]),
+                    exposure_ms=None if row["exposure_ms"] is None else int(row["exposure_ms"]),
+                )
+                for row in rows.days
+            ),
+            next_before=rows.next_before,
+            partitions=_partitions(rows.partitions),
         )

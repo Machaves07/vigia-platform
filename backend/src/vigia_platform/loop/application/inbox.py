@@ -27,15 +27,20 @@ PAT-LAZ-ESC-03) y **una sola sentencia** (``InboxQuery``), sin auditoría de con
 6. **Agregación temporal** (BR-LAZ-06 y 07, PAT-LAZ-MAN-05): en una zona unipersonal **toda**
    marca del elemento es el inicio de su ventana (``loop.domain.time_aggregation``); el
    expediente y la proyección conservan la marca exacta, que nunca sale de este módulo.
+7. **Lo que se dice de cada una en una lista** (A-141): la exposición medida, el **último día** para
+   responderla, la acción en corto y si cuenta en ``GET /loop/pending``. El día del plazo es el de
+   la ficha de vida (BR-LAZ-112), dicho como lo lee una persona: el último que entra, no el
+   instante siguiente. En zona unipersonal no hay exposición y el plazo se cuenta desde el inicio de
+   la ventana de la recepción: ningún dato acota más que la ventana.
 """
 
 from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol
 
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, narrowed
@@ -47,6 +52,9 @@ from vigia_platform.loop.adapters.postgres.inbox_query import (
     InboxQuery,
     SessionScope,
 )
+from vigia_platform.loop.application.listed import ListedAction, listed_action
+from vigia_platform.loop.calendar import CalendarInvalid, local_date
+from vigia_platform.loop.config.classification_deadline import ClassificationDeadlineRule
 from vigia_platform.loop.domain.enums import (
     FindingLifecycleState,
     InboxFindingNotice,
@@ -108,6 +116,8 @@ class InboxItem:
 
     finding_state_id: uuid.UUID
     subject_kind: str
+    subject_id: uuid.UUID
+    """El episodio o la detección: con él se abre la dudosa en la cola de revisión."""
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     family: str
@@ -127,6 +137,15 @@ class InboxItem:
     """La ventana de la agregación; ``None`` si las marcas son exactas."""
     evidence_flagged: bool
     notices: tuple[FindingNotice, ...]
+    pending: bool
+    """Cuenta en ``GET /loop/pending``: su zona es productiva hoy, o su acuerdo se revocó."""
+    exposure_ms: int | None
+    """La exposición medida; ``None`` si no se midió o la zona es unipersonal."""
+    answer_last_day: date | None
+    """El último día, en la planta, para decir si pasó; ``None`` si ya se dijo o no se sabe."""
+    action: ListedAction | None
+    unclosable_review_day: date | None
+    """El día de la planta en que toca volver a mirar lo que no se puede cerrar."""
     cursor: InboxCursor
 
 
@@ -186,8 +205,46 @@ def _optional_instant(value: Any) -> datetime | None:
     return None if value is None else _instant(value)
 
 
-def inbox_item(row: Mapping[str, Any]) -> InboxItem:
-    """El elemento de una fila de la proyección, con **todas** sus marcas presentadas."""
+def _day(moment: datetime | None, timezone: str | None) -> date | None:
+    """La fecha de la planta; ``None`` si no se sabe la marca o la zona horaria no existe."""
+    if moment is None or timezone is None:
+        return None
+    try:
+        return local_date(moment, timezone)
+    except CalendarInvalid:
+        return None
+
+
+def _answer_due_at(
+    row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]], timezone: str | None
+) -> datetime | None:
+    """El fin **exclusivo** del plazo para responder: el de la cola de revisión o el de la primera
+    clasificación (``ClassificationDeadlineRule``), con los cambios de configuración de la planta
+    anteriores a la recepción en la cadena. Con la recepción ya presentada (BR-LAZ-06)."""
+    single = bool(row["single_occupancy_zone"])
+    window = int(row["aggregation_window_minutes"])
+    review_due_at = _optional_instant(row.get("review_due_at"))
+    if review_due_at is not None:
+        return presented(review_due_at, single_occupancy=single, window_minutes=window)
+    reception = row.get("reception")
+    if reception is None or timezone is None:
+        return None
+    rule = ClassificationDeadlineRule.defaults()
+    for change in changes:
+        if int(change["chain_sequence"]) < int(reception["chain_sequence"]):
+            rule = rule.after_change(change["new_values"])
+    received_at = presented(
+        _instant(reception["received_at"]), single_occupancy=single, window_minutes=window
+    )
+    try:
+        return rule.deadline(received_at, timezone)
+    except CalendarInvalid:
+        return None
+
+
+def inbox_item(row: Mapping[str, Any], changes: Sequence[Mapping[str, Any]] = ()) -> InboxItem:
+    """El elemento de una fila de la proyección, con **todas** sus marcas presentadas. ``changes``
+    son los cambios de configuración del lazo de su planta, en orden de cadena."""
     single = bool(row["single_occupancy_zone"])
     window = int(row["aggregation_window_minutes"])
 
@@ -216,9 +273,13 @@ def inbox_item(row: Mapping[str, Any]) -> InboxItem:
         notices.append(FindingNotice(InboxFindingNotice.MISSING_SEGMENTS_DECLARED))
     due_at = _optional_instant(row["due_at"])
     finding_state_id = uuid.UUID(str(row["finding_state_id"]))
+    timezone = None if row.get("timezone") is None else str(row["timezone"])
+    answer_due_at = _answer_due_at(row, changes, timezone)
+    exposure = row.get("exposure_ms")
     return InboxItem(
         finding_state_id=finding_state_id,
         subject_kind=str(row["subject_kind"]),
+        subject_id=uuid.UUID(str(row["subject_id"])),
         plant_id=uuid.UUID(str(row["plant_id"])),
         zone_id=uuid.UUID(str(row["zone_id"])),
         family=str(row["family"]),
@@ -237,6 +298,18 @@ def inbox_item(row: Mapping[str, Any]) -> InboxItem:
         aggregation_window_minutes=window if single else None,
         evidence_flagged=bool(row["evidence_flagged"]),
         notices=tuple(notices),
+        pending=bool(row["pending"]),
+        exposure_ms=None if single or exposure is None else int(exposure),
+        answer_last_day=_day(
+            None if answer_due_at is None else answer_due_at - timedelta(microseconds=1), timezone
+        ),
+        action=listed_action(row.get("action")),
+        unclosable_review_day=_day(
+            _optional_instant(row.get("unclosable_review_due_at"))
+            if row["lifecycle_state"] == FindingLifecycleState.UNCLOSABLE
+            else None,
+            timezone,
+        ),
         cursor=InboxCursor(_instant(row["occurred_at_bucket"]), finding_state_id),
     )
 
@@ -326,7 +399,10 @@ class InboxService:
                     await self._authorizer.deny(
                         reduced, _READ, Resource(organization_id, "zone", zone_id)
                     )
-        items = tuple(inbox_item(row) for row in rows.items[:limit])
+        items = tuple(
+            inbox_item(row, rows.configurations.get(str(row["plant_id"]), ()))
+            for row in rows.items[:limit]
+        )
         more = len(rows.items) > limit
         return InboxPage(
             items=items,

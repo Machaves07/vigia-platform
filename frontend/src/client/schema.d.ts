@@ -2378,6 +2378,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/loop/closed-findings/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resumen del histórico: totales por zona y riesgo controlado por día */
+    get: operations['summarize_closed_findings_loop_closed_findings_summary_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/loop/pending': {
     parameters: {
       query?: never;
@@ -4007,6 +4024,8 @@ export interface components {
        * Format: uuid
        */
       finding_state_id: string;
+      /** Subject Kind */
+      subject_kind: string;
       /**
        * Plant Id
        * Format: uuid
@@ -4036,6 +4055,11 @@ export interface components {
       time_aggregated: boolean;
       /** Aggregation Window Minutes */
       aggregation_window_minutes: number | null;
+      /** Exposure Ms */
+      exposure_ms: number | null;
+      /** Closed At */
+      closed_at: string | null;
+      action: components['schemas']['ListedActionOut'] | null;
     };
     /** ClosedFindingsPageOut */
     ClosedFindingsPageOut: {
@@ -4045,6 +4069,17 @@ export interface components {
       partitions: components['schemas']['PartitionOut'][];
       /** Next Cursor */
       next_cursor: string | null;
+    };
+    /** ClosedSummaryOut */
+    ClosedSummaryOut: {
+      /** Zones */
+      zones: components['schemas']['ZoneTotalsOut'][];
+      /** Controlled Days */
+      controlled_days: components['schemas']['ControlledDayOut'][];
+      /** Next Before */
+      next_before: string | null;
+      /** Partitions */
+      partitions: components['schemas']['PartitionOut'][];
     };
     /**
      * ClosureBody
@@ -4544,6 +4579,28 @@ export interface components {
       result: string;
       /** Retires At */
       retires_at?: string | null;
+    };
+    /** ControlledDayOut */
+    ControlledDayOut: {
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Count */
+      count: number;
+      /** Exposure Ms */
+      exposure_ms: number | null;
     };
     /** CorrectionBody */
     CorrectionBody: {
@@ -6263,6 +6320,11 @@ export interface components {
       /** Subject Kind */
       subject_kind: string;
       /**
+       * Subject Id
+       * Format: uuid
+       */
+      subject_id: string;
+      /**
        * Plant Id
        * Format: uuid
        */
@@ -6300,6 +6362,15 @@ export interface components {
       evidence_flagged: boolean;
       /** Notices */
       notices: components['schemas']['FindingNoticeOut'][];
+      /** Pending */
+      pending: boolean;
+      /** Exposure Ms */
+      exposure_ms: number | null;
+      /** Answer Last Day */
+      answer_last_day: string | null;
+      action: components['schemas']['ListedActionOut'] | null;
+      /** Unclosable Review Day */
+      unclosable_review_day: string | null;
     };
     /**
      * InboxOrder
@@ -6620,6 +6691,18 @@ export interface components {
       /** Items */
       items: components['schemas']['LedgerRecordOut'][];
       next_cursor: components['schemas']['RecordCursorOut'] | null;
+    };
+    /**
+     * ListedActionOut
+     * @description La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto.
+     */
+    ListedActionOut: {
+      /** Summary */
+      summary: string;
+      /** Assignee Display Name */
+      assignee_display_name: string | null;
+      /** Has Evidence */
+      has_evidence: boolean;
     };
     /**
      * LiveStatus
@@ -8011,6 +8094,8 @@ export interface components {
        * Format: uuid
        */
       zone_id: string;
+      /** Subject Kind */
+      subject_kind: string;
       /** Occurred At */
       occurred_at: string;
     };
@@ -10567,6 +10652,20 @@ export interface components {
       catalog_version: number;
       /** Coverage Ok */
       coverage_ok: boolean;
+    };
+    /** ZoneTotalsOut */
+    ZoneTotalsOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Closed */
+      closed: number;
+      /** Discarded */
+      discarded: number;
+      /** Controlled Risk */
+      controlled_risk: number;
     };
     /** ZoneView */
     ZoneView: {
@@ -16451,6 +16550,37 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ClosedFindingsPageOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  summarize_closed_findings_loop_closed_findings_summary_get: {
+    parameters: {
+      query?: {
+        before?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClosedSummaryOut'];
         };
       };
       /** @description Error genérico (ApiError) */

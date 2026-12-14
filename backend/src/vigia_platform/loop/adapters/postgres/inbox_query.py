@@ -13,7 +13,13 @@ transacción) y devuelve, en una fila, tres listas ``jsonb``:
   (``rebuilding`` o ``diverged``, BR-LAZ-156), o cuya frontera comprobada va detrás de la ingesta.
 
 **Cero llamadas a U-03** (NFR-LAZ-03): todo sale de tablas; ningún puerto. La sentencia nunca lee
-el expediente (BR-LAZ-09: la bandeja no genera auditoría de consulta).
+el contenido de un registro del hallazgo (BR-LAZ-09: la bandeja no genera auditoría de consulta).
+
+Cada fila de la página lleva además lo que una lista dice de ella (A-141): la exposición medida y la
+acción en corto (``list_facts``), si cuenta en ``GET /loop/pending`` y lo que hace falta para su
+último día: la revisión de la cola o, si espera su primera respuesta, la recepción. Para ese plazo
+(BR-LAZ-112) se leen del expediente **solo** la hora y el puesto en la cadena de la recepción y los
+cambios de configuración de la planta (``configurations``), como hace la métrica; nada del hecho.
 La secuencia del evento de ingesta se publica en la misma transacción que el registro. Su índice
 parcial y la frontera contigua comprobada en la escritura (no el máximo compartido) permiten
 declarar el atraso antes de la primera lectura, también tras restaurar una copia física, sin leer
@@ -40,6 +46,11 @@ from typing import Any, Final
 
 from sqlalchemy import text
 
+from vigia_platform.loop.adapters.postgres.list_facts import (
+    ACTION_SQL,
+    EXPOSURE_SQL,
+    PRODUCTIVE_SQL,
+)
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES
 from vigia_platform.shared.context import repository
@@ -97,8 +108,10 @@ partition_health AS MATERIALIZED (
     LEFT JOIN loop.loop_projection_checkpoint c
       ON c.organization_id = :organization_id AND c.plant_id = p.plant_id
 ),
+@PRODUCTIVE@,
 page AS (
-    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.family, f.tier,
+    SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.subject_id,
+           f.anchor_record_id, f.current_action_id, f.unclosable_review_due_at, f.family, f.tier,
            f.standard_id, f.standard_version, f.lifecycle_state,
            f.current_classification_outcome, f.classification_count, f.due_at, f.overdue_days,
            f.observability_state_at_event, f.zone_agreement_revoked, f.zone_agreement_revoked_at,
@@ -133,6 +146,36 @@ page AS (
     ORDER BY f.occurred_at_bucket @DIR@, f.finding_state_id @DIR@
     LIMIT :limit
 ),
+listed AS (
+    SELECT p.*, pl.timezone,
+           (p.zone_agreement_revoked
+            OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = p.zone_id)) AS pending,
+           @EXPOSURE@ AS exposure_ms,
+           @ACTION@ AS action,
+           (SELECT jsonb_build_object('received_at', r.received_at,
+                                      'chain_sequence', r.chain_sequence)
+              FROM ledger.ledger_record r
+             WHERE p.lifecycle_state = 'received' AND p.subject_kind = 'finding'
+               AND r.organization_id = :organization_id
+               AND r.record_id = p.anchor_record_id) AS reception,
+           (SELECT q.review_due_at FROM loop.review_queue_item q
+             WHERE p.lifecycle_state = 'in_review' AND p.subject_kind = 'detection'
+               AND q.organization_id = :organization_id
+               AND q.detection_id = p.subject_id) AS review_due_at
+    FROM page p
+    JOIN identity.plant pl ON pl.organization_id = :organization_id AND pl.plant_id = p.plant_id
+),
+configurations AS (
+    SELECT r.plant_id,
+           jsonb_agg(jsonb_build_object('chain_sequence', r.chain_sequence,
+                                        'new_values', r.content_json -> 'new_values')
+                     ORDER BY r.chain_sequence) AS changes
+    FROM ledger.ledger_record r
+    WHERE r.organization_id = :organization_id AND r.scope_zone_id IS NULL
+      AND r.record_type = 'loop_configuration_changed'
+      AND r.plant_id IN (SELECT p.plant_id FROM page p WHERE p.lifecycle_state = 'received')
+    GROUP BY r.plant_id
+),
 zone_notices AS (
     SELECT z.plant_id, z.zone_id, a.node_id, n.code AS node_code,
            CASE WHEN a.node_id IS NULL THEN NULL
@@ -150,9 +193,11 @@ SELECT
     (SELECT COALESCE(jsonb_agg(to_jsonb(p)
                                ORDER BY p.occurred_at_bucket @DIR@, p.finding_state_id @DIR@),
                      '[]'::jsonb)
-       FROM page p) AS items,
+       FROM listed p) AS items,
     (SELECT COALESCE(jsonb_agg(to_jsonb(zn) ORDER BY zn.plant_id, zn.zone_id), '[]'::jsonb)
        FROM zone_notices zn) AS zones,
+    (SELECT COALESCE(jsonb_object_agg(c.plant_id, c.changes), '{}'::jsonb)
+       FROM configurations c) AS configurations,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
                                ORDER BY h.plant_id), '[]'::jsonb)
        FROM partition_health h WHERE h.state <> 'healthy') AS partitions
@@ -167,6 +212,9 @@ def inbox_statement(*, newest_first: bool) -> str:
         .replace("@MARGIN@", _MARGIN_SQL)
         .replace("@CMP@", comparison)
         .replace("@DIR@", direction)
+        .replace("@PRODUCTIVE@", PRODUCTIVE_SQL)
+        .replace("@EXPOSURE@", EXPOSURE_SQL)
+        .replace("@ACTION@", ACTION_SQL)
     )
 
 
@@ -210,11 +258,16 @@ class InboxRows:
     items: tuple[dict[str, Any], ...]
     zones: tuple[dict[str, Any], ...]
     partitions: tuple[dict[str, Any], ...]
+    configurations: dict[str, list[dict[str, Any]]]
+    """Por planta con algo sin responder, los cambios de su configuración del lazo, en orden."""
+
+
+def _loaded(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str | bytes) else value
 
 
 def _decoded(value: Any) -> tuple[dict[str, Any], ...]:
-    loaded = json.loads(value) if isinstance(value, str | bytes) else value
-    return tuple(dict(entry) for entry in loaded)
+    return tuple(dict(entry) for entry in _loaded(value))
 
 
 def _array(values: Sequence[uuid.UUID] | None) -> list[uuid.UUID] | None:
@@ -261,4 +314,9 @@ class InboxQuery:
             },
         )
         row = result.one()
-        return InboxRows(_decoded(row.items), _decoded(row.zones), _decoded(row.partitions))
+        return InboxRows(
+            items=_decoded(row.items),
+            zones=_decoded(row.zones),
+            partitions=_decoded(row.partitions),
+            configurations=dict(_loaded(row.configurations)),
+        )
