@@ -35,7 +35,7 @@ consumidores llega antes:
   ``received_at`` **del registro del expediente** (``platform_record_id``), nunca el de la carga.
 
 **A qué lleva** (A-141): el aviso de una observación guarda su ``finding_state_id``, leído de la
-proyección en la misma transacción (``notifications.observations``); el evento solo nombra el
+proyección al crearlo (``notifications.observations``); el evento solo nombra el
 episodio, la detección o el registro. Una dudosa lleva a la cola de revisión con su detección. Si la
 proyección todavía no la tiene (los dos consumidores reciben ``finding_received`` a la vez), guarda
 la zona, que es cierta, y nunca el identificador del evento como si fuera el de la observación: la
@@ -101,6 +101,7 @@ from vigia_platform.notifications.templates import (
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
 
@@ -120,6 +121,8 @@ NOTIFICATION_ENGINE_CONCURRENCY: Final = 4
 """El mamparo del diseño (``loop.worker.bulkheads.DEFAULT_CONCURRENCY``, LC-LAZ-40)."""
 SOURCE_KEY_CONSTRAINT: Final = "notification_source_key_pkey"
 _UNIQUE_VIOLATION: Final = "23505"
+
+_log = get_logger("notifications.engine")
 
 _FINDING_RECEIVED: Final = "finding_received"
 _SUBJECT_STATE: Final = text(
@@ -323,22 +326,37 @@ class NotificationEngine:
     async def _observation_link(
         self, event: OutboxEvent, transaction: Transaction
     ) -> DeepLink | None:
-        """La observación del evento en la proyección, o ``None`` si aún no está."""
+        """La observación del evento en la proyección, o ``None`` si aún no está o no se pudo leer.
+
+        Va en una transacción **propia**, como las lecturas de la identidad: si falla, el aviso sale
+        igual, con su zona, y la lectura lo resolverá. El despachador ya entrega dentro de un punto
+        de guardado, que no admite otro (``Transaction.savepoint``): en la suya, un fallo lo
+        perdería."""
         if event.event_name not in OBSERVATION_EVENTS:
             return None
+        try:
+            async with self._database.transaction(transaction.context) as own:
 
-        async def rows(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
-            return (await transaction.execute(statement, parameters)).all()
+                async def rows(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
+                    found: Sequence[Any] = (await own.execute(statement, parameters)).all()
+                    return found
 
-        (found,) = await find_observations(
-            rows, event.organization_id, (observation_ref(event.payload),), None
-        )
-        if found is None:
+                (observation,) = await find_observations(
+                    rows, event.organization_id, (observation_ref(event.payload),), None
+                )
+        except Exception:
+            _log.exception(
+                "no se pudo buscar la observación del aviso: queda con su zona",
+                event_name=event.event_name,
+                event_id=str(event.event_id),
+            )
+            return None
+        if observation is None:
             return None
         return (
-            DeepLink("queue_item", found.subject_id)
-            if found.in_review
-            else DeepLink("finding", found.finding_state_id)
+            DeepLink("queue_item", observation.subject_id)
+            if observation.in_review
+            else DeepLink("finding", observation.finding_state_id)
         )
 
     async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:

@@ -66,6 +66,7 @@ from vigia_platform.notifications.observations import (
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.observability.logging import get_logger
 
 __all__ = [
     "ARCHIVE_AFTER_READ",
@@ -78,6 +79,8 @@ __all__ = [
     "NotificationStatusFilter",
     "archive_read_notifications",
 ]
+
+_log = get_logger("notifications.reader")
 
 MAX_PAGE: Final = 200
 """``limit`` ≤ 200 (LC §6.9)."""
@@ -291,12 +294,17 @@ class NotificationReader:
         async def read(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
             return await self._database.read(reduced, statement, parameters)
 
-        found = await find_observations(
-            read,
-            context.organization_id,
-            [observation_ref(row.source_payload or {}) for row in asked],
-            session_scope(reduced),
-        )
+        try:
+            found = await find_observations(
+                read,
+                context.organization_id,
+                [observation_ref(row.source_payload or {}) for row in asked],
+                session_scope(reduced),
+            )
+        except Exception:
+            # Los avisos valen sin su enlace: no se pierde la lista por no poder resolverlos.
+            _log.exception("no se pudieron resolver las observaciones de los avisos")
+            return {}
         return {
             row.notification_id: observation
             for row, observation in zip(asked, found, strict=True)

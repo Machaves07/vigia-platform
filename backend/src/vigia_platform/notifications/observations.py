@@ -69,10 +69,14 @@ _FIND: Final = text(
          AND f.subject_kind IN ('finding', 'detection') AND f.subject_id = a.subject_id
     )
     SELECT m.position, m.finding_state_id, m.subject_kind, m.subject_id, m.zone_id,
-           m.lifecycle_state, m.occurred_at_exact, m.single_occupancy_zone,
+           m.lifecycle_state, COALESCE(e.started_at, m.occurred_at_exact) AS started_at,
+           m.single_occupancy_zone,
            m.aggregation_window_minutes, p.timezone
     FROM matched m
     JOIN identity.plant p ON p.organization_id = m.organization_id AND p.plant_id = m.plant_id
+    LEFT JOIN loop.episode e
+      ON e.episode_id = m.subject_id AND m.subject_kind = 'finding'
+     AND e.organization_id = m.organization_id AND e.plant_id = m.plant_id
     WHERE CAST(:unscoped AS boolean) OR (
         (CAST(:organization_wide AS boolean)
          OR m.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))
@@ -112,7 +116,8 @@ class Observation:
     zone_id: uuid.UUID
     lifecycle_state: str
     day: date
-    """El día de la planta en que ocurrió; en una zona unipersonal, el de su ventana (BR-LAZ-06)."""
+    """El día de la planta en que **empezó**, como en el día medido: el menor inicio de sus tramos,
+    no el del primero que llegó. En una zona unipersonal, el de su ventana (BR-LAZ-06)."""
 
     @property
     def in_review(self) -> bool:
@@ -170,8 +175,8 @@ async def find_observations(
 
 
 def _observation(row: Any) -> Observation:
-    occurred: datetime = presented(
-        row.occurred_at_exact,
+    started: datetime = presented(
+        row.started_at,
         single_occupancy=bool(row.single_occupancy_zone),
         window_minutes=int(row.aggregation_window_minutes),
     )
@@ -181,5 +186,5 @@ def _observation(row: Any) -> Observation:
         subject_id=uuid.UUID(str(row.subject_id)),
         zone_id=uuid.UUID(str(row.zone_id)),
         lifecycle_state=str(row.lifecycle_state),
-        day=occurred.astimezone(ZoneInfo(str(row.timezone))).date(),
+        day=started.astimezone(ZoneInfo(str(row.timezone))).date(),
     )

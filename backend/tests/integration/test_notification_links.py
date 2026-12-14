@@ -25,6 +25,7 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import text
 
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
@@ -36,6 +37,7 @@ from vigia_platform.identity.application.hierarchy import HierarchyService
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY
 from vigia_platform.loop.adapters.postgres.review_queue_repository import ReviewQueueRepository
 from vigia_platform.loop.application.review_queue import ReviewQueueService
+from vigia_platform.notifications import observations
 from vigia_platform.notifications.adapters.http.services import (
     NOTIFICATIONS_STATE_KEY,
     NotificationsHttp,
@@ -148,7 +150,11 @@ class Links:
         context = unit_context(event.organization_id, ActorUnit.U04, kind=ActorKind.SYSTEM)
 
         async def run() -> None:
-            async with self.stack.database.transaction(context) as transaction:
+            # Como el despachador: dentro de su punto de guardado, que no admite otro.
+            async with (
+                self.stack.database.transaction(context) as transaction,
+                transaction.savepoint(),
+            ):
                 await self.engine.process(event, transaction)
 
         self.stack.run(run())
@@ -523,6 +529,126 @@ def test_m_una_cualquiera_with_two_candidates_there_is_no_link(links: Links) -> 
     assert links.notice(who, event)["deep_link_ref"]["kind"] == UNAVAILABLE
 
 
+def _starts(links: Links, episode_id: uuid.UUID, started: datetime) -> None:
+    """El episodio empieza en ``started`` y dura dos minutos."""
+    links.stack.world.stack.execute(
+        "UPDATE loop.episode SET started_at = $2, ended_at = $3 WHERE episode_id = $1",
+        episode_id,
+        started.astimezone(UTC),
+        started.astimezone(UTC) + timedelta(minutes=2),
+    )
+
+
+def test_m_dia_del_primero_en_llegar_the_day_is_the_one_the_episode_starts(links: Links) -> None:
+    """Los tramos pueden llegar desordenados: manda el menor inicio, como en el día medido."""
+    who = links.stack.member(links.a)
+    first = links.finding()
+    started = datetime.fromisoformat(str(first.document["node_time"]["started_at"]))
+    document = copy.deepcopy(
+        links.stack.world.stack.finding(links.a.site, started - timedelta(minutes=3))
+    )
+    document["episode"] = {
+        **dict(first.document["episode"]),
+        "segment_index": 1,
+        "continues": False,
+        "previous_segment_record_id": str(first.record_id),
+    }
+    second = links.stack.world._ingest(links.a, IngestKind.FINDING, document)
+    consumer, _ = links.stack.world.projection_consumer()
+    links.stack.world.deliver(consumer, links.stack.world.outbox_event(second))
+    state, episode = links.stack.world.finding_state(first), links.stack.world.episode(first)
+    assert state is not None and episode is not None
+    # Así lo deja la proyección: la fila, con el que llegó primero; el episodio, con el menor.
+    assert state["occurred_at_exact"] - episode["started_at"] == timedelta(minutes=3)
+    event = links.publish("finding_confirmed", _payload("finding_confirmed", first))
+    links.deliver(event)
+    # A caballo de la medianoche de la planta: 23:58 y 00:01.
+    late = episode["started_at"].astimezone(BOGOTA).replace(hour=23, minute=58)
+    _starts(links, first.subject_id, late)
+    links.stack.world.stack.execute(
+        "UPDATE loop.finding_state SET occurred_at_exact = $2 WHERE finding_state_id = $1",
+        state["finding_state_id"],
+        late.astimezone(UTC) + timedelta(minutes=3),
+    )
+    links.stack.occupancy(state["finding_state_id"], False)
+    observation = links.notice(who, event)["observation"]
+    assert observation["day"] == late.date().isoformat()
+    # En una zona unipersonal, el de su ventana y nunca una hora.
+    links.stack.occupancy(state["finding_state_id"], True)
+    single = links.notice(who, event)["observation"]
+    assert single["day"] == late.date().isoformat()
+    assert set(single) == {"finding_state_id", "subject_kind", "lifecycle_state", "zone_id", "day"}
+
+
+def test_m_cruzados_each_notice_of_a_page_opens_its_own(links: Links) -> None:
+    place = links.stack.world.organization()
+    who = links.stack.member(place)
+    expected: dict[str, str] = {}
+
+    def add(subject: IngestedSubject) -> None:
+        event = links.publish("finding_confirmed", _payload("finding_confirmed", subject), place)
+        links.deliver(event)
+        expected[links.notice(who, event)["notification_id"]] = str(
+            links.stack.finding_state_id(subject)
+        )
+
+    add(links.finding(place))
+    # En medio, uno que no es de una observación y otro que no se puede resolver.
+    zone = dataclasses.replace(
+        links.stack.world.synthetic_event(
+            place, "adoption_low", {"zone_id": str(place.zone_id), "silent_days": 14}
+        ),
+        correlation_id=links.stack.world.stack.uuid7(),
+    )
+    links.deliver(zone)
+    add(links.finding(place))
+    lost = links.stack.world.ingest_finding(place)
+    links.deliver(links.stack.world.outbox_event(lost))
+    add(links.finding(place))
+    response = links.stack.get(who, "/notifications?limit=50")
+    items = response.json()["items"]
+    assert [item["deep_link_ref"]["kind"] for item in items] == [
+        "finding",
+        UNAVAILABLE,
+        "finding",
+        "zone",
+        "finding",
+    ]
+    opened = {
+        item["notification_id"]: item["deep_link_ref"]["id"]
+        for item in items
+        if item["deep_link_ref"]["kind"] == "finding"
+    }
+    assert opened == expected and len(set(expected.values())) == 3
+
+
+def test_m_tumba_el_aviso_a_failed_search_never_loses_the_notice(
+    links: Links, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who = links.stack.member(links.a)
+    event = _event(links, "finding_confirmed")
+    with monkeypatch.context() as broken:
+        broken.setattr(observations, "_FIND", text("SELECT 1 / 0"))
+        links.deliver(event)
+    assert links.stored(event) == {"kind": "zone", "id": str(links.a.zone_id)}
+    # Y la lectura lo resuelve cuando ya se puede.
+    assert links.opens(who, links.notice(who, event))
+
+
+def test_m_tumba_la_lista_a_failed_search_leaves_the_notices_without_link(
+    links: Links, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who = links.stack.member(links.a)
+    event = _event(links, "finding_confirmed")
+    links.deliver(event)
+    with monkeypatch.context() as broken:
+        broken.setattr(observations, "_FIND", text("SELECT 1 / 0"))
+        notice = links.notice(who, event)
+    assert notice["deep_link_ref"] == {"kind": UNAVAILABLE, "id": notice["notification_id"]}
+    assert notice["observation"] is None
+    assert links.opens(who, links.notice(who, event))
+
+
 def test_m_hora_de_una_zona_unipersonal_the_day_is_the_one_of_its_window(links: Links) -> None:
     """El día es el de la planta, y en una zona unipersonal, el de la ventana (BR-LAZ-06)."""
     who = links.stack.member(links.a)
@@ -538,11 +664,7 @@ def test_m_hora_de_una_zona_unipersonal_the_day_is_the_one_of_its_window(links: 
     assert shown["day"] == exact.astimezone(BOGOTA).date().isoformat()
     # Mañana a las 00:30 en la planta: con una ventana de ocho horas, empezó hoy a las 19:00.
     midnight = exact.astimezone(BOGOTA).replace(hour=0, minute=30) + timedelta(days=1)
-    links.stack.world.stack.execute(
-        "UPDATE loop.finding_state SET occurred_at_exact = $2 WHERE finding_state_id = $1",
-        row["finding_state_id"],
-        midnight.astimezone(UTC),
-    )
+    _starts(links, subject, midnight)
     links.stack.occupancy(row["finding_state_id"], False)
     plain = links.notice(who, event)["observation"]["day"]
     links.stack.occupancy(row["finding_state_id"], True, 480)
