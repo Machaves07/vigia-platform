@@ -43,6 +43,7 @@ import {
 } from '@/ports/scr13Measured';
 import { metricsFailure } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUnloadWarning } from '@/state/reducers/useLeaveGuard';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { Day } from './Day';
@@ -350,6 +351,8 @@ function Metrics(): ReactNode {
   const [adjusting, setAdjusting] = useState(false);
   const work = useWork();
   const { landed } = work;
+  // Moverse por la aplicación no pierde lo escrito; recargar o cerrar la pestaña, sí.
+  useUnloadWarning([...work.unsaved.values()].some(isWritten));
   // Al salir se calla; lo que se sepa con la persona fuera la espera aquí.
   const hush = useRef(work.tell);
   useEffect(() => {

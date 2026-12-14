@@ -1,7 +1,7 @@
 /** Las piezas puras de la observación en cuatro pasos (A-141). */
 import { describe, expect, it } from 'vitest';
 
-import { closureIn, committedIn, evidenceIn } from '@/pages/scr09/loop/loopWrites';
+import { closureIn, committedIn, declarationIn, evidenceIn } from '@/pages/scr09/loop/loopWrites';
 import { walkOf } from '@/pages/scr13/metrics/review/steps';
 import { lastBusinessDay } from '@/pages/shared/businessDays';
 import { helps } from '@/marca/ayudas';
@@ -208,5 +208,30 @@ describe('reconocer lo propio cuando la respuesta se perdió', () => {
     expect(found({}, ['c1'])).toBeNull();
     expect(found({ signer: { user_id: 'otra' } })).toBeNull();
     expect(found({ closure_description: 'Otro cierre distinto.' })).toBeNull();
+  });
+
+  it('m_declaracion_ajena: nueva, firmada por la misma persona e igual', () => {
+    const body = {
+      evaluated_alternative: 'Se evaluó poner una barrera.',
+      compensatory_measure: 'Se señaliza la zona.',
+    } as Parameters<typeof declarationIn>[1]['body'];
+    const found = (overrides: object, before: readonly string[] = []) =>
+      declarationIn(
+        [
+          record('unclosable_state_declared', {
+            ...body,
+            declaration_id: 'd1',
+            signer: { user_id: ME },
+            ...overrides,
+          }),
+        ],
+        { body, before },
+        ME,
+      );
+    expect(found({})).toBe('d1');
+    expect(found({}, ['d1'])).toBeNull();
+    expect(found({ signer: { user_id: 'otra' } })).toBeNull();
+    expect(found({ compensatory_measure: 'Otra medida.' })).toBeNull();
+    expect(found({ evaluated_alternative: 'Otra alternativa.' })).toBeNull();
   });
 });

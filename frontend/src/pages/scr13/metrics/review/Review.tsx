@@ -71,13 +71,18 @@ import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
 import {
+  isOpen,
+  isWritten,
+  textOf,
   useWork,
   type ActionDraft,
   type AnswerDraft,
+  type Drafts,
   type Entry,
   type EvidenceDraft,
   type Followed,
   type Landed,
+  type Written,
 } from '../work';
 import { ActionStep, EMPTY_ACTION, EMPTY_REOPENING } from './ActionStep';
 import { answered, AnswerStep } from './AnswerStep';
@@ -188,7 +193,14 @@ export default function Review(props: ReviewProps): ReactNode {
   const [asked, setAsked] = useState<Step | null>(props.adjusting ? 'answer' : null);
   /** Lo que no se pudo registrar porque otra persona se adelantó. */
   const [clash, setClash] = useState<Entry | null>(null);
-  const [inside, setInside] = useState<'cause' | 'cannot_close' | 'reopening' | null>(null);
+  /** Dentro del paso. Lo que se dejó a medias se abre donde estaba. */
+  const [inside, setInside] = useState<'cause' | 'cannot_close' | 'reopening' | null>(() =>
+    work.draftOf(id, 'cause') !== null
+      ? 'cause'
+      : work.draftOf(id, 'declaration') !== null
+        ? 'cannot_close'
+        : null,
+  );
   /** El momento en que se abrió, para no pedir la hora de algo que se acaba de hacer. */
   const [openedAt] = useState(() =>
     formatInTimeZone(classifyClock().now(), zone.timezone, "yyyy-MM-dd'T'HH:mm"),
@@ -242,7 +254,7 @@ export default function Review(props: ReviewProps): ReactNode {
     zoneId: zone.zone_id,
     day: day.day,
   };
-  const landing = { id, ...where, zoneName: entry.name, left: others.length };
+  const landing = { id, ...where, zoneName: entry.name, left: others.length, changed: false };
   const followed = (
     what: Followed['kind'],
     lifecycle: string,
@@ -256,8 +268,14 @@ export default function Review(props: ReviewProps): ReactNode {
   const evidenceWrite = useEvidenceWrite(found, action?.action_id ?? '', people);
   const closureWrite = useClosureWrite(found, people);
   const reopeningWrite = useReopeningWrite(id);
-  const draft = work.draftOf(id, 'answer') ?? NO_ANSWER;
   const standing = standingOf(found?.lifecycle_state ?? null, found?.classification_count ?? 0);
+  const written = work.draftOf(id, 'answer') ?? NO_ANSWER;
+  // Si otra persona la movió, la respuesta elegida puede no caber ya: se elige otra vez; la frase queda.
+  const draft: AnswerDraft =
+    (standing.suspends && written.outcome === 'confirmed') ||
+    (standing.resumes && written.outcome !== 'confirmed')
+      ? { ...written, outcome: '', category: '', help: null }
+      : written;
   const clashed = (what: Entry) => {
     const writes = {
       answer: classification,
@@ -280,11 +298,12 @@ export default function Review(props: ReviewProps): ReactNode {
     entry: 'answer',
     write: classification.write,
     find: (now: FindingDetail, sent) => recordedIn(now, sent, person.id),
-    onDone: (done: Recorded, present) => {
+    onDone: (done: Recorded, present, changed) => {
       work.remember({ answer: { id, draft: { ...draft, outcome: done.outcome } } });
       onLanded(
         {
           ...landing,
+          changed,
           left:
             props.queue !== null && kind === 'pending'
               ? others.length
@@ -325,9 +344,12 @@ export default function Review(props: ReviewProps): ReactNode {
     entry: 'action',
     write: actionWrite,
     find: committedIn,
-    onDone: (done: Committed, present) => {
+    onDone: (done: Committed, present, changed) => {
       work.remember({ action: actionDraft });
-      onLanded(followed('action', done.lifecycle, done.dueAt), present ? next : undefined);
+      onLanded(
+        { ...followed('action', done.lifecycle, done.dueAt), changed },
+        present ? next : undefined,
+      );
     },
     onAbsent: changedSince('action'),
   });
@@ -339,9 +361,12 @@ export default function Review(props: ReviewProps): ReactNode {
     entry: 'evidence',
     write: evidenceWrite,
     find: (now, sent) => evidenceIn(now, sent, action?.action_id ?? '', person.id),
-    onDone: (done, present) => {
+    onDone: (done, present, changed) => {
       work.remember({ role: done.role });
-      onLanded(followed('evidence', found?.lifecycle_state ?? 'action_assigned'), undefined);
+      onLanded(
+        { ...followed('evidence', found?.lifecycle_state ?? 'action_assigned'), changed },
+        undefined,
+      );
       if (!present) return;
       setProven(done);
       // Cambia el expediente, no el hallazgo: solo se vuelve a pedir lo que cambió.
@@ -357,8 +382,8 @@ export default function Review(props: ReviewProps): ReactNode {
     entry: 'closure',
     write: closureWrite,
     find: (now, sent) => closureIn(now, sent, person.id),
-    onDone: (_done, present) => {
-      onLanded(followed('closure', 'closed'), present ? null : undefined);
+    onDone: (_done, present, changed) => {
+      onLanded({ ...followed('closure', 'closed'), changed }, present ? null : undefined);
     },
   });
 
@@ -369,10 +394,10 @@ export default function Review(props: ReviewProps): ReactNode {
     entry: 'reopening',
     write: reopeningWrite,
     find: committedIn,
-    onDone: (done: Committed, present) => {
+    onDone: (done: Committed, present, changed) => {
       const { type, description, days, assigneeId, assigneeName } = reopeningDraft;
       work.remember({ action: { type, description, days, assigneeId, assigneeName } });
-      onLanded(followed('reopening', done.lifecycle, done.dueAt), undefined);
+      onLanded({ ...followed('reopening', done.lifecycle, done.dueAt), changed }, undefined);
       if (!present) return;
       reload();
       focusPanel();
@@ -487,14 +512,38 @@ export default function Review(props: ReviewProps): ReactNode {
   const changing = mayAnswer && admits.includes('reclassify');
   const asks = mayAnswer && (admits.includes('classify') || (changing && adjusting));
   const answering = shown === 'answer' && asks;
-  const keep = <E extends Entry>(what: E, value: Parameters<typeof work.keep<E>>[2]) => {
+  const keep = <E extends Written>(
+    what: E,
+    change: (now: Drafts[E] | null) => Drafts[E] | null,
+  ) => {
     if (clash === what) setClash(null);
-    work.keep(id, what, value, where);
+    work.keep(id, what, change, where);
   };
+  /** Cambia lo escrito en `what` a partir de lo que hay ahora; sin nada, de `blank`. */
+  const edit =
+    <E extends Written>(what: E, blank: Drafts[E]) =>
+    (change: (now: Drafts[E]) => Drafts[E]) => {
+      keep(what, (now) => {
+        const from = now ?? blank;
+        const next = change(from);
+        return next === from ? now : next;
+      });
+    };
+  /** Lo que el servidor admite desde donde está: una confirmada no se vuelve a confirmar. */
+  const offered = !changing
+    ? ANSWERS
+    : ANSWERS.filter((answer) =>
+        standing.suspends ? answer !== 'confirmed' : !standing.resumes || answer === 'confirmed',
+      );
   const go = (step: Step | null) => {
     setAsked(step);
     setInside(null);
     setAdjusting(false);
+    focusPanel();
+  };
+
+  const discard = (what: Written) => {
+    keep(what, () => null);
     focusPanel();
   };
 
@@ -519,6 +568,7 @@ export default function Review(props: ReviewProps): ReactNode {
     performedAt: openedAt,
     role: work.lastRole,
     attachments: [],
+    photo: null,
   };
   const closureDraft = work.draftOf(id, 'closure') ?? {
     description: evidences?.at(-1)?.description ?? '',
@@ -550,10 +600,9 @@ export default function Review(props: ReviewProps): ReactNode {
             standing={standing}
             pausesAction={action !== null}
             helps={helps}
+            offered={offered}
             draft={draft}
-            onDraft={(value) => {
-              keep('answer', value.outcome === '' ? null : value);
-            }}
+            onDraft={edit('answer', NO_ANSWER)}
             write={classification}
             locked={answerEntry.locked}
             sending={answerEntry.sending}
@@ -566,7 +615,7 @@ export default function Review(props: ReviewProps): ReactNode {
                   said={work.said}
                   helps={helps}
                   onUse={(value) => {
-                    keep('answer', value);
+                    keep('answer', () => value);
                     focusPanel();
                   }}
                 />
@@ -587,7 +636,7 @@ export default function Review(props: ReviewProps): ReactNode {
               className={styles.link}
               data-part="cancel_change"
               onClick={() => {
-                keep('answer', null);
+                keep('answer', () => null);
                 go(null);
               }}
             >
@@ -650,14 +699,22 @@ export default function Review(props: ReviewProps): ReactNode {
         <Suspense fallback={<ScreenState state="loading" />}>
           <Cause
             findingId={id}
+            kept={work.draftOf(id, 'cause')}
+            onDraft={(value) => {
+              keep('cause', () => value);
+            }}
             onBack={() => {
               go('action');
             }}
             onSigned={(category) => {
-              keep('action', {
-                ...actionDraft,
+              // Lo escrito en la acción puede haber cambiado mientras se firmaba.
+              edit(
+                'action',
+                EMPTY_ACTION,
+              )((now) => ({
+                ...now,
                 type: category === 'engineering' ? 'engineering' : 'process',
-              });
+              }));
               detail.request();
               go('action');
             }}
@@ -678,9 +735,7 @@ export default function Review(props: ReviewProps): ReactNode {
             person={person}
             configuration={configuration.data}
             draft={actionDraft}
-            onDraft={(value) => {
-              keep('action', value);
-            }}
+            onDraft={edit('action', EMPTY_ACTION)}
             error={actionWrite.error}
             reset={actionWrite.reset}
             locked={actionEntry.locked}
@@ -708,7 +763,9 @@ export default function Review(props: ReviewProps): ReactNode {
                     focusPanel();
                   }}
                 >
-                  {text('scr13_steps.cause.open')}
+                  {text(
+                    `scr13_steps.cause.${work.draftOf(id, 'cause') === null ? 'open' : 'resume'}`,
+                  )}
                 </button>{' '}
                 {text('scr13_steps.cause.optional')}
               </p>
@@ -759,6 +816,10 @@ export default function Review(props: ReviewProps): ReactNode {
             detail={found}
             timeZone={zone.timezone}
             records={records.data}
+            kept={work.draftOf(id, 'declaration')}
+            onDraft={(value) => {
+              keep('declaration', () => value);
+            }}
             onBack={() => {
               go('evidence');
             }}
@@ -775,18 +836,15 @@ export default function Review(props: ReviewProps): ReactNode {
           actionId={action.action_id}
           action={action.action_description}
           timeZone={zone.timezone}
-          recorded={evidences ?? []}
           draft={evidenceDraft}
-          onDraft={(value) => {
-            keep('evidence', value);
-          }}
+          onDraft={edit('evidence', evidenceDraft)}
           error={evidenceWrite.error}
           reset={evidenceWrite.reset}
           locked={evidenceEntry.locked}
           sending={evidenceEntry.sending}
           failed={evidenceEntry.failed}
           onSubmit={(value) => {
-            keep('evidence', value);
+            keep('evidence', () => value);
             evidenceEntry.submit(
               {
                 description: submittedText(value.description),
@@ -795,7 +853,8 @@ export default function Review(props: ReviewProps): ReactNode {
                 verification_note: optionalText(''),
                 attachments: [...value.attachments],
               },
-              (evidences ?? []).map((each) => each.entryId),
+              // El paso solo está abierto sin ninguna: cualquiera que aparezca es posterior.
+              [],
             );
           }}
         >
@@ -810,7 +869,9 @@ export default function Review(props: ReviewProps): ReactNode {
                 focusPanel();
               }}
             >
-              {text('scr13_steps.cannot_close.title')}
+              {text(
+                `scr13_steps.cannot_close.${work.draftOf(id, 'declaration') === null ? 'title' : 'resume'}`,
+              )}
             </button>
           </p>
         </EvidenceStep>
@@ -828,9 +889,7 @@ export default function Review(props: ReviewProps): ReactNode {
             person={person}
             configuration={configuration.data}
             draft={reopeningDraft}
-            onDraft={(value) => {
-              keep('reopening', value);
-            }}
+            onDraft={edit('reopening', EMPTY_REOPENING)}
             error={reopeningWrite.error}
             reset={reopeningWrite.reset}
             locked={reopeningEntry.locked}
@@ -884,9 +943,7 @@ export default function Review(props: ReviewProps): ReactNode {
           done={evidences?.at(-1)?.description ?? ''}
           signer={person}
           draft={closureDraft}
-          onDraft={(value) => {
-            keep('closure', value);
-          }}
+          onDraft={edit('closure', closureDraft)}
           error={closureWrite.error}
           reset={closureWrite.reset}
           locked={closureEntry.locked}
@@ -894,7 +951,7 @@ export default function Review(props: ReviewProps): ReactNode {
           failed={closureEntry.failed}
           onSubmit={(value) => {
             // Aunque nadie tocara lo que venía escrito: si se va con el envío en duda, queda dónde estaba.
-            keep('closure', value);
+            keep('closure', () => value);
             closureEntry.submit(
               {
                 closure_description: submittedText(value.description),
@@ -908,20 +965,35 @@ export default function Review(props: ReviewProps): ReactNode {
       );
   }
 
-  /** El formulario que está abierto: lo escrito en él ya se ve. */
-  const writing: Entry | null = answering
-    ? 'answer'
-    : shown === 'closure' && closed
-      ? inside === 'reopening'
-        ? 'reopening'
-        : null
-      : shown !== 'answer' && status === 'todo' && inside === null
-        ? shown
-        : null;
-  /** Lo que se quiso registrar y otra persona se adelantó: si ya no hay dónde, se enseña. */
-  const unsent = clash === writing ? null : clash;
-  const lost = unsent === null ? null : work.draftOf(id, unsent);
-  const lostText = lost === null ? '' : 'reason' in lost ? lost.reason : lost.description;
+  /** Qué formularios se pueden abrir todavía, según el servidor. */
+  const todo = (step: Step) =>
+    walk.steps.some((each) => each.step === step && each.status === 'todo');
+  const open: Readonly<Record<Written, boolean>> = {
+    answer: mayAnswer && (admits.includes('classify') || changing),
+    action: todo('action') && canAct,
+    cause: todo('action') && canAct,
+    evidence: todo('evidence') && canAct,
+    declaration: todo('evidence') && canAct,
+    closure: todo('closure') && canSign,
+    reopening: closed && canAct,
+  };
+  /**
+   * Lo escrito que ya no tiene dónde registrarse: otra persona se adelantó, o quedó otro envío. Se
+   * enseña para que no se pierda ni quede pendiente para siempre. Sin el expediente no se sabe.
+   */
+  const unknown = walk.steps.some((each) => each.status === 'unknown');
+  const stranded =
+    found === undefined || unknown
+      ? []
+      : (Object.keys(open) as Written[]).filter((what) => {
+          const written = work.draftOf(id, what);
+          return (
+            !open[what] &&
+            written !== null &&
+            isWritten({ entry: what, draft: written }) &&
+            !isOpen(work.sendingOf(id, what))
+          );
+        });
   const own = found?.classifications.at(-1)?.classified_by.user_id === person.id;
   return (
     <div ref={root} className={styles.review} data-part="review">
@@ -998,10 +1070,11 @@ export default function Review(props: ReviewProps): ReactNode {
           onKeyDown={(event: ReactKeyboardEvent) => {
             const answer = ANSWERS[['1', '2', '3'].indexOf(event.key)];
             if (!answering || answerEntry.locked || answer === undefined) return;
+            if (!offered.includes(answer)) return;
             if (!plainKey(event) || busy(event.target)) return;
             event.preventDefault();
             classification.reset();
-            keep('answer', answered(draft, answer, helps));
+            edit('answer', NO_ANSWER)((now) => answered(now, answer, helps));
           }}
         >
           <div>
@@ -1015,13 +1088,20 @@ export default function Review(props: ReviewProps): ReactNode {
           {clash !== null && !detail.isFetching && (
             <div role="alert" className={styles.warning} data-part="clash">
               <p>{text(clash === 'answer' ? 'scr13_review.clash' : 'scr13_steps.clash')}</p>
-              <p>
-                {lost === null
-                  ? text('scr13_review.clash.kept')
-                  : fill('scr13_review.clash.written', { reason: lostText })}
-              </p>
+              {work.draftOf(id, clash) !== null && !stranded.includes(clash) && (
+                <p>{text('scr13_review.clash.kept')}</p>
+              )}
             </div>
           )}
+          {!detail.isFetching &&
+            stranded.map((what) => (
+              <Stranded
+                key={what}
+                written={textOf({ entry: what, draft: work.draftOf(id, what) ?? NO_ANSWER })}
+                what={what}
+                onDiscard={discard}
+              />
+            ))}
           {[
             { what: 'answer' as const, entry: answerEntry },
             { what: 'entry' as const, entry: actionEntry },
@@ -1067,6 +1147,33 @@ export default function Review(props: ReviewProps): ReactNode {
           </details>
         </section>
       </div>
+    </div>
+  );
+}
+
+/** Lo escrito que ya no tiene dónde registrarse: se puede copiar, y descartarlo es cosa de la persona. */
+function Stranded({
+  what,
+  written,
+  onDiscard,
+}: {
+  readonly what: Written;
+  readonly written: string;
+  readonly onDiscard: (what: Written) => void;
+}): ReactNode {
+  return (
+    <div role="note" className={styles.warning} data-part="stranded">
+      <p>{fill('scr13_steps.stranded', { written })}</p>
+      <button
+        type="button"
+        className={styles.link}
+        data-part="discard"
+        onClick={() => {
+          onDiscard(what);
+        }}
+      >
+        {text('scr13_steps.stranded.discard')}
+      </button>
     </div>
   );
 }

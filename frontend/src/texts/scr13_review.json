@@ -47,7 +47,6 @@
   "scr13_review.submit.change": "Registrar el cambio",
   "scr13_review.sending": "Estoy registrando tu respuesta. Aún no la puedes cambiar.",
   "scr13_review.sending.button": "Registrando…",
-  "scr13_review.send_failed": "Tu respuesta no quedó registrada. Lo que escribiste sigue aquí: revísalo y vuelve a registrar.",
   "scr13_review.read.queue": "Ir a la cola de revisión",
   "scr13_review.read.controlled": "La clasifica el sistema según la regla de la zona. No tienes que hacer nada.",
   "scr13_review.read.closed": "La acción está cerrada y firmada. Aquí solo se consulta.",

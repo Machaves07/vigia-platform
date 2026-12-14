@@ -66,6 +66,7 @@ export function loopServer(
   }[] = [];
   const asked = { records: 0, lastAction: 0 };
   let serial = 0;
+  let untyped = false;
   const uid = () => `0190a1b2-aaaa-7000-8000-${String((serial += 1)).padStart(12, '0')}`;
   const stateOf = (id: string) => states.get(id) ?? options.lifecycleOf(id);
   const actionsOf = (id: string) => actions.get(id) ?? [];
@@ -242,6 +243,7 @@ export function loopServer(
     posted.push({ kind, id, body });
     const { lost, refuse, held } = trouble;
     if (held.posts !== null) await held.posts;
+    if (untyped) return apiError('invalid_request', 400);
     if (refuse.code !== null)
       return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
     if (lost.how !== null && !lost.recorded) return noAnswer(lost.how);
@@ -322,10 +324,46 @@ export function loopServer(
     prove,
     close,
     declare,
+    /** Un 400 sin más detalle, como el de un adjunto que ya está en otra evidencia. */
+    refuseUntyped: () => {
+      untyped = true;
+    },
     /** Solo lo que se envió de este paso. */
     sentOf: (kind: string) => posted.filter((each) => each.kind === kind),
   };
 }
+
+/** Un depósito de fotos que concede cuando `wait` termina. */
+export const store = (wait: Promise<void>) => {
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'PUT',
+    'access-control-allow-headers': 'content-type, x-amz-checksum-sha256',
+  };
+  return [
+    http.post(`${API}/loop/actions/:action/attachments/upload-grant`, async () => {
+      await wait;
+      return HttpResponse.json(
+        {
+          attachment_id: '0190a1b2-8888-7000-8000-000000000001',
+          storage_key: 'sintetico',
+          upload: {
+            method: 'PUT',
+            url: `${API}/synthetic-store`,
+            required_headers: {
+              'content-type': 'image/png',
+              'x-amz-checksum-sha256': 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=',
+            },
+            expires_at: '2026-03-11T16:00:00.000Z',
+          },
+        },
+        { status: 201 },
+      );
+    }),
+    http.options(`${API}/synthetic-store`, () => new HttpResponse(null, { headers: cors })),
+    http.put(`${API}/synthetic-store`, () => new HttpResponse(null, { headers: cors })),
+  ];
+};
 
 /** Una acción completa, como la compromete otra persona. */
 export const ACTION_BODY = {

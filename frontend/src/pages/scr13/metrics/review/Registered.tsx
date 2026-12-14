@@ -89,6 +89,7 @@ export default function Registered(props: RegisteredProps): ReactNode {
     <div className={styles.registered} data-part="registered" data-kind={landed.kind}>
       <p role="status">
         <Said {...props} />
+        {landed.changed && <span data-part="changed"> {text('scr13_steps.done.changed')}</span>}
       </p>
       {others !== null && (
         <Link className={styles.link} to={others.to} replace data-part="other_days">

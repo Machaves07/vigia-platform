@@ -23,7 +23,8 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
   event.preventDefault();
 }
 
-export function useLeaveGuard(dirty: boolean): LeaveGuard {
+/** Solo lo de recargar o cerrar: para lo escrito que sobrevive a moverse por la aplicación. */
+export function useUnloadWarning(dirty: boolean): void {
   useEffect(() => {
     if (!dirty) return undefined;
     window.addEventListener('beforeunload', onBeforeUnload);
@@ -31,7 +32,10 @@ export function useLeaveGuard(dirty: boolean): LeaveGuard {
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [dirty]);
+}
 
+export function useLeaveGuard(dirty: boolean): LeaveGuard {
+  useUnloadWarning(dirty);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,

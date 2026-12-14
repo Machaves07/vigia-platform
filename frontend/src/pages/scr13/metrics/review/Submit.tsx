@@ -3,9 +3,11 @@ import type { ReactNode } from 'react';
 
 import { text } from '@/texts';
 import metrics from '../metrics.module.css';
+import type { Entry } from '../work';
 import styles from './review.module.css';
 
 export function Submit({
+  what,
   label,
   locked,
   sending,
@@ -13,6 +15,8 @@ export function Submit({
   local,
   children,
 }: {
+  /** Qué se registra: si no queda, se dice por su nombre. */
+  readonly what: Entry;
   readonly label: string;
   readonly locked: boolean;
   readonly sending: boolean;
@@ -31,7 +35,7 @@ export function Submit({
       )}
       {failed && (
         <p role="alert" className={styles.warning} data-part="send_failed">
-          {text('scr13_review.send_failed')}
+          {text(`scr13_steps.failed.${what}`)}
         </p>
       )}
       <div className={styles.send}>

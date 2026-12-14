@@ -245,6 +245,35 @@ describe('SCR-11 causa raíz', { timeout: 60_000 }, () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('m_firma_que_no_quedo: en duda y sin quedar, no la da por firmada; antes de otra vuelve a mirar', async () => {
+    const { loop } = await setup();
+    await start();
+    const region = await toSummary();
+    const sign = within(region).getByRole('button', {
+      name: text('components_forms.signature.sign'),
+    });
+    loop.state.signatureResponse = () => new HttpResponse('<html>Gateway</html>', { status: 502 });
+    fireEvent.click(sign);
+    await waitFor(() => {
+      expect(document.querySelector('[data-code="temporarily_unavailable"]')).not.toBeNull();
+    }, WAIT);
+    expect(document.querySelector('[data-part="root_cause"] dl')?.textContent).not.toContain(
+      label('root_cause_analysis_state', 'signed'),
+    );
+    const looked = loop.calls.inProgress;
+    // El servidor terminó después de la comprobación.
+    loop.state.signatureResponse = null;
+    loop.saved({ ...loop.analysis, state: 'signed' });
+    fireEvent.click(screen.getByRole('button', { name: text('components_forms.signature.sign') }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-part="root_cause"] dl')?.textContent).toContain(
+        label('root_cause_analysis_state', 'signed'),
+      );
+    }, WAIT);
+    expect(loop.calls.inProgress).toBe(looked + 1);
+    expect(loop.calls.signatures).toHaveLength(1);
+  });
+
   it('un hallazgo fuera del alcance muestra la pantalla uniforme', async () => {
     const { loop } = await setup();
     loop.state.startResponse = () => apiError('not_found', 404);

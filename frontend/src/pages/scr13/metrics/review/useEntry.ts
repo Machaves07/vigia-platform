@@ -19,7 +19,8 @@ export interface EntryOptions<Body, Before, Done, Now> {
   readonly here: RefObject<boolean>;
   /** Al bloquearse el formulario, el foco no se queda sin sitio. */
   readonly refocus: () => void;
-  readonly onDone: (done: Done, present: boolean) => void;
+  /** Con `changed`, quedó un envío anterior y lo cambiado después no salió. */
+  readonly onDone: (done: Done, present: boolean, changed: boolean) => void;
   /** Rechazado con la persona delante. */
   readonly onRefused?: (code: string) => void;
   /** Se comprobó que no quedó, con la persona delante. */
@@ -54,9 +55,9 @@ export function useEntry<Body, Before, Done, Now>({
   const onItsWay = locked && doubt?.checking !== false;
 
   const end: WriteEnd<Body, Before, Done, Now> = {
-    recorded: (done) => {
+    recorded: (done, changed) => {
       work.settle(id, entry, 'registered');
-      onDone(done, here.current);
+      onDone(done, here.current, changed);
     },
     rejected: (code) => {
       work.settle(id, entry, here.current ? 'rejected' : 'failed');
@@ -92,11 +93,15 @@ export function useEntry<Body, Before, Done, Now>({
 
   // Abierta con el envío en duda: lo que lee esta apertura es posterior y ya lo resuelve.
   const [openedInDoubt] = useState(doubt?.checking === false);
+  const suspect = work.suspectOf(id, entry) as S | null;
   const solve = (now: Now | undefined) => {
-    if (!openedInDoubt || now === undefined || doubt?.checking !== false) return;
-    const done = find(now, doubt.sent);
-    work.settle(id, entry, done === null ? 'failed' : 'registered');
-    if (done !== null) onDone(done, false);
+    if (now === undefined || onItsWay || suspect === null) return;
+    const done = find(now, suspect);
+    if (done !== null) {
+      // Está: da igual cuándo se leyó. El servidor pudo terminar después de la comprobación.
+      work.settle(id, entry, 'registered');
+      onDone(done, false, false);
+    } else if (openedInDoubt && doubt !== null) work.settle(id, entry, 'failed');
   };
 
   return {
@@ -110,7 +115,7 @@ export function useEntry<Body, Before, Done, Now>({
       write.check(sent, end);
     },
     submit: (body: Body, before: Before): boolean => {
-      if (locked || !write.submit(body, before, end)) return false;
+      if (locked || !write.submit(body, before, end, suspect)) return false;
       mine.current = true;
       track({ step: 'sending' });
       return true;

@@ -86,5 +86,6 @@
   "scr09.classify.controlled_risk.treatment": "tratamiento",
   "scr09.classify.controlled_risk.of_standard": "del estándar",
   "scr09.classify.controlled_risk.since": "Tratamiento aplicado, vigente desde",
-  "scr09.classify.controlled_risk.why": "No se ofrece clasificar: el tratamiento del estándar dejó este hallazgo como riesgo controlado, sin plan de acción, avisos, recordatorios ni plazos. Cuenta en los indicadores."
+  "scr09.classify.controlled_risk.why": "No se ofrece clasificar: el tratamiento del estándar dejó este hallazgo como riesgo controlado, sin plan de acción, avisos, recordatorios ni plazos. Cuenta en los indicadores.",
+  "scr09.classify.doubt.entry_absent": "Lo comprobé: no quedó registrado. Lo que escribiste sigue aquí."
 }

@@ -9,7 +9,7 @@ import type { FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { Failure, type ClosureContext } from '@/pages/scr09/loop/closure/common';
 import { loopAccess } from '@/pages/scr09/loop/loopAccess';
 import { usePlantPolicy, type LedgerRecord } from '@/pages/scr09/loop/loopReads';
-import { Declaration } from '@/pages/scr09/loop/unclosable/Declaration';
+import { Declaration, type DeclarationDraft } from '@/pages/scr09/loop/unclosable/Declaration';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { text } from '@/texts';
 import styles from './review.module.css';
@@ -19,6 +19,8 @@ export default function CannotClose({
   detail,
   timeZone,
   records,
+  kept,
+  onDraft,
   onBack,
   onWritten,
 }: {
@@ -26,6 +28,8 @@ export default function CannotClose({
   readonly detail: FindingDetail;
   readonly timeZone: string;
   readonly records: readonly LedgerRecord[];
+  readonly kept: DeclarationDraft | null;
+  readonly onDraft: (draft: DeclarationDraft | null) => void;
   readonly onBack: () => void;
   readonly onWritten: () => void;
 }): ReactNode {
@@ -56,6 +60,8 @@ export default function CannotClose({
         detail={detail}
         timeZone={timeZone}
         records={records}
+        kept={kept}
+        onDraft={onDraft}
         onWritten={onWritten}
       />
     );

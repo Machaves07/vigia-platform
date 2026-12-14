@@ -191,6 +191,22 @@ const declarationsOf = (records: readonly LedgerRecord[]) =>
 export const declarationIds = (records: readonly LedgerRecord[]): readonly string[] =>
   declarationsOf(records).map((content) => text(content.declaration_id));
 
+/** La declaración enviada, si ya está en el expediente: nueva, de la misma persona e igual. */
+export function declarationIn(
+  records: readonly LedgerRecord[],
+  { body, before }: Pick<Sent<DeclarationBody, readonly string[]>, 'body' | 'before'>,
+  userId: string,
+): string | null {
+  const mine = declarationsOf(records).find(
+    (content) =>
+      !before.includes(text(content.declaration_id)) &&
+      userOf(content.signer) === userId &&
+      same(text(content.evaluated_alternative), body.evaluated_alternative) &&
+      same(text(content.compensatory_measure), body.compensatory_measure),
+  );
+  return mine === undefined ? null : text(mine.declaration_id);
+}
+
 /** `before`: las declaraciones que ya tenía. */
 export function useDeclarationWrite(detail: FindingDetail, person: LoopPerson) {
   return useSafeWrite<DeclarationBody, readonly string[], string, readonly LedgerRecord[]>({
@@ -202,16 +218,7 @@ export function useDeclarationWrite(detail: FindingDetail, person: LoopPerson) {
       return done.declaration_id;
     },
     read: () => recordsOf(detail, person),
-    find: (records, { body, before }) => {
-      const mine = declarationsOf(records).find(
-        (content) =>
-          !before.includes(text(content.declaration_id)) &&
-          userOf(content.signer) === person.userId &&
-          same(text(content.evaluated_alternative), body.evaluated_alternative) &&
-          same(text(content.compensatory_measure), body.compensatory_measure),
-      );
-      return mine === undefined ? null : text(mine.declaration_id);
-    },
+    find: (records, sent) => declarationIn(records, sent, person.userId),
     invalidates: { screen: 'scr09', resources: ['findings', 'unclosable', 'ledger_records'] },
   });
 }

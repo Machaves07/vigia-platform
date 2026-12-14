@@ -1,28 +1,43 @@
 /**
  * Paso 3, la evidencia (A-141): qué se hizo y cómo se comprobó, cuándo y quién, por su cargo. La foto
  * es opcional, pero si hay una hay que declarar que en ella no se reconoce a nadie. Es la misma
- * evidencia de SCR-09: sus límites, su subida directa y su aviso si ya hay otra igual (O-17).
+ * evidencia de SCR-09: sus límites y su subida directa. El paso solo está abierto mientras la acción no
+ * tenga ninguna, así que no hay otra igual de la que avisar.
+ *
+ * Una foto elegida es del borrador hasta que se quita: mientras no sea un adjunto no se registra nada,
+ * para que nadie crea que fue una que no fue.
  */
 import { useId, useState, type ReactNode } from 'react';
 
 import { DateTimeInput } from '@/components/DateFields/DateFields';
 import { DirectUploadField } from '@/components/DirectUploadField/DirectUploadField';
+import type { Notice } from '@/components/NoticeStack/notice';
 import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
 import { ReasonField, reasonIssueKey } from '@/components/ReasonField/ReasonField';
 import { TextNotice, textFields } from '@/components/ReasonField/TextNotice';
 import { localFailure } from '@/pages/scr09/classify/findingReads';
 import { executionInstant } from '@/pages/scr09/loop/closure/dates';
-import { EVIDENCE_LIMITS, inFuture, repeatNotice } from '@/pages/scr09/loop/closure/Evidence';
+import { EVIDENCE_LIMITS, inFuture } from '@/pages/scr09/loop/closure/Evidence';
 import { closureNotice } from '@/pages/scr09/loop/loopReads';
-import type { RecordedEvidence } from '@/pages/scr09/loop/loopWrites';
 import { text } from '@/texts';
-import metrics from '../metrics.module.css';
+import { fill } from '../format';
 import type { EvidenceDraft } from '../work';
 import { Submit } from './Submit';
 import styles from './review.module.css';
 
 const ROLE_MOST = 64;
 const MOST_PHOTOS = 5;
+
+const photoIn =
+  (state: 'uploading' | 'failed') =>
+  ({ photo }: EvidenceDraft): EvidenceDraft['photo'] =>
+    photo === null ? null : { ...photo, state };
+const uploading = photoIn('uploading');
+const failedPhoto = photoIn('failed');
+
+/** El servidor rechaza así, sin más detalle, un adjunto que ya está en otra evidencia. */
+const untyped = ({ error }: Notice) =>
+  error.code === 'invalid_request' && error.detail_code === null;
 
 /** Lo que falta, por campo; vacío si se puede enviar. */
 function evidenceIssues(draft: EvidenceDraft, timeZone: string): ReadonlySet<string> {
@@ -36,29 +51,14 @@ function evidenceIssues(draft: EvidenceDraft, timeZone: string): ReadonlySet<str
   ]);
 }
 
-/** La que ya está igual en el expediente: los adjuntos no cuentan (O-17). */
-function repeated(
-  draft: EvidenceDraft,
-  recorded: readonly RecordedEvidence[],
-  timeZone: string,
-): RecordedEvidence | null {
-  const at = Date.parse(executionInstant(draft.performedAt, timeZone) ?? '');
-  const last = recorded.at(-1);
-  return last?.description.trim() === draft.description.trim() &&
-    last.role.trim() === draft.role.trim() &&
-    Date.parse(last.performedAt) === at
-    ? last
-    : null;
-}
-
 export interface EvidenceStepProps {
   readonly actionId: string;
   /** Qué se comprometió. */
   readonly action: string;
   readonly timeZone: string;
-  readonly recorded: readonly RecordedEvidence[];
   readonly draft: EvidenceDraft;
-  readonly onDraft: (draft: EvidenceDraft) => void;
+  /** Cambia lo escrito a partir de lo que hay ahora; devolver lo mismo no cambia nada. */
+  readonly onDraft: (change: (now: EvidenceDraft) => EvidenceDraft) => void;
   readonly error: Error | null;
   readonly reset: () => void;
   readonly locked: boolean;
@@ -73,7 +73,6 @@ export function EvidenceStep({
   actionId,
   action,
   timeZone,
-  recorded,
   draft,
   onDraft,
   error,
@@ -86,11 +85,11 @@ export function EvidenceStep({
 }: EvidenceStepProps): ReactNode {
   const id = useId();
   const [showErrors, setShowErrors] = useState(false);
-  /** Una foto elegida y aún sin declarar ni subir. */
-  const [waiting, setWaiting] = useState(false);
   /** Quitar la elegida es volver a empezar el campo. */
   const [emptied, setEmptied] = useState(0);
-  const [same, setSame] = useState<RecordedEvidence | null>(null);
+  /** La elección que hizo este campo: de una anterior, el archivo ya no está aquí. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const { photo } = draft;
   const notice = closureNotice(error, {
     loop_attachment_metadata_not_allowed: 'attachments',
     loop_attachment_declaration_missing: 'attachments',
@@ -105,16 +104,16 @@ export function EvidenceStep({
   const issues = showErrors ? now : new Set<string>();
   const change = (next: Partial<EvidenceDraft>) => {
     reset();
-    setSame(null);
-    onDraft({ ...draft, ...next });
+    onDraft((now) => ({ ...now, ...next }));
   };
-  const submit = (again: boolean) => {
-    setShowErrors(true);
-    if (now.size > 0 || waiting) return;
-    const last = again ? null : repeated(draft, recorded, timeZone);
-    setSame(last);
-    if (last === null) onSubmit(draft);
-  };
+  /** Lo que pasa con una foto solo cuenta mientras siga siendo la elegida. */
+  const follow =
+    (token: string | undefined) =>
+    (next: (now: EvidenceDraft) => Partial<EvidenceDraft>): void => {
+      onDraft((now) =>
+        token !== undefined && now.photo?.token === token ? { ...now, ...next(now) } : now,
+      );
+    };
   // Una fecha futura se dice en vivo: no hay nada que esperar para corregirla.
   const future = now.has('future');
   return (
@@ -123,7 +122,8 @@ export function EvidenceStep({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        submit(false);
+        setShowErrors(true);
+        if (now.size === 0 && photo === null) onSubmit(draft);
       }}
     >
       <blockquote className={styles.quote}>«{action}»</blockquote>
@@ -207,11 +207,13 @@ export function EvidenceStep({
                   type="button"
                   className={styles.link}
                   onClick={() => {
-                    change({
-                      attachments: draft.attachments.filter(
+                    reset();
+                    onDraft((now) => ({
+                      ...now,
+                      attachments: now.attachments.filter(
                         (each) => each.attachment_id !== item.attachment_id,
                       ),
-                    });
+                    }));
                   }}
                 >
                   {text('scr13_steps.evidence.remove_photo')}
@@ -222,58 +224,78 @@ export function EvidenceStep({
         )}
         {draft.attachments.length < MOST_PHOTOS && (
           <div className={styles.photo}>
-            <DirectUploadField
-              key={`${String(draft.attachments.length)}:${String(emptied)}`}
-              label={text('scr13_steps.evidence.photo')}
-              target={{ unit: 'loop_attachment', actionId }}
-              uploadOnDeclare
-              disabled={locked}
-              notice={at('attachments')}
-              onWaiting={setWaiting}
-              onUploaded={(result) => {
-                if (result.unit === 'loop_attachment')
-                  change({ attachments: [...draft.attachments, result.attachment] });
-              }}
-            />
-            {waiting && (
-              <button
-                type="button"
-                className={styles.link}
-                data-part="remove_chosen"
-                onClick={() => {
-                  setWaiting(false);
-                  setEmptied((times) => times + 1);
+            {/* Volver con una subida en marcha: el archivo ya no está en el campo. */}
+            {(photo === null || photo.token === picked || photo.state !== 'uploading') && (
+              <DirectUploadField
+                key={`${String(draft.attachments.length)}:${String(emptied)}`}
+                label={text('scr13_steps.evidence.photo')}
+                target={{ unit: 'loop_attachment', actionId }}
+                uploadOnDeclare
+                disabled={locked}
+                notice={at('attachments')}
+                onPicked={(name) => {
+                  const token = crypto.randomUUID();
+                  setPicked(name === null ? null : token);
+                  change({ photo: name === null ? null : { token, name, state: 'chosen' } });
                 }}
-              >
-                {text('scr13_steps.evidence.remove_photo')}
-              </button>
+                onStart={() => {
+                  follow(photo?.token)((now) => ({ photo: uploading(now) }));
+                }}
+                onFailure={() => {
+                  follow(photo?.token)((now) => ({ photo: failedPhoto(now) }));
+                }}
+                onUploaded={(result) => {
+                  if (result.unit !== 'loop_attachment') return;
+                  follow(photo?.token)((now) => ({
+                    attachments: [...now.attachments, result.attachment],
+                    photo: null,
+                  }));
+                }}
+              />
             )}
-            {showErrors && waiting && (
-              <p role="alert" className={styles.error} data-part="undeclared_photo">
-                {text('scr13_steps.evidence.undeclared')}
-              </p>
+            {photo !== null && (
+              <>
+                {photo.state === 'uploading' ? (
+                  <p role="status" className={styles.due} data-part="uploading">
+                    {fill('scr13_steps.evidence.uploading', { name: photo.name })}
+                  </p>
+                ) : (
+                  (showErrors || photo.token !== picked) && (
+                    <p role="alert" className={styles.error} data-part="undeclared_photo">
+                      {fill(
+                        `scr13_steps.evidence.${photo.token === picked ? (photo.state === 'failed' ? 'not_uploaded' : 'undeclared') : 'lost_photo'}`,
+                        { name: photo.name },
+                      )}
+                    </p>
+                  )
+                )}
+                <button
+                  type="button"
+                  className={styles.link}
+                  data-part="remove_chosen"
+                  onClick={() => {
+                    setPicked(null);
+                    setEmptied((times) => times + 1);
+                    change({ photo: null });
+                  }}
+                >
+                  {text('scr13_steps.evidence.remove_this')}
+                </button>
+              </>
             )}
           </div>
         )}
-        {notice?.field === 'form' && (
-          <TextNotice id={`${id}-notice`} notice={notice} written={draft.description} loopText />
-        )}
-        {same !== null && (
-          <div role="alert" className={styles.warning} data-part="repeat_confirmation">
-            <p>{repeatNotice(same.addedAt, timeZone)}</p>
-            <button
-              type="button"
-              className={metrics.secondary}
-              onClick={() => {
-                submit(true);
-              }}
-            >
-              {text('scr09.closure.repeat_confirm')}
-            </button>
-          </div>
-        )}
+        {notice?.field === 'form' &&
+          (draft.attachments.length > 0 && untyped(notice) ? (
+            <p role="alert" className={styles.error} data-part="photo_used">
+              {text('scr13_steps.evidence.photo_used')}
+            </p>
+          ) : (
+            <TextNotice id={`${id}-notice`} notice={notice} written={draft.description} loopText />
+          ))}
       </fieldset>
       <Submit
+        what="evidence"
         label={text('scr13_steps.evidence.submit')}
         locked={locked}
         sending={sending}

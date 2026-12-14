@@ -110,7 +110,8 @@ export interface ActionStepProps<D extends ActionDraft> {
   readonly person: { readonly id: string; readonly name: string };
   readonly configuration: LoopConfiguration | undefined;
   readonly draft: D;
-  readonly onDraft: (draft: D) => void;
+  /** Cambia lo escrito a partir de lo que hay ahora. */
+  readonly onDraft: (change: (now: D) => D) => void;
   readonly error: Error | null;
   readonly reset: () => void;
   readonly locked: boolean;
@@ -155,7 +156,7 @@ export function ActionStep<D extends ActionDraft>({
   const issues = showErrors ? actionIssues(draft, reason) : new Set<string>();
   const change = (next: Partial<ActionDraft & { readonly reason: string }>) => {
     reset();
-    onDraft({ ...draft, ...next });
+    onDraft((now) => ({ ...now, ...next }));
   };
   return (
     <>
@@ -328,6 +329,7 @@ export function ActionStep<D extends ActionDraft>({
         </fieldset>
         {(draft.type !== '' || reason !== null) && (
           <Submit
+            what={reason === null ? 'action' : 'reopening'}
             label={submitText}
             locked={locked}
             sending={sending}

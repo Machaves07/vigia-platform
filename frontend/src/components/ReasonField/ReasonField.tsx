@@ -16,7 +16,7 @@
  *   espacio. Sin pulsarlo, el campo sigue con error y el formulario no envía (el servidor lo
  *   rechazaría como `control_character`).
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { Notice } from '@/components/NoticeStack/notice';
 import { checkFreeText, type FreeTextLimits } from '@/ports/validation';
@@ -111,6 +111,43 @@ export function reasonIssueKey(
   return verdict.ok ? null : verdict.key;
 }
 
+/**
+ * Pulsar fuera del campo le quita el foco **antes** de soltar el botón. Si el aviso apareciera ahí,
+ * movería lo que se está pulsando y el clic se perdería: espera a que termine.
+ */
+function useAfterPress(then: () => void): () => void {
+  const press = useRef({ down: false, waiting: false });
+  const last = useRef(then);
+  useEffect(() => {
+    last.current = then;
+  });
+  useEffect(() => {
+    const state = press.current;
+    const down = () => {
+      state.down = true;
+    };
+    const up = () => {
+      state.down = false;
+      if (!state.waiting) return;
+      state.waiting = false;
+      // El clic sale justo después de soltar, en la misma tarea.
+      setTimeout(() => {
+        last.current();
+      }, 0);
+    };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('mouseup', up, true);
+    return () => {
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('mouseup', up, true);
+    };
+  }, []);
+  return () => {
+    if (press.current.down) press.current.waiting = true;
+    else then();
+  };
+}
+
 export function ReasonField({
   label,
   value,
@@ -124,6 +161,9 @@ export function ReasonField({
 }: ReasonFieldProps) {
   const id = useId();
   const [touched, setTouched] = useState(false);
+  const onBlur = useAfterPress(() => {
+    setTouched(true);
+  });
   const options = { optional, loopText };
   const issue = reasonIssueKey(value, limits, options);
   const sent = measured(value, options);
@@ -163,9 +203,7 @@ export function ReasonField({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        onBlur={() => {
-          setTouched(true);
-        }}
+        onBlur={onBlur}
       />
       <span
         id={counterId}

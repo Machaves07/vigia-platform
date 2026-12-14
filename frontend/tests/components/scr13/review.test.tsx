@@ -274,6 +274,9 @@ describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
     fireEvent.click(submit(view));
     expect((await shown(view, 'clash')).textContent).toContain(text('scr13_review.clash'));
     expect(view.asked.detail).toEqual([findingId(1), findingId(1)]);
+    // Ya confirmada, su «Sí, pasó» no cabe; lo escrito sigue a la vista y entra en la que se elija.
+    expect(part(view, 'kept_reason')?.textContent).toContain(SENTENCE);
+    fireEvent.click(one(view, '[data-answer="false_positive"]'));
     expect(textarea(view).value).toBe(SENTENCE);
   });
 
@@ -497,7 +500,7 @@ describe('Clasificar desde el día · un envío lento', { timeout: 60_000 }, () 
     fireEvent.click(need(note.querySelector('a')));
     await ready(view, 2);
     adjust(view);
-    expect(part(view, 'send_failed')?.textContent).toBe(text('scr13_review.send_failed'));
+    expect(part(view, 'send_failed')?.textContent).toBe(text('scr13_steps.failed.answer'));
     expect(textarea(view).value).toBe(SENTENCE);
     expect(submit(view).textContent).toBe(text('scr13_review.submit.change'));
     // Al tocarla, el aviso ya se leyó.

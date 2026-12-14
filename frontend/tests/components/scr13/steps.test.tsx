@@ -4,6 +4,7 @@
  * irse y volver, y otra persona que se adelanta. Cada garantía lleva el nombre de su mutación.
  */
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -14,7 +15,8 @@ import { changeDateTime } from '../../support/dateFields';
 import { findingId, MEASURED_DAY, type Seen } from '../../support/measured';
 import { USER_B } from '../../support/session';
 import { fakeLoop } from '../scr11/support';
-import { ACTION_BODY, ASSIGNEES, EVIDENCE_BODY } from './loop_server';
+import { server } from '../../msw/server';
+import { ACTION_BODY, ASSIGNEES, EVIDENCE_BODY, store } from './loop_server';
 import {
   beat,
   COORDINATOR,
@@ -29,6 +31,7 @@ import {
   reviewing,
   scene,
   search,
+  SEEN,
   SENTENCE,
   shown,
   submit,
@@ -73,6 +76,44 @@ function fillEvidence(view: View) {
   fireEvent.change(one(view, 'input[name="performed_by_role"]'), {
     target: { value: 'Mantenimiento' },
   });
+}
+
+/** Recorre el análisis ya abierto hasta firmarlo, y da el botón de la firma. */
+async function signCause(view: View) {
+  if (view.container.querySelector('[data-part="cause"] textarea') === null)
+    fireEvent.click(await screen.findByRole('button', { name: text('scr11.start') }, WAIT));
+  const why = () => one(view, '[data-part="cause"] textarea');
+  await waitFor(() => why(), WAIT);
+  const next = () => {
+    fireEvent.click(screen.getByRole('button', { name: text('components_structure.wizard.next') }));
+  };
+  fireEvent.change(why(), { target: { value: 'Primer porqué sintético de la zona.' } });
+  fireEvent.click(screen.getByRole('button', { name: text('scr11.save_step') }));
+  await screen.findByText(text('scr11.step_saved'), { selector: '[data-part="step-sync"]' }, WAIT);
+  next();
+  next();
+  fireEvent.change(screen.getByRole('combobox', { name: text('scr11.root_category') }), {
+    target: { value: 'engineering' },
+  });
+  const root = 'No hay una barrera física que impida el acceso.';
+  for (const [key, value] of [
+    ['scr11.root_statement', root],
+    ['scr11.conclusion', 'Conclusión sintética del análisis de la zona.'],
+  ] as const)
+    fireEvent.change(
+      screen.getByRole('textbox', {
+        name: `${text(key)} (${text('components_forms.reason.required')})`,
+      }),
+      { target: { value } },
+    );
+  next();
+  const sign = await screen.findByRole(
+    'button',
+    { name: text('components_forms.signature.sign') },
+    WAIT,
+  );
+  fireEvent.click(sign);
+  return sign;
 }
 
 type Loop = View['loop'];
@@ -275,10 +316,67 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     fireEvent.click(submit(view));
     const clash = await shown(view, 'clash');
     expect(clash.textContent).toContain(text('scr13_steps.clash'));
-    expect(clash.textContent).toContain(flow.written);
+    // Lo escrito se enseña donde ya no cabe y se puede descartar: no queda pendiente para siempre.
+    const kept = await shown(view, 'stranded');
+    expect(kept.textContent).toContain(flow.written);
     expect(sent(view, flow)).toHaveLength(1);
     expect(part(view, 'send_failed')).toBeNull();
     expect(await axe(view.container)).toHaveNoViolations();
+    fireEvent.click(need(part(view, 'discard')));
+    expect(part(view, 'stranded')).toBeNull();
+    press(view, 'Escape');
+    await shown(view, 'observations');
+    expect(part(view, 'unsaved')).toBeNull();
+  });
+
+  /** Lo que el servidor hace con el primer envío cuando por fin termina. */
+  const finish = (view: View) => {
+    const body = need(sent(view, flow)[0]).body;
+    if (flow.kind === 'evidence') view.loop.prove(ID, body);
+    else if (flow.kind === 'closure') view.loop.close(ID, body);
+    else view.loop.assign(ID, body);
+  };
+
+  it('m_termina_tarde: si el primero quedó después de comprobarlo, el segundo no sale', async () => {
+    const view = await start(flow);
+    await flow.write(view);
+    Object.assign(view.lost, { how: 504, recorded: false });
+    fireEvent.click(submit(view));
+    expect((await shown(view, 'send_failed')).textContent).toBe(
+      text(`scr13_steps.failed.${flow.kind}`),
+    );
+    finish(view);
+    view.lost.how = null;
+    // Lo que se cambió entretanto no salió, y se dice.
+    const box = one(view, '[data-part="panel"] textarea') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: `${flow.written} Otra cosa.` } });
+    fireEvent.click(submit(view));
+    await landed(view, flow);
+    expect(sent(view, flow)).toHaveLength(1);
+    expect(part(view, 'changed')).not.toBeNull();
+    expect(part(view, 'unsaved')).toBeNull();
+  });
+
+  it('m_rechazo_del_repetido: si termina con el segundo en camino y este se rechaza, es el primero', async () => {
+    const view = await start(flow);
+    await flow.write(view);
+    Object.assign(view.lost, { how: 504, recorded: false });
+    fireEvent.click(submit(view));
+    await shown(view, 'send_failed');
+    view.lost.how = null;
+    const net = gate();
+    view.held.posts = net.wait;
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(sent(view, flow)).toHaveLength(2);
+    }, WAIT);
+    finish(view);
+    Object.assign(view.refuse, { code: '', status: 400 });
+    net.open();
+    await landed(view, flow);
+    expect(part(view, 'changed')).toBeNull();
+    expect(part(view, 'clash')).toBeNull();
+    expect(part(view, 'send_failed')).toBeNull();
   });
 
   it('m_borrador: saltar, volver o irse a otra pantalla no pierde lo escrito', async () => {
@@ -679,6 +777,322 @@ describe('Paso 3 · la evidencia', { timeout: 60_000 }, () => {
   });
 });
 
+describe('Paso 3 · la foto mientras sube', { timeout: 60_000 }, () => {
+  const NAME = 'mejora.png';
+  /** Un depósito que espera: la concesión no llega hasta abrir `net`. */
+  async function uploading() {
+    const view = await scene({ route: reviewing(2), before: acted });
+    await ready(view, 2);
+    await waitFor(() => submit(view), WAIT);
+    const net = gate();
+    server.use(...store(net.wait));
+    fillEvidence(view);
+    fireEvent.change(one(view, 'input[type="file"]'), {
+      target: { files: [new File(['abc'], NAME, { type: 'image/png' })] },
+    });
+    return { view, net };
+  }
+  const declare = (view: View) => {
+    fireEvent.click(one(view, '[data-part="panel"] input[type="checkbox"]'));
+  };
+  const files = (view: View) => part(view, 'attachments')?.textContent ?? '';
+
+  it('m_borrador_viejo: lo corregido mientras sube no se pierde, y la foto va con ello', async () => {
+    const { view, net } = await uploading();
+    declare(view);
+    expect((await shown(view, 'uploading')).textContent).toBe(
+      fill('scr13_steps.evidence.uploading', { name: NAME }),
+    );
+    const better = 'Se instaló la barrera y se probó tres veces.';
+    fireEvent.change(textarea(view), { target: { value: better } });
+    fireEvent.change(one(view, 'input[name="performed_by_role"]'), {
+      target: { value: 'Producción' },
+    });
+    // Mientras sube no se registra sin ella.
+    fireEvent.click(submit(view));
+    await beat();
+    expect(view.loop.posted).toEqual([]);
+    net.open();
+    await waitFor(() => {
+      expect(files(view)).toContain(NAME);
+    }, WAIT);
+    expect(part(view, 'uploading')).toBeNull();
+    expect(textarea(view).value).toBe(better);
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(view.loop.sentOf('evidence')).toHaveLength(1);
+    }, WAIT);
+    const body = need(view.loop.sentOf('evidence')[0]).body;
+    expect(body).toMatchObject({ description: better, performed_by_role: 'Producción' });
+    expect(body.attachments).toHaveLength(1);
+  });
+
+  it('m_foto_quitada_vuelve: quitarla mientras sube descarta lo que llegue', async () => {
+    const { view, net } = await uploading();
+    declare(view);
+    await shown(view, 'uploading');
+    fireEvent.click(need(part(view, 'remove_chosen')));
+    net.open();
+    await beat();
+    await beat();
+    expect(part(view, 'attachments')).toBeNull();
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(view.loop.sentOf('evidence')[0]?.body.attachments).toEqual([]);
+    }, WAIT);
+  });
+
+  it('m_sin_la_foto: irse y volver mientras sube no deja registrar sin ella; al llegar, está', async () => {
+    const { view, net } = await uploading();
+    declare(view);
+    await shown(view, 'uploading');
+    press(view, 'ArrowLeft');
+    await ready(view, 1);
+    press(view, 'ArrowRight');
+    await ready(view, 2);
+    await shown(view, 'uploading');
+    expect(view.container.querySelector('input[type="file"]')).toBeNull();
+    fireEvent.click(submit(view));
+    await beat();
+    expect(view.loop.posted).toEqual([]);
+    net.open();
+    await waitFor(() => {
+      expect(files(view)).toContain(NAME);
+    }, WAIT);
+    expect(textarea(view).value).toBe(DONE);
+  });
+
+  it('m_foto_perdida: elegida y sin subir, al volver se dice que falta elegirla otra vez', async () => {
+    const { view } = await uploading();
+    press(view, 'ArrowLeft');
+    await ready(view, 1);
+    press(view, 'ArrowRight');
+    await ready(view, 2);
+    expect((await shown(view, 'undeclared_photo')).textContent).toBe(
+      fill('scr13_steps.evidence.lost_photo', { name: NAME }),
+    );
+    fireEvent.click(submit(view));
+    await beat();
+    expect(view.loop.posted).toEqual([]);
+    fireEvent.click(need(part(view, 'remove_chosen')));
+    fireEvent.click(submit(view));
+    await waitFor(() => {
+      expect(view.loop.sentOf('evidence')).toHaveLength(1);
+    }, WAIT);
+  });
+
+  it('m_foto_usada: si el servidor rechaza la evidencia por su foto, lo dice claro', async () => {
+    const { view, net } = await uploading();
+    net.open();
+    declare(view);
+    await waitFor(() => {
+      expect(files(view)).toContain(NAME);
+    }, WAIT);
+    view.loop.refuseUntyped();
+    fireEvent.click(submit(view));
+    expect((await shown(view, 'photo_used')).textContent).toBe(
+      text('scr13_steps.evidence.photo_used'),
+    );
+    expect(textarea(view).value).toBe(DONE);
+  });
+});
+
+describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
+  const WHY = 'Primer porqué sintético de la zona.';
+  const OPTION = 'Se evaluó instalar una barrera en el acceso.';
+  const PLACES = [
+    {
+      name: 'causa raíz',
+      step: 'action',
+      link: 'cause_open',
+      box: '[data-part="cause"] textarea',
+      written: WHY,
+      before: () => undefined,
+      enter: async () => {
+        fireEvent.click(await screen.findByRole('button', { name: text('scr11.start') }, WAIT));
+      },
+    },
+    {
+      name: 'declaración',
+      step: 'evidence',
+      link: 'cannot_close_open',
+      box: '[data-part="cannot_close"] textarea',
+      written: OPTION,
+      before: acted,
+      enter: () => Promise.resolve(),
+    },
+  ] as const;
+  const back = async (view: View) => {
+    await shown(view, 'unsaved');
+    fireEvent.click(need(part(view, 'unsaved')?.querySelector('a')));
+    await ready(view, 2);
+  };
+  const WAYS: readonly (readonly [
+    string,
+    (view: View, place: (typeof PLACES)[number]) => Promise<void>,
+  ])[] = [
+    [
+      'Volver a…',
+      async (view) => {
+        fireEvent.click(need(part(view, 'back')));
+        await shown(view, 'observations');
+        await back(view);
+      },
+    ],
+    [
+      'tocar otro paso',
+      async (view, place) => {
+        fireEvent.click(step(view, 'answer'));
+        fireEvent.click(step(view, place.step));
+        fireEvent.click(await shown(view, place.link));
+      },
+    ],
+    [
+      'Saltar',
+      async (view) => {
+        const skip = part(view, 'skip');
+        if (skip === null) press(view, 'ArrowLeft');
+        else fireEvent.click(skip);
+        await waitFor(() => {
+          expect(search().get('ver')).not.toBe(ID);
+        }, WAIT);
+        await back(view);
+      },
+    ],
+    [
+      'las flechas',
+      async (view) => {
+        press(view, 'ArrowLeft');
+        await ready(view, 1);
+        await back(view);
+      },
+    ],
+    [
+      'el menú',
+      async (view) => {
+        await act(() => view.router.navigate('/pending'));
+        await screen.findByTestId('elsewhere');
+        await act(() => view.router.navigate(`/metrics${reviewing(2)}`));
+        await ready(view, 2);
+      },
+    ],
+    [
+      'atrás',
+      async (view) => {
+        fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
+        await shown(view, 'observations');
+        await back(view);
+      },
+    ],
+  ];
+
+  const inside = async (view: View, place: (typeof PLACES)[number]) => {
+    const found = await waitFor(() => one(view, place.box), WAIT);
+    return (found as HTMLTextAreaElement).value;
+  };
+
+  it.each(
+    PLACES.flatMap((place) => WAYS.map(([way, go]) => ({ place, way, go, name: place.name }))),
+  )('m_se_pierde_dentro ($name): $way no pierde lo escrito', async ({ place, go }) => {
+    const view = await scene({
+      route: ZONE_DAY,
+      before: place.before,
+      seen: SEEN.map((each, at) => (at === 0 ? { ...each, state: 'confirmed' } : each)),
+    });
+    fakeLoop().install(view.clock);
+    await shown(view, 'observations');
+    fireEvent.click(need(view.container.querySelector(`a[href*="ver=${ID}"]`)));
+    await ready(view, 2);
+    fireEvent.click(await shown(view, place.link));
+    await place.enter();
+    fireEvent.change(await waitFor(() => one(view, place.box), WAIT), {
+      target: { value: place.written },
+    });
+    await go(view, place);
+    expect(await inside(view, place)).toBe(place.written);
+    // No hay de qué avisar al salir: nada se pierde.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('m_causa_pisa_accion: lo escrito en la acción mientras se firmaba la causa no se pierde', async () => {
+    const view = await scene({ route: reviewing(2) });
+    const loop = fakeLoop();
+    loop.install(view.clock);
+    const net = gate();
+    server.use(
+      http.post('http://localhost/loop/root-cause-analyses/:id/signature', async () => {
+        await net.wait;
+      }),
+    );
+    await ready(view, 2);
+    fireEvent.click(need(part(view, 'cause_open')));
+    await signCause(view);
+    fireEvent.click(need(part(view, 'back_to_action')));
+    fireEvent.click(one(view, '[data-action-type="process"]'));
+    fireEvent.change(textarea(view), { target: { value: DONE } });
+    net.open();
+    await waitFor(() => {
+      expect(pressed(view, '[data-action-type="engineering"]')).toBe(true);
+    }, WAIT);
+    expect(textarea(view).value).toBe(DONE);
+    // Firmada: ya no queda nada a medias.
+    expect(part(view, 'cause_open')?.textContent ?? text('scr13_steps.cause.open')).toBe(
+      text('scr13_steps.cause.open'),
+    );
+  });
+
+  it('avisa antes de recargar con algo escrito, y solo entonces', async () => {
+    const view = await scene({ route: reviewing(2), before: acted });
+    await ready(view, 2);
+    await waitFor(() => submit(view), WAIT);
+    const leaves = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaves()).toBe(false);
+    fillEvidence(view);
+    expect(leaves()).toBe(true);
+  });
+});
+
+describe('Cambiar una respuesta, con lo que el servidor admite', { timeout: 60_000 }, () => {
+  it('m_confirma_dos_veces: una confirmada no ofrece volver a confirmarla y dice por qué', async () => {
+    const view = await scene({ route: reviewing(2) });
+    await ready(view, 2);
+    fireEvent.click(step(view, 'answer'));
+    fireEvent.click(need(part(view, 'change')));
+    const answers = () =>
+      [...view.container.querySelectorAll<HTMLElement>('[data-answer]')].map(
+        (each) => each.dataset.answer,
+      );
+    expect(answers()).toEqual(['false_positive', 'authorized_operation']);
+    expect(part(view, 'only')?.textContent).toBe(text('scr13_steps.answer.only_change'));
+    press(view, '1');
+    expect(view.container.querySelector('[data-answer][aria-pressed="true"]')).toBeNull();
+    press(view, '2');
+    expect(pressed(view, '[data-answer="false_positive"]')).toBe(true);
+    // La tecla de la que no se ofrece tampoco cambia la elegida.
+    press(view, '1');
+    expect(pressed(view, '[data-answer="false_positive"]')).toBe(true);
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('m_pausa_sin_salida: en pausa solo se ofrece volver a confirmarla', async () => {
+    const view = await scene({
+      route: reviewing(2),
+      before: (loop) => {
+        acted(loop);
+        loop.states.set(ID, 'suspended_by_reclassification');
+      },
+    });
+    await ready(view, 2);
+    fireEvent.click(need(part(view, 'change')));
+    expect(view.container.querySelectorAll('[data-answer]')).toHaveLength(1);
+    expect(part(view, 'only')?.textContent).toBe(text('scr13_steps.answer.only_resume'));
+  });
+});
+
 describe('Paso 4 · cierre y firma', { timeout: 60_000 }, () => {
   it('m_licencia_escrita: la licencia es la del perfil; sin ella no se firma y dice cómo tenerla', async () => {
     const view = await scene({ route: reviewing(2), before: proven, license: null });
@@ -845,8 +1259,6 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
 });
 
 describe('Buscar la causa raíz', { timeout: 60_000 }, () => {
-  const why = (view: View) => one(view, '[data-part="cause"] textarea');
-
   it('m_causa_fuera: se hace dentro del paso, al firmar vuelve a la acción y no promete un enlace', async () => {
     const view = await scene({ route: reviewing(2) });
     const loop = fakeLoop();
@@ -856,47 +1268,13 @@ describe('Buscar la causa raíz', { timeout: 60_000 }, () => {
     fireEvent.change(textarea(view), { target: { value: DONE } });
     fireEvent.click(need(part(view, 'cause_open')));
     fireEvent.click(await screen.findByRole('button', { name: text('scr11.start') }, WAIT));
-    await waitFor(() => why(view), WAIT);
+    await waitFor(() => one(view, '[data-part="cause"] textarea'), WAIT);
     // Sigue en la observación, con sus datos y su foto a la vista.
     expect(search().get('ver')).toBe(ID);
     expect(part(view, 'facts')).not.toBeNull();
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(await axe(view.container)).toHaveNoViolations();
-    const next = () => {
-      fireEvent.click(
-        screen.getByRole('button', { name: text('components_structure.wizard.next') }),
-      );
-    };
-    fireEvent.change(why(view), { target: { value: 'Primer porqué sintético de la zona.' } });
-    fireEvent.click(screen.getByRole('button', { name: text('scr11.save_step') }));
-    await screen.findByText(
-      text('scr11.step_saved'),
-      { selector: '[data-part="step-sync"]' },
-      WAIT,
-    );
-    next();
-    next();
-    fireEvent.change(screen.getByRole('combobox', { name: text('scr11.root_category') }), {
-      target: { value: 'engineering' },
-    });
-    const root = 'No hay una barrera física que impida el acceso.';
-    for (const [key, value] of [
-      ['scr11.root_statement', root],
-      ['scr11.conclusion', 'Conclusión sintética del análisis de la zona.'],
-    ] as const)
-      fireEvent.change(
-        screen.getByRole('textbox', {
-          name: `${text(key)} (${text('components_forms.reason.required')})`,
-        }),
-        { target: { value } },
-      );
-    next();
-    const sign = await screen.findByRole(
-      'button',
-      { name: text('components_forms.signature.sign') },
-      WAIT,
-    );
-    fireEvent.click(sign);
+    const sign = await signCause(view);
     fireEvent.click(sign);
     await waitFor(() => {
       expect(title(view)).toBe(text('scr13_steps.action.title_todo'));

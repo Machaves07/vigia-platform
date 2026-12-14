@@ -23,7 +23,8 @@ export interface ClosureStepProps {
   readonly done: string;
   readonly signer: { readonly name: string; readonly license: string | null };
   readonly draft: ClosureDraft;
-  readonly onDraft: (draft: ClosureDraft) => void;
+  /** Cambia lo escrito a partir de lo que hay ahora. */
+  readonly onDraft: (change: (now: ClosureDraft) => ClosureDraft) => void;
   readonly error: Error | null;
   readonly reset: () => void;
   readonly locked: boolean;
@@ -88,7 +89,7 @@ export function ClosureStep({
           notice={notice?.field === 'closure_description' ? notice : undefined}
           onChange={(description) => {
             reset();
-            onDraft({ description });
+            onDraft((now) => ({ ...now, description }));
           }}
         />
         <dl className={styles.summary} data-part="signer">
@@ -115,6 +116,7 @@ export function ClosureStep({
         )}
       </fieldset>
       <Submit
+        what="closure"
         label={text('scr13_steps.closure.submit')}
         locked={locked}
         sending={sending}

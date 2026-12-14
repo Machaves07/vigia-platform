@@ -78,5 +78,7 @@
   "scr11.saved_at": "Guardado por última vez",
   "scr11.in_progress_draft": "Tienes un borrador del asistente para revisar: se muestra al continuar.",
   "scr11.in_progress_no_draft": "Aún no hay borrador del asistente.",
-  "scr11.continue": "Continuar el análisis"
+  "scr11.continue": "Continuar el análisis",
+  "scr11.left_behind": "El análisis que tenías a medias ya no está en curso: puede que quedara firmado. Esto es lo que habías escrito.",
+  "scr11.left_discard": "Descartar"
 }

@@ -5,6 +5,8 @@
  *
  * - Cada paso pone su envío (`write`), dónde mirar después (`read`) y cómo reconocer lo suyo
  *   (`find`). Aquí no hay ninguna palabra ni ninguna regla del servidor.
+ * - Tras una duda, aunque la comprobación dijera que no quedó, el servidor pudo terminar después: el
+ *   envío siguiente vuelve a leer justo antes de salir y, si el primero ya está, no sale.
  * - Los avisos (`WriteEnd`) llegan aunque la pantalla ya no esté: quien los recibe decide si la
  *   persona sigue delante.
  */
@@ -41,8 +43,11 @@ export interface Sent<Body, Before> {
 }
 
 export interface WriteEnd<Body, Before, Done, Now> {
-  /** Registrado: con la respuesta, sin esperar a volver a pedir lo que cambió, o al comprobarlo. */
-  readonly recorded?: (done: Done) => void;
+  /**
+   * Registrado: con la respuesta, sin esperar a volver a pedir lo que cambió, o al comprobarlo. Con
+   * `changed`, quedó un envío anterior y lo que se cambió después no salió.
+   */
+  readonly recorded?: (done: Done, changed: boolean) => void;
   /** Registrado y con las lecturas que cambió ya pedidas. */
   readonly settled?: (done: Done) => void;
   /** El servidor lo rechazó, con su `detail_code`, o no llegó a salir (`''`). */
@@ -61,7 +66,13 @@ export interface SafeWrite<Body, Before, Done, Now> {
   readonly error: Error | null;
   readonly reset: () => void;
   /** Envía y dice si salió: con otro en vuelo, o en duda, no hace nada. */
-  readonly submit: (body: Body, before: Before, then: WriteEnd<Body, Before, Done, Now>) => boolean;
+  readonly submit: (
+    body: Body,
+    before: Before,
+    then: WriteEnd<Body, Before, Done, Now>,
+    /** Un envío de antes que quedó en duda, si el de esta pantalla no lo recuerda. */
+    doubted?: Sent<Body, Before> | null,
+  ) => boolean;
   /** Comprueba un envío en duda: una lectura, nunca otro envío. */
   readonly check: (sent: Sent<Body, Before>, then: WriteEnd<Body, Before, Done, Now>) => void;
 }
@@ -70,6 +81,7 @@ interface Sending<Body, Before, Done, Now> {
   readonly body: Body;
   readonly before: Before;
   readonly then: WriteEnd<Body, Before, Done, Now>;
+  readonly doubted: Sent<Body, Before> | null;
 }
 
 export function useSafeWrite<Body, Before, Done, Now>({
@@ -85,9 +97,12 @@ export function useSafeWrite<Body, Before, Done, Now>({
   readonly invalidates: Invalidation;
 }): SafeWrite<Body, Before, Done, Now> {
   const sending = useRef(false);
+  /** El último envío en duda: se busca antes de que salga otro. */
+  const suspect = useRef<Sent<Body, Before> | null>(null);
 
   const check = (sent: Sent<Body, Before>, then: WriteEnd<Body, Before, Done, Now>) => {
     sending.current = true;
+    suspect.current = sent;
     then.doubted?.(sent);
     read().then(
       (now) => {
@@ -97,7 +112,8 @@ export function useSafeWrite<Body, Before, Done, Now>({
           then.absent?.(now);
           return;
         }
-        then.recorded?.(done);
+        suspect.current = null;
+        then.recorded?.(done, false);
         then.settled?.(done);
       },
       () => {
@@ -107,16 +123,44 @@ export function useSafeWrite<Body, Before, Done, Now>({
   };
 
   const mutation = useScreenMutation({
-    write: async ({ body, before, then }: Sending<Body, Before, Done, Now>): Promise<Done> => {
+    write: async ({
+      body,
+      before,
+      then,
+      doubted,
+    }: Sending<Body, Before, Done, Now>): Promise<Done> => {
+      /** ¿Quedó el envío en duda? Entonces este no hace falta. */
+      const earlier = async (sent: Sent<Body, Before>): Promise<Done | null> => {
+        const done = find(await read(), sent);
+        if (done === null) return null;
+        suspect.current = null;
+        then.recorded?.(done, JSON.stringify(sent.body) !== JSON.stringify(body));
+        return done;
+      };
+      if (doubted !== null) {
+        try {
+          const done = await earlier(doubted);
+          if (done !== null) return done;
+        } catch (error) {
+          // Sin poder leerlo no se reenvía: sigue en duda.
+          suspect.current = doubted;
+          then.unchecked?.(doubted);
+          throw error;
+        }
+      }
       try {
         const done = await write(body, before);
-        then.recorded?.(done);
+        suspect.current = null;
+        then.recorded?.(done, false);
         return done;
       } catch (error) {
         // Aquí y no al final: las lecturas que se vuelven a pedir también pueden tardar o fallar.
         const why = doubtOf(error);
         if (why !== null) check({ body, before, why }, then);
         else {
+          // Rechazado porque el anterior terminó entretanto (su misma foto, el paso ya dado).
+          const done = doubted === null ? null : await earlier(doubted).catch(() => null);
+          if (done !== null) return done;
           sending.current = false;
           then.rejected?.(
             isPortError(error) && error.failure.kind === 'http'
@@ -135,11 +179,11 @@ export function useSafeWrite<Body, Before, Done, Now>({
     error: mutation.error !== null && doubtOf(mutation.error) === null ? mutation.error : null,
     reset: mutation.reset,
     check,
-    submit: (body, before, then) => {
+    submit: (body, before, then, doubted = null) => {
       // El botón tarda un ciclo en deshabilitarse: un doble clic llega antes.
       if (sending.current) return false;
       sending.current = true;
-      mutation.run({ body, before, then }).then(
+      mutation.run({ body, before, then, doubted: suspect.current ?? doubted }).then(
         (done) => {
           sending.current = false;
           then.settled?.(done);

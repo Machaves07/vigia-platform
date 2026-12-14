@@ -324,22 +324,23 @@ describe('adjunto de cierre de U-04 (SUP-U05-09)', () => {
   it('m_sube_sin_declarar: sin botón, la casilla sube el archivo; antes no sale nada', async () => {
     attachmentGrant();
     serveStore(ATTACHMENT_KEY);
-    const waiting: boolean[] = [];
+    const steps: string[] = [];
     const { input, onUploaded } = renderField(ATTACHMENT_TARGET, undefined, {
       uploadOnDeclare: true,
-      onWaiting: (now) => waiting.push(now),
+      onPicked: (name) => steps.push(name ?? 'nada'),
+      onStart: () => steps.push('sube'),
     });
     const box = screen.getByRole('checkbox', { name: t('media.upload.declaration') });
     expect((box as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: t('media.upload.submit') })).toBeNull();
     await user().upload(input, abcFile());
-    expect(waiting).toEqual([true]);
+    expect(steps).toEqual(['captura.png']);
     expect(seen).toEqual([]);
     await user().click(box);
     await waitFor(() => {
       expect(onUploaded).toHaveBeenCalledTimes(1);
     }, WAIT);
-    expect(waiting).toEqual([true, false]);
+    expect(steps).toEqual(['captura.png', 'sube']);
     expect(grants).toHaveLength(1);
   });
 

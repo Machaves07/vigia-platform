@@ -47,8 +47,10 @@ export interface DirectUploadFieldProps {
   readonly disabled?: boolean;
   /** Sin botón de subir: marcar la declaración sube el archivo (A-141). */
   readonly uploadOnDeclare?: boolean;
-  /** Hay un archivo elegido y sin subir. */
-  readonly onWaiting?: (waiting: boolean) => void;
+  /** Se eligió un archivo, por su nombre, o se quitó. */
+  readonly onPicked?: (filename: string | null) => void;
+  /** La subida empieza; acaba en `onUploaded` o en `onFailure`. */
+  readonly onStart?: () => void;
   /** `PUT` al depósito; solo lo sustituyen las pruebas. */
   readonly putObject?: PutObject;
 }
@@ -121,7 +123,8 @@ export function DirectUploadField({
   onFailure,
   disabled = false,
   uploadOnDeclare = false,
-  onWaiting,
+  onPicked,
+  onStart,
   putObject,
 }: DirectUploadFieldProps) {
   const id = useId();
@@ -154,6 +157,7 @@ export function DirectUploadField({
   const submit = (confirmed = declared) => {
     if (file === null || busy) return;
     const chosen = file;
+    onStart?.();
     uploadFile(target, chosen, {
       declared: confirmed,
       onStage: (stage) => {
@@ -170,7 +174,6 @@ export function DirectUploadField({
     }).then(
       (result) => {
         setPhase({ kind: 'done', filename: chosen.name });
-        onWaiting?.(false);
         onUploaded(result);
       },
       (error: unknown) => {
@@ -196,7 +199,7 @@ export function DirectUploadField({
         aria-describedby={fieldError === null ? helpId : `${helpId} ${errorId}`}
         onChange={(event) => {
           setFile(event.target.files?.[0] ?? null);
-          onWaiting?.((event.target.files?.length ?? 0) > 0);
+          onPicked?.(event.target.files?.[0]?.name ?? null);
           setDeclared(false);
           setPhase(IDLE);
         }}

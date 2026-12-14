@@ -19,7 +19,7 @@
  *   «pendiente de información» con lo que falta y `409 loop_transition_not_allowed` (diferencia 9)
  *   se muestra anclado. «Enviar» del resumen y «Firmar» envían la misma y única firma.
  */
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { AssistantDraftPanel } from '@/components/AssistantDraftPanel/AssistantDraftPanel';
 import { useAssistantDraft } from '@/components/AssistantDraftPanel/useAssistantDraft';
@@ -63,18 +63,14 @@ import {
   whyComplete,
   whyHasChanges,
   whyOptional,
+  type RootCauseDraft,
+  type RootDraft,
   type WhyDraft,
 } from './whySteps';
 import { ZoneContextPanel } from './ZoneContextPanel';
 
 /** Las tres categorías cerradas de causa (proceso, ingeniería, organización). */
 const CAUSE_CATEGORIES = ['process', 'engineering', 'organization'] as const;
-
-interface RootDraft {
-  readonly category: string;
-  readonly statement: string;
-  readonly conclusion: string;
-}
 
 const EMPTY_ROOT: RootDraft = { category: '', statement: '', conclusion: '' };
 const EMPTY_WHY: WhyDraft = { statement: '', category: '' };
@@ -294,12 +290,18 @@ export function Workspace({
   initial,
   findingId,
   resumeRequestId = null,
+  kept = null,
+  onDraft,
   onSigned,
 }: {
   readonly initial: Analysis;
   readonly findingId: string;
   /** La última solicitud al asistente del análisis retomado: su borrador se vuelve a mostrar. */
   readonly resumeRequestId?: string | null;
+  /** Lo que se dejó escrito en este mismo análisis al salir. */
+  readonly kept?: RootCauseDraft | null;
+  /** Cada cambio sin guardar, o `null` cuando no queda ninguno: quien lo guarda es quien la abrió. */
+  readonly onDraft?: (draft: RootCauseDraft | null) => void;
   /** Dentro de otra pantalla (A-141): sin cabecera, y lo firmado se entrega. */
   readonly onSigned?: (analysis: Analysis) => void;
 }) {
@@ -310,8 +312,10 @@ export function Workspace({
     professional_license: principal?.professional_license ?? null,
   }));
   const [analysis, setAnalysis] = useState(initial);
-  const [whys, setWhys] = useState<WhyDraft[]>(() => draftsFrom(initial));
-  const [root, setRoot] = useState<RootDraft>(EMPTY_ROOT);
+  const [whys, setWhys] = useState<WhyDraft[]>(() =>
+    kept === null ? draftsFrom(initial) : [...kept.whys],
+  );
+  const [root, setRoot] = useState<RootDraft>(kept?.root ?? EMPTY_ROOT);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [saving, setSaving] = useState<number | null>(null);
   const [missing, setMissing] = useState<readonly string[] | null>(null);
@@ -319,7 +323,7 @@ export function Workspace({
   const [whyErrors, setWhyErrors] = useState<readonly number[]>([]);
   const [rootErrors, setRootErrors] = useState(false);
   const signing = useRef<Promise<void> | null>(null);
-  /** La última firma no tuvo respuesta segura: antes de otra se mira si quedó. */
+  /** Una firma no tuvo respuesta segura: antes de cualquier otra se mira si quedó. */
   const doubtful = useRef(false);
   /** El último guardado pedido de cada porqué mientras sigue en vuelo, por `offset`. */
   const inFlight = useRef(new Map<number, StepSave>());
@@ -458,13 +462,14 @@ export function Workspace({
     const finish = (signed: Analysis) => {
       setAnalysis(signed);
       setMissing(null);
+      // También con la persona en otro sitio: lo firmado ya no está a medias.
+      onDraft?.(null);
       onSigned?.(signed);
     };
     /** Sin firmar sigue en curso; si ya no lo está, quedó firmado. */
     const signedAlready = async (): Promise<boolean> => {
       doubtful.current = true;
       const now = await rootCausePort.inProgress.read({ path: { finding_state_id: findingId } });
-      doubtful.current = false;
       return now.analysis?.analysis_id !== analysisId;
     };
     const mine: Analysis = {
@@ -510,6 +515,13 @@ export function Workspace({
       !blank(root.statement) ||
       !blank(root.conclusion) ||
       root.category !== '');
+  const keep = useRef(onDraft);
+  useLayoutEffect(() => {
+    keep.current = onDraft;
+  });
+  useEffect(() => {
+    keep.current?.(dirty ? { analysisId, whys, root } : null);
+  }, [dirty, analysisId, whys, root]);
   const signatureNotice = noticeForField(notices, 'signature');
   // Un rechazo de los textos de la causa raíz dice su motivo real junto a la firma (A-126).
   const textNotice =
@@ -617,7 +629,8 @@ export function Workspace({
               title={text('scr11.wizard_title')}
               steps={steps}
               summary={summary}
-              dirty={dirty}
+              // Si quien la abrió lo guarda, salir no pierde nada: no hay de qué avisar.
+              dirty={dirty && onDraft === undefined}
               serverProgressRef={analysisId}
               onSubmit={sign}
               onSavePartial={savePartial}

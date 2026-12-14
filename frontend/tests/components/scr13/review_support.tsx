@@ -306,6 +306,14 @@ export async function scene({
         return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
       if (answersOf(id).length > 0 && !body.reinforced_reason)
         return apiError('invalid_request', 400, { detailCode: 'loop_reason_required' });
+      // Una confirmada no se vuelve a confirmar, y una en pausa solo se confirma.
+      const from = loop.stateOf(id);
+      const confirms = body.outcome === 'confirmed';
+      if (
+        (confirms && ['open', 'action_assigned', 'overdue'].includes(from)) ||
+        (!confirms && from === 'suspended_by_reclassification')
+      )
+        return apiError('conflict', 409, { detailCode: 'loop_transition_not_allowed' });
       if (lost.how !== null && !lost.recorded) return noAnswer(lost.how);
       const item = answer(id, body.outcome ?? '', body);
       if (lost.how !== null) return noAnswer(lost.how);
@@ -357,7 +365,7 @@ export async function scene({
       </ScreenQueryProvider>
     </SessionProvider>,
   );
-  return { ...f, ...view, asked, posted, answer, held, refuse, lost, down, loop };
+  return { ...f, ...view, router, asked, posted, answer, held, refuse, lost, down, loop };
 }
 
 export type View = Awaited<ReturnType<typeof scene>>;
@@ -391,7 +399,7 @@ export async function ready(view: View, id: number) {
     expect(search().get('ver')).toBe(findingId(id));
     expect(
       view.container.querySelector(
-        '[data-part="panel"] :is([data-answer], [data-part$="read"], [data-part="fields"], [data-part="not_yours"])',
+        '[data-part="panel"] :is([data-answer], [data-part$="read"], [data-part="fields"], [data-part="not_yours"], [data-part="cause"], [data-part="cannot_close"])',
       ),
     ).not.toBeNull();
   }, WAIT);

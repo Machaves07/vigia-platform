@@ -12,6 +12,8 @@ import type {
   EvidenceSent,
   ReopeningSent,
 } from '@/pages/scr09/loop/loopWrites';
+import type { DeclarationDraft } from '@/pages/scr09/loop/unclosable/Declaration';
+import type { RootCauseDraft } from '@/pages/scr11/root_cause/whySteps';
 import type { Measured, MinuteState } from '@/ports/scr13Measured';
 import { useSessionMemory } from '@/state/session';
 import type { ZoneDay } from './phrases';
@@ -33,18 +35,30 @@ export interface EvidenceDraft {
   readonly performedAt: string;
   readonly role: string;
   readonly attachments: readonly EvidenceAttachment[];
+  /**
+   * La foto elegida que aún no es un adjunto. Es del borrador y no de la pantalla: si la persona se va
+   * con la foto subiendo, al volver sigue sin poder registrar sin ella. `token` distingue una elección
+   * de otra: lo que suba después de quitarla no cuenta.
+   */
+  readonly photo: {
+    readonly token: string;
+    readonly name: string;
+    readonly state: 'chosen' | 'uploading' | 'failed';
+  } | null;
 }
 
 export interface ClosureDraft {
   readonly description: string;
 }
 
-interface Drafts {
+export interface Drafts {
   readonly answer: AnswerDraft;
   readonly action: ActionDraft;
   readonly evidence: EvidenceDraft;
   readonly closure: ClosureDraft;
   readonly reopening: ReopeningDraft;
+  readonly cause: RootCauseDraft;
+  readonly declaration: DeclarationDraft;
 }
 
 interface SentBy {
@@ -55,8 +69,10 @@ interface SentBy {
   readonly reopening: ReopeningSent;
 }
 
-/** Lo que se registra en una observación. */
-export type Entry = keyof Drafts;
+/** Lo que se escribe en una observación. */
+export type Written = keyof Drafts;
+/** De ello, lo que registra la propia pantalla; la causa y la declaración tienen la suya. */
+export type Entry = keyof SentBy;
 
 /** Dónde está la observación, para volver a ella. */
 export interface Where {
@@ -68,8 +84,8 @@ export interface Where {
 /** Lo escrito sin registrar. */
 export interface Unsaved extends Where {
   readonly id: string;
-  readonly entry: Entry;
-  readonly draft: Drafts[Entry];
+  readonly entry: Written;
+  readonly draft: Drafts[Written];
 }
 
 /**
@@ -90,6 +106,8 @@ interface Landing extends Where {
   readonly zoneName: string;
   /** Las que quedan en la cola que se recorría. */
   readonly left: number;
+  /** Quedó un envío anterior, y lo que se cambió después no salió. */
+  readonly changed: boolean;
 }
 
 /** Una respuesta que se acaba de registrar. */
@@ -118,6 +136,8 @@ export type Landed = Answered | Followed;
 interface Work {
   readonly unsaved: ReadonlyMap<string, Unsaved>;
   readonly sending: ReadonlyMap<string, Sending>;
+  /** El último envío en duda de cada cosa: se busca antes de que salga otro. */
+  readonly suspects: ReadonlyMap<string, SentBy[Entry]>;
   /** Lo último registrado, también si se supo con la persona en otra pantalla. */
   readonly landed: Landed | null;
   /** Las respuestas dadas en esta sesión, por observación: «Es lo mismo» no tiene que pedirlas. */
@@ -131,6 +151,7 @@ interface Work {
 const NOTHING: Work = {
   unsaved: new Map(),
   sending: new Map(),
+  suspects: new Map(),
   landed: null,
   said: new Map(),
   lastAction: null,
@@ -145,37 +166,86 @@ function put<T>(map: ReadonlyMap<string, T>, key: string, value: T | null): Read
   return next;
 }
 
-const keyOf = (id: string, entry: Entry) => `${id}:${entry}`;
+const keyOf = (id: string, entry: Written) => `${id}:${entry}`;
 
 /** ¿Hay algo escrito que valga la pena recordar? */
-export function isWritten({ entry, draft }: Unsaved): boolean {
-  const own =
-    entry === 'answer' ? (draft as AnswerDraft).reason : (draft as ActionDraft).description;
-  return (
-    own.trim() !== '' || (entry === 'reopening' && (draft as ReopeningDraft).reason.trim() !== '')
-  );
+export function isWritten({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): boolean {
+  if (entry === 'cause' || entry === 'declaration') return true;
+  if (entry === 'evidence') {
+    const { attachments, photo } = draft as EvidenceDraft;
+    if (attachments.length > 0 || photo !== null) return true;
+  }
+  return textOf({ entry, draft }) !== '';
+}
+
+/** Lo escrito, para enseñarlo cuando ya no hay formulario donde verlo. */
+export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): string {
+  const texts = (): readonly string[] => {
+    switch (entry) {
+      case 'answer':
+        return [(draft as AnswerDraft).reason];
+      case 'reopening':
+        return [(draft as ReopeningDraft).reason, (draft as ReopeningDraft).description];
+      case 'cause': {
+        const { whys, root } = draft as RootCauseDraft;
+        return [...whys.map(({ statement }) => statement), root.statement, root.conclusion];
+      }
+      case 'declaration': {
+        const { fields } = draft as DeclarationDraft;
+        return [fields.evaluated_alternative, fields.rejection_reason, fields.compensatory_measure];
+      }
+      default:
+        return [(draft as ActionDraft).description];
+    }
+  };
+  return texts()
+    .map((each) => each.trim())
+    .filter((each) => each !== '')
+    .join(' · ');
 }
 
 export function useWork() {
   const { value, update } = useSessionMemory('scr13.review', NOTHING);
   return {
     ...value,
-    draftOf: <E extends Entry>(id: string, entry: E): Drafts[E] | null =>
+    draftOf: <E extends Written>(id: string, entry: E): Drafts[E] | null =>
       (value.unsaved.get(keyOf(id, entry))?.draft as Drafts[E] | undefined) ?? null,
-    sendingOf: <E extends Entry>(id: string, entry: E): Sending<SentBy[E]> | null =>
-      (value.sending.get(keyOf(id, entry)) as Sending<SentBy[E]> | undefined) ?? null,
-    keep: <E extends Entry>(id: string, entry: E, draft: Drafts[E] | null, where: Where) => {
+    sendingOf: (id: string, entry: Written): Sending | null =>
+      value.sending.get(keyOf(id, entry)) ?? null,
+    /** El envío en duda de antes, lo recuerde o no la pantalla que lo hizo. */
+    suspectOf: <E extends Entry>(id: string, entry: E): SentBy[E] | null =>
+      (value.suspects.get(keyOf(id, entry)) as SentBy[E] | undefined) ?? null,
+    /**
+     * Cambia lo escrito **a partir de lo que hay ahora**: una subida que termina, o una firma que
+     * llega, no puede volver a poner el borrador de cuando empezó. Devolver `now` no cambia nada.
+     */
+    keep: <E extends Written>(
+      id: string,
+      entry: E,
+      change: (now: Drafts[E] | null) => Drafts[E] | null,
+      where: Where,
+    ) => {
+      const key = keyOf(id, entry);
+      update((last) => {
+        const now = (last.unsaved.get(key)?.draft as Drafts[E] | undefined) ?? null;
+        const draft = change(now);
+        if (draft === now) return last;
+        return {
+          ...last,
+          unsaved: put(last.unsaved, key, draft === null ? null : { ...where, id, entry, draft }),
+          // Al volver a tocarla, el fallo del envío anterior ya se leyó.
+          sending:
+            last.sending.get(key)?.step === 'failed' ? put(last.sending, key, null) : last.sending,
+        };
+      });
+    },
+    track: <E extends Entry>(id: string, entry: E, sending: Sending<SentBy[E]>) => {
       const key = keyOf(id, entry);
       update((last) => ({
         ...last,
-        unsaved: put(last.unsaved, key, draft === null ? null : { ...where, id, entry, draft }),
-        // Al volver a tocarla, el fallo del envío anterior ya se leyó.
-        sending:
-          last.sending.get(key)?.step === 'failed' ? put(last.sending, key, null) : last.sending,
+        sending: put(last.sending, key, sending),
+        suspects: 'sent' in sending ? put(last.suspects, key, sending.sent) : last.suspects,
       }));
-    },
-    track: <E extends Entry>(id: string, entry: E, sending: Sending<SentBy[E]>) => {
-      update((last) => ({ ...last, sending: put(last.sending, keyOf(id, entry), sending) }));
     },
     /** El envío terminó: registrado, su borrador se va; si no, lo escrito se queda. */
     settle: (id: string, entry: Entry, outcome: 'registered' | 'rejected' | 'failed') => {
@@ -184,6 +254,7 @@ export function useWork() {
         ...last,
         unsaved: outcome === 'registered' ? put(last.unsaved, key, null) : last.unsaved,
         sending: put(last.sending, key, outcome === 'failed' ? { step: 'failed' } : null),
+        suspects: outcome === 'registered' ? put(last.suspects, key, null) : last.suspects,
       }));
     },
     tell: (landed: Landed | null) => {

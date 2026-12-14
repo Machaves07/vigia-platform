@@ -111,7 +111,7 @@ function plantClock(instant: string, timeZone: string): string | null {
 }
 
 /** El aviso de una evidencia igual, con su hora si se conoce. */
-export function repeatNotice(addedAt: string, timeZone: string): string {
+function repeatNotice(addedAt: string, timeZone: string): string {
   const time = plantClock(addedAt, timeZone);
   const notice =
     time === null

@@ -12,6 +12,7 @@ import type { ClassificationWrite, Standing } from '@/pages/scr09/classify/useCl
 import { helpsOf, OTHER_CATEGORY, type ZoneHelps } from '@/pages/shared/helps';
 import { ANSWERS, type Answer } from '@/pages/shared/NextStepPanel';
 import { text } from '@/texts';
+import { fill } from '../format';
 import metrics from '../metrics.module.css';
 import type { AnswerDraft } from '../work';
 import { Submit } from './Submit';
@@ -69,8 +70,11 @@ export interface AnswerStepProps {
   /** Cambiarla deja en pausa una acción ya comprometida. */
   readonly pausesAction: boolean;
   readonly helps: ZoneHelps;
+  /** Las que el servidor admite desde donde está; las demás no se ofrecen. */
+  readonly offered: readonly Answer[];
   readonly draft: AnswerDraft;
-  readonly onDraft: (draft: AnswerDraft) => void;
+  /** Cambia lo escrito a partir de lo que hay ahora. */
+  readonly onDraft: (change: (now: AnswerDraft) => AnswerDraft) => void;
   readonly write: ClassificationWrite;
   readonly locked: boolean;
   readonly sending: boolean;
@@ -85,6 +89,7 @@ export function AnswerStep({
   standing,
   pausesAction,
   helps,
+  offered,
   draft,
   onDraft,
   write,
@@ -98,7 +103,7 @@ export function AnswerStep({
   const id = useId();
   const [showErrors, setShowErrors] = useState(false);
   const { notice, local } = write;
-  const change = (next: AnswerDraft) => {
+  const change = (next: (now: AnswerDraft) => AnswerDraft) => {
     write.reset();
     onDraft(next);
   };
@@ -128,17 +133,28 @@ export function AnswerStep({
             {text('scr13_steps.answer.resumes')}
           </p>
         )}
+        {offered.length < ANSWERS.length && (
+          <p className={metrics.muted} data-part="only">
+            {text(`scr13_steps.answer.only_${standing.resumes ? 'resume' : 'change'}`)}
+          </p>
+        )}
+        {/* La respuesta elegida ya no cabe: lo escrito sigue, y entra en la que se elija. */}
+        {draft.outcome === '' && draft.reason.trim() !== '' && (
+          <p className={styles.quote} data-part="kept_reason">
+            {fill('scr13_review.clash.written', { reason: draft.reason })}
+          </p>
+        )}
         {draft.outcome === '' && offer}
         <div className={styles.answers} role="group" aria-label={text('scr13_review.ask.answers')}>
-          {ANSWERS.map((answer, index) => (
+          {offered.map((answer) => (
             <button
               key={answer}
               type="button"
               aria-pressed={draft.outcome === answer}
-              aria-keyshortcuts={String(index + 1)}
+              aria-keyshortcuts={String(ANSWERS.indexOf(answer) + 1)}
               data-answer={answer}
               onClick={() => {
-                change(answered(draft, answer, helps));
+                change((now) => answered(now, answer, helps));
               }}
             >
               {text(`scr13_review.answer.${answer}`)}
@@ -164,7 +180,7 @@ export function AnswerStep({
                     aria-describedby={missing ? `${id}-missing` : undefined}
                     data-help={name}
                     onClick={() => {
-                      change(chosen(draft, name, helps));
+                      change((now) => chosen(now, name, helps));
                     }}
                   >
                     {name === OTHER ? text('scr13_steps.answer.other') : name}
@@ -202,7 +218,7 @@ export function AnswerStep({
                 showErrors={showErrors && draft.help !== null}
                 notice={notice?.field === 'reason_text' ? notice : undefined}
                 onChange={(reason) => {
-                  change({ ...draft, reason });
+                  change((now) => ({ ...now, reason }));
                 }}
               />
             )}
@@ -215,7 +231,8 @@ export function AnswerStep({
                     checked={draft.reinforced}
                     aria-describedby={`${id}-reinforced`}
                     onChange={(event) => {
-                      change({ ...draft, reinforced: event.currentTarget.checked });
+                      const { checked } = event.currentTarget;
+                      change((now) => ({ ...now, reinforced: checked }));
                     }}
                   />
                   {text('scr09.classify.reinforced')}
@@ -233,6 +250,7 @@ export function AnswerStep({
       </fieldset>
       {draft.outcome !== '' && (
         <Submit
+          what="answer"
           label={submitText}
           locked={locked}
           sending={sending}

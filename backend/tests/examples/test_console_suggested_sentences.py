@@ -26,14 +26,14 @@ from vigia_platform.loop.validators.vocabulary import find_blocked, initial_voca
 FRONTEND: Final = Path(__file__).parents[3] / "frontend"
 HELPS: Final = [FRONTEND / "src/marca/ayudas.ts", FRONTEND / "marca-local/ayudas.ts"]
 _SENTENCE: Final = re.compile(r"""\bsentence:\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")""")
-SENTENCES: Final = sorted(
-    {
-        single or double
-        for file in HELPS
-        if file.exists()
-        for single, double in _SENTENCE.findall(file.read_text(encoding="utf-8"))
-    }
-)
+_FOUND: Final = [
+    single or double
+    for file in HELPS
+    if file.exists()
+    for single, double in _SENTENCE.findall(file.read_text(encoding="utf-8"))
+]
+# Dos zonas pueden decir lo mismo con la misma frase.
+SENTENCES: Final = sorted(set(_FOUND))
 ACTIONS: Final = sorted(
     value
     for key, value in json.loads(
@@ -56,7 +56,7 @@ def test_the_sentences_are_found() -> None:
         file.read_text(encoding="utf-8").count("sentence:") for file in HELPS if file.exists()
     )
     assert written >= 10
-    assert len(SENTENCES) == written
+    assert len(_FOUND) == written
     assert len(ACTIONS) == 2
 
 
