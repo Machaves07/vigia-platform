@@ -243,6 +243,60 @@ async def test_without_a_free_zone_the_next_one_is_created_with_its_catalog(
     assert prepared == [([uuid.UUID(int=77)], False)], "catálogo y montaje, sin el uso"
 
 
+class FakeGates:
+    """Anota las compuertas que se aprueban, sin firmar nada."""
+
+    def __init__(self) -> None:
+        self.approved: list[str] = []
+
+    async def zone(self, context: Any, zone: uuid.UUID, key: Any) -> tuple[None, None]:
+        return None, None
+
+    async def transition_gate(
+        self, transaction: Any, writer: Any, zone: uuid.UUID, kind: Any, status: Any, record: Any
+    ) -> None:
+        self.approved.append(str(kind.value))
+
+    async def run(self, writer: Any, work: Any) -> None:
+        await work(None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "approved"),
+    [
+        (None, ["mounting", "usage"]),
+        ({"mounting": "pending", "usage": "pending"}, ["mounting", "usage"]),
+        ({"mounting": "approved", "usage": "approved"}, []),
+        ({"mounting": "revoked", "usage": "approved"}, []),
+        ({"mounting": "approved", "usage": "revoked"}, []),
+        ({"mounting": "revoked", "usage": "pending"}, ["usage"]),
+    ],
+    ids=["nueva", "pendiente", "aprobada", "montaje-revocado", "uso-revocado", "mixta"],
+)
+async def test_an_install_approves_what_is_pending_and_never_undoes_a_revocation(
+    seed: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    state: dict[str, str] | None,
+    approved: list[str],
+) -> None:
+    gates = FakeGates()
+    runtime = FakeRuntime()
+    runtime.app = types.SimpleNamespace(
+        state={seed.CATALOG_STATE_KEY: types.SimpleNamespace(gates=gates)}
+    )
+    monkeypatch.setattr(seed, "with_unit", lambda context, unit: context)
+    await seed.ensure_catalog_and_gates(
+        runtime,
+        FakeConnection(rows=[{"catalog": 1}, state]),
+        [uuid.uuid4()],
+        administrator=None,
+        installer=None,
+        concession=uuid.uuid4(),
+    )
+    assert gates.approved == approved
+
+
 def test_credentials_are_merged_private_and_untouched_when_there_is_nothing_new(
     seed: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
