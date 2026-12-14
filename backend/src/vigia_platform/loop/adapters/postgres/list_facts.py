@@ -69,11 +69,11 @@ _EXPOSURE: Final = """(
               < @OWN@)
           FROM loop.episode r
           LEFT JOIN LATERAL (
-              SELECT f.current_classification_outcome, f.finding_state_id
-              FROM loop.finding_state f
-              WHERE f.organization_id = r.organization_id AND f.plant_id = r.plant_id
-                AND f.zone_id = r.zone_id AND f.subject_id = r.episode_id
-                AND f.subject_kind = 'finding'
+              SELECT q.current_classification_outcome, q.finding_state_id
+              FROM loop.finding_state q
+              WHERE q.organization_id = r.organization_id AND q.plant_id = r.plant_id
+                AND q.zone_id = r.zone_id AND q.subject_id = r.episode_id
+                AND q.subject_kind = 'finding'
               LIMIT 1) s ON true
           WHERE r.organization_id = e.organization_id AND r.plant_id = e.plant_id
             AND r.zone_id = e.zone_id AND r.episode_id <> e.episode_id

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import re
+import uuid
 from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -193,6 +194,22 @@ def test_pr_laz_02_every_mark_of_an_item_is_aggregated_only_in_single_occupancy_
                     )
         # El cursor es el cubo de la proyección, nunca la marca exacta.
         assert item.cursor.occurred_at_bucket == datetime.fromisoformat(row["occurred_at_bucket"])
+
+
+@given(st.data())
+def test_the_day_to_answer_never_tells_on_which_side_of_midnight_it_was(
+    data: st.DataObject,
+) -> None:
+    """A-141: la ventana de 00:00 a 08:00 UTC contiene la medianoche de Bogotá (05:00 UTC). El plazo
+    en días hábiles cambia con el día de la recepción, así que diría en qué parte de ella fue."""
+    zone = PrivacyZone(uuid.uuid4(), single_occupancy=True, window_minutes=480)
+    (row,) = data.draw(findings_over_time(zone, max_size=1))
+    days = set()
+    for hour in (4, 6):
+        moment = datetime(2026, 12, 2, hour, tzinfo=UTC).isoformat()
+        reception = {"started_at": moment, "last_received_at": moment, "segments": 1}
+        days.add(inbox_item({**row, "reception": reception}).answer_last_day)
+    assert len(days) == 1 and None not in days
 
 
 # --- el detalle y el historial (TASK-342) -------------------------------------------------------

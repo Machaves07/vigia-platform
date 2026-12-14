@@ -1052,7 +1052,9 @@ def test_the_lists_say_the_exposure_of_the_day(stack: FleetStack) -> None:
     # La de riesgo controlado cede el minuto, aunque esté más cerca del centro.
     _observation(stack, place, zone, 620.4, 620.6, "controlled_risk", "controlled_risk")
     _observation(stack, place, zone, 620.7, 620.9, "confirmed", "closed")
-    _observation(stack, place, zone, 630.5, 632.2, "confirmed", "action_assigned")
+    _observation(stack, place, zone, 630.5, 632.7, "confirmed", "action_assigned")
+    # Esta empezó más cerca del centro del minuto, pero la larga lo cubre: es de la larga.
+    _observation(stack, place, zone, 632.9, 632.95)
     _observation(stack, place, zone, 640.1, 640.2, "controlled_risk", "controlled_risk")
     unmeasured = _observation(stack, place, zone, 700.1, 700.2)
     who = _coordinator(stack, place)
@@ -1060,7 +1062,7 @@ def test_the_lists_say_the_exposure_of_the_day(stack: FleetStack) -> None:
     (served,) = _get(stack, who, place.day, zone=zone).json()["zones"]
     (day,) = served["days"]
     expected = {o["finding_state_id"]: o["exposure_ms"] or None for o in day["observations"]}
-    assert len(expected) == 9 and len({*expected.values()}) >= 7
+    assert len(expected) == 10 and len({*expected.values()}) >= 7
     assert expected[str(unmeasured)] is None
     assert _listed(stack, who) == expected
 
