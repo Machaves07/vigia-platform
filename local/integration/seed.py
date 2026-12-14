@@ -450,6 +450,8 @@ async def ensure_catalog_and_gates(
 ) -> None:
     """Catálogo v1 firmado de cada zona; montaje aprobado en todas y uso en la primera.
 
+    Solo aprueba lo que sigue pendiente: una compuerta revocada se queda revocada.
+
     Sin catálogo ni sobre de compuerta en una zona, la alta del nodo responde 503
     (``fleet.credentials``). La administradora publica el catálogo; la persona instaladora, con su
     concesión, aprueba las compuertas (lo que harán el acta de alcance y el acuerdo de uso: aquí
@@ -476,7 +478,8 @@ async def ensure_catalog_and_gates(
             [(GateKind.USAGE, "usage")] if index == 0 and approve_usage else []
         )
         for kind, column in wanted:
-            if state is not None and state[column] == "approved":
+            # Aprobada ya está; revocada lo decidió alguien y una instalación no lo deshace.
+            if state is not None and state[column] in ("approved", "revoked"):
                 continue
             _, authorized = await gates.zone(
                 await runtime.context(installer, concession), zone, PermissionKey.COMMISSIONING_RUN
