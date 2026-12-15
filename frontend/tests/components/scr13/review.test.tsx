@@ -32,6 +32,7 @@ import {
   submitTextOf,
   textarea,
   title,
+  type View,
   ZONE_DAY,
 } from './review_support';
 import { detail } from '../scr09/classify_support';
@@ -55,6 +56,12 @@ const adjust = (view: Awaited<ReturnType<typeof scene>>) => {
   fireEvent.click(need(part(view, 'change')));
 };
 const quiet = (value: string) => value.toLocaleLowerCase('es-CO');
+
+/** Se va a otra pantalla desde «Datos técnicos»: su hoja de vida. */
+async function leave(view: View) {
+  fireEvent.click(one(view, '[data-part="technical"] > summary'));
+  fireEvent.click(await shown(view, 'to_timeline'));
+}
 
 describe('Clasificar desde el día · responder', { timeout: 60_000 }, () => {
   it('m_precarga: abre la que se toca con una sola lectura auditada y ninguna de otra', async () => {
@@ -788,7 +795,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     await waitFor(() => {
       expect(view.posted).toHaveLength(1);
     }, WAIT);
-    fireEvent.click(need(part(view, 'full_detail')));
+    await leave(view);
     await screen.findByTestId('elsewhere');
     net.open();
     await waitFor(() => {
@@ -799,7 +806,7 @@ describe('Clasificar desde el día · no se sabe si quedó', { timeout: 60_000 }
     await ready(view, 1);
     expect(view.container.querySelector('[data-answer], textarea')).toBeNull();
     // Y al salir se calla: no vuelve a salir.
-    fireEvent.click(need(part(view, 'full_detail')));
+    await leave(view);
     await screen.findByTestId('elsewhere');
     fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
     await ready(view, 1);
@@ -905,17 +912,17 @@ describe('Clasificar desde el día · el día que no se actualiza', { timeout: 6
 });
 
 describe('Clasificar desde el día · lo escrito dura lo que la sesión', { timeout: 60_000 }, () => {
-  it('m_detalle_borra: «Ver todo el detalle» y volver conserva lo escrito; cerrar sesión, no', async () => {
+  it('m_detalle_borra: irse a su hoja de vida y volver conserva lo escrito; cerrar sesión, no', async () => {
     const view = await scene({ route: reviewing(1) });
     await ready(view, 1);
     respond(view);
-    fireEvent.click(need(part(view, 'full_detail')));
+    await leave(view);
     await screen.findByTestId('elsewhere');
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
     fireEvent.click(screen.getByRole('button', { name: 'atrás' }));
     await ready(view, 1);
     expect(textarea(view).value).toBe(SENTENCE);
-    fireEvent.click(need(part(view, 'full_detail')));
+    await leave(view);
     await screen.findByTestId('elsewhere');
     await act(async () => {
       await view.session.logout();

@@ -16,7 +16,9 @@ import { Link, useParams } from 'react-router';
 
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { doubtOf } from '@/pages/shared/safeWrite';
+import { opensSteps } from '@/pages/shared/observationDoor';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { ToObservation } from '@/pages/shared/ToObservation';
 import {
   correlationIdOf,
   plantTimeZone,
@@ -135,6 +137,16 @@ export default function Page() {
   return <RootCause findingId={finding_state_id} />;
 }
 
+/** La vuelta: a la observación en sus pasos, o al detalle para quien la abre ahí (A-141). */
+function Back({ findingId }: { readonly findingId: string }) {
+  const { principal } = useUiSession();
+  return opensSteps(new Set(principal?.effective_permissions ?? [])) ? (
+    <ToObservation findingId={findingId} steps />
+  ) : (
+    <Link to={`/findings/${encodeURIComponent(findingId)}`}>{text('scr11.back_to_finding')}</Link>
+  );
+}
+
 /** El análisis de `findingId`: en su pantalla o, con `onSigned`, dentro de otra (A-141). */
 export function RootCause({
   findingId: finding_state_id,
@@ -212,9 +224,7 @@ export function RootCause({
       {!embedded && (
         <>
           <nav aria-label={text('navigation.scr11')}>
-            <Link to={`/findings/${encodeURIComponent(finding_state_id)}`}>
-              {text('scr11.back_to_finding')}
-            </Link>
+            <Back findingId={finding_state_id} />
           </nav>
           <h1>{text('navigation.scr11')}</h1>
           <p>{text('scr11.intro')}</p>

@@ -580,7 +580,9 @@ function Records({
   timeZone,
   clock,
   canViewClips,
+  photos,
 }: {
+  readonly photos: boolean;
   readonly detail: FindingDetail;
   readonly records: RecordsState;
   readonly timeZone: string;
@@ -621,7 +623,7 @@ function Records({
           return (
             <li key={record.record_id} data-part="record">
               <h3>{title}</h3>
-              {clock !== null && (
+              {photos && clock !== null && (
                 <FindingPhoto
                   findingStateId={detail.finding_state_id}
                   recordId={record.record_id}
@@ -690,7 +692,7 @@ type AppliedTreatment = NonNullable<FindingDetail['applied_treatment']>;
  * persona, con el tratamiento del estándar y la versión que cita su registro (`applied_treatment`
  * del detalle). Nunca se presenta como «Descartado».
  */
-function SystemClassification({
+export function SystemClassification({
   applied,
   timeZone,
   timeAggregated,
@@ -826,6 +828,7 @@ export function DetailView({
   canViewClips,
   rootCauseHref,
   timelineHref = null,
+  photos = true,
 }: {
   readonly detail: FindingDetail;
   readonly zone: string | null;
@@ -838,6 +841,8 @@ export function DetailView({
   readonly rootCauseHref: string | null;
   /** La ficha de vida del hallazgo (TASK-585); sin ella (la vista RV-12), ningún enlace. */
   readonly timelineHref?: string | null;
+  /** Sin ellas si ya están a la vista, en los cuatro pasos (A-141). */
+  readonly photos?: boolean;
 }) {
   return (
     <>
@@ -866,6 +871,7 @@ export function DetailView({
         timeZone={timeZone}
         clock={clock}
         canViewClips={canViewClips}
+        photos={photos}
       />
     </>
   );

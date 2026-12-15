@@ -8,6 +8,8 @@ import {
 import { GateStateChip } from '@/components/GateStateChip/GateStateChip';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
 import { FindingActions } from '@/pages/shared/FindingActions';
+import { doorTo, opensSteps, stopOf } from '@/pages/shared/observationDoor';
+import type { Origin } from '@/pages/shared/observationOrigin';
 import {
   gateDisplay,
   showsFindings,
@@ -76,6 +78,7 @@ export function findingLabel(kind: 'family' | 'tier' | 'state', value: string) {
 const ZONE_NOTICES = ['coverage_unavailable', 'not_observed', 'no_node_assigned'] as const;
 const PARTITION_NOTICES = ['projection_rebuilding', 'projection_diverged'] as const;
 const NO_PERMISSIONS: ReadonlySet<string> = new Set();
+const SEARCH: Origin = { from: 'search' };
 
 export function FindingsView({
   page,
@@ -83,7 +86,10 @@ export function FindingsView({
   gates,
   permissions = NO_PERMISSIONS,
   now,
+  origin = SEARCH,
 }: {
+  /** La lista en que están las filas: de ella se abre y a ella se vuelve (A-141). */
+  readonly origin?: Origin;
   readonly page: InboxPage;
   readonly plants: readonly Plant[];
   readonly gates: readonly ZoneGate[];
@@ -109,6 +115,15 @@ export function FindingsView({
         <Link to="/findings/closed" data-part="closed_link">
           {text('scr08.history.link')}
         </Link>
+        {/* En los cuatro pasos no hay dónde: se llega desde aquí (A-141). */}
+        {opensSteps(permissions) && permissions.has('labels.read') && (
+          <>
+            {' · '}
+            <Link to="/findings/labels" data-part="labels_link">
+              {text('scr08.detail.labels_link')}
+            </Link>
+          </>
+        )}
       </p>
       {/* S3-09 (VIG-365): los avisos de planta y de zona, con su título y lo que significan. */}
       {page.partitions.length > 0 && (
@@ -196,10 +211,15 @@ export function FindingsView({
                       </td>
                     </tr>
                   );
+                const stop = opensSteps(permissions) ? stopOf(finding, timeZone) : null;
                 return (
                   <tr key={finding.finding_state_id}>
                     <td>
-                      <Link to={`/findings/${finding.finding_state_id}`}>
+                      <Link
+                        {...(stop === null
+                          ? { to: `/findings/${finding.finding_state_id}` }
+                          : doorTo(stop, origin))}
+                      >
                         {zoneName(finding.zone_id)}
                       </Link>
                       <FindingNotices finding={finding} timeZone={timeZone} />
@@ -239,6 +259,7 @@ export function FindingsView({
                         findingId={finding.finding_state_id}
                         state={finding.lifecycle_state}
                         permissions={permissions}
+                        door={stop === null ? null : { stop, origin }}
                       />
                     </td>
                   </tr>

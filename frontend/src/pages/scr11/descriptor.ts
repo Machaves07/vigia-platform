@@ -24,4 +24,6 @@ export const descriptor: ScreenDescriptor = {
   home_for_roles: [],
   home_group: null,
   device_classes: ['desktop'],
+  // La vuelta a la observación en sus pasos (A-141).
+  texts_from: ['SCR-09'],
 };

@@ -15,8 +15,8 @@
  * trae el hallazgo) y `loop_standard_text_unavailable` degradan su sección con «reintentar», sin
  * abrir el circuito `platform`; el historial, el estado «ahora» y los demás datos siguen.
  */
-import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { lazy, Suspense, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router';
 import type { RouteGroup } from '@/app/descriptor';
 import { canEnterGroup } from '@/app/navigation';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
@@ -28,20 +28,20 @@ import styles from '@/pages/shared/findingLayout.module.css';
 import { findingTitle } from '@/pages/shared/findingTitle';
 import { LifecycleSteps } from '@/pages/shared/LifecycleSteps';
 import { NextStepPanel } from '@/pages/shared/NextStepPanel';
+import { asksForWhole, opensSteps } from '@/pages/shared/observationDoor';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import { ScreenState } from '@/pages/shared/ScreenState';
-import {
-  detailClock,
-  detailFailure,
-  detailPort,
-  readFindingRecords,
-  type FindingDetail,
-  type Plant,
-} from '@/ports/scr08Detail';
-import { policyFor, screenKey, useScreenQuery, type ReadOperation } from '@/state/query';
+import { detailClock, detailFailure, detailPort, type Plant } from '@/ports/scr08Detail';
+import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
+import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
-import { DetailView, History, type NowState, type RecordsState } from './DetailView';
+import { History } from './DetailView';
+import { Finding, useAudited } from './Finding';
+
+const InSteps = lazy(async () => ({
+  default: (await import('@/pages/scr09/classify/InSteps')).InSteps,
+}));
 
 /** El grupo del lazo de SCR-09: el enlace aparece solo si la sesión lo puede abrir. */
 const LOOP_GROUP: RouteGroup | undefined = scr09.route_groups.find((group) => group.id === 'loop');
@@ -53,8 +53,6 @@ const ROOT_CAUSE_GROUP: RouteGroup | undefined = scr11.route_groups.find(
 
 const DETAIL = 'GET /loop/findings/{finding_state_id}';
 const HISTORY = 'GET /loop/findings/{finding_state_id}/classifications';
-const RECORD = 'GET /ledger/records/{record_id}';
-const COVERAGE = 'GET /zones/{zone_id}/coverage/at';
 
 /** Número de apertura: cada montaje del detalle es una apertura con su propia lectura. */
 let openings = 0;
@@ -88,27 +86,6 @@ function useDetailContext() {
 
 type DetailContext = ReturnType<typeof useDetailContext>;
 
-function useAudited<T>(
-  context: DetailContext,
-  operation: ReadOperation,
-  params: NonNullable<Parameters<typeof screenKey>[0]['params']>,
-  enabled: boolean,
-  read: (signal: AbortSignal) => Promise<T>,
-) {
-  return useScreenQuery({
-    key: screenKey({
-      screen: 'scr08',
-      operation,
-      scope: context.scope,
-      concession: context.concession,
-      params: { ...params, finding_state_id: context.findingId, opening: context.opening },
-    }),
-    policy: policyFor(operation),
-    enabled,
-    read: ({ signal }) => read(signal),
-  });
-}
-
 function timeZoneOf(context: DetailContext, plantId: string | undefined): string {
   return context.plants.find((plant) => plant.plant_id === plantId)?.timezone ?? 'UTC';
 }
@@ -141,69 +118,9 @@ function Failure({ error, onRetry }: { readonly error: Error; readonly onRetry: 
   return <ScreenState state={failure} />;
 }
 
-function Finding({
-  context,
-  detail,
-}: {
-  readonly context: DetailContext;
-  readonly detail: FindingDetail;
-}) {
-  const clock = detailClock();
-  const withCoverage = context.permissions.has('coverage.read');
-  const recordIds = detail.records.map((record) => record.record_id);
-  const records = useAudited(context, RECORD, { records: recordIds }, true, (signal) =>
-    readFindingRecords(detail.records, signal),
-  );
-  const coverage = useAudited(
-    context,
-    COVERAGE,
-    { zone_id: detail.zone_id },
-    withCoverage,
-    // El instante se toma en cada lectura: «Actualizar» pide la cobertura de ahora (P10).
-    (signal) =>
-      detailPort.coverageNow.read(
-        {
-          path: { zone_id: detail.zone_id },
-          query: { instant: new Date(clock.now()).toISOString() },
-        },
-        signal,
-      ),
-  );
-  const now: NowState = !withCoverage
-    ? { kind: 'hidden' }
-    : coverage.data !== undefined
-      ? { kind: 'ready', coverage: coverage.data }
-      : coverage.error !== null
-        ? { kind: 'unavailable' }
-        : { kind: 'loading' };
-  const recordState: RecordsState =
-    records.data !== undefined
-      ? { kind: 'ready', records: records.data }
-      : records.error !== null
-        ? { kind: 'unavailable' }
-        : { kind: 'loading' };
-  return (
-    <DetailView
-      detail={detail}
-      zone={zoneOf(context, detail.zone_id)}
-      timeZone={timeZoneOf(context, detail.plant_id)}
-      now={now}
-      records={recordState}
-      clock={clock}
-      canViewClips={context.permissions.has('evidence.read')}
-      rootCauseHref={
-        ROOT_CAUSE_GROUP !== undefined && canEnterGroup(ROOT_CAUSE_GROUP, context.permissions)
-          ? `/findings/${context.findingId}/root-cause`
-          : null
-      }
-      // La ficha de vida pide solo `findings.read`, que el detalle ya exige (TASK-585).
-      timelineHref={`/findings/${context.findingId}/timeline`}
-    />
-  );
-}
-
-export default function Page() {
+function Anterior() {
   const context = useDetailContext();
+  const whole = useWhole();
   const path = { finding_state_id: context.findingId };
   const detail = useAudited(context, DETAIL, {}, true, (signal) =>
     detailPort.detail.read({ path }, signal),
@@ -226,7 +143,7 @@ export default function Page() {
           canEnterGroup(LOOP_GROUP, context.permissions) && (
             <>
               {' · '}
-              <Link to={`/findings/${context.findingId}/loop`} data-part="loop_link">
+              <Link to={`/findings/${context.findingId}/loop`} state={whole} data-part="loop_link">
                 {text('finding_journey.loop')}
               </Link>
             </>
@@ -272,7 +189,20 @@ export default function Page() {
             ) : data === undefined ? (
               <ScreenState state="loading" />
             ) : (
-              <Finding context={context} detail={data} />
+              <Finding
+                context={context}
+                detail={data}
+                zone={zoneOf(context, data.zone_id)}
+                timeZone={timeZone}
+                rootCauseHref={
+                  ROOT_CAUSE_GROUP !== undefined &&
+                  canEnterGroup(ROOT_CAUSE_GROUP, context.permissions)
+                    ? `/findings/${context.findingId}/root-cause`
+                    : null
+                }
+                // La ficha de vida pide solo `findings.read`, que el detalle ya exige (TASK-585).
+                timelineHref={`/findings/${context.findingId}/timeline`}
+              />
             )}
           </section>
           {history.error !== null ? (
@@ -312,5 +242,30 @@ export default function Page() {
         )}
       </div>
     </main>
+  );
+}
+
+/**
+ * Quien responde observaciones la ve en sus cuatro pasos (A-141). La puerta es de SCR-09 y solo la carga
+ * quien pasa por ella.
+ */
+export default function Page() {
+  const { principal } = useUiSession();
+  const location = useLocation();
+  return !opensSteps(new Set(principal?.effective_permissions ?? [])) ||
+    asksForWhole(location.state) ? (
+    <Anterior />
+  ) : (
+    <Suspense
+      fallback={
+        <main>
+          <ScreenState state="loading" />
+        </main>
+      }
+    >
+      <InSteps>
+        <Anterior />
+      </InSteps>
+    </Suspense>
   );
 }

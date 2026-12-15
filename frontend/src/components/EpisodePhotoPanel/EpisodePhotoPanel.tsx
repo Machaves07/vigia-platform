@@ -244,7 +244,11 @@ function rows({
     list.push({
       part: 'kept_until',
       key: 'episode_photo_panel.kept_until',
-      value: instant(photo.expires_at),
+      value: (
+        <Explained hint="episode_photo_panel.kept_until_hint">
+          {instant(photo.expires_at)}
+        </Explained>
+      ),
     });
   }
   list.push({

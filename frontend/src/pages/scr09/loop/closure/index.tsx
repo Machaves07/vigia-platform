@@ -5,13 +5,14 @@
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { text } from '@/texts';
+import { InSteps } from '../../classify/InSteps';
 import { ClosureScreen } from './common';
 import { Evidence } from './Evidence';
 import { Close } from './Close';
 import { LoopEnded, loopEnding, type ClosedNow } from './Ended';
 import { Overdue } from './Overdue';
 
-export default function Page() {
+function Anterior() {
   // El cierre que esta página acaba de firmar: el aviso no espera a la relectura del detalle.
   // Es del hallazgo en que se firmó: otro hallazgo en la misma página no lo hereda.
   const { finding_state_id: findingId = '' } = useParams();
@@ -77,5 +78,14 @@ export default function Page() {
         );
       }}
     </ClosureScreen>
+  );
+}
+
+/** Quien responde observaciones la ve en sus cuatro pasos (A-141). */
+export default function Page() {
+  return (
+    <InSteps>
+      <Anterior />
+    </InSteps>
   );
 }

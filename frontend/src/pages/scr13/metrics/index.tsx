@@ -76,6 +76,9 @@ const Review = lazy(() => import('./review/Review'));
  */
 const MOST_BUTTONS = 4;
 
+/** Las listas que, al volver, dicen lo último que quedó registrado; en las demás se calla al salir. */
+const TELLS: ReadonlySet<Origin['from']> = new Set(['pending', 'notices', 'search', 'loops']);
+
 function failureOf(error: Error): 'error' | 'unavailable' | 'not_available_in_scope' {
   const failure = metricsFailure(error);
   return failure === 'not_computable' ? 'error' : failure;
@@ -574,8 +577,7 @@ function Metrics(): ReactNode {
                 states: new Map(last.data === measured.data ? last.states : []).set(id, written),
               }));
               if (next === null) {
-                // «Pendientes» y «Avisos» lo dicen al volver; en las demás, se calla al salir.
-                telling.current = origin?.from === 'pending' || origin?.from === 'notices';
+                telling.current = origin !== null && TELLS.has(origin.from);
                 close(id);
               } else if (next !== undefined) move(next, true);
             }}

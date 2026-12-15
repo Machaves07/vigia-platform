@@ -357,7 +357,7 @@ async function settled(page: Page, target: Locator): Promise<void> {
 export async function openInbox(page: Page): Promise<void> {
   // El coordinador llega por «Pendientes» (A-141), y lee «observación».
   await openMenu(page, /^Pendientes/);
-  await page.getByRole('link', { name: /^Todas las que esperan algo/ }).click();
+  await page.getByRole('link', { name: /^Buscar con más filtros/ }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Observaciones que esperan algo',
   );
@@ -365,13 +365,13 @@ export async function openInbox(page: Page): Promise<void> {
 }
 
 /**
- * Pulsa el acceso `href` de una fila de la bandeja ya abierta. El tamaño del mundo depende de la
- * semilla de carga (37 y 46 filas medidas) y los hallazgos reservados quedan al final, del más
- * nuevo al más viejo: si no están en la primera página de 50, se piden más páginas desde la
- * interfaz, como lo haría la persona (VIG-361).
+ * Abre la observación `findingId` desde su fila de la bandeja ya abierta: sus cuatro pasos (A-141). El
+ * tamaño del mundo depende de la semilla de carga (37 y 46 filas medidas) y los hallazgos reservados
+ * quedan al final, del más nuevo al más viejo: si no están en la primera página de 50, se piden más
+ * páginas desde la interfaz, como lo haría la persona (VIG-361).
  */
-export async function openFromInbox(page: Page, href: string): Promise<void> {
-  const link = page.locator(`a[href="${href}"]`);
+export async function openFromInbox(page: Page, findingId: string): Promise<void> {
+  const link = page.locator(`tbody td:first-child a[href$="ver=${findingId}"]`);
   const more = page.getByRole('button', { name: 'Cargar más observaciones', exact: true });
   const rows = page.locator('tbody tr');
   await settled(page, rows);
@@ -382,6 +382,40 @@ export async function openFromInbox(page: Page, href: string): Promise<void> {
     await settled(page, rows);
   }
   await link.click();
+  await expectSteps(page, findingId);
+}
+
+/** Vuelve a la bandeja y abre la observación: se lee otra vez, como la encuentra el servidor. */
+export async function reopenFromInbox(page: Page, findingId: string): Promise<void> {
+  await openInbox(page);
+  await openFromInbox(page, findingId);
+}
+
+/** La observación en sus cuatro pasos, ya leída: no hay otra pantalla para quien la responde. */
+export async function expectSteps(page: Page, findingId: string): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`/metrics\\?.*ver=${findingId}$`));
+  await expect(
+    page.locator('[data-part="photo_facts"], [data-part="state"]').first(),
+  ).toBeVisible();
+  await expect(page.locator('[data-part="panel"] [role="status"][aria-busy="true"]')).toHaveCount(
+    0,
+  );
+  await expect(page.locator('[data-part="technical"]')).toBeVisible();
+}
+
+/** El paso que se está viendo. */
+export async function expectStep(page: Page, step: string): Promise<void> {
+  await expect(page.locator('[data-part="panel"]')).toHaveAttribute('data-step', step);
+}
+
+/** «Datos técnicos y todo lo registrado», abierto y leído. */
+export async function technical(page: Page): Promise<Locator> {
+  const fold = page.locator('[data-part="technical"]');
+  if ((await fold.getAttribute('open')) === null) await fold.locator('> summary').click();
+  const content = fold.locator('[data-part="technical_content"]');
+  await expect(content).toBeVisible();
+  await expect(content.locator('[aria-busy="true"]')).toHaveCount(0);
+  return content;
 }
 
 /**
@@ -390,22 +424,6 @@ export async function openFromInbox(page: Page, href: string): Promise<void> {
  */
 export function nextSteps(page: Page): Locator {
   return page.locator('section[data-part="next_step"]');
-}
-
-/**
- * En escritorio, el panel va en la columna derecha a la altura del inicio de la columna principal,
- * no al pie de ella (sistema visual v1).
- */
-export async function expectNextStepBeside(page: Page): Promise<void> {
-  const offset = await nextSteps(page).evaluate((panel) => {
-    const aside = panel.closest('aside');
-    const main = aside?.previousElementSibling;
-    if (!aside || !main) return Number.NaN;
-    const side = aside.getBoundingClientRect();
-    const column = main.getBoundingClientRect();
-    return side.left >= column.right ? Math.abs(side.top - column.top) : Number.NaN;
-  });
-  expect(offset).toBeLessThanOrEqual(1);
 }
 
 /**
@@ -427,38 +445,43 @@ export async function expectNoPageOverflow(page: Page): Promise<void> {
 }
 
 /**
- * Confirma el hallazgo desde la pantalla de clasificación ya abierta (se llega con clics, VIG-359).
- * Las escrituras se hacen siempre desde la interfaz; solo se observa su respuesta real.
+ * Confirma la observación en su primer paso. Las escrituras se hacen siempre desde la interfaz; solo
+ * se observa su respuesta real.
  */
 export async function confirmFinding(page: Page, findingId: string, reason: string) {
-  await expect(page).toHaveURL(new RegExp(`/findings/${findingId}/classify$`));
-  // La pantalla abre cargada (VIG-365). El historial llega y se pinta encima del formulario: se
-  // espera a que termine para que el clic no caiga en el hueco que deja al bajar (VIG-364).
-  const history = page.getByRole('region', { name: 'Historial de clasificaciones', exact: true });
-  await expect(history).toBeVisible();
-  const form = page.getByRole('form', { name: 'Registrar una clasificación' });
-  await settled(page, form);
-  await form.getByRole('radio', { name: 'Confirmado', exact: true }).check();
-  await form.getByLabel('Categoría del motivo').selectOption('real_coexistence');
-  await form.getByLabel('Motivo de la clasificación (Obligatorio)', { exact: true }).fill(reason);
+  await expectStep(page, 'answer');
+  const panel = page.locator('[data-part="panel"]');
+  await panel.locator('[data-answer="confirmed"]').click();
+  await panel.locator('[data-help]').first().click();
+  await panel.locator('textarea').fill(reason);
   const written = page.waitForResponse(
     (response) =>
       response.url().endsWith(`/loop/findings/${findingId}/classifications`) &&
       response.request().method() === 'POST',
   );
-  await form.getByRole('button', { name: 'Registrar la clasificación', exact: true }).click();
+  await panel.locator('button[type="submit"]').click();
   const response = await written;
   expect(response.status()).toBe(201);
   expect(await response.json()).toMatchObject({ outcome: 'confirmed', lifecycle_state: 'open' });
-  await expect(history.getByText(reason, { exact: true })).toBeVisible();
-  await expect(page.locator('[data-role-in-use="coordinator_sst"]')).toContainText(
-    'Coordinador SST',
+  await expect(page.locator('[data-part="registered"]')).toContainText('confirmada');
+}
+
+/** Compromete la acción en su paso, con el plazo y quien responde elegidos a mano. */
+export async function commitAction(page: Page, findingId: string, description: string) {
+  await expectStep(page, 'action');
+  const panel = page.locator('[data-part="panel"]');
+  await panel.locator('[data-action-type="engineering"]').click();
+  await panel.locator('textarea[name="action_description"]').fill(description);
+  await panel.locator('[data-days="15"]').click();
+  await panel.locator('select[name="assignee_user_id"]').selectOption({ index: 1 });
+  const written = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/loop/findings/${findingId}/actions`) &&
+      response.request().method() === 'POST',
   );
-  await expect(history).toContainText('con el rol Coordinador SST');
-  // VIG-365 (S3-20): registrada, el formulario se pliega sin errores y el recibo da el lazo.
-  await expect(form).toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Ir al lazo', exact: true })).toBeVisible();
+  await panel.locator('button[type="submit"]').click();
+  expect((await written).status()).toBe(201);
+  await expect(page.locator('[data-part="registered"]')).toHaveAttribute('data-kind', 'action');
 }
 
 export async function logout(page: Page) {

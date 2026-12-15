@@ -12,7 +12,13 @@ const ORIGINS = {
   pending: { to: '/pending', title_text: 'coordinator.menu.pending' },
   history: { to: '/history', title_text: 'coordinator.menu.history' },
   notices: { to: '/notifications', title_text: 'coordinator.notices' },
+  search: { to: '/findings', title_text: 'scr09.one_screen.place.search' },
+  loops: { to: '/findings/loops', title_text: 'scr09.one_screen.place.loops' },
+  closed: { to: '/findings/closed', title_text: 'scr09.one_screen.place.closed' },
 } as const;
+
+/** Las listas que enseñan la fila de la que se vuelve; las de búsqueda solo guardan su consulta. */
+const REMEMBERS_ROW: ReadonlySet<string> = new Set(['pending', 'history']);
 
 /** Una observación y dónde está. */
 export interface Stop {
@@ -53,8 +59,9 @@ export function returnTo(
   const { to } = ORIGINS[from];
   if (from === 'notices') return { to, state: notice === undefined ? null : { notice } };
   const params = new URLSearchParams(view ?? '');
-  params.set('obs', id);
-  return { to: `${to}?${params.toString()}`, state: null };
+  if (REMEMBERS_ROW.has(from)) params.set('obs', id);
+  const search = params.toString();
+  return { to: search === '' ? to : `${to}?${search}`, state: null };
 }
 
 /** La dirección de la observación, sin decir de dónde se viene. */
@@ -64,6 +71,9 @@ export function observationPath({ id, zoneId, day }: Stop): string {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
+
+const isFrom = (value: unknown): value is Origin['from'] =>
+  typeof value === 'string' && Object.hasOwn(ORIGINS, value);
 
 const isStop = (value: unknown): value is Stop =>
   isRecord(value) &&
@@ -88,7 +98,7 @@ export function readNotice(state: unknown): NoticePlace | null {
 export function readOrigin(state: unknown): Origin | null {
   if (!isRecord(state) || !isRecord(state.origin)) return null;
   const { from, queue } = state.origin;
-  if (from !== 'pending' && from !== 'history' && from !== 'notices') return null;
+  if (!isFrom(from)) return null;
   const notice = readNotice(state.origin);
   if (notice !== null) return { from, notice };
   const view = typeof state.origin.view === 'string' ? { view: state.origin.view } : {};

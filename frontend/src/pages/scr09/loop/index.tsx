@@ -37,6 +37,7 @@ import {
   useOpening,
   zoneName,
 } from '../classify/common';
+import { InSteps } from '../classify/InSteps';
 import { descriptor } from '../descriptor';
 import { ActionForm } from './ActionForm';
 import { closureSignature, loopAccess, unclosableCommitment } from './loopAccess';
@@ -91,7 +92,7 @@ function ClosedBanner({
   );
 }
 
-export default function Page() {
+function Anterior() {
   const context = useLoopContext();
   const opening = useOpening();
   const location = useLocation();
@@ -226,5 +227,14 @@ export default function Page() {
         )}
       </Result>
     </main>
+  );
+}
+
+/** Quien responde observaciones la ve en sus cuatro pasos (A-141). */
+export default function Page() {
+  return (
+    <InSteps>
+      <Anterior />
+    </InSteps>
   );
 }

@@ -1,8 +1,8 @@
 /**
  * Paso 3, la evidencia (A-141): qué se hizo y cómo se comprobó, cuándo y quién, por su cargo. La foto
  * es opcional, pero si hay una hay que declarar que en ella no se reconoce a nadie. Es la misma
- * evidencia de SCR-09: sus límites y su subida directa. El paso solo está abierto mientras la acción no
- * tenga ninguna, así que no hay otra igual de la que avisar.
+ * evidencia de SCR-09: sus límites y su subida directa. Con una ya registrada se puede añadir otra; si
+ * es igual a la última, se dice antes (`repeats`).
  *
  * Una foto elegida es del borrador hasta que se quita: mientras no sea un adjunto no se registra nada,
  * para que nadie crea que fue una que no fue.
@@ -17,11 +17,12 @@ import { ReasonField, reasonIssueKey } from '@/components/ReasonField/ReasonFiel
 import { TextNotice, textFields } from '@/components/ReasonField/TextNotice';
 import { localFailure } from '@/pages/scr09/classify/findingReads';
 import { executionInstant } from '@/pages/scr09/loop/closure/dates';
-import { EVIDENCE_LIMITS, inFuture } from '@/pages/scr09/loop/closure/Evidence';
+import { EVIDENCE_LIMITS, inFuture, NOTE_LIMITS } from '@/pages/scr09/loop/closure/Evidence';
 import { closureNotice } from '@/pages/scr09/loop/loopReads';
 import { text } from '@/texts';
 import { fill } from '../format';
 import type { EvidenceDraft } from '../work';
+import { More, moreReady } from './More';
 import { Submit } from './Submit';
 import styles from './review.module.css';
 
@@ -47,6 +48,7 @@ function evidenceIssues(draft: EvidenceDraft, timeZone: string): ReadonlySet<str
       ? []
       : ['description']),
     ...(instant === null ? ['performed_at'] : inFuture(instant) ? ['future'] : []),
+    ...(moreReady(draft.note, NOTE_LIMITS()) ? [] : ['note']),
     ...(draft.role.trim() === '' || draft.role.length > ROLE_MOST ? ['role'] : []),
   ]);
 }
@@ -65,6 +67,8 @@ export interface EvidenceStepProps {
   readonly sending: boolean;
   readonly failed: boolean;
   readonly onSubmit: (draft: EvidenceDraft) => void;
+  /** ¿Es igual a la última registrada? La primera vez se avisa en vez de registrarla. */
+  readonly repeats: (draft: EvidenceDraft) => boolean;
   /** «No se puede cerrar todavía». */
   readonly children?: ReactNode;
 }
@@ -81,8 +85,11 @@ export function EvidenceStep({
   sending,
   failed,
   onSubmit,
+  repeats,
   children,
 }: EvidenceStepProps): ReactNode {
+  /** Avisada de que es igual: si la vuelve a enviar, es que la quiere. */
+  const [warned, setWarned] = useState(false);
   const id = useId();
   const [showErrors, setShowErrors] = useState(false);
   /** Quitar la elegida es volver a empezar el campo. */
@@ -97,13 +104,14 @@ export function EvidenceStep({
     loop_attachment_too_large: 'attachments',
     loop_attachment_type_not_allowed: 'attachments',
     loop_performed_at_in_future: 'performed_at',
-    ...textFields({ description: draft.description }),
+    ...textFields({ description: draft.description, verification_note: draft.note ?? '' }),
   });
   const at = (field: string) => (notice?.field === field ? notice : undefined);
   const now = evidenceIssues(draft, timeZone);
   const issues = showErrors ? now : new Set<string>();
   const change = (next: Partial<EvidenceDraft>) => {
     reset();
+    setWarned(false);
     onDraft((now) => ({ ...now, ...next }));
   };
   /** Lo que pasa con una foto solo cuenta mientras siga siendo la elegida. */
@@ -123,7 +131,9 @@ export function EvidenceStep({
       onSubmit={(event) => {
         event.preventDefault();
         setShowErrors(true);
-        if (now.size === 0 && photo === null) onSubmit(draft);
+        if (now.size > 0 || photo !== null) return;
+        if (!warned && repeats(draft)) setWarned(true);
+        else onSubmit(draft);
       }}
     >
       <blockquote className={styles.quote}>«{action}»</blockquote>
@@ -198,6 +208,18 @@ export function EvidenceStep({
             )}
           </div>
         </div>
+        <More
+          name="verification_note"
+          ask="scr13_steps.evidence.note_more"
+          label="scr13_steps.evidence.note"
+          value={draft.note}
+          limits={NOTE_LIMITS()}
+          showErrors={showErrors}
+          notice={at('verification_note')}
+          onChange={(note) => {
+            change({ note });
+          }}
+        />
         {draft.attachments.length > 0 && (
           <ul className={styles.files} data-part="attachments">
             {draft.attachments.map((item) => (
@@ -291,9 +313,19 @@ export function EvidenceStep({
               {text('scr13_steps.evidence.photo_used')}
             </p>
           ) : (
-            <TextNotice id={`${id}-notice`} notice={notice} written={draft.description} loopText />
+            <TextNotice
+              id={`${id}-notice`}
+              notice={notice}
+              written={[draft.description, draft.note ?? ''].join('\n')}
+              loopText
+            />
           ))}
       </fieldset>
+      {warned && (
+        <p role="alert" className={styles.warning} data-part="repeated">
+          {text('scr13_steps.evidence.repeated')}
+        </p>
+      )}
       <Submit
         what="evidence"
         label={text('scr13_steps.evidence.submit')}

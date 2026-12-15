@@ -87,6 +87,7 @@ describe('porciones y modo de API', () => {
     // una a otra y ninguna cargaría.
     ['/repo/frontend/src/pages/scr13/metrics/format.ts', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/Notices.tsx', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/JustRegistered.tsx', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/metrics.module.css', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/review/queue.ts', 'metrics-words'],
     ['/repo/frontend/src/pages/scr08/pending/index.tsx', 'observation-lists'],
