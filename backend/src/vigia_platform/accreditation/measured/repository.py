@@ -140,7 +140,8 @@ _SLOTS: Final = text(
     " FROM (SELECT zone_id, minute, sum(running_ms) AS running_ms,"
     " sum(presence_ms - presence_running_ms) AS stopped_presence_ms,"
     " sum(presence_running_ms) AS presence_running_ms FROM fleet.zone_minute"
-    " WHERE organization_id = :organization_id AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
+    " WHERE organization_id = :organization_id AND plant_id = ANY(CAST(:plant_ids AS uuid[]))"
+    " AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
     " AND minute >= :start AND minute < :end GROUP BY zone_id, minute) AS m"
     " JOIN unnest(CAST(:zone_ids AS uuid[]), CAST(:timezones AS text[]),"
     " CAST(:created AS timestamptz[]), CAST(:cuts AS text[]))"
@@ -449,6 +450,7 @@ class MeasuredQueries:
         if not places:
             return result
         parameters = self._scope(
+            plant_ids=sorted({place.plant_id for place in places}, key=str),
             zone_ids=[place.zone_id for place in places],
             timezones=[place.timezone for place in places],
             created=[place.created_at for place in places],

@@ -66,20 +66,23 @@ def _get(
     return stack.send(who, "GET", path, params=params)
 
 
-def _schedule(stack: FleetStack, place: Place, *starts: str) -> None:
+def _schedule(
+    stack: FleetStack, place: Place, *starts: str, version: int = 1, since: float = -100_000
+) -> None:
     shifts = [
         {"code": f"TURNO-{chr(65 + index)}", "start_local": start, "end_local": end}
         for index, (start, end) in enumerate(zip(starts, (*starts[1:], starts[0]), strict=True))
     ]
     stack.execute(
         "INSERT INTO fleet.plant_shift_schedule (organization_id, plant_id, version, shifts,"
-        " effective_from, set_by, reason_es, created_at) VALUES ($1, $2, 1, $3, $4, $5,"
+        " effective_from, set_by, reason_es, created_at) VALUES ($1, $2, $6, $3, $4, $5,"
         " 'Horario de turnos sintético de la planta', $4)",
         place.site.organization_id,
         place.plant,
         json.dumps(shifts),
-        place.at(-100_000),
+        place.at(since),
         stack.authz.operator_id,
+        version,
     )
 
 
@@ -153,6 +156,31 @@ def test_the_hours_and_the_bands_add_up_the_period(stack: FleetStack) -> None:
     }
     assert served["bands"][0]["exposure_ratio"] == pytest.approx(2_000 / 120_000)
     assert "TURNO" not in response.text
+
+
+def test_the_bands_of_the_period_are_those_of_the_schedule_in_force_at_its_end(
+    stack: FleetStack,
+) -> None:
+    """``m_franjas_del_cierre``: si el horario cambia a mitad del periodo, las franjas de todo el
+    periodo son las del horario que rige al terminar (así lo dice el resumen); el día de la zona
+    sigue con el de cada día."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _schedule(stack, place, "06:00", "14:00", "22:00")
+    _schedule(stack, place, "07:00", "19:00", version=2, since=1_440 + 600)
+    _minute(stack, place, zone, 6 * 60 + 30, 1_000)
+    _minute(stack, place, zone, 1_440 + 20 * 60, 2_000)
+    who = _coordinator(stack, place)
+    last = place.day + dt.timedelta(days=1)
+
+    (served,) = _get(stack, who, place.day, last, zone=zone).json()["zones"]
+
+    assert [(b["from"], b["to"], b["exposure_ms"]) for b in served["bands"]] == [
+        ("07:00", "19:00", 0),
+        ("19:00", "07:00", 3_000),
+    ]
+    first = _get(stack, who, place.day, zone=zone, path=DETAIL).json()["zones"][0]["days"][0]
+    assert [band["from"] for band in first["bands"]] == [0, 360, 840, 1_320]
 
 
 def test_without_a_schedule_the_bands_are_those_of_the_day(stack: FleetStack) -> None:
@@ -264,14 +292,18 @@ def test_the_same_minute_from_two_nodes_is_one_minute(stack: FleetStack) -> None
     )
     _minute(stack, place, zone, 600, 10_000, running=20_000)
     _minute(stack, place, zone, 600, 4_000, running=30_000, node=second)
-    totals = _get(stack, _coordinator(stack, place), place.day, zone=zone).json()["zones"][0][
-        "totals"
-    ]
+    _observation(stack, place, zone, 600.2, 600.8, "false_positive", "discarded")
+    who = _coordinator(stack, place)
+    summary = _get(stack, who, place.day, zone=zone).json()
+    # Lo mismo que el día de la zona, que también une los dos nodos antes de sumar.
+    _same_days(summary, _get(stack, who, place.day, zone=zone, path=DETAIL).json())
+    totals = summary["zones"][0]["totals"]
     assert (totals["measured_ms"], totals["running_ms"], totals["minutes_received"]) == (
         14_000,
         50_000,
         1,
     )
+    assert totals["false_alarm_ms"] == 14_000
 
 
 def test_a_zone_out_of_scope_is_not_found_and_the_period_is_bounded(stack: FleetStack) -> None:
@@ -290,7 +322,8 @@ def test_a_zone_out_of_scope_is_not_found_and_the_period_is_bounded(stack: Fleet
     assert (too_long.status_code, too_long.json()["code"]) == (400, "period_too_long")
     backwards = _get(stack, who, place.day, place.day - dt.timedelta(days=1))
     assert (backwards.status_code, backwards.json()["code"]) == (400, "invalid_request")
-    assert measured_service.MAX_SUMMARY_ZONE_DAYS == 620
+    # Un mes de 5 zonas: lo que cabe con holgura antes de que la consola deje de esperar.
+    assert measured_service.MAX_SUMMARY_ZONE_DAYS == 155
 
 
 def test_too_many_zones_for_the_summary_is_period_too_long(

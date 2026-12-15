@@ -28,6 +28,7 @@ Los identificadores de las observaciones solo salen de las zonas en que la sesi�
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -109,8 +110,11 @@ MAX_ZONE_DAYS: Final = 62
 """Zonas por días en una petición: un mes de 2 zonas, o un día de 62."""
 MAX_SIGNAL_DAYS: Final = 7
 """Las señales salen en un día o una semana. En un mes serían cientos de miles de filas por zona."""
-MAX_SUMMARY_ZONE_DAYS: Final = 20 * MAX_DAYS
-"""El resumen no lleva minutos: un mes de 20 zonas en una petición."""
+MAX_SUMMARY_ZONE_DAYS: Final = 5 * MAX_DAYS
+"""Un mes de 5 zonas, o una semana de 22. Medido (A-139, entrega 3): cada minuto leído pasa por la
+seguridad a nivel de fila (unos 15 µs) y un mes de 5 zonas tarda de 4 a 5 s en el PC del ensayo;
+con el doble se acercaría a los 10 s en que la consola deja de esperar una lectura. Con más, la
+respuesta es ``period_too_long`` y la consola pide elegir menos zonas o menos días."""
 _READ: Final = PermissionKey.METRICS_READ
 _PORT_DOWN: Final = (ResourceNotFound, PortQueryInvalid, PortLimitExceeded, LookupError)
 _SHOWN_ROLES: Final = (SignalRole.GUARD.value, SignalRole.AUXILIARY.value)
@@ -490,10 +494,18 @@ class MeasuredExposure:
         days = tuple(first_day + timedelta(days=index) for index in range(count))
         after = last_day + timedelta(days=1)
         windows = await self._windows(context, [place.zone_id for place in places])
-        declared: dict[uuid.UUID, _Declared] = {}
-        for place in places:
-            at = min(now, _day_start(after, place.timezone)) - MINUTE
-            declared[place.zone_id] = await self._declared(context, place.zone_id, at)
+        # Los catálogos de todas las zonas a la vez, no uno tras otro.
+        found_catalogs = await asyncio.gather(
+            *(
+                self._declared(
+                    context, place.zone_id, min(now, _day_start(after, place.timezone)) - MINUTE
+                )
+                for place in places
+            )
+        )
+        declared = {
+            place.zone_id: catalog for place, catalog in zip(places, found_catalogs, strict=True)
+        }
         spans = {
             place.zone_id: (
                 _day_start(first_day, place.timezone),

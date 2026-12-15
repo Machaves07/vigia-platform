@@ -11,8 +11,8 @@
   tramos, bajadas, velocidad ni identificadores de observación;
 - una zona unipersonal sale agregada a su ventana (BR-LAZ-06): sus días, con
   ``aggregation_minutes``, y sin horas, franjas ni señales (``null``);
-- ``400 period_too_long`` con más de 31 días (o de 620 zonas por día); ``400 invalid_request`` con
-  un día mal escrito o ``to`` anterior a ``from``;
+- ``400 period_too_long`` con más de 31 días o de 155 zona-días (un mes de 5 zonas);
+  ``400 invalid_request`` con un día mal escrito o ``to`` anterior a ``from``;
 - ``404 not_found`` si la zona no existe o está fuera del alcance (nunca ``403``), y si la sesión
   no puede leer ninguna.
 
