@@ -34,7 +34,7 @@ export const COORDINATOR_MENU: readonly CoordinatorEntry[] = [
     title_text: 'coordinator.menu.home',
     path: '/metrics',
     slot: 'SCR-13:metrics',
-    slots: ['SCR-13:metrics', 'SCR-13:process', 'SCR-08:home'],
+    slots: ['SCR-13:metrics', 'SCR-08:home'],
   },
   {
     id: 'pending',
@@ -75,6 +75,7 @@ export const COORDINATOR_MENU: readonly CoordinatorEntry[] = [
       'SCR-12:entry',
       'SCR-12:package',
       'SCR-13:weekly',
+      'SCR-13:process',
       'SCR-14:exports',
       'SCR-03:integrity',
     ],

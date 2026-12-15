@@ -85,7 +85,7 @@
   "coordinator.reports.monthly": "Paquete mensual",
   "coordinator.reports.monthly_hint": "Las cifras, la muestra y los compromisos del mes",
   "coordinator.reports.weekly": "Resumen de la semana",
-  "coordinator.reports.weekly_hint": "La exposición, día por día",
+  "coordinator.reports.weekly_hint": "Lo vencido y las cifras de los últimos días",
   "coordinator.reports.audit": "Auditoría",
   "coordinator.reports.exports": "Expediente",
   "coordinator.reports.exports_hint": "Lo que pasó, lo que se decidió y lo que se hizo, entre dos fechas",

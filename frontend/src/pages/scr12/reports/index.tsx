@@ -1,7 +1,8 @@
 /**
  * SCR-12 `reports` · «Informes» del coordinador SST (A-141): lo que se prepara para otros. Mientras
  * la entrega 7 no haga la reunión del mes y la auditoría, reúne las pantallas de hoy. El resumen de
- * la semana es la vista «Semana» del inicio (entrega 3): aquí queda su enlace.
+ * la semana de siempre sigue aquí, con el enlace a la vista «Semana» del inicio (entrega 3) y los
+ * indicadores del programa, que salieron del Mes (A-139).
  */
 import type { ReactNode } from 'react';
 
@@ -20,12 +21,15 @@ export default function Page(): ReactNode {
         title={text('coordinator.reports.meeting')}
         links={[
           { slot: 'SCR-12:entry', to: '/zones/monthly', title_text: 'coordinator.reports.monthly' },
-          // La semana es una vista del inicio (A-139, entrega 3): aquí queda el enlace.
           {
-            slot: 'SCR-13:metrics',
-            to: '/metrics?v=semana',
+            slot: 'SCR-13:weekly',
+            to: '/metrics/weekly',
             title_text: 'coordinator.reports.weekly',
           },
+          // La semana es también una vista del inicio (A-139, entrega 3).
+          { slot: 'SCR-13:metrics', to: '/metrics?v=semana', title_text: 'scr12_reports.week' },
+          // Los indicadores por turno, día y mes salieron del Mes (v6) y siguen aquí.
+          { slot: 'SCR-13:process', to: '/metrics/process', title_text: 'scr12_reports.program' },
         ]}
       />
       <HubLinks

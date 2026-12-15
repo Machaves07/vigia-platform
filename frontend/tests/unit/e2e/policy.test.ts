@@ -175,6 +175,8 @@ describe('agregado del arnés y datos en el cliente (VIG-336)', () => {
     ['/findings?zona=L%C3%ADnea%203', true],
     ['/metrics?z=0190a1b2-1111-7000-8000-000000000001&d=2026-09-01', false],
     ['/metrics?z=Juan', true],
+    ['/metrics?v=semana&d=2026-09-01', false],
+    ['/metrics?v=semanas', true],
     ['/metrics?q=0190a1b2-1111-7000-8000-000000000001', true],
     ['/pending?t=to_review', false],
     ['/findings/Juan%20P%C3%A9rez', true],

@@ -11,10 +11,12 @@ import { axe } from 'vitest-axe';
 
 import Reports from '@/pages/scr12/reports';
 import Page from '@/pages/scr13/metrics';
+import Program from '@/pages/scr13/process';
 import { counted, duration, fill, percent } from '@/pages/scr13/metrics/format';
 import { periodOf, periodWhen } from '@/pages/scr13/metrics/periods';
 import type { MeasuredSummary } from '@/ports/scr13Measured';
 import { text } from '@/texts';
+import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
   band,
@@ -41,7 +43,7 @@ function Where(): ReactNode {
 
 const where = () => new URL(screen.getByTestId('where').textContent, API);
 
-type Answer = (from: string, to: string, zoneId: string | null) => MeasuredSummary;
+type Answer = (from: string, to: string, zoneId: string | null) => MeasuredSummary | Response;
 
 async function open(route: string, answer?: Answer, permissions = COORDINATOR) {
   const f = await fixture([...permissions], {
@@ -57,11 +59,11 @@ async function open(route: string, answer?: Answer, permissions = COORDINATOR) {
       asked.push(url);
       const [from, to] = [url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''];
       const zoneId = url.searchParams.get('zone_id');
-      return HttpResponse.json(
+      const given =
         answer === undefined
           ? emptySummary(from, to, zoneId === null ? [ZONE, OTHER] : [zoneId], TODAY)
-          : answer(from, to, zoneId),
-      );
+          : answer(from, to, zoneId);
+      return given instanceof Response ? given : HttpResponse.json(given);
     }),
   );
   const view = render(
@@ -326,6 +328,20 @@ describe('Métricas · la Semana', { timeout: 60_000 }, () => {
 });
 
 describe('Métricas · la Semana y el Mes de todas las zonas', { timeout: 60_000 }, () => {
+  it('con demasiadas zonas lo dice y ofrece abrirlas una por una, sin un error genérico', async () => {
+    const view = await open('?v=mes&d=2026-03-10', () => apiError('period_too_long', 400));
+    const notice = await shown(view.container, 'too_many');
+    expect(notice.querySelector('p')?.textContent).toBe(
+      fill('scr13_period.too_many', { this: text('scr13_period.this.month') }),
+    );
+    const links = [...notice.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+    expect(links).toEqual([
+      `/metrics?z=${ZONE}&v=mes&d=2026-03-10`,
+      `/metrics?z=${OTHER}&v=mes&d=2026-03-10`,
+    ]);
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
   it('una fila por zona en la misma escala, y cada zona se abre en el mismo periodo', async () => {
     const view = await open('?v=mes&d=2026-03-10', (from, to) => {
       const zones = [march(ZONE, 360), march(OTHER, 720)];
@@ -353,15 +369,34 @@ describe('Métricas · la Semana y el Mes de todas las zonas', { timeout: 60_000
 });
 
 describe('Informes · el resumen de la semana', { timeout: 60_000 }, () => {
-  it('es un enlace a la Semana del inicio', async () => {
-    const f = await fixture([...COORDINATOR], { now: NOW, route: '/reports' });
+  it('conserva el resumen de siempre y enlaza la Semana y los indicadores del programa', async () => {
+    const f = await fixture([...COORDINATOR, 'executive_summary.read'], {
+      now: NOW,
+      route: '/reports',
+    });
     render(<Reports />, { wrapper: f.Wrapper });
     const link = await waitFor(
       () => need(document.querySelector<HTMLAnchorElement>('a[data-slot="SCR-13:metrics"]')),
       WAIT,
     );
     expect(link.getAttribute('href')).toBe('/metrics?v=semana');
-    expect(link.textContent).toContain(text('coordinator.reports.weekly'));
-    expect(document.querySelector('a[href="/metrics/weekly"]')).toBeNull();
+    expect(link.textContent).toContain(text('scr12_reports.week'));
+    const weekly = need(document.querySelector('a[data-slot="SCR-13:weekly"]'));
+    expect(weekly.getAttribute('href')).toBe('/metrics/weekly');
+    expect(weekly.textContent).toContain(text('coordinator.reports.weekly'));
+    const program = need(document.querySelector('a[data-slot="SCR-13:process"]'));
+    expect(program.getAttribute('href')).toBe('/metrics/process');
+    expect(program.textContent).toContain(text('scr12_reports.program'));
+  });
+
+  it('los indicadores del programa tienen su página, con sus niveles', async () => {
+    const f = await fixture([...COORDINATOR], { now: NOW, route: '/metrics/process' });
+    render(<Program />, { wrapper: f.Wrapper });
+    expect(
+      await screen.findByRole('heading', { name: text('scr13_period.program'), level: 1 }, WAIT),
+    ).toBeDefined();
+    expect(
+      await screen.findByRole('heading', { name: text('scr13_process.indicators.title') }, WAIT),
+    ).toBeDefined();
   });
 });

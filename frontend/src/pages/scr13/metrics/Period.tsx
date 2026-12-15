@@ -27,6 +27,7 @@ import {
   type MeasuredSummaryZone,
 } from '@/ports/scr13Measured';
 import { metricsFailure } from '@/ports/scr13Metrics';
+import { isPortError } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 
@@ -35,7 +36,7 @@ import { countsText, Table, Tables } from './Details';
 import { counted, duration, fill, longDuration, longDay, percent, share } from './format';
 import { Breakdown } from './marks';
 import { allPeriodSpeech, zonePeriodSpeech, type ZonePeriod } from './periodPhrases';
-import { daysOf, periodWhen, type Period } from './periods';
+import { daysOf, periodThis, periodWhen, type Period } from './periods';
 import styles from './metrics.module.css';
 import own from './period.module.css';
 
@@ -60,6 +61,41 @@ const bandText = (band: MeasuredSummaryBand) =>
 function height(ratio: number | null, top: number): string {
   if (ratio === null || ratio <= 0 || top <= 0) return '0%';
   return `${String(Math.max(3, (ratio / top) * 100))}%`;
+}
+
+/** ¿Pidió más zonas por días de los que el servidor lee de una vez? */
+function tooMany(error: Error): boolean {
+  return (
+    isPortError(error) &&
+    error.failure.kind === 'http' &&
+    error.failure.error.code === 'period_too_long'
+  );
+}
+
+/** Demasiadas zonas para el periodo: se dice y se ofrece abrir una por una. */
+function TooMany({
+  period,
+  zoneId,
+  names,
+  zonePath,
+}: Pick<PeriodProps, 'period' | 'zoneId' | 'names' | 'zonePath'>): ReactNode {
+  return (
+    <div className={styles.card} role="status" data-part="too_many">
+      <p>{fill('scr13_period.too_many', { this: periodThis(period) })}</p>
+      {zoneId === null && (
+        <>
+          <p className={styles.muted}>{text('scr13_period.too_many_zones')}</p>
+          <ul className={own.signals}>
+            {[...names].map(([id, name]) => (
+              <li key={id}>
+                <Link to={zonePath(id)}>{name}</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
 }
 
 function failureOf(error: Error): 'error' | 'unavailable' | 'not_available_in_scope' {
@@ -637,7 +673,12 @@ export function PeriodView(props: PeriodProps): ReactNode {
   });
   let body: ReactNode;
   if (summary.data !== undefined) body = <Body {...props} data={summary.data} />;
-  else if (summary.error !== null) body = <ScreenState state={failureOf(summary.error)} />;
+  else if (summary.error !== null)
+    body = tooMany(summary.error) ? (
+      <TooMany {...props} />
+    ) : (
+      <ScreenState state={failureOf(summary.error)} />
+    );
   else body = <ScreenState state="loading" />;
   return (
     <div className={styles.page} data-part="period" data-view={period.view}>

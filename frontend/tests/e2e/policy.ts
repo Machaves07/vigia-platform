@@ -157,7 +157,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   '/metrics': {
     z: UUID,
-    v: /^mes$/,
+    v: /^(?:mes|semana)$/,
     d: DAY,
     f: /^(?:pending|confirmed|false_alarm|authorized|controlled)$/,
     o: /^largo$/,

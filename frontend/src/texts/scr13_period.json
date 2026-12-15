@@ -1,5 +1,8 @@
 {
   "scr13_period.view_week": "Semana",
+  "scr13_period.program": "Indicadores del programa",
+  "scr13_period.too_many": "Son demasiadas zonas para leer {this} de una vez: elige menos zonas o menos días.",
+  "scr13_period.too_many_zones": "Abre una zona:",
   "scr13_period.previous_week": "Semana anterior",
   "scr13_period.next_week": "Semana siguiente",
   "scr13_period.previous_month": "Mes anterior",

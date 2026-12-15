@@ -9,8 +9,8 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { ComponentType } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
 import { descriptor } from '@/pages/scr13/descriptor';
+import Program from '@/pages/scr13/process';
 import { fill } from '@/pages/scr13/process/format';
 import {
   CLOSED_GRACE_MS,
@@ -52,21 +52,14 @@ function strip(container: HTMLElement, title: string) {
 }
 
 describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
-  it('la dirección antigua lleva a Métricas, con su permiso y sin entrada en el menú', async () => {
+  it('la dirección es la de los indicadores del programa, con su permiso y sin entrada en el menú', async () => {
+    // Desde la entrega 3 de A-139 los indicadores por turno salieron del Mes y se abren desde Informes.
     const group = descriptor.route_groups.find((entry) => entry.id === 'process');
     expect(group?.paths).toEqual(['/metrics/process']);
     expect(group?.required_permissions).toEqual(['metrics.read']);
     expect(group?.menu).toBeUndefined();
     const loaded = (await group?.load()) as { readonly default: ComponentType };
-    render(
-      <MemoryRouter initialEntries={['/metrics/process']}>
-        <Routes>
-          <Route path="/metrics/process" element={<loaded.default />} />
-          <Route path="/metrics" element={<p data-testid="metrics" />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('metrics')).toBeDefined();
+    expect(loaded.default).toBe(Program);
   });
 
   it('los títulos llevan el nombre del catálogo, con el código como detalle', async () => {
