@@ -2719,6 +2719,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/accreditation/measured-exposure/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Exposición medida por día, hora y franja: la semana o el mes, sin minutos */
+    get: operations['get_measured_summary_accreditation_measured_exposure_summary_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -7135,6 +7152,128 @@ export interface components {
       at: number;
       /** Duration Ms */
       duration_ms: number;
+    };
+    /**
+     * MeasuredSummaryBandOut
+     * @description Una franja del día (``HH:MM`` a ``HH:MM``; si ``to`` no es mayor, cruza la medianoche),
+     *     sumada en todos los días del periodo. Las observaciones, por la franja de su inicio.
+     */
+    MeasuredSummaryBandOut: {
+      /** From */
+      from: string;
+      /** To */
+      to: string;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Exposure Ratio */
+      exposure_ratio: number | null;
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Unobserved Ms */
+      unobserved_ms: number;
+      /** False Alarm Ms */
+      false_alarm_ms: number;
+      /** Authorized Ms */
+      authorized_ms: number;
+      counts: components['schemas']['MeasuredCountsOut'];
+    };
+    /** MeasuredSummaryDayOut */
+    MeasuredSummaryDayOut: {
+      /** Day */
+      day: string;
+      /** Minutes */
+      minutes: number;
+      /** Elapsed Minutes */
+      elapsed_minutes: number;
+      totals: components['schemas']['MeasuredTotalsOut'];
+      counts: components['schemas']['MeasuredCountsOut'];
+    };
+    /**
+     * MeasuredSummaryHourOut
+     * @description Una hora local, sumada en todos los días del periodo.
+     */
+    MeasuredSummaryHourOut: {
+      /** Hour */
+      hour: number;
+      /** Minutes Received */
+      minutes_received: number;
+      /** Running Ms */
+      running_ms: number;
+      /** Exposure Ms */
+      exposure_ms: number;
+      /** Exposure Ratio */
+      exposure_ratio: number | null;
+    };
+    /** MeasuredSummaryOut */
+    MeasuredSummaryOut: {
+      /** From */
+      from: string;
+      /** To */
+      to: string;
+      /** Usage Notice Es */
+      usage_notice_es: string;
+      /** Nodes */
+      nodes: components['schemas']['MeasuredNodeOut'][];
+      /** Zones */
+      zones: components['schemas']['MeasuredSummaryZoneOut'][];
+    };
+    /** MeasuredSummarySignalOut */
+    MeasuredSummarySignalOut: {
+      /** Signal Code */
+      signal_code: string;
+      /** Role */
+      role: string;
+      /** Description Es */
+      description_es: string | null;
+      /** Unchanged */
+      unchanged: boolean;
+      /** Opened Running */
+      opened_running: boolean;
+    };
+    /** MeasuredSummaryZoneOut */
+    MeasuredSummaryZoneOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Node Id */
+      node_id: string | null;
+      /** Timezone */
+      timezone: string;
+      /** Single Occupancy */
+      single_occupancy: boolean;
+      /** Aggregation Minutes */
+      aggregation_minutes: number;
+      /** Standard Es */
+      standard_es: string | null;
+      totals: components['schemas']['MeasuredTotalsOut'];
+      counts: components['schemas']['MeasuredCountsOut'];
+      /** Days Expected */
+      days_expected: number;
+      /** Days With Data */
+      days_with_data: number;
+      /** Days */
+      days: components['schemas']['MeasuredSummaryDayOut'][];
+      /** Hours */
+      hours: components['schemas']['MeasuredSummaryHourOut'][] | null;
+      /** Bands */
+      bands: components['schemas']['MeasuredSummaryBandOut'][] | null;
+      /** Signals */
+      signals: components['schemas']['MeasuredSummarySignalOut'][] | null;
     };
     /**
      * MeasuredTotalsOut
@@ -17253,6 +17392,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MeasuredExposureOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  get_measured_summary_accreditation_measured_exposure_summary_get: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        zone_id?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MeasuredSummaryOut'];
         };
       };
       /** @description Error genérico (ApiError) */

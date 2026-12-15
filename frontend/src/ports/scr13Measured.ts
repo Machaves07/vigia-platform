@@ -21,6 +21,13 @@ export type MeasuredMoment = Schemas['MeasuredMomentOut'];
 export type MeasuredObservation = Schemas['MeasuredObservationOut'];
 export type MeasuredSpan = Schemas['MeasuredSpanOut'];
 export type MeasuredSignal = Schemas['MeasuredSignalOut'];
+/** El resumen de la Semana y el Mes (A-139, entrega 3): por día, hora y franja, sin minutos. */
+export type MeasuredSummary = Schemas['MeasuredSummaryOut'];
+export type MeasuredSummaryZone = Schemas['MeasuredSummaryZoneOut'];
+export type MeasuredSummaryDay = Schemas['MeasuredSummaryDayOut'];
+export type MeasuredSummaryHour = Schemas['MeasuredSummaryHourOut'];
+export type MeasuredSummaryBand = Schemas['MeasuredSummaryBandOut'];
+export type MeasuredSummarySignal = Schemas['MeasuredSummarySignalOut'];
 /** Cómo cuenta un minuto con presencia en marcha, y el estado de una observación. */
 export type MinuteState = Schemas['MinuteState'];
 export type HierarchyPlant = Schemas['PlantView'];
@@ -37,6 +44,12 @@ export const measuredPort = defineScreenPort('SCR-13', {
     kind: 'read',
     status: 'fixed',
     operationId: 'get_measured_exposure_accreditation_measured_exposure_get',
+    permission: 'metrics.read',
+  },
+  summary: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'get_measured_summary_accreditation_measured_exposure_summary_get',
     permission: 'metrics.read',
   },
 });
@@ -63,5 +76,29 @@ export async function readDay(
     throw new Error('Exposición de otro día.');
   if (zoneId !== null && (data.zones.length !== 1 || data.zones[0]?.zone_id !== zoneId))
     throw new Error('Exposición de otra zona.');
+  return data;
+}
+
+/** El resumen de los días `[from, to]`, de una zona o de todas las de la sesión. */
+export async function readSummary(
+  from: string,
+  to: string,
+  zoneId: string | null,
+  signal: AbortSignal,
+): Promise<MeasuredSummary> {
+  const data = await measuredPort.summary.read(
+    { query: { from, to, ...(zoneId === null ? {} : { zone_id: zoneId }) } },
+    signal,
+  );
+  const length =
+    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+  if (
+    data.from !== from ||
+    data.to !== to ||
+    data.zones.some((zone) => zone.days.length !== length || zone.days[0]?.day !== from)
+  )
+    throw new Error('Resumen de otro periodo.');
+  if (zoneId !== null && (data.zones.length !== 1 || data.zones[0]?.zone_id !== zoneId))
+    throw new Error('Resumen de otra zona.');
   return data;
 }

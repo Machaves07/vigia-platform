@@ -42,6 +42,7 @@ const PAGES = [
   '/zones/monthly',
   '/metrics',
   '/metrics?v=mes',
+  '/metrics?v=semana',
   '/notifications',
 ];
 

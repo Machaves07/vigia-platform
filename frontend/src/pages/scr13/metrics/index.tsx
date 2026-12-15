@@ -5,8 +5,9 @@
  * - La zona, el periodo y el día van en la dirección (`location.ts`): «atrás» funciona y, al volver
  *   de una observación, se vuelve al mismo punto.
  * - El servidor suma y reparte (`GET /accreditation/measured-exposure`); aquí solo se muestra.
- * - «Mes» conserva las vistas mensuales de siempre: métricas del programa, exposición confirmada con
- *   su cobertura y uso del panel. Quien solo tiene `exposure.read` entra por ahí.
+ * - «Semana» y «Mes» (entrega 3) leen el resumen por día y por franja (`Period.tsx`). «Mes» conserva
+ *   debajo las vistas mensuales de siempre: métricas del programa, exposición confirmada con su
+ *   cobertura y uso del panel. Quien solo tiene `exposure.read` entra por ahí.
  * - Sin nombres de personas ni de turnos: las franjas son horas.
  * - Es el inicio del coordinador SST (A-141): con todas las zonas a la vista, AngeLIA le dice lo que
  *   tiene pendiente de todos los días y por dónde empezar, y cada zona dice si la está viendo ahora.
@@ -52,6 +53,9 @@ import { DayPicker } from './DayPicker';
 import { fill, longDay } from './format';
 import { readPlace, writePlace, type Place } from './location';
 import { Notices } from './Notices';
+import { PeriodView } from './Period';
+import { PeriodPicker } from './PeriodPicker';
+import { periodName, periodOf } from './periods';
 import type { ZoneDay } from './phrases';
 import { Summary, type NodeDay } from './Summary';
 import styles from './metrics.module.css';
@@ -60,11 +64,6 @@ import { useWork, withSettled, type Landed, type Settled, type Unsaved } from '.
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
 const ProgramPage = lazy(async () => ({
   default: (await import('../ProgramPage')).ProgramPage,
-}));
-
-/** Los indicadores del minuto a minuto, también solo en «Mes». */
-const IndicatorsView = lazy(async () => ({
-  default: (await import('../process/IndicatorsView')).IndicatorsView,
 }));
 
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
@@ -408,17 +407,35 @@ function Metrics(): ReactNode {
   };
 
   const zoneName = zones.find((zone) => zone.zone_id === place.zoneId)?.name;
+  const period = place.view === 'day' || !canMeasure ? null : periodOf(place.view, day);
+  const periodView =
+    period === null || hierarchy.data === undefined || zones.length === 0 ? null : (
+      <PeriodView
+        key={`${place.zoneId ?? ''}:${period.from}`}
+        period={period}
+        zoneId={place.zoneId}
+        names={new Map(zones.map((zone) => [zone.zone_id, zone.name]))}
+        today={today}
+        organizationId={organizationId}
+        concession={concession}
+        dayPath={(zoneId, its) => pathOf({ view: 'day', zoneId, day: its })}
+        zonePath={(zoneId) => pathOf({ zoneId })}
+      />
+    );
   const where =
     place.zoneId === null ? text('scr13_day.all_zones') : (zoneName ?? text('scr13_day.zone'));
   const controls = (
     <>
       <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
       <div className={styles.controls}>
-        {place.view === 'day' && zones.length > 1 && (
+        {/* En Mes, la zona se elige desde sus tarjetas: debajo siguen las vistas mensuales con su formulario. */}
+        {zones.length > 1 && place.view !== 'month' && (
           <ZonePicker
             plants={plants}
             zoneId={place.zoneId}
-            heard={heard ?? (overview.error === null ? lastHeard : null)}
+            heard={
+              place.view !== 'day' ? null : (heard ?? (overview.error === null ? lastHeard : null))
+            }
             onPick={(zoneId) => {
               go({ zoneId });
             }}
@@ -429,11 +446,21 @@ function Metrics(): ReactNode {
             label={text('scr13_day.period')}
             options={[
               { id: 'day', name: text('scr13_day.view_day') },
+              { id: 'week', name: text('scr13_period.view_week') },
               { id: 'month', name: text('scr13_day.view_month') },
             ]}
             value={place.view}
             onPick={(view) => {
               go({ view });
+            }}
+          />
+        )}
+        {period !== null && (
+          <PeriodPicker
+            period={period}
+            today={today}
+            onPick={(next) => {
+              go({ day: next });
             }}
           />
         )}
@@ -459,24 +486,36 @@ function Metrics(): ReactNode {
           {...(place.zoneId === null ? {} : { initialZone: place.zoneId })}
           {...(canMeasure && hierarchy.data !== undefined
             ? {
-                header: controls,
-                footer: (
-                  <Suspense fallback={<ScreenState state="loading" />}>
-                    <IndicatorsView
-                      plants={plants}
-                      organizationId={organizationId}
-                      concession={concession}
-                      permissions={permissions}
-                      organizationTarget={hierarchy.data.organization.organization_id}
-                      organizationName={hierarchy.data.organization.name}
-                      initialZone={place.zoneId}
-                    />
-                  </Suspense>
+                header: (
+                  <>
+                    {controls}
+                    {periodView}
+                  </>
                 ),
               }
             : {})}
         />
       </Suspense>
+    );
+
+  if (place.view === 'week')
+    return (
+      <main className={styles.page}>
+        <h1 className={styles.hidden}>
+          {fill('scr13_day.heading', {
+            place: where,
+            day: period === null ? longDay(day) : periodName(period),
+          })}
+        </h1>
+        {controls}
+        {hierarchy.error !== null && hierarchy.data === undefined ? (
+          <ScreenState state={failureOf(hierarchy.error)} />
+        ) : hierarchy.data !== undefined && zones.length === 0 ? (
+          <ScreenState state="empty" message={text('scr13_day.no_zones')} />
+        ) : (
+          (periodView ?? <ScreenState state="loading" />)
+        )}
+      </main>
     );
 
   let body: ReactNode;

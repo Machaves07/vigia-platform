@@ -954,19 +954,16 @@ describe('Métricas · el minuto a minuto y los indicadores', { timeout: 60_000 
     expect(minutes.querySelector('form')).toBeNull();
   });
 
-  it('en Mes están los indicadores, con la zona elegida; sin metrics.read, no', async () => {
+  it('en Mes, las franjas sustituyen a los indicadores por turno; sin metrics.read, no', async () => {
     const view = await open({ route: `?z=${ZONE}&v=mes` });
-    const form = need(
-      (await screen.findByRole('heading', { name: text('scr13_process.indicators.title') }, WAIT))
-        .parentElement,
-    );
-    expect(form.querySelector<HTMLSelectElement>('[name="indicator_zone"]')?.value).toBe(ZONE);
-    view.unmount();
-    await open({ permissions: ['exposure.read'] });
-    await screen.findByRole('button', { name: text('scr13.consult') }, WAIT);
+    await shown(view.container, 'period_bands');
     expect(
       screen.queryByRole('heading', { name: text('scr13_process.indicators.title') }),
     ).toBeNull();
+    view.unmount();
+    await open({ permissions: ['exposure.read'] });
+    await screen.findByRole('button', { name: text('scr13.consult') }, WAIT);
+    expect(document.querySelector('[data-part="period"]')).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 /** Datos exclusivamente sintéticos y proveedores reales del armazón. */
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { formatInTimeZone } from 'date-fns-tz';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -10,6 +11,7 @@ import { createScreenQueryCache, ScreenQueryProvider } from '@/state/query';
 import { createSessionStore, SessionProvider } from '@/state/session';
 import { composeCoverage } from '@/state/coverage/compose';
 import { FakeClock } from '../../support/fakeClock';
+import { emptySummary } from '../../support/measured_summary';
 import { meResponse } from '../../support/session';
 import { server } from '../../msw/server';
 import { text } from '@/texts';
@@ -247,6 +249,19 @@ export async function fixture(
       HttpResponse.json(coverageResponse(me.organization.organization_id)),
     ),
     http.get(`${API}/loop/overdue`, () => HttpResponse.json(overdueData())),
+    // La Semana y el Mes (A-139, entrega 3): por omisión, sin nada que decir.
+    http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
+      const url = new URL(request.url);
+      const zoneId = url.searchParams.get('zone_id');
+      return HttpResponse.json(
+        emptySummary(
+          url.searchParams.get('from') ?? '',
+          url.searchParams.get('to') ?? '',
+          zoneId === null ? zones : [zoneId],
+          formatInTimeZone(clock.now(), timeZone, 'yyyy-MM-dd'),
+        ),
+      );
+    }),
   );
   disposers.push(() => {
     // Lo escrito en una prueba no avisa al recargar en la siguiente.

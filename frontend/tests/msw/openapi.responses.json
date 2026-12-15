@@ -3306,6 +3306,23 @@
       }
     },
     {
+      "operationId": "get_measured_summary_accreditation_measured_exposure_summary_get",
+      "method": "get",
+      "path": "/accreditation/measured-exposure/summary",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/MeasuredSummaryOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "list_notifications_notifications_get",
       "method": "get",
       "path": "/notifications",
@@ -13092,6 +13109,323 @@
       "required": [
         "at",
         "duration_ms"
+      ]
+    },
+    "MeasuredSummaryBandOut": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        },
+        "exposure_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confirmed_ms": {
+          "type": "integer"
+        },
+        "pending_ms": {
+          "type": "integer"
+        },
+        "controlled_ms": {
+          "type": "integer"
+        },
+        "unobserved_ms": {
+          "type": "integer"
+        },
+        "false_alarm_ms": {
+          "type": "integer"
+        },
+        "authorized_ms": {
+          "type": "integer"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "minutes_received",
+        "running_ms",
+        "exposure_ms",
+        "exposure_ratio",
+        "confirmed_ms",
+        "pending_ms",
+        "controlled_ms",
+        "unobserved_ms",
+        "false_alarm_ms",
+        "authorized_ms",
+        "counts"
+      ]
+    },
+    "MeasuredSummaryDayOut": {
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "integer"
+        },
+        "elapsed_minutes": {
+          "type": "integer"
+        },
+        "totals": {
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "day",
+        "minutes",
+        "elapsed_minutes",
+        "totals",
+        "counts"
+      ]
+    },
+    "MeasuredSummaryHourOut": {
+      "properties": {
+        "hour": {
+          "type": "integer"
+        },
+        "minutes_received": {
+          "type": "integer"
+        },
+        "running_ms": {
+          "type": "integer"
+        },
+        "exposure_ms": {
+          "type": "integer"
+        },
+        "exposure_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "hour",
+        "minutes_received",
+        "running_ms",
+        "exposure_ms",
+        "exposure_ratio"
+      ]
+    },
+    "MeasuredSummaryOut": {
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "usage_notice_es": {
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredNodeOut"
+          },
+          "type": "array"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSummaryZoneOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "usage_notice_es",
+        "nodes",
+        "zones"
+      ]
+    },
+    "MeasuredSummarySignalOut": {
+      "properties": {
+        "signal_code": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "description_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unchanged": {
+          "type": "boolean"
+        },
+        "opened_running": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "signal_code",
+        "role",
+        "description_es",
+        "unchanged",
+        "opened_running"
+      ]
+    },
+    "MeasuredSummaryZoneOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "single_occupancy": {
+          "type": "boolean"
+        },
+        "aggregation_minutes": {
+          "type": "integer"
+        },
+        "standard_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "totals": {
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        },
+        "counts": {
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        },
+        "days_expected": {
+          "type": "integer"
+        },
+        "days_with_data": {
+          "type": "integer"
+        },
+        "days": {
+          "items": {
+            "$ref": "#/components/schemas/MeasuredSummaryDayOut"
+          },
+          "type": "array"
+        },
+        "hours": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/MeasuredSummaryHourOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bands": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/MeasuredSummaryBandOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signals": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/MeasuredSummarySignalOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "plant_id",
+        "node_id",
+        "timezone",
+        "single_occupancy",
+        "aggregation_minutes",
+        "standard_es",
+        "totals",
+        "counts",
+        "days_expected",
+        "days_with_data",
+        "days",
+        "hours",
+        "bands",
+        "signals"
       ]
     },
     "MeasuredTotalsOut": {

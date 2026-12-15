@@ -28,6 +28,9 @@ from vigia_platform.accreditation.adapters.http.adoption_routes import adoption_
 from vigia_platform.accreditation.adapters.http.export_routes import export_router
 from vigia_platform.accreditation.adapters.http.exposure_routes import exposure_router
 from vigia_platform.accreditation.adapters.http.measured_routes import measured_router
+from vigia_platform.accreditation.adapters.http.measured_summary_routes import (
+    measured_summary_router,
+)
 from vigia_platform.accreditation.adapters.http.metrics_routes import metrics_router
 from vigia_platform.accreditation.adapters.http.monthly_routes import (
     MonthlyPackageReads,
@@ -390,6 +393,7 @@ ROUTERS: Final[tuple[Callable[[], APIRouter], ...]] = (
     adoption_router,  # TASK-323
     metrics_router,  # TASK-321
     measured_router,  # A-139
+    measured_summary_router,  # A-139, entrega 3: la semana y el mes, sin minutos
 )
 """Fábricas de los enrutadores de ``/accreditation/*``."""
 

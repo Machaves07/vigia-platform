@@ -28,6 +28,7 @@ Los identificadores de las observaciones solo salen de las zonas en que la sesi�
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -40,6 +41,7 @@ from vigia_contracts.models.enumerations import SignalRole
 from vigia_platform.accreditation.measured.compute import (
     DEFAULT_BAND_STARTS,
     MINUTE,
+    RECEIVE_GRACE,
     Counts,
     DayReport,
     MinuteInput,
@@ -53,7 +55,15 @@ from vigia_platform.accreditation.measured.compute import (
 from vigia_platform.accreditation.measured.repository import (
     MeasuredQueries,
     SignalDay,
+    SignalTotal,
     ZonePlace,
+    ZoneSlots,
+)
+from vigia_platform.accreditation.measured.summary import (
+    PeriodSummary,
+    band_cuts,
+    from_reports,
+    period_summary,
 )
 from vigia_platform.catalog.domain.catalog_version import (
     AGGREGATION_WINDOW_MAX,
@@ -76,18 +86,23 @@ from vigia_platform.shared.cpu_pool import CpuPool
 from vigia_platform.shared.db import ReadRows
 
 __all__ = [
+    "CATALOG_READS_AT_ONCE",
     "MAX_DAYS",
     "MAX_SIGNAL_DAYS",
+    "MAX_SUMMARY_ZONE_DAYS",
     "MAX_ZONE_DAYS",
     "Machine",
     "MeasuredExposure",
     "MeasuredPeriodInvalid",
     "MeasuredPeriodTooLong",
     "MeasuredReport",
+    "MeasuredSummary",
     "NodeReport",
     "SignalDeclaration",
+    "SignalSummary",
     "SpeedVariable",
     "ZoneReport",
+    "ZoneSummary",
 ]
 
 MAX_DAYS: Final = 31
@@ -96,6 +111,14 @@ MAX_ZONE_DAYS: Final = 62
 """Zonas por días en una petición: un mes de 2 zonas, o un día de 62."""
 MAX_SIGNAL_DAYS: Final = 7
 """Las señales salen en un día o una semana. En un mes serían cientos de miles de filas por zona."""
+CATALOG_READS_AT_ONCE: Final = 2
+"""Lecturas del catálogo a la vez en el resumen: cada una toma una conexión del pool de personas
+(5 por proceso, ``person_pool_size``) y hay que dejar sitio a las demás peticiones."""
+MAX_SUMMARY_ZONE_DAYS: Final = 5 * MAX_DAYS
+"""Un mes de 5 zonas, o una semana de 22. Medido (A-139, entrega 3): cada minuto leído pasa por la
+seguridad a nivel de fila (unos 15 µs) y un mes de 5 zonas tarda de 4 a 5 s en el PC del ensayo;
+con el doble se acercaría a los 10 s en que la consola deja de esperar una lectura. Con más, la
+respuesta es ``period_too_long`` y la consola pide elegir menos zonas o menos días."""
 _READ: Final = PermissionKey.METRICS_READ
 _PORT_DOWN: Final = (ResourceNotFound, PortQueryInvalid, PortLimitExceeded, LookupError)
 _SHOWN_ROLES: Final = (SignalRole.GUARD.value, SignalRole.AUXILIARY.value)
@@ -179,6 +202,59 @@ class MeasuredReport:
     zones: tuple[ZoneReport, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class SignalSummary:
+    """Lo único que se dice de una señal en una semana o un mes: nunca un porcentaje."""
+
+    signal_code: str
+    role: str
+    description_es: str | None
+    unchanged: bool
+    """Marcó lo mismo en todo lo que tuvo lectura (y tuvo alguna)."""
+    opened_running: bool
+    """Una de resguardo que se abrió (dejó de estar afirmada) con la máquina en marcha."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ZoneSummary:
+    place: ZonePlace
+    single_occupancy: bool
+    aggregation_minutes: int
+    standard_es: str | None
+    period: PeriodSummary
+    signals: tuple[SignalSummary, ...] | None
+    """``None`` en una zona unipersonal: sus señales llevan el minuto."""
+
+    @property
+    def totals(self) -> Totals:
+        return self.period.totals
+
+    @property
+    def counts(self) -> Counts:
+        return self.period.counts
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredSummary:
+    first_day: date
+    last_day: date
+    nodes: tuple[NodeReport, ...]
+    zones: tuple[ZoneSummary, ...]
+
+
+class _Placed(Protocol):
+    """Una zona con sus sumas del periodo: un informe o un resumen."""
+
+    @property
+    def place(self) -> ZonePlace: ...
+
+    @property
+    def totals(self) -> Totals: ...
+
+    @property
+    def counts(self) -> Counts: ...
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Declared:
     """Lo que el cálculo toma del catálogo de una zona."""
@@ -207,6 +283,19 @@ class _Read:
     bands: Mapping[uuid.UUID, _Bands]
     windows: Mapping[uuid.UUID, int]
     """La ventana de cada zona que sale agregada, con las marcas de sus hallazgos."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _SummaryRead:
+    """Lo leído para el resumen, por zona: sumas de la base en las que no son unipersonales y los
+    minutos, con su ventana, en las que sí."""
+
+    slots: Mapping[uuid.UUID, ZoneSlots]
+    minutes: Mapping[uuid.UUID, Sequence[MinuteInput]]
+    observations: Mapping[uuid.UUID, Sequence[ObservationInput]]
+    signals: Mapping[uuid.UUID, Sequence[SignalTotal]]
+    cuts: Mapping[uuid.UUID, tuple[int, ...]]
+    windows: Mapping[uuid.UUID, int]
 
 
 def _day_start(day: date, timezone: str) -> datetime:
@@ -386,6 +475,64 @@ class MeasuredExposure:
             )
         return MeasuredReport(first_day, last_day, _nodes(zones), tuple(zones))
 
+    async def summary(
+        self,
+        context: ScopeContext,
+        *,
+        first_day: date,
+        last_day: date,
+        zone_id: uuid.UUID | None = None,
+    ) -> MeasuredSummary:
+        """El resumen por día, hora y franja de una zona, o de todas las que la sesión puede leer:
+        las mismas cifras que ``report``, sin minutos, señales al minuto ni observaciones."""
+        count = (last_day - first_day).days + 1
+        if count < 1:
+            raise MeasuredPeriodInvalid("to debe ser igual o posterior a from")
+        if count > MAX_DAYS:
+            raise MeasuredPeriodTooLong("31 días como mucho")
+        queries = MeasuredQueries(context.organization_id)
+        places = await self._places(context, queries, zone_id)
+        if len(places) * count > MAX_SUMMARY_ZONE_DAYS:
+            raise MeasuredPeriodTooLong("demasiadas zonas para ese periodo")
+        now = self._clock.now()
+        days = tuple(first_day + timedelta(days=index) for index in range(count))
+        after = last_day + timedelta(days=1)
+        windows = await self._windows(context, [place.zone_id for place in places])
+        # Los catálogos de las zonas a la vez, como mucho ``CATALOG_READS_AT_ONCE`` juntos.
+        # Aquí la petición no retiene ninguna conexión ni transacción: `_places` y `_windows` ya
+        # devolvieron las suyas y la lectura de los minutos (`read_many`) empieza después. Así, cada
+        # lectura espera al pool sin que nadie de esta petición se lo impida.
+        gate = asyncio.Semaphore(CATALOG_READS_AT_ONCE)
+
+        async def catalog_of(place: ZonePlace) -> _Declared:
+            async with gate:
+                at = min(now, _day_start(after, place.timezone)) - MINUTE
+                return await self._declared(context, place.zone_id, at)
+
+        found_catalogs = await asyncio.gather(*(catalog_of(place) for place in places))
+        declared = {
+            place.zone_id: catalog for place, catalog in zip(places, found_catalogs, strict=True)
+        }
+        spans = {
+            place.zone_id: (
+                _day_start(first_day, place.timezone),
+                _day_start(after, place.timezone),
+            )
+            for place in places
+        }
+
+        async def read(rows: ReadRows) -> _SummaryRead:
+            return await self._summary_read(
+                rows, queries, places, declared, windows, spans, now, (first_day, last_day)
+            )
+
+        found = await self._database.read_many(context, read)
+        zones = [
+            await self.pool.run(_zone_summary, place, declared[place.zone_id], found, days, now)
+            for place in places
+        ]
+        return MeasuredSummary(first_day, last_day, _nodes(zones), tuple(zones))
+
     # --- pasos -----------------------------------------------------------------------------------
 
     async def _places(
@@ -450,6 +597,61 @@ class MeasuredExposure:
         except _PORT_DOWN:
             return _Declared()
         return _from_catalog(catalog.payload)
+
+    async def _summary_read(
+        self,
+        rows: ReadRows,
+        queries: MeasuredQueries,
+        places: Sequence[ZonePlace],
+        declared: Mapping[uuid.UUID, _Declared],
+        marks: Mapping[uuid.UUID, int],
+        spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
+        now: datetime,
+        period: tuple[date, date],
+    ) -> _SummaryRead:
+        first_day, last_day = period
+        start = min(since for since, _ in spans.values())
+        last = max(until for _, until in spans.values())
+        margin = AGGREGATION_WINDOW_MAX * MINUTE
+        observations = await queries.observations(rows, places, start - margin, last + margin)
+        windows = _with_findings(marks, observations, spans)
+        single = [place for place in places if place.zone_id in windows]
+        exact = [place for place in places if place.zone_id not in windows]
+        bands = await queries.band_starts(
+            rows, sorted({place.plant_id for place in exact}, key=str)
+        )
+        # Las franjas del periodo: el horario que rige al terminar, como horas y sin nombre.
+        cuts = {
+            place.zone_id: band_cuts(
+                _band_starts(bands.get(place.plant_id, ()), spans[place.zone_id][1])
+            )
+            for place in exact
+        }
+        minutes: Mapping[uuid.UUID, Sequence[MinuteInput]] = {}
+        if single:
+            # Una ventana unipersonal es del día en que empieza: se lee hasta que termina la última.
+            end = max(spans[place.zone_id][1] + windows[place.zone_id] * MINUTE for place in single)
+            minutes = await queries.minutes(
+                rows, {place.zone_id: None for place in single}, {}, start, end
+            )
+        return _SummaryRead(
+            slots=await queries.slots(rows, exact, cuts, start, last, now - RECEIVE_GRACE - MINUTE),
+            minutes=minutes,
+            observations=observations,
+            signals=await queries.signal_totals(
+                rows,
+                {
+                    place.zone_id: [
+                        signal.signal_code for signal in declared[place.zone_id].signals
+                    ]
+                    for place in exact
+                },
+                first_day,
+                last_day,
+            ),
+            cuts=cuts,
+            windows=windows,
+        )
 
     async def _read(
         self,
@@ -551,9 +753,76 @@ def _zone(
     )
 
 
-def _nodes(zones: Sequence[ZoneReport]) -> tuple[NodeReport, ...]:
+def _signal_summaries(
+    declared: Sequence[SignalDeclaration], found: Sequence[SignalTotal]
+) -> tuple[SignalSummary, ...]:
+    """Las señales declaradas con lectura en el periodo, en el orden del catálogo."""
+    totals = {each.signal_code: each for each in found}
+    return tuple(
+        SignalSummary(
+            signal_code=signal.signal_code,
+            role=signal.role,
+            description_es=signal.description_es,
+            unchanged=each.changes == 0 and each.asserted_ms in (0, each.valid_ms),
+            opened_running=signal.role == SignalRole.GUARD.value and each.opened_running,
+        )
+        for signal in declared
+        if (each := totals.get(signal.signal_code)) is not None and each.valid_ms > 0
+    )
+
+
+def _zone_summary(
+    place: ZonePlace, declared: _Declared, found: _SummaryRead, days: Sequence[date], now: datetime
+) -> ZoneSummary:
+    """El resumen de una zona, sin E/S: corre en un hilo del pool."""
+    zone = ZoneInfo(place.timezone)
+    window = found.windows.get(place.zone_id)
+    observations = found.observations.get(place.zone_id, ())
+    signals: tuple[SignalSummary, ...] | None = None
+    if window is None:
+        slots = found.slots.get(place.zone_id, ZoneSlots([], []))
+        period = period_summary(
+            days=days,
+            zone=zone,
+            now=now,
+            created_at=place.created_at,
+            slots=slots.slots,
+            presence=slots.presence,
+            observations=observations,
+            cuts=found.cuts.get(place.zone_id, (0,)),
+        )
+        signals = _signal_summaries(declared.signals, found.signals.get(place.zone_id, ()))
+    else:
+        by_day: dict[date, list[MinuteInput]] = {}
+        for minute in found.minutes.get(place.zone_id, ()):
+            by_day.setdefault(minute.minute.astimezone(zone).date(), []).append(minute)
+        period = from_reports(
+            day_report(
+                day=day,
+                zone=zone,
+                now=now,
+                created_at=place.created_at,
+                minutes=by_day.get(day, []) + by_day.get(day + timedelta(days=1), []),
+                observations=observations,
+                signals=None,
+                window_minutes=window,
+                closed_before=now - CLOSED_GRACE,
+            )
+            for day in days
+        )
+    return ZoneSummary(
+        place=place,
+        single_occupancy=window is not None,
+        aggregation_minutes=window or 1,
+        standard_es=declared.standard_es,
+        period=period,
+        signals=signals,
+    )
+
+
+def _nodes(zones: Sequence[_Placed]) -> tuple[NodeReport, ...]:
     """Los nodos de ``zones``, en el orden de su primera zona; las zonas sin nodo, por planta."""
-    grouped: dict[tuple[uuid.UUID, uuid.UUID | None], list[ZoneReport]] = {}
+    grouped: dict[tuple[uuid.UUID, uuid.UUID | None], list[_Placed]] = {}
     for zone in zones:
         grouped.setdefault((zone.place.plant_id, zone.place.node_id), []).append(zone)
     return tuple(

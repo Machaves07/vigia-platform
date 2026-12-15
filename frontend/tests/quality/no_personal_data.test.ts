@@ -50,7 +50,8 @@ const PARAM_FORMS: Readonly<Record<string, RegExp>> = {
 const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   '/metrics': {
     z: UUID,
-    v: /^mes$/,
+    // La Semana y el Mes de Métricas (A-139, entrega 3).
+    v: /^(?:mes|semana)$/,
     d: /^\d{4}-\d{2}-\d{2}$/,
     f: /^(?:pending|confirmed|false_alarm|authorized|controlled)$/,
     o: /^largo$/,
