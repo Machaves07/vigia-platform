@@ -6,9 +6,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { Link, type RouteObject } from 'react-router';
+import { Link, MemoryRouter, Route, Routes, useLocation, type RouteObject } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -22,10 +22,11 @@ import Closure from '@/pages/scr09/loop/closure';
 import Reopening from '@/pages/scr09/loop/reopening';
 import Unclosable from '@/pages/scr09/loop/unclosable';
 import RootCause from '@/pages/scr11/root_cause';
+import { FindingActions } from '@/pages/shared/FindingActions';
 import type { Origin } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
 
-import { apiError } from '../../msw/handlers';
+import { apiError, exampleFor } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import { findingId, MEASURED_DAY, type Seen } from '../../support/measured';
 import { ASSIGNEES } from '../scr13/loop_server';
@@ -178,6 +179,37 @@ function linked(): ReadonlySet<string> {
 }
 
 describe('una observación, una pantalla', { timeout: 60_000 }, () => {
+  it('m_puerta_armada: ningún enlace a una observación se arma a trozos, ni lleva `whole` a mano', () => {
+    const files = (folder: string): string[] =>
+      readdirSync(folder, { withFileTypes: true }).flatMap((each) =>
+        each.isDirectory()
+          ? files(join(folder, each.name))
+          : /\.tsx?$/.test(each.name)
+            ? [join(folder, each.name)]
+            : [],
+      );
+    const root = resolve(import.meta.dirname, '../../../src');
+    const pieced: string[] = [];
+    const marked: string[] = [];
+    for (const file of files(root)) {
+      const source = readFileSync(file, 'utf8');
+      const name = file.slice(root.length + 1).replaceAll('\\', '/');
+      if (
+        /['"`]\/findings\/['"`]\s*\+|\/findings\/\$\{[^}]*\}[^`]*`\s*\+|['"]\/findings\/['"]\.concat/.test(
+          source,
+        )
+      )
+        pieced.push(name);
+      // Solo la salida «Ver lo que hay de ella» lo pone; los demás enlaces lo heredan (`useWhole`).
+      if (/whole:\s*true/.test(source)) marked.push(name);
+    }
+    expect(pieced).toEqual([]);
+    expect(marked.sort()).toEqual([
+      'pages/scr13/metrics/review/Review.tsx',
+      'pages/shared/useWhole.ts',
+    ]);
+  });
+
   it('m_puerta_nueva: toda dirección de una observación se conoce, y los enlaces del código son esas', () => {
     const known = [...OLD, ...OWN].map((rest) => `/findings/:finding_state_id${rest}`).sort();
     const declared = SCREENS.flatMap((each) => each.route_groups.flatMap((group) => group.paths))
@@ -275,6 +307,105 @@ describe('una observación, una pantalla', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('link', { name: text('scr09.loop.title') }));
     await screen.findByRole('heading', { name: text('scr09.loop.title') }, WAIT);
     expect(where()).toBe(`/findings/${lost}/loop`);
+  });
+
+  it('m_fuga_whole: abierta a propósito, todas sus salidas siguen en la pantalla de siempre', async () => {
+    const lost = findingId(88);
+    // Con la causa raíz que responde, para volver desde ella.
+    server.use(
+      http.get(`${API}/loop/findings/:id/root-cause-analyses/in-progress`, () =>
+        HttpResponse.json(
+          exampleFor(
+            'in_progress_loop_findings__finding_state_id__root_cause_analyses_in_progress_get',
+          ) as never,
+        ),
+      ),
+    );
+    const view = await from(`/findings/${lost}`, {
+      detail: { ...FOUND, analyses: [signedAnalysis()], lifecycle_state: 'closed' },
+    });
+    fireEvent.click(await shown(view, 'whole'));
+    await screen.findByRole('heading', { name: text('scr08.detail.summary') }, WAIT);
+    const stays = async (selector: string, path: string) => {
+      fireEvent.click(await waitFor(() => one(view, selector), WAIT));
+      await waitFor(() => {
+        expect(where()).toBe(path);
+      }, WAIT);
+      // Un momento después sigue ahí: ninguna puerta la devolvió al día.
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, 50));
+      });
+      expect(where()).toBe(path);
+    };
+    await stays('[data-part="timeline_link"]', `/findings/${lost}/timeline`);
+    await stays('[data-part="to_steps"]', `/findings/${lost}`);
+    await stays('[data-part="root_cause_link"]', `/findings/${lost}/root-cause`);
+    await stays('[data-part="to_steps"]', `/findings/${lost}`);
+    await stays('[data-part="loop_link"]', `/findings/${lost}/loop`);
+    for (const rest of ['/loop/closure', '/loop/reopening']) {
+      act(() => {
+        void view.router.navigate(`/findings/${lost}${rest}`, { state: { whole: true } });
+      });
+      await stays(`a[href="/findings/${lost}/loop"]`, `/findings/${lost}/loop`);
+    }
+  });
+
+  it('m_fuga_whole: los accesos de la cola llevan el modo, y sin él no lo llevan', () => {
+    const Probe = () => <output data-testid="state">{JSON.stringify(useLocation().state)}</output>;
+    for (const whole of [true, false]) {
+      const view = render(
+        <MemoryRouter
+          initialEntries={[{ pathname: '/aqui', state: whole ? { whole: true } : null }]}
+        >
+          <Routes>
+            <Route
+              path="/aqui"
+              element={
+                <FindingActions findingId={findingId(1)} state="open" permissions={new Set(ALL)} />
+              }
+            />
+            <Route path="*" element={<Probe />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(view.container.querySelector('a[data-access="loop"]') ?? document.body);
+      expect(JSON.parse(screen.getByTestId('state').textContent) as unknown).toEqual(
+        whole ? { whole: true } : {},
+      );
+      view.unmount();
+    }
+  });
+
+  it('m_lectura_cedida: si la pantalla a la que lleva no se abre, la lectura no sirve a otra apertura', async () => {
+    const view = await scene({
+      entry: '/pending',
+      extra: [
+        ...PAGES,
+        { path: '/pending', element: <Link to={`/findings/${findingId(0)}`} data-testid="door" /> },
+      ],
+      seen: SEEN,
+      permissions: ALL,
+      role: 'coordinator_sst',
+      detail: FOUND,
+    });
+    view.down.day = true;
+    fireEvent.click(await screen.findByTestId('door', {}, WAIT));
+    await waitFor(() => {
+      expect(where()).toBe(steps(0));
+    }, WAIT);
+    expect(view.asked.detail).toHaveLength(1);
+    act(() => {
+      view.clock.advance(6_000);
+    });
+    view.down.day = false;
+    act(() => {
+      void view.router.navigate('/pending');
+    });
+    act(() => {
+      void view.router.navigate(steps(0));
+    });
+    await ready(view, 0);
+    expect(view.asked.detail).toHaveLength(2);
   });
 
   it('m_lectura_vieja: la lectura que dijo dónde estaba vale una vez; al volver a abrirla se vuelve a leer', async () => {

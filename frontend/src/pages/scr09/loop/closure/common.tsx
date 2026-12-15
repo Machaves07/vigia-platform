@@ -5,6 +5,7 @@ import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
 import { TextNotice } from '@/components/ReasonField/TextNotice';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { opensSteps } from '@/pages/shared/observationDoor';
+import { useWhole } from '@/pages/shared/useWhole';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { ToObservation } from '@/pages/shared/ToObservation';
 import {
@@ -71,10 +72,14 @@ export function Failure({
 /** La vuelta: a la observación en sus pasos, o al lazo para quien la abre ahí. */
 export function BackToLoop({ context }: { readonly context: ClosureContext }) {
   const steps = opensSteps(new Set(context.permissions));
-  return steps ? (
+  const whole = useWhole();
+  // Abierta a propósito porque en el día no está: se vuelve al lazo de siempre (A-141).
+  return steps && whole.whole === undefined ? (
     <ToObservation findingId={context.findingId} steps />
   ) : (
-    <Link to={`/findings/${context.findingId}/loop`}>{text('scr09.closure.back')}</Link>
+    <Link to={`/findings/${context.findingId}/loop`} state={whole}>
+      {text('scr09.closure.back')}
+    </Link>
   );
 }
 

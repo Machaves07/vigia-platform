@@ -38,6 +38,7 @@ import {
   type FindingRecord,
 } from '@/ports/scr08Detail';
 import type { Clock } from '@/state/clock';
+import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
 import { capitalized, capitalizedTable, hasLabel, label } from '@/texts/labels';
 import { formatDuration } from '@/texts/duration';
@@ -412,6 +413,7 @@ function RootCause({
   readonly timeZone: string;
   readonly rootCauseHref: string | null;
 }) {
+  const whole = useWhole();
   if (detail.analyses.length === 0) return null;
   const missing = text('scr08.detail.analysis_missing');
   return (
@@ -460,7 +462,7 @@ function RootCause({
       </ol>
       {rootCauseHref !== null && (
         <p>
-          <Link to={rootCauseHref} data-part="root_cause_link">
+          <Link to={rootCauseHref} state={whole} data-part="root_cause_link">
             {text('scr08.detail.root_cause_link')}
           </Link>
         </p>
@@ -844,12 +846,13 @@ export function DetailView({
   /** Sin ellas si ya están a la vista, en los cuatro pasos (A-141). */
   readonly photos?: boolean;
 }) {
+  const whole = useWhole();
   return (
     <>
       {/* La ficha de vida (TASK-585): el ciclo completo con sus tiempos y plazos, en una página. */}
       {timelineHref !== null && (
         <p>
-          <Link to={timelineHref} data-part="timeline_link">
+          <Link to={timelineHref} state={whole} data-part="timeline_link">
             {text('scr08.timeline.link')}
           </Link>
         </p>

@@ -53,7 +53,8 @@ let openings = 0;
  * pantalla a la que lleva: abrirla es **una** entrada de auditoría, no dos (A-141).
  */
 const handed = new Map<string, { readonly opening: number; readonly at: number }>();
-const HANDED_FOR_MS = 60_000;
+/** Lo que tarda en abrirse la pantalla a la que lleva; después, otra apertura lee de nuevo. */
+const HANDED_FOR_MS = 5_000;
 
 export function handOpening(findingId: string, opening: number): void {
   handed.set(findingId, { opening, at: classifyClock().now() });

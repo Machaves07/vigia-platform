@@ -8,6 +8,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 
 import { text } from '@/texts';
 
+import { useWhole } from './useWhole';
 import { observationPath, readObservation, readOrigin } from './observationOrigin';
 
 export function ToObservation({
@@ -22,6 +23,7 @@ export function ToObservation({
   const navigate = useNavigate();
   const observation = readObservation(location.state);
   const origin = { origin: readOrigin(location.state) };
+  const whole = useWhole();
   if (observation !== null)
     return (
       <Link
@@ -40,7 +42,11 @@ export function ToObservation({
     );
   if (!steps) return null;
   return (
-    <Link to={`/findings/${encodeURIComponent(findingId)}`} state={origin} data-part="to_steps">
+    <Link
+      to={`/findings/${encodeURIComponent(findingId)}`}
+      state={{ ...origin, ...whole }}
+      data-part="to_steps"
+    >
       {text('scr09.one_screen.open')}
     </Link>
   );

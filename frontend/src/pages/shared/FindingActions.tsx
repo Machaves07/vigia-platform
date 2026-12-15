@@ -16,6 +16,7 @@ import type { ScreenDescriptor } from '@/app/descriptor';
 import { descriptor as scr09 } from '@/pages/scr09/descriptor';
 import { descriptor as scr10 } from '@/pages/scr10/descriptor';
 import { text } from '@/texts';
+import { useWhole } from './useWhole';
 import { doorTo } from './observationDoor';
 import type { Origin, Stop } from './observationOrigin';
 
@@ -121,6 +122,8 @@ export function FindingActions({
   readonly landmark?: boolean;
 }) {
   const offered = findingAccess(state).filter((access) => canOpen(access, permissions));
+  // En la pantalla anterior abierta a propósito, sus accesos siguen en ella (A-141).
+  const whole = useWhole();
   if (offered.length === 0) return null;
   const suspends = offered.includes('reclassify') && SUSPENDING_STATES.includes(state);
   const list = (
@@ -136,7 +139,7 @@ export function FindingActions({
                     : { state: { detection: detectionId } satisfies ReviewQueueTarget }),
                 }
               : door === null
-                ? { to: path(access, findingId) }
+                ? { to: path(access, findingId), state: whole }
                 : doorTo(door.stop, door.origin, access === 'reclassify'))}
             data-access={access}
           >
