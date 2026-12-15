@@ -86,6 +86,7 @@ from vigia_platform.shared.cpu_pool import CpuPool
 from vigia_platform.shared.db import ReadRows
 
 __all__ = [
+    "CATALOG_READS_AT_ONCE",
     "MAX_DAYS",
     "MAX_SIGNAL_DAYS",
     "MAX_SUMMARY_ZONE_DAYS",
@@ -110,6 +111,9 @@ MAX_ZONE_DAYS: Final = 62
 """Zonas por días en una petición: un mes de 2 zonas, o un día de 62."""
 MAX_SIGNAL_DAYS: Final = 7
 """Las señales salen en un día o una semana. En un mes serían cientos de miles de filas por zona."""
+CATALOG_READS_AT_ONCE: Final = 2
+"""Lecturas del catálogo a la vez en el resumen: cada una toma una conexión del pool de personas
+(5 por proceso, ``person_pool_size``) y hay que dejar sitio a las demás peticiones."""
 MAX_SUMMARY_ZONE_DAYS: Final = 5 * MAX_DAYS
 """Un mes de 5 zonas, o una semana de 22. Medido (A-139, entrega 3): cada minuto leído pasa por la
 seguridad a nivel de fila (unos 15 µs) y un mes de 5 zonas tarda de 4 a 5 s en el PC del ensayo;
@@ -494,15 +498,18 @@ class MeasuredExposure:
         days = tuple(first_day + timedelta(days=index) for index in range(count))
         after = last_day + timedelta(days=1)
         windows = await self._windows(context, [place.zone_id for place in places])
-        # Los catálogos de todas las zonas a la vez, no uno tras otro.
-        found_catalogs = await asyncio.gather(
-            *(
-                self._declared(
-                    context, place.zone_id, min(now, _day_start(after, place.timezone)) - MINUTE
-                )
-                for place in places
-            )
-        )
+        # Los catálogos de las zonas a la vez, como mucho ``CATALOG_READS_AT_ONCE`` juntos.
+        # Aquí la petición no retiene ninguna conexión ni transacción: `_places` y `_windows` ya
+        # devolvieron las suyas y la lectura de los minutos (`read_many`) empieza después. Así, cada
+        # lectura espera al pool sin que nadie de esta petición se lo impida.
+        gate = asyncio.Semaphore(CATALOG_READS_AT_ONCE)
+
+        async def catalog_of(place: ZonePlace) -> _Declared:
+            async with gate:
+                at = min(now, _day_start(after, place.timezone)) - MINUTE
+                return await self._declared(context, place.zone_id, at)
+
+        found_catalogs = await asyncio.gather(*(catalog_of(place) for place in places))
         declared = {
             place.zone_id: catalog for place, catalog in zip(places, found_catalogs, strict=True)
         }

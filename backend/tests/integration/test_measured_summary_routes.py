@@ -16,6 +16,7 @@ Solo datos generados.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 import statistics
@@ -336,6 +337,31 @@ def test_too_many_zones_for_the_summary_is_period_too_long(
     assert _get(stack, who, place.day).status_code == 200
     two_days = _get(stack, who, place.day - dt.timedelta(days=1), place.day)
     assert (two_days.status_code, two_days.json()["code"]) == (400, "period_too_long")
+
+
+def test_the_catalogs_are_read_two_at_a_time(
+    stack: FleetStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``m_catalogos_sin_tope``: las lecturas del catálogo van a la vez, pero nunca más de
+    ``CATALOG_READS_AT_ONCE`` (2): el pool de personas es de 5 conexiones por proceso."""
+    place = _place(stack)
+    original = measured_service.MeasuredExposure._declared
+    now = {"open": 0, "most": 0, "calls": 0}
+
+    async def counted(self: Any, *args: Any) -> Any:
+        now["open"] += 1
+        now["calls"] += 1
+        now["most"] = max(now["most"], now["open"])
+        try:
+            await asyncio.sleep(0.05)
+            return await original(self, *args)
+        finally:
+            now["open"] -= 1
+
+    monkeypatch.setattr(measured_service.MeasuredExposure, "_declared", counted)
+    assert measured_service.CATALOG_READS_AT_ONCE == 2
+    assert _get(stack, _coordinator(stack, place), place.day).status_code == 200
+    assert (now["calls"], now["most"]) == (3, 2)
 
 
 # --- rendimiento ---------------------------------------------------------------------------------
