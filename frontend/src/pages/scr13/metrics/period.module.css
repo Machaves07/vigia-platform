@@ -11,24 +11,46 @@
   margin-block-end: var(--space-3);
 }
 
+/* `min(100%, …)`: en un teléfono la columna nunca pide más ancho que el que hay. */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: var(--space-3);
 }
 
+/* Las tarjetas de zona y sus franjas: dos por fila a 1366 px, para que la tabla quepa. */
 .zones {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   gap: var(--space-3);
 }
 
 /* En un teléfono la tira se desplaza a lo ancho, dentro de su caja. */
-.scroll {
+/*
+ * Lo que se desplaza va dentro de su caja, con una sombra en el borde por el que sigue (la de
+ * `local` tapa la de `scroll` al llegar al final).
+ */
+.scroll,
+.tableBox {
+  max-width: 100%;
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--color-surface) 30%, transparent) left / 2rem 100% no-repeat
+      local,
+    linear-gradient(to left, var(--color-surface) 30%, transparent) right / 2rem 100% no-repeat
+      local,
+    radial-gradient(farthest-side at 0 50%, rgb(22 32 43 / 18%), transparent) left / 0.75rem 100%
+      no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(22 32 43 / 18%), transparent) right / 0.75rem
+      100% no-repeat scroll;
 }
 
-.scroll:focus-visible {
+.tableBox {
+  margin-block-start: var(--space-2);
+}
+
+.scroll:focus-visible,
+.tableBox:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }
@@ -153,7 +175,6 @@
 
 .bands {
   width: 100%;
-  margin-block-start: var(--space-2);
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
@@ -166,7 +187,11 @@
   vertical-align: middle;
 }
 
+/* Los títulos se parten en líneas antes que ensanchar la tabla. */
 .bands thead th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
   font-weight: 500;
@@ -174,7 +199,7 @@
 
 .meter {
   display: grid;
-  grid-template-columns: minmax(4rem, 1fr) auto;
+  grid-template-columns: minmax(2.5rem, 1fr) auto;
   gap: 0 var(--space-2);
   align-items: center;
 }

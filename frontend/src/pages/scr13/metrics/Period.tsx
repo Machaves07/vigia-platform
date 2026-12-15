@@ -400,53 +400,63 @@ function BandsCard({
           {text('scr13_period.bands.single')}
         </p>
       ) : (
-        <table className={own.bands}>
-          <caption className={styles.hidden}>
-            {titled
+        // Si la tarjeta es estrecha, la tabla se desplaza dentro de ella, nunca fuera.
+        <ScrollBox
+          label={
+            titled
               ? `${text('scr13_period.bands.caption')} · ${name}`
-              : text('scr13_period.bands.caption')}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">{text('scr13_period.bands.band')}</th>
-              <th scope="col">{text('scr13_period.bands.ratio')}</th>
-              <th scope="col">{text('scr13_period.bands.exposure')}</th>
-              <th scope="col">{text('scr13_period.bands.observations')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bands.map((band) => {
-              const peak = top > 0 && band.exposure_ratio === top;
-              return (
-                <tr
-                  key={band.from}
-                  data-part="band"
-                  data-from={band.from}
-                  data-top={peak ? 'true' : undefined}
-                >
-                  <th scope="row">{bandText(band)}</th>
-                  <td>
-                    <span className={own.meter}>
-                      <span
-                        className={own.fill}
-                        aria-hidden="true"
-                        style={{ width: height(band.exposure_ratio, top) }}
-                      />
-                      <b>
-                        {band.minutes_received === 0
-                          ? text('scr13_day.no_data')
-                          : percent(band.exposure_ratio)}
-                      </b>
-                      {peak && <small>{text('scr13_period.bands.highest')}</small>}
-                    </span>
-                  </td>
-                  <td>{band.minutes_received === 0 ? '' : duration(band.exposure_ms)}</td>
-                  <td>{bandObservations(band)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              : text('scr13_period.bands.caption')
+          }
+          className={own.tableBox}
+        >
+          <table className={own.bands} data-part="bands_table">
+            <caption className={styles.hidden}>
+              {titled
+                ? `${text('scr13_period.bands.caption')} · ${name}`
+                : text('scr13_period.bands.caption')}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{text('scr13_period.bands.band')}</th>
+                <th scope="col">{text('scr13_period.bands.ratio')}</th>
+                <th scope="col">{text('scr13_period.bands.exposure')}</th>
+                <th scope="col">{text('scr13_period.bands.observations')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bands.map((band) => {
+                const peak = top > 0 && band.exposure_ratio === top;
+                return (
+                  <tr
+                    key={band.from}
+                    data-part="band"
+                    data-from={band.from}
+                    data-top={peak ? 'true' : undefined}
+                  >
+                    <th scope="row">{bandText(band)}</th>
+                    <td>
+                      <span className={own.meter}>
+                        <span
+                          className={own.fill}
+                          aria-hidden="true"
+                          style={{ width: height(band.exposure_ratio, top) }}
+                        />
+                        <b>
+                          {band.minutes_received === 0
+                            ? text('scr13_day.no_data')
+                            : percent(band.exposure_ratio)}
+                        </b>
+                        {peak && <small>{text('scr13_period.bands.highest')}</small>}
+                      </span>
+                    </td>
+                    <td>{band.minutes_received === 0 ? '' : duration(band.exposure_ms)}</td>
+                    <td>{bandObservations(band)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </ScrollBox>
       )}
     </div>
   );

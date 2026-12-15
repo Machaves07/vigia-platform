@@ -208,6 +208,11 @@ describe('Métricas · el Mes de una zona', { timeout: 60_000 }, () => {
     expect(rows[1]?.querySelectorAll('td')[1]?.textContent).toBe(duration(300_000));
     expect(bands.querySelector('caption')?.textContent).toBe(text('scr13_period.bands.caption'));
     expect(bands.textContent).not.toMatch(/turno/i);
+    // A 390 y a 1366 px la tabla cabe en su tarjeta: si no, se desplaza dentro, nunca fuera.
+    const box = need(part(bands, 'bands_table')?.parentElement);
+    expect(box.getAttribute('role')).toBe('group');
+    expect(box.tabIndex).toBe(0);
+    expect(box.className).toMatch(/tableBox/);
   });
 
   it('de las señales solo dice si no cambiaron o si se abrieron en marcha', async () => {

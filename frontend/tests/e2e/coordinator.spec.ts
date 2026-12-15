@@ -417,3 +417,42 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     await logout(page);
   });
 });
+
+// A-139, entrega 3: la Semana y el Mes caben a 390 y a 1366 px. Nada de lo que pintan es más ancho
+// que la caja que lo recorta (la de desplazamiento propio, o la página), y la página no desborda.
+test('la Semana y el Mes caben en el teléfono y en el portátil', async ({
+  authenticatedPage: page,
+}) => {
+  test.setTimeout(120_000);
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const view of ['semana', 'mes']) {
+      await page.goto(`/metrics?v=${view}`);
+      // Con más zonas de las que el resumen lee de una vez, la Semana o el Mes lo dicen: también cabe.
+      await expect(
+        page.locator('[data-part="period_days"], [data-part="too_many"]').first(),
+      ).toBeVisible();
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      const outside = await page.locator('[data-part="period"]').evaluate((root) => {
+        const clips = (element: Element) => {
+          const style = getComputedStyle(element);
+          return style.overflowX === 'auto' || style.overflowX === 'hidden';
+        };
+        const found: string[] = [];
+        for (const element of root.querySelectorAll('*')) {
+          let box = element.parentElement;
+          while (box && box !== root && !clips(box)) box = box.parentElement;
+          const edge = (box ?? root).getBoundingClientRect().right;
+          const right = element.getBoundingClientRect().right;
+          if (right > edge + 1 && (box === null || box === root))
+            found.push(
+              `${element.tagName.toLowerCase()}.${element.className} (${String(right)} > ${String(edge)})`,
+            );
+        }
+        return found;
+      });
+      expect(outside, `${view} a ${String(width)} px`).toEqual([]);
+      await expectNoPageOverflow(page);
+    }
+  }
+});
