@@ -477,6 +477,24 @@ ${operationEntries}
   });
   /** @type {Record<string, string>} */
   const exports = {};
+  // Dos operaciones con el mismo esquema espejo comparten su validador: se compila una sola vez y
+  // la segunda lo reexporta (el paquete inicial no carga el mismo código dos veces).
+  /** @type {Map<string, string>} esquema → nombre exportado que lo compila */
+  const compiledOnce = new Map();
+  /** @type {string[]} */
+  const aliases = [];
+  /** Compila `schema` con el nombre `name`, o lo reexporta del idéntico que ya se compiló. */
+  const exportAs = (/** @type {string} */ name, /** @type {JsonObject} */ schema) => {
+    const text = JSON.stringify(schema);
+    const first = compiledOnce.get(text);
+    if (first !== undefined) {
+      aliases.push(`export const ${name} = ${first};`);
+      return;
+    }
+    ajv.addSchema(schema, `${name}.json`);
+    exports[name] = `${name}.json`;
+    compiledOnce.set(text, name);
+  };
   /** @type {string[]} */
   const bodyIds = [];
   /** @type {string[]} */
@@ -506,19 +524,17 @@ ${operationEntries}
     // Lo que se compila es el mismo esquema con las definiciones compartidas entre operaciones,
     // para que el código de cada definición se emita una sola vez.
     if (body !== null) {
-      ajv.addSchema(
+      exportAs(
+        `body__${operationId}`,
         /** @type {JsonObject} */ (mirror(body.schema, `${COMPONENTS_ID}#/$defs/`, operationId)),
-        `body__${operationId}.json`,
       );
-      exports[`body__${operationId}`] = `body__${operationId}.json`;
       bodyIds.push(operationId);
     }
     if (query !== null) {
-      ajv.addSchema(
+      exportAs(
+        `query__${operationId}`,
         /** @type {JsonObject} */ (mirror(query, `${COMPONENTS_ID}#/$defs/`, operationId)),
-        `query__${operationId}.json`,
       );
-      exports[`query__${operationId}`] = `query__${operationId}.json`;
       queryIds.push(operationId);
     }
   }
@@ -529,6 +545,7 @@ ${operationEntries}
     '// @ts-nocheck -- código autónomo de Ajv; sus tipos están en validators.d.ts.',
     CODE_HEADER.trimEnd(),
     standalone(ajv, exports),
+    ...aliases,
     table('body', bodyIds),
     table('query', queryIds),
     '',
