@@ -238,6 +238,9 @@ class TimelineSummary:
     """La hora del último cierre si el hallazgo sigue cerrado; ``None`` si no."""
     business_days_to_close: int | None
     """Días hábiles de la planta entre la fecha local de la recepción y la del cierre."""
+    every_day_counted: bool = False
+    """El calendario con que se contaron tenía los siete días y ninguna fecha excluida: son días,
+    sin más (R-2). Es el de la recepción: un cambio posterior no cambia la unidad."""
     classification_met: bool | None
     action_met: bool | None
 
@@ -250,6 +253,8 @@ class FindingTimeline:
     zone_id: uuid.UUID
     family: str
     lifecycle_state: FindingLifecycleState
+    occurred_at: datetime | None
+    """Cuándo pasó: exacta, o el inicio de su ventana en zona unipersonal (BR-LAZ-06)."""
     time_aggregated: bool
     aggregation_window_minutes: int | None
     truncated: bool
@@ -740,6 +745,9 @@ def _summary(walk: _Walk, rule: _Rule, state: FindingLifecycleState) -> Timeline
         received_at=received,
         closed_at=None if closed is None else closed.at,
         business_days_to_close=days,
+        every_day_counted=days is not None
+        and rule.rule is not None
+        and rule.rule.calendar.every_day,
         classification_met=None if first is None or first.deadline is None else first.deadline.met,
         action_met=None if current is None else current.met,
     )
@@ -770,6 +778,7 @@ def finding_timeline(inputs: TimelineInputs) -> FindingTimeline:
         zone_id=uuid.UUID(str(subject["zone_id"])),
         family=str(subject["family"]),
         lifecycle_state=state,
+        occurred_at=shown.optional(subject.get("occurred_at_exact")),
         time_aggregated=shown.single,
         aggregation_window_minutes=shown.window if shown.single else None,
         truncated=inputs.truncated,

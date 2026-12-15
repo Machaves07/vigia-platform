@@ -13,7 +13,7 @@ import { useEffect, useId, useState } from 'react';
 import { readAssignees, type Assignee } from '@/ports/scr09Closure';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import { label } from '@/texts/labels';
+import { label, personName } from '@/texts/labels';
 
 /** Desde cuántas personas se ofrece la búsqueda: con menos, la lista basta. */
 const SEARCH_FROM = 6;
@@ -97,7 +97,7 @@ export function AssigneePicker({
   const captionOf = (person: Assignee) => {
     const own = person.user_id === sessionUser?.id ? ` (${text('scr09.assignee.you')})` : '';
     const roles = person.roles.map((role) => label('role', role)).join(', ');
-    return `${person.display_name}${own}${roles === '' ? '' : ` · ${roles}`}`;
+    return `${personName(person.display_name)}${own}${roles === '' ? '' : ` · ${roles}`}`;
   };
   return (
     <>

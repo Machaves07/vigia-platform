@@ -208,7 +208,7 @@ describe('SCR-09 lazo', { timeout: 40_000 }, () => {
         (node) => node.textContent,
       ),
     ).toEqual([
-      `${text('finding_journey.assignee')}: Persona de prueba (line_manager)`,
+      `${text('finding_journey.assignee')}: Persona de prueba (Mando de línea)`,
       text('finding_journey.assignee_unavailable'),
     ]);
   });
@@ -234,7 +234,7 @@ describe('SCR-09 lazo', { timeout: 40_000 }, () => {
       '2026-12-08',
     );
     expect(panel.querySelector('[data-part="assignee"]')?.textContent).toBe(
-      `${text('finding_journey.assignee')}: Persona de prueba (plant_manager)`,
+      `${text('finding_journey.assignee')}: Persona de prueba (Gerente de planta)`,
     );
   });
 

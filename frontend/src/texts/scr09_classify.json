@@ -65,6 +65,7 @@
   "scr09.loop.action_hint": "La acción es de ingeniería o de proceso sobre la zona; el responsable es quien se compromete a ejecutarla.",
   "scr09.loop.assignee": "Responsable de ejecutarla",
   "scr09.loop.deadline_days": "Plazo en días hábiles",
+  "scr09.loop.deadline_calendar_days": "Plazo en días",
   "scr09.loop.deadline_default": "Por defecto de la planta",
   "scr09.loop.deadline_unavailable": "Configuración de la planta no disponible: sin plazo indicado, el servidor aplica el de la planta.",
   "scr09.loop.submit": "Registrar la acción",

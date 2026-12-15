@@ -11,6 +11,7 @@ import { closureSignature, type UnclosableCommitment } from '@/pages/scr09/loop/
 import type { LedgerRecord } from '@/pages/scr09/loop/loopReads';
 import type { RecordedEvidence } from '@/pages/scr09/loop/loopWrites';
 import { assigneeName } from '@/pages/shared/actionState';
+import { personName } from '@/texts/labels';
 import { canTake } from '@/pages/shared/NextStepPanel';
 import type { Origin, Stop } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
@@ -203,7 +204,7 @@ export function Owed({
         <b data-part="owed_by">
           {name === ''
             ? text('scr13_steps.action.owed_unknown')
-            : fill('scr13_steps.action.owed', { name })}
+            : fill('scr13_steps.action.owed', { name: personName(name) })}
         </b>
         {' · '}
         <span data-part="owed_day">

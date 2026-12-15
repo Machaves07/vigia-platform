@@ -2,6 +2,9 @@
  * Las ayudas de «¿Pasó de verdad?» para cualquier planta (A-141). Un despliegue puede poner las suyas,
  * por código de zona, en `marca-local/ayudas.ts` (`config/marca.ts`), que git ignora: son de la
  * planta y el repositorio es público. Sin ese archivo valen estas.
+ *
+ * Los cargos de «¿Quién lo hizo?» (`jobTitles`) también son de la planta: aquí no hay ninguno, y el
+ * campo es de texto. Un despliegue los pone así: `jobTitles: ['Mantenimiento', 'Producción', …]`.
  */
 import type { Helps } from '@/pages/shared/helps';
 

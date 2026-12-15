@@ -36,6 +36,11 @@ export interface ZoneHelps {
   readonly confirmed: readonly Help<'confirmed'>[];
   readonly false_positive: readonly Help<'false_positive'>[];
   readonly authorized_operation: readonly Help<'authorized_operation'>[];
+  /**
+   * Los cargos de «¿Quién lo hizo?», de un toque, en el orden en que se ven; después va «Otro,
+   * ¿cuál?». Opcional: sin ellos el campo es de texto, como siempre. Son cargos, nunca nombres.
+   */
+  readonly jobTitles?: readonly string[];
 }
 
 export interface Helps {

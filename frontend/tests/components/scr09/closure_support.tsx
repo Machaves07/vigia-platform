@@ -34,7 +34,9 @@ export const DECLARATION = '0190a1b2-9999-7000-8000-000000000001';
 export const DESCRIPTION = 'Instalar un resguardo fijo sobre el acceso lateral de la prensa';
 export const LICENSE = 'LICENCIA-SINTETICA';
 /** Nombre visible sintético del responsable de la acción (O-16). */
-export const ASSIGNEE = 'Persona de prueba (line_manager)';
+const ASSIGNEE = 'Persona de prueba (line_manager)';
+/** Como se lee: el código de rol del nombre sembrado, con su nombre (recorrido del 14-12). */
+export const ASSIGNEE_SHOWN = 'Persona de prueba (Mando de línea)';
 export const PERMISSIONS = [
   'findings.read',
   'actions.manage',

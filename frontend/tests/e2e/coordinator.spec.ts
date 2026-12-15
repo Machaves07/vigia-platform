@@ -278,7 +278,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
       'Criterios sintéticos de hallazgos sin alternativa segura',
     );
     const declaration = page.getByRole('region', {
-      name: 'Declarar que no hay alternativa segura',
+      name: 'No se puede cerrar todavía',
       exact: true,
     });
     await declaration

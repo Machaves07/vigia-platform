@@ -15,7 +15,10 @@ export function AdminField({
   min,
   max,
   disabled = false,
+  label = `scr01_hierarchy.${name}`,
 }: {
+  /** La clave del nombre, si no es la del campo. */
+  readonly label?: string;
   readonly name: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -29,7 +32,7 @@ export function AdminField({
   const issue = issues.find((entry) => entry.field === name);
   return (
     <div className={styles.field}>
-      <label htmlFor={id}>{text(`scr01_hierarchy.${name}`)}</label>
+      <label htmlFor={id}>{text(label)}</label>
       <input
         className={styles.input}
         id={id}

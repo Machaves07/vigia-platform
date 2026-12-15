@@ -225,6 +225,19 @@ export function hierarchyNotice(error: Error | null): Notice | null {
 }
 
 /** Lista explícita de parámetros leídos; nunca se serializa la respuesta recibida. */
+/** Los plazos que se cuentan con el calendario de la planta: con todos los días, se dicen «días». */
+const COUNTED: ReadonlySet<string> = new Set([
+  'classification_deadline_business_days',
+  'review_deadline_business_days',
+]);
+
+/** La clave del nombre de `field`, en la unidad del calendario de la planta (R-2). */
+export function loopFieldText(field: string, everyDay: boolean): string {
+  return everyDay && COUNTED.has(field)
+    ? `scr01_hierarchy.${field.replace('_business_days', '_calendar_days')}`
+    : `scr01_hierarchy.${field}`;
+}
+
 export const LOOP_FIELDS = [
   'classification_deadline_business_days',
   'review_deadline_business_days',

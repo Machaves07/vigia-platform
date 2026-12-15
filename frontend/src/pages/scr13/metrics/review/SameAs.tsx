@@ -1,6 +1,6 @@
 /**
- * «Es lo mismo» (A-141): si hace poco hubo otra en la misma zona y ya está respondida, ofrece su
- * respuesta. Ponerla es un borrador que se ve y se cambia; nunca se aplica ni se registra sola.
+ * «Es lo mismo» (A-141): si hace poco hubo otra en la misma zona y quedó **confirmada**, ofrece su
+ * respuesta; una falsa alarma o una autorizada no se copian sin mirar (recorrido del dueño, R-1). Ponerla es un borrador que se ve y se cambia; nunca se aplica ni se registra sola.
  *
  * El día solo dice cómo quedó. Su porqué y su frase se piden **al pulsar** (una lectura auditada),
  * salvo que se respondiera en esta misma sesión.
@@ -42,7 +42,8 @@ export function SameAs({
     [],
   );
   const other = answeredBefore(entry, id);
-  if (other === null) return null;
+  // Copiar una falsa alarma sin mirar la foto puede descartar a una persona de verdad (R-1).
+  if (other?.observation.state !== 'confirmed') return null;
   const known = said.get(other.id);
   const here = entry.day.observations.find((each) => each.finding_state_id === id);
   const minutes = Math.round(
@@ -89,6 +90,7 @@ export function SameAs({
         </b>{' '}
         {fill('scr13_steps.same.state', { state: stateName(other.observation.state) })}
         {known !== undefined && ` ${known.reason}`}
+        <span data-part="same_look"> {text('scr13_steps.same.look')}</span>
         {failed && (
           <span role="alert" data-part="same_failed">
             {' '}

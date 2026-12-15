@@ -11,12 +11,12 @@ const action = (state: string, name: string | null) => ({ state, assignee_displa
 describe('O-16: el responsable de la acción', () => {
   it('con nombre, «Responsable: <nombre>»; sin nombre o en blanco, «Responsable no disponible»', () => {
     expect(assigneeLine('Persona de prueba (line_manager)')).toBe(
-      'Responsable: Persona de prueba (line_manager)',
+      'Responsable: Persona de prueba (Mando de línea)',
     );
     expect(assigneeLine(null)).toBe('Responsable no disponible');
     expect(assigneeLine('   ')).toBe('Responsable no disponible');
     expect(assigneeName('Persona de prueba (line_manager)')).toBe(
-      'Persona de prueba (line_manager)',
+      'Persona de prueba (Mando de línea)',
     );
     expect(assigneeName(null)).toBe(text('finding_journey.assignee_unavailable'));
   });
