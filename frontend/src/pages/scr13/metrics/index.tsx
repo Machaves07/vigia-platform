@@ -428,7 +428,8 @@ function Metrics(): ReactNode {
     <>
       <Trail plants={plants} zoneId={place.zoneId} overview={pathOf({ zoneId: null })} />
       <div className={styles.controls}>
-        {zones.length > 1 && (place.view === 'day' || canMeasure) && (
+        {/* En Mes, la zona se elige desde sus tarjetas: debajo siguen las vistas mensuales con su formulario. */}
+        {zones.length > 1 && place.view !== 'month' && (
           <ZonePicker
             plants={plants}
             zoneId={place.zoneId}

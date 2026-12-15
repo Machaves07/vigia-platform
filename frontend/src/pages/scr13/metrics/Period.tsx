@@ -352,7 +352,7 @@ function BandsCard({
   const bands = zone.bands ?? [];
   const top = Math.max(0, ...bands.map((band) => band.exposure_ratio ?? 0));
   return (
-    <section className={styles.card} aria-labelledby={id} data-part="period_bands">
+    <div className={styles.card} role="group" aria-labelledby={id} data-part="period_bands">
       <h2 id={id}>
         {titled
           ? fill('scr13_period.bands.title_zone', { zone: name })
@@ -412,7 +412,7 @@ function BandsCard({
           </tbody>
         </table>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -524,7 +524,7 @@ function ZoneLink({
   const { zone, name } = entry;
   const id = `scr13-period-zone-${zone.zone_id}`;
   return (
-    <section className={styles.card} aria-labelledby={id} data-part="period_zone">
+    <div className={styles.card} role="group" aria-labelledby={id} data-part="period_zone">
       <div className={styles.zoneHead}>
         <h3 id={id}>{name}</h3>
         <Link
@@ -557,7 +557,7 @@ function ZoneLink({
           ? `${counted('scr13_day.count.observations', zone.counts.registered)}: ${countsText(zone.counts)}.`
           : text('scr13_period.card.no_observations')}
       </p>
-    </section>
+    </div>
   );
 }
 
