@@ -119,6 +119,7 @@ describe('textos por ruta (VIG-364)', () => {
       './scr08_detail.json',
       './scr08_history.json',
       './scr08_home.json',
+      './scr08_life.json',
       './scr08_lists.json',
       './scr08_next_step.json',
       './scr08_timeline.json',

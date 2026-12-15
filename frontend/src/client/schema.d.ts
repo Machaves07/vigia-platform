@@ -5953,6 +5953,8 @@ export interface components {
       /** Family */
       family: string;
       lifecycle_state: components['schemas']['FindingLifecycleState'];
+      /** Occurred At */
+      occurred_at: string | null;
       /** Time Aggregated */
       time_aggregated: boolean;
       /** Aggregation Window Minutes */

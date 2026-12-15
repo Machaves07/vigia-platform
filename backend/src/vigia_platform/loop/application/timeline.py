@@ -253,6 +253,8 @@ class FindingTimeline:
     zone_id: uuid.UUID
     family: str
     lifecycle_state: FindingLifecycleState
+    occurred_at: datetime | None
+    """Cuándo pasó: exacta, o el inicio de su ventana en zona unipersonal (BR-LAZ-06)."""
     time_aggregated: bool
     aggregation_window_minutes: int | None
     truncated: bool
@@ -776,6 +778,7 @@ def finding_timeline(inputs: TimelineInputs) -> FindingTimeline:
         zone_id=uuid.UUID(str(subject["zone_id"])),
         family=str(subject["family"]),
         lifecycle_state=state,
+        occurred_at=shown.optional(subject.get("occurred_at_exact")),
         time_aggregated=shown.single,
         aggregation_window_minutes=shown.window if shown.single else None,
         truncated=inputs.truncated,

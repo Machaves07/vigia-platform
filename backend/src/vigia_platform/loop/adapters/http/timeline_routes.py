@@ -159,6 +159,8 @@ class FindingTimelineOut(_Strict):
     zone_id: uuid.UUID
     family: str
     lifecycle_state: FindingLifecycleState
+    occurred_at: str | None
+    """Cuándo pasó: exacta, o el inicio de su ventana en zona unipersonal (BR-LAZ-06)."""
     time_aggregated: bool
     aggregation_window_minutes: int | None
     truncated: bool
@@ -245,6 +247,7 @@ def timeline_view(timeline: FindingTimeline) -> FindingTimelineOut:
         zone_id=timeline.zone_id,
         family=timeline.family,
         lifecycle_state=timeline.lifecycle_state,
+        occurred_at=_optional(timeline.occurred_at),
         time_aggregated=timeline.time_aggregated,
         aggregation_window_minutes=timeline.aggregation_window_minutes,
         truncated=timeline.truncated,

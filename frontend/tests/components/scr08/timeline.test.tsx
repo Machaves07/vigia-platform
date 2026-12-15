@@ -17,9 +17,10 @@ import { createPortConnection, createTransport, installTransport } from '@/ports
 import type { FindingTimeline, TimelineMilestone } from '@/ports/scr08Timeline';
 import { createScreenQueryCache, ScreenQueryProvider } from '@/state/query';
 import { createSessionStore, SessionProvider } from '@/state/session';
-import { text } from '@/texts';
+import { loadObservationWords, sayObservation, text } from '@/texts';
 import { formatDuration } from '@/texts/duration';
 import { label, labelInline } from '@/texts/labels';
+import { exampleFor } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import { FakeClock } from '../../support/fakeClock';
 import { processSummary, requestsSeen, SUMMARY_LINE } from '../../support/processContext';
@@ -192,6 +193,18 @@ function cycle(): TimelineMilestone[] {
   ];
 }
 
+const EMPTY_INBOX = {
+  ...(exampleFor('list_findings_loop_findings_get') as object),
+  items: [],
+  next_cursor: null,
+};
+const EMPTY_CLOSED = {
+  ...(exampleFor('list_closed_findings_loop_closed_findings_get') as object),
+  items: [],
+  partitions: [],
+  next_cursor: null,
+};
+
 function timeline(changes: Partial<FindingTimeline> = {}): FindingTimeline {
   return {
     finding_state_id: FINDING,
@@ -200,6 +213,7 @@ function timeline(changes: Partial<FindingTimeline> = {}): FindingTimeline {
     zone_id: ZONE,
     family: 'coexistence',
     lifecycle_state: 'action_assigned',
+    occurred_at: '2026-01-01T12:00:00.000Z',
     time_aggregated: false,
     aggregation_window_minutes: null,
     truncated: false,
@@ -251,8 +265,18 @@ async function fixture(permissions: readonly string[] = ['findings.read']) {
   });
   await session.load();
   installTransport(createTransport({ clock, connection, origin: 'http://localhost' }));
-  const calls = { timeline: 0 };
-  const responses = { timeline: (): Response => HttpResponse.json(timeline()) };
+  const calls = { timeline: 0, lists: 0 };
+  // La hoja de vida lee la exposición y lo posterior a la firma de las listas, sin auditoría
+  // (BR-LAZ-09): por defecto, vacías.
+  const responses: {
+    timeline: () => Response;
+    inbox: (url: URL) => Response;
+    closed: (url: URL) => Response;
+  } = {
+    timeline: () => HttpResponse.json(timeline()),
+    inbox: () => HttpResponse.json({ ...EMPTY_INBOX }),
+    closed: () => HttpResponse.json({ ...EMPTY_CLOSED }),
+  };
   server.use(
     http.get('http://localhost/hierarchy', () =>
       HttpResponse.json({
@@ -277,6 +301,14 @@ async function fixture(permissions: readonly string[] = ['findings.read']) {
     http.get('http://localhost/loop/findings/:id/timeline', () => {
       calls.timeline++;
       return responses.timeline();
+    }),
+    http.get('http://localhost/loop/findings', ({ request }) => {
+      calls.lists++;
+      return responses.inbox(new URL(request.url));
+    }),
+    http.get('http://localhost/loop/closed-findings', ({ request }) => {
+      calls.lists++;
+      return responses.closed(new URL(request.url));
     }),
   );
   disposers.push(() => {
@@ -343,9 +375,15 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     expect(shown.map((li) => part(li, 'milestone_title')?.textContent)).toEqual(
       expected.map((m) => label('milestone_kind', m.kind)),
     );
-    expect(shown.map((li) => part(li, 'record_id')?.textContent)).toEqual(
-      expected.map((m) => m.record_id),
-    );
+    // El sello de cada hito, en «Para auditoría», en el mismo orden y con su paso (A-141, R-6).
+    const seals = [...document.querySelectorAll('[data-part="audit"] [data-part="seal"]')];
+    expect(
+      seals.map((row) => [
+        row.querySelector('th')?.textContent,
+        part(row, 'record_id')?.textContent,
+      ]),
+    ).toEqual(expected.map((m) => [label('milestone_kind', m.kind), m.record_id]));
+    expect(shown.every((li) => part(li, 'record_id') === null)).toBe(true);
     expect(shown.every((li) => part(li, 'icon')?.getAttribute('aria-hidden') === 'true')).toBe(
       true,
     );
@@ -544,21 +582,25 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     );
   });
 
-  it('copia el sello del expediente de un hito', async () => {
+  it('copia los sellos del expediente, cada uno con su paso', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     disposers.push(() => Reflect.deleteProperty(navigator, 'clipboard'));
     const env = await fixture();
     await opened(env);
-    const first = items()[0];
-    if (first === undefined) throw new Error('sin hitos');
-    const button = part(first, 'copy_record_id');
+    const audit = document.querySelector('[data-part="audit"]');
+    if (audit === null) throw new Error('sin «Para auditoría»');
+    const button = part(audit, 'copy_seals');
     if (!(button instanceof HTMLElement)) throw new Error('sin botón de copiar');
     fireEvent.click(button);
     await waitFor(() => {
-      expect(part(first, 'copied')?.textContent).toBe(text('scr08.timeline.copied'));
+      expect(part(audit, 'copied')?.textContent).toBe(text('scr08.timeline.copied'));
     }, WAIT);
-    expect(writeText).toHaveBeenCalledWith(cycle()[0]?.record_id);
+    expect(writeText).toHaveBeenCalledWith(
+      cycle()
+        .map((m) => `${label('milestone_kind', m.kind)}: ${m.record_id}`)
+        .join('\n'),
+    );
   });
 
   it('fuera de alcance o inexistente: la pantalla uniforme (BR-APP-77)', async () => {
@@ -656,7 +698,12 @@ describe(
       expect(document.querySelector('[data-part="process_summary"]')).not.toBeNull();
       expect(after.sorted()).toEqual(baseline);
       // Y lo de siempre, nombrado: una lectura que se hiciera con o sin bloque también caería aquí.
-      expect(baseline).toEqual(['GET /hierarchy', `GET /loop/findings/${FINDING}/timeline`]);
+      // La exposición, de la lista sin auditoría de consulta (BR-LAZ-09, A-141 R-6).
+      expect(baseline).toEqual([
+        'GET /hierarchy',
+        'GET /loop/findings',
+        `GET /loop/findings/${FINDING}/timeline`,
+      ]);
       expect(env.calls.timeline).toBe(1);
     });
   },
@@ -844,3 +891,299 @@ describe(
     });
   },
 );
+
+describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
+  const COORDINATOR = ['findings.read', 'findings.classify', 'metrics.read', 'actions.manage'];
+  const CLOSED_SUMMARY = {
+    received_at: iso(0),
+    closed_at: iso(4400),
+    business_days_to_close: 3,
+    every_day_counted: false,
+    classification_met: true,
+    action_met: false,
+  };
+  const closed = (changes: Partial<FindingTimeline> = {}) =>
+    timeline({
+      lifecycle_state: 'closed',
+      milestones: cycle().slice(0, 7),
+      summary: CLOSED_SUMMARY,
+      ...changes,
+    });
+  const steps = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[data-part="life_steps"] button')].map(
+      (button) => [button.getAttribute('data-step'), button.disabled, button.textContent],
+    );
+  const said = () => document.querySelector('[data-part="result_said"]')?.textContent;
+  /** Una fila de lista sintética, de la forma del contrato. */
+  function row(id: string, changes: Record<string, unknown> = {}) {
+    const example = (exampleFor('list_findings_loop_findings_get') as { items: object[] }).items[0];
+    if (example === undefined) throw new Error('el contrato no trae ejemplo de fila');
+    return { ...example, finding_state_id: id, zone_id: ZONE, ...changes };
+  }
+  const other = (n: number) => `0190a1b2-3333-7000-8000-${String(n).padStart(12, '0')}`;
+
+  it('los cuatro pasos con su tiempo, el resultado, y lo que pasó junto a lo que se mejoró', async () => {
+    const env = await fixture();
+    env.responses.timeline = () => HttpResponse.json(closed());
+    await opened(env);
+    const took = (minutes: number) => ` · ${formatDuration(minutes * MINUTE) ?? ''}`;
+    expect(steps()).toEqual([
+      [
+        'answer',
+        false,
+        `1. ${text('scr13_steps.step.answer')}✓ ${text('scr08_life.step.answer_done')}${took(37)}`,
+      ],
+      [
+        'action',
+        false,
+        `2. ${text('scr13_steps.step.action')}✓ ${text('scr08_life.step.action_done')}${took(34)}`,
+      ],
+      [
+        'evidence',
+        false,
+        `3. ${text('scr13_steps.step.evidence')}✓ ${text('scr08_life.step.evidence_done')} · ${text('scr08_life.times_other').replace('{count}', '2')}${took(1429)}`,
+      ],
+      [
+        'closure',
+        false,
+        `4. ${text('scr13_steps.step.closure')}✓ ${text('scr08_life.step.closure_done')}${took(2900)}`,
+      ],
+    ]);
+    expect(said()).toBe(
+      `${text('scr08_life.closed_in').replace('{took}', formatDuration(4400 * MINUTE) ?? '')}. ${text('scr08_life.some_late')}`,
+    );
+    // El paso más largo, con el mismo tiempo que dice su paso.
+    expect(document.querySelector('[data-part="result_longest"]')?.textContent).toBe(
+      `${text('scr08_life.longest')} ${text('scr08_life.longest.closure')}: ${formatDuration(2900 * MINUTE) ?? ''}.`,
+    );
+    const improved = document.querySelector('[data-part="what_improved"]');
+    if (improved === null) throw new Error('sin «Lo que se mejoró»');
+    expect(part(improved, 'improved_action')?.textContent).toBe(
+      'Descripción sintética de la acción sobre la guarda.',
+    );
+    // El cargo de la última evidencia que lo dice, aunque la última no lo diga.
+    expect(part(improved, 'improved_by')?.textContent).toBe('Técnico de mantenimiento');
+    expect(part(improved, 'signed_by')?.textContent).toBe(ACTOR.display_name);
+    expect(document.querySelector('[data-part="what_happened"]')).not.toBeNull();
+    // El título: la zona, el día y la hora en la de la planta.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(
+      new RegExp(`^${ZONE_NAME}, jueves 1 de enero, 07:00$`),
+    );
+  });
+
+  it('tocar un paso lleva a su hito, con el foco en él', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scroll,
+      configurable: true,
+    });
+    disposers.push(() => Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+    const env = await fixture();
+    env.responses.timeline = () => HttpResponse.json(closed());
+    await opened(env);
+    const closure = document.querySelector<HTMLElement>(
+      '[data-part="life_steps"] [data-step="closure"]',
+    );
+    if (closure === null) throw new Error('sin el paso del cierre');
+    fireEvent.click(closure);
+    const target = cycle()[6];
+    expect(document.activeElement?.id).toBe(`hito-${target?.record_id ?? ''}`);
+    expect(document.activeElement?.getAttribute('data-kind')).toBe('closure');
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('con corrección y reapertura, la frase lo dice; un paso sin hacer no se toca', async () => {
+    const env = await fixture();
+    const correction = milestone(
+      11,
+      'classification',
+      60,
+      37,
+      { actor: ACTOR },
+      { outcome: 'confirmed' },
+    );
+    const again = milestone(
+      12,
+      'closure',
+      6200,
+      5901,
+      { actor: ACTOR },
+      { description: 'Segundo cierre sintético.' },
+    );
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        closed({
+          milestones: [...cycle().slice(0, 2), correction, ...cycle().slice(2), again],
+          summary: { ...CLOSED_SUMMARY, closed_at: iso(6200), action_met: true },
+        }),
+      );
+    await opened(env);
+    expect(said()).toBe(
+      `${text('scr08_life.closed_in').replace('{took}', formatDuration(6200 * MINUTE) ?? '')}, ${text('scr08_life.after_correcting')} ${text('scr08_life.and_reopening_one').replace('{count}', '1')}. ${text('scr08_life.all_in_time')}`,
+    );
+    expect(steps()[0]?.[2]).toContain(text('scr08_life.times_other').replace('{count}', '2'));
+    // Solo la reapertura: «después de reabrirla».
+    cleanup();
+    const reopenedOnly = await fixture();
+    reopenedOnly.responses.timeline = () =>
+      HttpResponse.json(
+        closed({
+          milestones: [...cycle(), again],
+          summary: { ...CLOSED_SUMMARY, closed_at: iso(6200), action_met: true },
+        }),
+      );
+    await opened(reopenedOnly);
+    expect(said()).toContain(
+      `, ${text('scr08_life.after_reopening_one').replace('{count}', '1')}.`,
+    );
+    // Abierta, sin acción: los pasos que faltan, deshabilitados y «Sin hacer».
+    cleanup();
+    const fresh = await fixture();
+    fresh.responses.timeline = () =>
+      HttpResponse.json(timeline({ lifecycle_state: 'open', milestones: cycle().slice(0, 2) }));
+    await opened(fresh);
+    expect(steps().map(([step, disabled]) => [step, disabled])).toEqual([
+      ['answer', false],
+      ['action', true],
+      ['evidence', true],
+      ['closure', true],
+    ]);
+    expect(steps()[1]?.[2]).toContain(text('scr08_life.step.missing'));
+    expect(said()).toBe(
+      `${text('scr08_life.open')} ${label('finding_lifecycle_state', 'open').toLocaleLowerCase('es-CO')}.`,
+    );
+    expect(document.querySelector('[data-part="what_improved"]')?.textContent).toContain(
+      text('scr08_life.no_action'),
+    );
+  });
+
+  it('«No se puede cerrar todavía» con las palabras del coordinador', async () => {
+    await loadObservationWords();
+    sayObservation(true);
+    disposers.push(() => {
+      sayObservation(false);
+    });
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({ lifecycle_state: 'unclosable', milestones: cycle().slice(0, 3) }),
+      );
+    await opened(env);
+    expect(said()).toBe(`${text('scr08_life.open')} no se puede cerrar todavía.`);
+  });
+
+  it('zona unipersonal (BR-LAZ-06): la ventana en el título, ningún tiempo entre pasos ni exposición', async () => {
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(closed({ time_aggregated: true, aggregation_window_minutes: 15 }));
+    env.responses.inbox = () =>
+      HttpResponse.json({ ...EMPTY_INBOX, items: [row(FINDING, { exposure_ms: 90_000 })] });
+    await opened(env);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/, 07:00–07:15$/);
+    for (const [, , shown] of steps()) expect(shown).not.toMatch(/\d\s*(min|h|s)\b/);
+    expect(document.querySelector('[data-part="result_longest"]')).toBeNull();
+    expect(document.querySelector('[data-part="exposure"]')).toBeNull();
+    expect(said()).toBe(`${text('scr08_life.closed')}. ${text('scr08_life.some_late')}`);
+  });
+
+  it('la exposición, de la fila de la lista; sin fila, no se dice', async () => {
+    const env = await fixture();
+    const asked: URL[] = [];
+    env.responses.inbox = (url) => {
+      asked.push(url);
+      return HttpResponse.json({
+        ...EMPTY_INBOX,
+        items: [row(other(1), { exposure_ms: 5_000 }), row(FINDING, { exposure_ms: 90_000 })],
+      });
+    };
+    await opened(env);
+    expect(document.querySelector('[data-part="exposure"] dd')?.textContent).toBe(
+      formatDuration(90_000),
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.searchParams.get('zone_id')).toBe(ZONE);
+    expect(asked[0]?.searchParams.get('from')).toBe(timeline().occurred_at);
+    cleanup();
+    const none = await fixture();
+    await opened(none);
+    expect(document.querySelector('[data-part="exposure"]')).toBeNull();
+  });
+
+  it('desde que se firmó: las otras confirmadas de la zona, como dato y sin conclusión (P2)', async () => {
+    const env = await fixture(COORDINATOR);
+    const asked: string[] = [];
+    env.responses.timeline = () => HttpResponse.json(closed());
+    env.responses.inbox = (url) => {
+      asked.push(url.search);
+      // La propia (la exposición) y dos confirmadas después de la firma.
+      return HttpResponse.json({
+        ...EMPTY_INBOX,
+        items: url.searchParams.has('lifecycle_state')
+          ? [row(other(1)), row(other(2))]
+          : [row(FINDING, { exposure_ms: 90_000 })],
+      });
+    };
+    env.responses.closed = (url) => {
+      asked.push(url.search);
+      return HttpResponse.json({
+        ...EMPTY_CLOSED,
+        items:
+          url.searchParams.get('lifecycle_state') === 'closed' &&
+          url.searchParams.get('from') === iso(4400)
+            ? [{ ...row(FINDING) }]
+            : [],
+      });
+    };
+    await opened(env);
+    const since = document.querySelector('[data-part="since"]');
+    if (since === null) throw new Error('sin «Desde que se firmó»');
+    const now = START + 10_000 * MINUTE;
+    expect(part(since, 'since_count')?.textContent).toBe(
+      `${text('scr08_life.since_count_other').replace('{count}', '2')} ${text('scr08_life.in')} ${formatDuration(now - Date.parse(iso(4400))) ?? ''}.`,
+    );
+    expect(since.textContent).toContain(text('scr08_life.since_note'));
+    expect(part(since, 'see_them')?.getAttribute('href')).toBe(`/pending?z=${ZONE}`);
+    const reopen = part(since, 'reopen_case')?.getAttribute('href') ?? '';
+    expect(reopen.startsWith('/metrics?')).toBe(true);
+    expect(reopen).toContain(FINDING);
+    // P2: nada dice que la mejora funcionó ni que la zona es segura.
+    expect(document.body.textContent.toLocaleLowerCase('es-CO')).not.toMatch(
+      /segur|funcionó|eficaz|resuelto/,
+    );
+    expect(asked.some((search) => search.includes(`from=${encodeURIComponent(iso(4400))}`))).toBe(
+      true,
+    );
+  });
+
+  it('sin los pasos ni actions.manage: ni «Verlas» ni «Reabrir este caso»', async () => {
+    const env = await fixture();
+    env.responses.timeline = () => HttpResponse.json(closed());
+    env.responses.inbox = (url) =>
+      HttpResponse.json({
+        ...EMPTY_INBOX,
+        items: url.searchParams.has('lifecycle_state') ? [row(other(1))] : [],
+      });
+    await opened(env);
+    const since = document.querySelector('[data-part="since"]');
+    expect(since?.textContent).toContain(
+      text('scr08_life.since_count_one').replace('{count}', '1'),
+    );
+    expect(document.querySelector('[data-part="see_them"]')).toBeNull();
+    expect(document.querySelector('[data-part="reopen_case"]')).toBeNull();
+  });
+
+  it('«Imprimir la hoja» abre la impresión; la auditoría, plegada; axe sin violaciones', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    disposers.push(() => vi.unstubAllGlobals());
+    const env = await fixture();
+    env.responses.timeline = () => HttpResponse.json(closed());
+    const view = await opened(env);
+    const button = screen.getByRole('button', { name: text('scr08_life.print') });
+    fireEvent.click(button);
+    expect(print).toHaveBeenCalledTimes(1);
+    const audit = document.querySelector('details[data-part="audit"]');
+    expect(audit?.hasAttribute('open')).toBe(false);
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+});

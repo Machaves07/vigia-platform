@@ -658,6 +658,31 @@ def test_in_a_single_occupancy_zone_every_time_and_every_gap_comes_from_the_aggr
     assert compose(records).aggregation_window_minutes is None
 
 
+def test_when_it_happened_is_the_exact_time_or_the_start_of_its_window() -> None:
+    """La hoja de vida dice cuándo pasó (A-141, R-6); en zona unipersonal, solo su ventana."""
+    exact = datetime(2026, 3, 2, 15, 7, 31, tzinfo=UTC)
+    records = tuple(cycle())
+
+    def when(*, single: bool) -> datetime | None:
+        subject = {**subject_row(single=single), "occurred_at_exact": stamp(exact)}
+        return finding_timeline(
+            TimelineInputs(
+                subject=subject,
+                records=records,
+                truncated=False,
+                configuration=(),
+                timezone="UTC",
+            )
+        ).occurred_at
+
+    assert when(single=False) == exact
+    shown = when(single=True)
+    assert shown is not None and _on_grid(shown) and shown <= exact
+    assert exact - shown < timedelta(minutes=WINDOW)
+    # Sin el instante en el sujeto, no se inventa.
+    assert compose(list(records)).occurred_at is None
+
+
 def test_the_action_deadline_is_met_only_when_closed_before_its_frozen_due_date() -> None:
     def action_deadlines(records: Sequence[TimelineSource]) -> list[bool | None]:
         return [

@@ -10281,6 +10281,16 @@
         "lifecycle_state": {
           "$ref": "#/components/schemas/FindingLifecycleState"
         },
+        "occurred_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "time_aggregated": {
           "type": "boolean"
         },
@@ -10316,6 +10326,7 @@
         "zone_id",
         "family",
         "lifecycle_state",
+        "occurred_at",
         "time_aggregated",
         "aggregation_window_minutes",
         "truncated",

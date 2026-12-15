@@ -16,7 +16,7 @@ export function opensSteps(permissions: { has(key: string): boolean }): boolean 
 }
 
 /** El día de la planta en que ocurrió; `null` si la fecha o la zona horaria no se entienden. */
-function localDay(instant: string, timeZone: string): string | null {
+export function localDay(instant: string, timeZone: string): string | null {
   return Number.isFinite(Date.parse(instant)) && validTimeZone(timeZone)
     ? formatInTimeZone(instant, timeZone, 'yyyy-MM-dd')
     : null;
