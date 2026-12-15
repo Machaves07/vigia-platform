@@ -207,6 +207,7 @@ function timeline(changes: Partial<FindingTimeline> = {}): FindingTimeline {
       received_at: iso(0),
       closed_at: null,
       business_days_to_close: null,
+      every_day_counted: false,
       classification_met: true,
       action_met: null,
     },
@@ -414,6 +415,7 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
             received_at: iso(0),
             closed_at: null,
             business_days_to_close: null,
+            every_day_counted: false,
             classification_met: null,
             action_met: null,
           },
@@ -476,6 +478,7 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
             received_at: iso(0),
             closed_at: iso(4400),
             business_days_to_close: 3,
+            every_day_counted: false,
             classification_met: true,
             action_met: false,
           },
@@ -491,6 +494,30 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     );
     expect(part(summary, 'summary_action')?.textContent).toBe(text('scr08.timeline.action_late'));
     expect(part(summary, 'summary_action')?.getAttribute('data-state')).toBe('late');
+  });
+
+  it('m_cerrada_en_dias: si se contaron todos los días, la hoja dice «días»', async () => {
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({
+          lifecycle_state: 'closed',
+          milestones: cycle().slice(0, 8),
+          summary: {
+            received_at: iso(0),
+            closed_at: iso(4400),
+            business_days_to_close: 1,
+            every_day_counted: true,
+            classification_met: true,
+            action_met: true,
+          },
+        }),
+      );
+    await opened(env);
+    const summary = screen.getByRole('region', { name: text('scr08.timeline.summary') });
+    expect(part(summary, 'summary_closed')?.textContent).toBe(
+      `${text('scr08.timeline.summary_closed')} 1 ${text('scr08.timeline.calendar_day')}`,
+    );
   });
 
   it('resumen de un hallazgo abierto: «sigue abierto» y sin plazo de acción desconocido', async () => {

@@ -1,7 +1,8 @@
 /**
  * Paso 2, la acción (A-141): sobre la zona o sobre la forma de trabajar, nunca sobre una persona. Qué
  * se hará, para cuándo y quién responde; los dos últimos se eligen siempre, nadie los elige solo. El
- * plazo son días hábiles de la planta y se enseña el último día antes de comprometerlo.
+ * plazo son días hábiles de la planta (o días, si cuenta todos: R-2) y se enseña el último día antes de
+ * comprometerlo.
  *
  * Es la misma acción de SCR-09: sus tipos, sus límites, sus responsables posibles y sus rechazos. La
  * reapertura es la misma acción con su motivo.
@@ -23,7 +24,7 @@ import {
   type ReusableAction,
 } from '@/pages/scr09/loop/loopReads';
 import { ACTION_LIMITS } from '@/pages/scr09/loop/reopening/ActionFields';
-import { lastBusinessDay } from '@/pages/shared/businessDays';
+import { countsEveryDay, lastBusinessDay } from '@/pages/shared/businessDays';
 import { text } from '@/texts';
 import { fill, longDay } from '../format';
 import metrics from '../metrics.module.css';
@@ -62,9 +63,8 @@ function dayChoices(
 
 /** «15 días hábiles: vence el martes 22 de diciembre, al final del día.» */
 function dueText(days: number, configuration: LoopConfiguration | undefined): string {
-  const amount = fill(days === 1 ? 'scr13_steps.days_one' : 'scr13_steps.days_other', {
-    count: days,
-  });
+  const unit = countsEveryDay(configuration?.business_calendar) ? 'calendar_days' : 'days';
+  const amount = fill(`scr13_steps.${unit}_${days === 1 ? 'one' : 'other'}`, { count: days });
   const last =
     configuration === undefined
       ? null
@@ -278,7 +278,11 @@ export function ActionStep<D extends ActionDraft>({
               <div className={styles.two}>
                 <div role="group" aria-labelledby={`${id}-when`}>
                   <span id={`${id}-when`} className={styles.label}>
-                    {text('scr13_steps.action.when')}
+                    {text(
+                      countsEveryDay(configuration?.business_calendar)
+                        ? 'scr13_steps.action.when_calendar'
+                        : 'scr13_steps.action.when',
+                    )}
                   </span>
                   <div className={metrics.chips}>
                     {dayChoices(configuration, draft.days).map((days) => (

@@ -851,3 +851,34 @@ def test_record_declarations_without_readable_time_do_not_query() -> None:
     facts = [RecordFacts(uuid.uuid4(), "finding_received", {"signals": []}, RECEIVED)]
     found = _declarations(catalogs, facts)
     assert found == {} and catalogs.calls == []
+
+
+def test_the_age_of_the_detail_is_counted_when_read_in_days_of_the_plant() -> None:
+    """A3: la proyección la deja en 0; el detalle la cuenta con el reloj de la lectura, en la zona
+    horaria de la planta (las 22:00 de Bogotá ya son el día siguiente en UTC)."""
+    subject = {**_subject(single=False), "plant_timezone": "America/Bogota"}
+    occurred = datetime(2026, 12, 1, 3, tzinfo=UTC)  # 30 de noviembre, 22:00 en la planta
+    subject["occurred_at_exact"] = occurred
+    common: dict[str, Any] = {
+        "subject": subject,
+        "gate": GATE,
+        "standard": None,
+        "nodes": (),
+        "coverage": None,
+        "episode": None,
+        "records": (),
+        "records_limited": False,
+        "read_urls": {},
+        "evidence_urls_unavailable": False,
+        "classifications": (),
+        "actions": (),
+        "analyses": (),
+    }
+    for now, days in (
+        (datetime(2026, 12, 1, 4, 59, tzinfo=UTC), 0),  # aún el 30 en la planta
+        (datetime(2026, 12, 1, 5, 0, tzinfo=UTC), 1),
+        (datetime(2026, 12, 15, 12, tzinfo=UTC), 15),
+    ):
+        assert finding_detail(DetailInputs(**common, now=now)).age_days == days
+    # Sin reloj, lo de la proyección.
+    assert finding_detail(DetailInputs(**common)).age_days == 0

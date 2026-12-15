@@ -192,6 +192,7 @@ def build_detail(services: UnitServices) -> FindingDetailService:
             metrics=services.metrics,
         ),
         photos=FindingPhotos(database=services.database, clock=services.clock),
+        clock=services.clock,
     )
 
 
@@ -296,7 +297,9 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
             outbox=services.outbox,
             clock=services.clock,
         ),
-        inbox=InboxService(database=services.database, authorizer=services.authorizer),
+        inbox=InboxService(
+            database=services.database, authorizer=services.authorizer, clock=services.clock
+        ),
         detail=detail,
         review_queue=ReviewQueueService(
             database=services.database,

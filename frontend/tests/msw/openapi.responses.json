@@ -20054,6 +20054,9 @@
             }
           ]
         },
+        "every_day_counted": {
+          "type": "boolean"
+        },
         "classification_met": {
           "anyOf": [
             {
@@ -20081,6 +20084,7 @@
         "received_at",
         "closed_at",
         "business_days_to_close",
+        "every_day_counted",
         "classification_met",
         "action_met"
       ]

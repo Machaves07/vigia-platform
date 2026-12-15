@@ -7,12 +7,14 @@ import {
   configurationReasonLimits,
   hierarchyPort,
   LOOP_FIELDS,
+  loopFieldText,
   loopLimits,
   type ConfigurationChange,
   type LoopConfiguration,
   type ValidationIssue,
 } from '@/ports/scr01Hierarchy';
 import { useScreenMutation } from '@/state/query';
+import { countsEveryDay } from '@/pages/shared/businessDays';
 import { text } from '@/texts';
 import { AdminField, AdminMutationResult } from './FormFields';
 import styles from '../scr01.module.css';
@@ -112,6 +114,7 @@ export function LoopConfigurationForm({
       <h4>{text('scr01_hierarchy.edit_loop')}</h4>
       {LOOP_FIELDS.map((field) => (
         <AdminField
+          label={loopFieldText(field, countsEveryDay(baseline.business_calendar))}
           key={field}
           name={field}
           value={values[field]}

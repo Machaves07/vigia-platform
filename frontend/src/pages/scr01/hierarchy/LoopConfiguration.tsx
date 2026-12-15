@@ -3,9 +3,11 @@ import { Fragment } from 'react';
 import {
   hierarchyPort,
   LOOP_FIELDS,
+  loopFieldText,
   type LoopConfiguration as Configuration,
 } from '@/ports/scr01Hierarchy';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { countsEveryDay } from '@/pages/shared/businessDays';
 import { text } from '@/texts';
 import { HierarchyRefresh, HierarchyResult, useHierarchyScope } from './shared';
 import { LoopConfigurationForm } from './LoopConfigurationForm';
@@ -25,6 +27,7 @@ export function LoopConfigurationView({
 }: {
   readonly configuration: Configuration;
 }) {
+  const everyDay = countsEveryDay(configuration.business_calendar);
   return (
     <>
       <dl>
@@ -32,7 +35,7 @@ export function LoopConfigurationView({
         <dd>{configuration.timezone}</dd>
         {LOOP_FIELDS.map((field) => (
           <Fragment key={field}>
-            <dt>{text(`scr01_hierarchy.${field}`)}</dt>
+            <dt>{text(loopFieldText(field, everyDay))}</dt>
             <dd>{configuration[field]}</dd>
           </Fragment>
         ))}

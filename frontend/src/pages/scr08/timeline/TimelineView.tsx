@@ -437,8 +437,9 @@ function Summary({ summary }: { readonly summary: TimelineSummary }) {
   if (summary.closed_at !== null && days !== null) {
     parts.push({
       key: 'summary_closed',
+      // La unidad es la del calendario con que se contó, el de la recepción (R-2).
       value: `${text('scr08.timeline.summary_closed')} ${String(days)} ${text(
-        days === 1 ? 'scr08.timeline.business_day' : 'scr08.timeline.business_days',
+        `scr08.timeline.${summary.every_day_counted ? 'calendar' : 'business'}_${days === 1 ? 'day' : 'days'}`,
       )}`,
     });
   } else {

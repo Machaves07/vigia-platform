@@ -28,7 +28,7 @@ import json
 import uuid
 from collections import Counter
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
@@ -744,3 +744,34 @@ def test_no_page_exceeds_200_and_the_cursor_continues(stack: InboxStack) -> None
     ids = [item["finding_state_id"] for item in first["items"] + second["items"]]
     assert len(ids) == len(set(ids)) == 205
     assert _error(stack.get(who, {"limit": "201"})) == (400, "invalid_request")
+
+
+def test_the_age_is_counted_when_read_in_days_of_the_plant(stack: InboxStack) -> None:
+    """A3: la proyección no la guarda (depende de «hoy»); se cuenta al leer, con el reloj de la
+    lectura, en días de la planta. La proyección y su resumen no cambian."""
+    organization = stack.world.organization()
+    who = stack.member(organization)
+    finding = stack.finding(organization)
+    now = stack.now()
+    (plant,) = stack.fetch(
+        "SELECT timezone FROM identity.plant WHERE plant_id = $1", organization.plant_id
+    )
+    zone = ZoneInfo(str(plant["timezone"]))
+    today = now.astimezone(zone).date()
+    rows = {}
+    for days in (0, 1, 9, 30):
+        # Al mediodía de la planta de ese día: sin dudas de a qué día pertenece.
+        at = datetime.combine(today - timedelta(days=days), time(12), tzinfo=zone)
+        at = min(at, now)
+        rows[days] = stack.row(
+            finding, occurred_at_exact=at, occurred_at_bucket=bucket_start(at, 60)
+        )
+    items = {item["finding_state_id"]: item for item in _body(stack.get(who))["items"]}
+    assert {days: items[str(row)]["age_days"] for days, row in rows.items()} == {
+        days: days for days in rows
+    }
+    stored = stack.fetch(
+        "SELECT age_days FROM loop.finding_state WHERE finding_state_id = ANY($1::uuid[])",
+        list(rows.values()),
+    )
+    assert {row["age_days"] for row in stored} == {0}

@@ -19634,6 +19634,9 @@
             - "type": "integer"
             - "type": "null"
           "title": "Business Days To Close"
+        "every_day_counted":
+          "type": "boolean"
+          "title": "Every Day Counted"
         "classification_met":
           "anyOf":
             - "type": "boolean"
@@ -19650,6 +19653,7 @@
         - "received_at"
         - "closed_at"
         - "business_days_to_close"
+        - "every_day_counted"
         - "classification_met"
         - "action_met"
       "title": "TimelineSummaryOut"

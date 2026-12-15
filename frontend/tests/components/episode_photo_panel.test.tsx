@@ -179,6 +179,7 @@ function timeline(milestones: TimelineMilestone[]): FindingTimeline {
       received_at: new Date(START).toISOString(),
       closed_at: null,
       business_days_to_close: null,
+      every_day_counted: false,
       classification_met: null,
       action_met: null,
     },

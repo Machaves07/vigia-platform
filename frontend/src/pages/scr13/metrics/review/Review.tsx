@@ -607,7 +607,11 @@ export default function Review(props: ReviewProps): ReactNode {
   const evidenceDraft: EvidenceDraft = work.draftOf(id, 'evidence') ?? {
     description: '',
     performedAt: openedAt,
-    role: work.lastRole,
+    // Lo recordado solo si es uno de los cargos de la planta: con lista, no se arrastra lo escrito.
+    role:
+      (helps.jobTitles?.length ?? 0) === 0 || helps.jobTitles?.includes(work.lastRole) === true
+        ? work.lastRole
+        : '',
     attachments: [],
     photo: null,
   };
@@ -923,6 +927,7 @@ export default function Review(props: ReviewProps): ReactNode {
               (evidences ?? []).map((each) => each.entryId),
             );
           }}
+          {...(helps.jobTitles === undefined ? {} : { jobTitles: helps.jobTitles })}
           repeats={(value) => {
             const last = evidences?.at(-1);
             return (

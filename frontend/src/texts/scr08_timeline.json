@@ -9,6 +9,8 @@
   "scr08.timeline.summary_closed": "Recibido → cerrado en",
   "scr08.timeline.business_days": "días hábiles",
   "scr08.timeline.business_day": "día hábil",
+  "scr08.timeline.calendar_days": "días",
+  "scr08.timeline.calendar_day": "día",
   "scr08.timeline.summary_open": "Recibido → sigue abierto",
   "scr08.timeline.classification_met": "clasificación a tiempo",
   "scr08.timeline.classification_late": "clasificación fuera de plazo",

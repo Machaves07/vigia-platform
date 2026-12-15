@@ -67,6 +67,8 @@ export interface EvidenceStepProps {
   readonly sending: boolean;
   readonly failed: boolean;
   readonly onSubmit: (draft: EvidenceDraft) => void;
+  /** Los cargos de la planta para «¿Quién lo hizo?»; sin ellos, el campo de texto de siempre. */
+  readonly jobTitles?: readonly string[];
   /** ¿Es igual a la última registrada? La primera vez se avisa en vez de registrarla. */
   readonly repeats: (draft: EvidenceDraft) => boolean;
   /** «No se puede cerrar todavía». */
@@ -86,8 +88,12 @@ export function EvidenceStep({
   failed,
   onSubmit,
   repeats,
+  jobTitles = [],
   children,
 }: EvidenceStepProps): ReactNode {
+  const listed = jobTitles.length > 0;
+  /** «Otro, ¿cuál?»: el cargo se escribe. Lo es lo escrito que no está en la lista. */
+  const [other, setOther] = useState(() => draft.role !== '' && !jobTitles.includes(draft.role));
   /** Avisada de que es igual: si la vuelve a enviar, es que la quiere. */
   const [warned, setWarned] = useState(false);
   const id = useId();
@@ -186,24 +192,71 @@ export function EvidenceStep({
             </div>
           </div>
           <div>
-            <label>
-              <span className={styles.label}>{text('scr13_steps.evidence.who')}</span>
-              <input
-                name="performed_by_role"
-                value={draft.role}
-                maxLength={ROLE_MOST}
-                required
-                placeholder={text('scr13_steps.evidence.who_example')}
-                aria-invalid={issues.has('role')}
+            {listed && (
+              <div
+                className={styles.jobs}
+                role="group"
+                aria-labelledby={`${id}-who`}
                 aria-describedby={issues.has('role') ? `${id}-role` : undefined}
-                onChange={(event) => {
-                  change({ role: event.currentTarget.value });
-                }}
-              />
-            </label>
+                data-part="job_titles"
+              >
+                <span id={`${id}-who`} className={styles.label}>
+                  {text('scr13_steps.evidence.who')}
+                </span>
+                {jobTitles.map((job) => (
+                  <button
+                    key={job}
+                    type="button"
+                    aria-pressed={!other && draft.role === job}
+                    data-job={job}
+                    onClick={() => {
+                      setOther(false);
+                      change({ role: job });
+                    }}
+                  >
+                    {job}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={other}
+                  data-job=""
+                  onClick={() => {
+                    setOther(true);
+                    // Lo que diga «Otro» lo escribe la persona: no se arrastra la opción elegida.
+                    if (jobTitles.includes(draft.role)) change({ role: '' });
+                  }}
+                >
+                  {text('scr13_steps.evidence.other_job')}
+                </button>
+              </div>
+            )}
+            {(!listed || other) && (
+              <label>
+                <span className={listed ? styles.hidden : styles.label}>
+                  {text(listed ? 'scr13_steps.evidence.other_job' : 'scr13_steps.evidence.who')}
+                </span>
+                <input
+                  name="performed_by_role"
+                  value={draft.role}
+                  maxLength={ROLE_MOST}
+                  required
+                  placeholder={text('scr13_steps.evidence.who_example')}
+                  aria-invalid={issues.has('role')}
+                  aria-describedby={issues.has('role') ? `${id}-role` : undefined}
+                  onChange={(event) => {
+                    change({ role: event.currentTarget.value });
+                  }}
+                />
+              </label>
+            )}
             {issues.has('role') && (
               <p id={`${id}-role`} role="alert" className={styles.error} data-part="missing_role">
-                {text('scr13_steps.evidence.missing_who')}
+                {text(
+                  listed && !other
+                    ? 'scr13_steps.evidence.missing_job'
+                    : 'scr13_steps.evidence.missing_who',
+                )}
               </p>
             )}
           </div>

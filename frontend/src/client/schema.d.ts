@@ -9992,6 +9992,8 @@ export interface components {
       closed_at: string | null;
       /** Business Days To Close */
       business_days_to_close: number | null;
+      /** Every Day Counted */
+      every_day_counted: boolean;
       /** Classification Met */
       classification_met: boolean | null;
       /** Action Met */

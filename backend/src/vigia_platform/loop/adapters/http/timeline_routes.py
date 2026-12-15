@@ -145,6 +145,8 @@ class TimelineSummaryOut(_Strict):
     received_at: str | None
     closed_at: str | None
     business_days_to_close: int | None
+    every_day_counted: bool
+    """Con el calendario de la recepción, todos los días contaron: «días», no «días hábiles»."""
     classification_met: bool | None
     action_met: bool | None
 
@@ -250,6 +252,7 @@ def timeline_view(timeline: FindingTimeline) -> FindingTimelineOut:
             received_at=_optional(summary.received_at),
             closed_at=_optional(summary.closed_at),
             business_days_to_close=summary.business_days_to_close,
+            every_day_counted=summary.every_day_counted,
             classification_met=summary.classification_met,
             action_met=summary.action_met,
         ),

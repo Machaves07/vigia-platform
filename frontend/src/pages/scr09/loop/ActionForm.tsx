@@ -27,6 +27,7 @@ import {
   type ActionBody,
 } from '@/ports/scr09Classify';
 import { useScreenMutation } from '@/state/query';
+import { countsEveryDay } from '@/pages/shared/businessDays';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import type { LoopContext } from '../classify/common';
@@ -183,7 +184,11 @@ export function ActionForm({
       <label>
         {/* Una sola línea de etiqueta encima del campo (sistema visual v1, VIG-366). */}
         <span>
-          {text('scr09.loop.deadline_days')}
+          {text(
+            countsEveryDay(settings?.business_calendar)
+              ? 'scr09.loop.deadline_calendar_days'
+              : 'scr09.loop.deadline_days',
+          )}
           {settings !== undefined && (
             <>
               {' '}
