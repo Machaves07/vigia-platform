@@ -33,7 +33,9 @@ import {
   type PanelPhoto,
 } from '@/components/EpisodePhotoPanel/EpisodePhotoPanel';
 import { DetailView } from '@/pages/scr08/detail/DetailView';
+import { Pair } from '@/pages/scr08/timeline/LifeSheet';
 import { TimelineView } from '@/pages/scr08/timeline/TimelineView';
+import { Photos } from '@/pages/scr13/metrics/review/Photos';
 import { FindingEvidence } from '@/pages/scr09/classify/Evidence';
 import { createPortConnection, createTransport, installTransport } from '@/ports/base';
 import type { FindingPhoto } from '@/ports/findingPhotos';
@@ -957,3 +959,87 @@ describe('«Ver foto» de un tramo sin ancla (SCR-08)', { timeout: TEST_TIMEOUT 
     expect(document.activeElement).toBe(later.querySelector('[data-part="photo_media"]'));
   });
 });
+
+describe(
+  'la hoja de vida pide las fotos al abrir, como los cuatro pasos (A-141)',
+  { timeout: TEST_TIMEOUT },
+  () => {
+    const EPISODE = burst(3);
+    const RECEIVED = milestone(1, 'finding_received', EPISODE);
+    const sheet = (canView = true) =>
+      mount(
+        <Pair
+          timeline={timeline([RECEIVED, milestone(2, 'classification', [])])}
+          timeZone={TIME_ZONE}
+          canViewPhoto={canView}
+          canReadAttachments={false}
+          exposureMs={null}
+          clock={clock}
+        />,
+      );
+    const steps = () =>
+      mount(
+        <Photos
+          detail={findingDetail([EPISODE])}
+          timeZone={TIME_ZONE}
+          permissions={['evidence.read']}
+        />,
+      );
+
+    it('m_hoja_fotos_al_abrir: la secuencia llega al abrir, se reproduce y los datos siguen plegados', async () => {
+      reducedMotion();
+      const traffic = serve(undefined, { [RECEIVED.record_id]: EPISODE });
+      const view = sheet();
+      // Sin tocar nada: el reproductor, con su «Reproducir».
+      await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+      await settle();
+      expect(traffic.sequence).toEqual([{ finding: FINDING, record: RECEIVED.record_id }]);
+      expect(traffic.image).toEqual([]);
+      expect(
+        screen.queryByRole('button', { name: text('episode_photo_panel.sequence.show') }),
+      ).toBeNull();
+      // «Datos del episodio», plegado como en los cuatro pasos.
+      for (const facts of view.container.querySelectorAll<HTMLDetailsElement>(
+        '[data-part="what_happened"] details',
+      ))
+        expect(facts.open).toBe(false);
+      // Ni el paso del tiempo ni volver a pintar piden otra vez.
+      for (let minute = 0; minute < 5; minute += 1) {
+        await act(async () => {
+          clock.advance(60_000);
+          await Promise.resolve();
+        });
+      }
+      await settle();
+      expect(traffic.sequence).toHaveLength(1);
+    });
+
+    it('m_auditoria_igual: abrir la hoja pide a las fotos lo mismo que abrir los cuatro pasos', async () => {
+      reducedMotion();
+      // Cada lectura de fotos deja una entrada de auditoría: se cuentan las de cada pantalla.
+      const inSteps = serve(undefined, { [recordOf(0)]: EPISODE });
+      const first = steps();
+      await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+      await settle();
+      first.unmount();
+      const inSheet = serve(undefined, { [RECEIVED.record_id]: EPISODE });
+      sheet();
+      await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+      await settle();
+      // Una lectura de la secuencia del primer tramo en cada una, ninguna imagen suelta. La lectura
+      // de la pantalla (la ficha o el detalle) es una en cada una (`timeline.test.tsx`).
+      expect(inSteps.sequence).toHaveLength(1);
+      expect(inSheet.sequence).toHaveLength(inSteps.sequence.length);
+      expect(inSheet.image).toHaveLength(inSteps.image.length);
+    });
+
+    it('sin evidence.read: el aviso del rol y ninguna petición, como hoy', async () => {
+      const traffic = serve(undefined, { [RECEIVED.record_id]: EPISODE });
+      sheet(false);
+      await screen.findByText(text('episode_photo_panel.finding.no_permission'), {}, WAIT);
+      await settle();
+      expect(traffic.sequence).toEqual([]);
+      expect(traffic.image).toEqual([]);
+    });
+  },
+);

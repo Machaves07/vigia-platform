@@ -226,7 +226,9 @@ export function Pair({
             episode={episode}
             segment={episode[0].segment}
             canView={canViewPhoto}
-            request="on_gesture"
+            // Como en los cuatro pasos: la secuencia llega al abrir la hoja, con sus controles; la
+            // historia de abajo la deja a petición para no pedir dos veces las mismas fotos.
+            request="on_mount"
             facts="folded"
             layout="stage"
             timeZone={timeZone}
