@@ -16,6 +16,9 @@ import type { ScreenDescriptor } from '@/app/descriptor';
 import { descriptor as scr09 } from '@/pages/scr09/descriptor';
 import { descriptor as scr10 } from '@/pages/scr10/descriptor';
 import { text } from '@/texts';
+import { useWhole } from './useWhole';
+import { doorTo } from './observationDoor';
+import type { Origin, Stop } from './observationOrigin';
 
 /** Los accesos del recorrido: cola (T05/T06), clasificar (T03/T04), reclasificar (T15 a T20). */
 export type FindingAccess = 'review_queue' | 'classify' | 'reclassify' | 'loop';
@@ -108,7 +111,10 @@ export function FindingActions({
   detectionId = null,
   permissions,
   landmark = false,
+  door = null,
 }: {
+  /** Sus cuatro pasos, si la sesión la abre ahí: todos los accesos llevan a la misma (A-141). */
+  readonly door?: { readonly stop: Stop; readonly origin: Origin } | null;
   readonly findingId: string;
   readonly state: string;
   readonly detectionId?: string | null;
@@ -116,6 +122,8 @@ export function FindingActions({
   readonly landmark?: boolean;
 }) {
   const offered = findingAccess(state).filter((access) => canOpen(access, permissions));
+  // En la pantalla anterior abierta a propósito, sus accesos siguen en ella (A-141).
+  const whole = useWhole();
   if (offered.length === 0) return null;
   const suspends = offered.includes('reclassify') && SUSPENDING_STATES.includes(state);
   const list = (
@@ -123,10 +131,16 @@ export function FindingActions({
       {offered.map((access) => (
         <li key={access}>
           <Link
-            to={path(access, findingId)}
-            {...(access === 'review_queue' && detectionId !== null
-              ? { state: { detection: detectionId } satisfies ReviewQueueTarget }
-              : {})}
+            {...(access === 'review_queue'
+              ? {
+                  to: path(access, findingId),
+                  ...(detectionId === null
+                    ? {}
+                    : { state: { detection: detectionId } satisfies ReviewQueueTarget }),
+                }
+              : door === null
+                ? { to: path(access, findingId), state: whole }
+                : doorTo(door.stop, door.origin, access === 'reclassify'))}
             data-access={access}
           >
             {text(`finding_journey.${access}`)}

@@ -28,6 +28,7 @@ import { assigneeLine } from './actionState';
 import { SUSPENDING_STATES } from './FindingActions';
 import { isKnownState, nextStep, type StepAccess } from './nextStep';
 import styles from './NextStepPanel.module.css';
+import { useWhole } from './useWhole';
 
 /** El responsable de la acción vigente: su nombre visible, `null` si no está disponible. */
 export interface CurrentAssignee {
@@ -190,10 +191,13 @@ function StepLink({
   readonly primary: boolean;
 }) {
   const state = navigationState(access, detectionId);
+  const whole = useWhole();
   return (
     <Link
       to={stepPath(access, findingId)}
-      {...(state === undefined ? {} : { state })}
+      {...(state === undefined && whole.whole === undefined
+        ? {}
+        : { state: { ...state, ...whole } })}
       className={primary ? styles.primary : styles.secondary}
       data-access={access}
       {...(primary ? { 'data-primary': 'true' } : {})}
@@ -211,6 +215,7 @@ function Question({
   readonly findingId: string;
   readonly titleId: string;
 }) {
+  const whole = useWhole();
   return (
     <section className={styles.panel} aria-labelledby={titleId} data-part="next_step">
       <div className={styles.asks}>
@@ -225,7 +230,7 @@ function Question({
           <li key={answer}>
             <Link
               to={stepPath('classify', findingId)}
-              state={{ answer }}
+              state={{ answer, ...whole }}
               className={index === 0 ? styles.primary : styles.secondary}
               data-access="classify"
               data-answer={answer}

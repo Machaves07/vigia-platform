@@ -10,6 +10,7 @@ import { Link } from 'react-router';
 import { Angelia } from '@/components/Angelia/Angelia';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { recordContent, type Detail, type LedgerRecord } from '@/ports/scr09Closure';
+import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
 import { closureSignature, loopAccess } from '../loopAccess';
 import styles from './Closure.module.css';
@@ -115,6 +116,7 @@ export function LoopEnded({
   readonly timeZone: string;
 }) {
   const summary = useRef<HTMLParagraphElement>(null);
+  const whole = useWhole();
   // Recién firmado, el aviso recibe el foco: se ve y se anuncia sin buscarlo.
   useEffect(() => {
     if (ending.justClosed) summary.current?.focus();
@@ -153,21 +155,21 @@ export function LoopEnded({
       <ul>
         {permissions.includes('root_cause.analyze') && ending.state !== 'controlled_risk' && (
           <li>
-            <Link to={`/findings/${findingId}/root-cause`}>
+            <Link to={`/findings/${findingId}/root-cause`} state={whole}>
               {text('scr09.closure.ended.root_cause')}
             </Link>
           </li>
         )}
         {permissions.includes('findings.read') && (
           <li>
-            <Link to={`/findings/${findingId}/timeline`}>
+            <Link to={`/findings/${findingId}/timeline`} state={whole}>
               {text('scr09.closure.ended.timeline')}
             </Link>
           </li>
         )}
         {canReopen && (
           <li>
-            <Link to={`/findings/${findingId}/loop/reopening`}>
+            <Link to={`/findings/${findingId}/loop/reopening`} state={whole}>
               {text('scr09.closure.ended.reopen')}
             </Link>
           </li>

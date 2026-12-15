@@ -14,12 +14,14 @@
  * `?state=` (A-141), repetible, abre la bandeja con solo esos estados: es la salida de los recuentos
  * del coordinador, y la pantalla dice cuáles son y cómo volver a verlas todas.
  */
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AreaFilter, ZoneOptions, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { ZoneHeader } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { opensSteps } from '@/pages/shared/observationDoor';
+import type { Origin } from '@/pages/shared/observationOrigin';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { readInbox, type InboxFilters } from '@/ports/scr08Findings';
@@ -36,6 +38,8 @@ import {
 import { FAMILIES, TIERS, INBOX_STATES, findingLabel } from './FindingsView';
 import { GatedFindingsView } from './GatedFindingsView';
 import styles from './inbox.module.css';
+
+const JustRegistered = lazy(() => import('@/pages/scr13/metrics/JustRegistered'));
 
 /** Estados con el lazo vivo: lo que lista «Lazos de cierre». */
 export const LOOP_STATES = ['open', 'action_assigned', 'overdue', 'unclosable'] as const;
@@ -60,6 +64,11 @@ export function InboxScreen({
   const [zoneId, setZoneId] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const area = searchParams.get('area') ?? '';
+  /** De aquí se abren las observaciones, y aquí se vuelve (A-141). */
+  const origin: Origin = {
+    from: states === undefined ? 'search' : 'loops',
+    view: searchParams.toString(),
+  };
   const [areaDraft, setAreaDraft] = useState(area);
   const timeZone = filterTimeZone(context.plants, zoneId === '' ? null : zoneId);
   const admitted =
@@ -109,6 +118,19 @@ export function InboxScreen({
           ]}
         />
       </header>
+      {opensSteps(new Set(context.permissions)) && (
+        <Suspense fallback={null}>
+          <JustRegistered
+            origin={origin}
+            timeZoneOf={(id) =>
+              context.plants.find((plant) => plant.zones.some((zone) => zone.zone_id === id))
+                ?.timezone ?? 'UTC'
+            }
+            scope={context.scope}
+            concession={context.concession}
+          />
+        </Suspense>
+      )}
       {intro !== undefined && <p>{text(intro)}</p>}
       {states === undefined && <OverdueHeader context={context} />}
       <form
@@ -234,7 +256,9 @@ export function InboxScreen({
       {invalidPeriod && <p role="alert">{text('scr08.inbox.invalid_period')}</p>}
       {emptyArea && <ScreenState state="empty" message={text('area_filter.empty_area')} />}
       <Result query={query}>
-        {query.data !== undefined && <GatedFindingsView page={query.data} context={context} />}
+        {query.data !== undefined && (
+          <GatedFindingsView page={query.data} context={context} origin={origin} />
+        )}
         {query.data?.items.length === 0 && (
           <ScreenState state="empty" message={text('scr08.inbox.empty')} />
         )}

@@ -1,17 +1,20 @@
 /** Lo que ya está registrado en cada paso (A-141): se lee, y se dice qué sigue. */
+import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { DueDay } from '@/components/DueDay/DueDay';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
-import type { FindingDetail } from '@/pages/scr09/classify/findingReads';
+import { StatusChip } from '@/components/StatusChip/StatusChip';
+import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { closureSignature, type UnclosableCommitment } from '@/pages/scr09/loop/loopAccess';
 import type { LedgerRecord } from '@/pages/scr09/loop/loopReads';
 import type { RecordedEvidence } from '@/pages/scr09/loop/loopWrites';
 import { assigneeName } from '@/pages/shared/actionState';
 import { canTake } from '@/pages/shared/NextStepPanel';
+import type { Origin, Stop } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
-import { counted } from '../format';
+import { counted, fill, longDay } from '../format';
 import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import { stateOfOutcome } from './queue';
@@ -181,12 +184,57 @@ export function ActionRead({
   );
 }
 
+/** Paso 3, a la vista: quién responde de la acción, su último día y si ya está encima (R-4). */
+export function Owed({
+  action,
+  state,
+  overdueDays,
+  timeZone,
+}: {
+  readonly action: Action;
+  readonly state: string;
+  readonly overdueDays: number;
+  readonly timeZone: string;
+}): ReactNode {
+  const name = action.assignee_display_name?.trim() ?? '';
+  return (
+    <div className={styles.owed} data-part="owed">
+      <p>
+        <b data-part="owed_by">
+          {name === ''
+            ? text('scr13_steps.action.owed_unknown')
+            : fill('scr13_steps.action.owed', { name })}
+        </b>
+        {' · '}
+        <span data-part="owed_day">
+          {fill(
+            state === 'overdue' ? 'scr13_steps.action.owed_was' : 'scr13_steps.action.owed_is',
+            // El plazo es el fin exclusivo: el último día es el de antes (`DueDay`).
+            {
+              day: longDay(formatInTimeZone(Date.parse(action.due_at) - 1, timeZone, 'yyyy-MM-dd')),
+            },
+          )}
+        </span>
+      </p>
+      <StatusChip
+        state={state}
+        overdueDays={overdueDays}
+        dueAt={action.due_at}
+        now={classifyClock().now()}
+      />
+    </div>
+  );
+}
+
 /** Paso 3: las evidencias, como están en el expediente. */
 export function EvidenceRead({
   evidences,
   timeZone,
   onNext,
+  more,
 }: {
+  /** Añadir otra, o seguir con la que se dejó escrita. */
+  readonly more: { readonly resumes: boolean; readonly onOpen: () => void } | null;
   readonly evidences: readonly RecordedEvidence[];
   readonly timeZone: string;
   readonly onNext: (() => void) | null;
@@ -204,13 +252,23 @@ export function EvidenceRead({
           </small>
         </blockquote>
       ))}
-      {onNext !== null && (
-        <div className={styles.buttons}>
+      <div className={styles.buttons}>
+        {onNext !== null && (
           <button type="button" className={metrics.primary} data-part="next_step" onClick={onNext}>
             {text('scr13_steps.to_closure')} ›
           </button>
-        </div>
-      )}
+        )}
+        {more !== null && (
+          <button
+            type="button"
+            className={metrics.secondary}
+            data-part="more_evidence"
+            onClick={more.onOpen}
+          >
+            {text(`scr13_steps.evidence.${more.resumes ? 'resume' : 'add'}`)}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -220,7 +278,12 @@ export function UnclosableRead({
   findingId,
   commitment,
   timeZone,
+  canReopen,
+  away,
 }: {
+  readonly canReopen: boolean;
+  /** Lo que viaja a sus otras páginas, para volver aquí. */
+  readonly away: { readonly observation: Stop; readonly origin: Origin | null };
   readonly findingId: string;
   readonly commitment: UnclosableCommitment | null;
   readonly timeZone: string;
@@ -249,11 +312,21 @@ export function UnclosableRead({
         <Link
           className={metrics.secondary}
           to={`/findings/${findingId}/loop/unclosable`}
-          state={{ review: true }}
+          state={{ review: true, ...away }}
           data-part="unclosable_review"
         >
           {text('scr13_steps.unclosable.open')}
         </Link>
+        {canReopen && (
+          <Link
+            className={metrics.secondary}
+            to={`/findings/${findingId}/loop/reopening`}
+            state={away}
+            data-part="unclosable_reopen"
+          >
+            {text('scr13_steps.unclosable.reopen')}
+          </Link>
+        )}
       </div>
     </div>
   );

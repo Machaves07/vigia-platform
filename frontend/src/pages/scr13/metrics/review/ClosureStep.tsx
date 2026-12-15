@@ -14,6 +14,7 @@ import { closureNotice } from '@/pages/scr09/loop/loopReads';
 import { text } from '@/texts';
 import metrics from '../metrics.module.css';
 import type { ClosureDraft } from '../work';
+import { More, moreReady } from './More';
 import { Submit } from './Submit';
 import styles from './review.module.css';
 
@@ -34,8 +35,9 @@ export interface ClosureStepProps {
 }
 
 /** ¿La descripción cumple lo que el servidor pide? */
-const closureReady = ({ description }: ClosureDraft): boolean =>
-  reasonIssueKey(description, closureLimits().description, { loopText: true }) === null;
+const closureReady = ({ description, note }: ClosureDraft): boolean =>
+  reasonIssueKey(description, closureLimits().description, { loopText: true }) === null &&
+  moreReady(note, closureLimits().verification);
 
 export function ClosureStep({
   happened,
@@ -58,7 +60,10 @@ export function ClosureStep({
     loop_signer_license_missing: 'signature',
     loop_closure_evidence_missing: 'form',
     loop_closure_requires_assigned_action: 'form',
-    ...textFields({ closure_description: draft.description }),
+    ...textFields({
+      closure_description: draft.description,
+      verification_note: draft.note ?? '',
+    }),
   });
   return (
     <form
@@ -92,6 +97,19 @@ export function ClosureStep({
             onDraft((now) => ({ ...now, description }));
           }}
         />
+        <More
+          name="verification_note"
+          ask="scr13_steps.evidence.note_more"
+          label="scr13_steps.evidence.note"
+          value={draft.note}
+          limits={closureLimits().verification}
+          showErrors={showErrors}
+          notice={notice?.field === 'verification_note' ? notice : undefined}
+          onChange={(note) => {
+            reset();
+            onDraft((now) => ({ ...now, note }));
+          }}
+        />
         <dl className={styles.summary} data-part="signer">
           <dt>{text('scr13_steps.closure.signs')}</dt>
           <dd>{signer.name}</dd>
@@ -112,7 +130,12 @@ export function ClosureStep({
         )}
         {notice?.field === 'signature' && <FieldNotice id={`${id}-signature`} notice={notice} />}
         {notice?.field === 'form' && (
-          <TextNotice id={`${id}-notice`} notice={notice} written={draft.description} loopText />
+          <TextNotice
+            id={`${id}-notice`}
+            notice={notice}
+            written={[draft.description, draft.note ?? ''].join('\n')}
+            loopText
+          />
         )}
       </fieldset>
       <Submit

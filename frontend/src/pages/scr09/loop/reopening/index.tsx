@@ -3,12 +3,11 @@
  * formulario se vacía y el acuse recibe el foco con la vuelta al lazo (O-17).
  */
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { ReasonField, reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
 import { closurePort, type ReopeningBody } from '@/ports/scr09Closure';
 import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
-import { ClosureScreen, Failure, type ClosureContext } from '../closure/common';
+import { BackToLoop, ClosureScreen, Failure, type ClosureContext } from '../closure/common';
 import { LONG_TEXT } from '../closure/Evidence';
 import { ActionFields, actionPayload, emptyAction, validAction } from './ActionFields';
 
@@ -89,7 +88,7 @@ function Reopening({
       {done && (
         <div ref={receipt} tabIndex={-1} role="status" data-part="reopening_receipt">
           <p>{text('scr09.closure.saved')}</p>
-          <Link to={`/findings/${context.findingId}/loop`}>{text('scr09.closure.back')}</Link>
+          <BackToLoop context={context} />
         </div>
       )}
     </form>

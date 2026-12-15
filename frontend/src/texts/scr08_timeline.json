@@ -56,6 +56,5 @@
   "scr08.timeline.truncated": "La ficha muestra los primeros 500 pasos; los demás siguen en el expediente.",
   "scr08.timeline.system_actor": "Sistema, por el tratamiento del estándar",
   "scr08.timeline.treatment": "Tratamiento aplicado",
-  "scr08.timeline.treatment_version": "Versión del tratamiento",
-  "scr08.timeline.to_observation": "Volver a la observación"
+  "scr08.timeline.treatment_version": "Versión del tratamiento"
 }

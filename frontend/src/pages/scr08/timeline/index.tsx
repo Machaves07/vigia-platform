@@ -14,13 +14,15 @@
  * Quien llega desde la observación en sus pasos (A-141) vuelve a ella, tal como estaba.
  */
 import { useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
 import styles from '@/pages/shared/findingLayout.module.css';
-import { observationPath, readObservation, readOrigin } from '@/pages/shared/observationOrigin';
+import { opensSteps } from '@/pages/shared/observationDoor';
+import { readObservation } from '@/pages/shared/observationOrigin';
 import { findingTitle } from '@/pages/shared/findingTitle';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { ToObservation } from '@/pages/shared/ToObservation';
 import { detailClock, detailFailure, detailPort, type Plant } from '@/ports/scr08Detail';
 import { timelineNotice, timelinePort } from '@/ports/scr08Timeline';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -66,8 +68,9 @@ export default function Page() {
   const { principal } = useUiSession();
   const { finding_state_id: findingId = '' } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const observation = readObservation(location.state);
+  // Quien la responde la ve en sus cuatro pasos: una sola vuelta, y a esa (A-141).
+  const steps = opensSteps(new Set(principal?.effective_permissions ?? []));
   const [opening] = useState(() => (openings += 1));
   const scope = `${principal?.organization.organization_id ?? 'none'}:${
     principal?.assignments
@@ -102,28 +105,16 @@ export default function Page() {
   return (
     <main className={styles.page}>
       <nav aria-label={text('scr08.timeline.navigation')}>
-        {observation !== null && (
+        <ToObservation findingId={findingId} steps={steps} />
+        {(steps || observation !== null) && ' · '}
+        {!steps && (
           <>
-            <Link
-              to={observationPath(observation)}
-              state={{ origin: readOrigin(location.state) }}
-              data-part="to_observation"
-              onClick={(event) => {
-                // Se llegó desde ella: volver atrás no deja dos veces la misma en el historial.
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                void navigate(-1);
-              }}
-            >
-              ‹ {text('scr08.timeline.to_observation')}
+            <Link to={`/findings/${findingId}`} data-part="detail_link">
+              {text('scr08.timeline.back')}
             </Link>
             {' · '}
           </>
         )}
-        <Link to={`/findings/${findingId}`} data-part="detail_link">
-          {text('scr08.timeline.back')}
-        </Link>
-        {' · '}
         <Link to="/findings">{text('scr08.timeline.inbox')}</Link>
       </nav>
       <header className={styles.header}>
