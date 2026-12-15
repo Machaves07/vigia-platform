@@ -60,6 +60,7 @@ from vigia_platform.identity.authz.context import with_unit
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.identity.domain.privacy_notice import CURRENT_PRIVACY_NOTICE_VERSION
 from vigia_platform.shared.api.app import AppConfig
+from vigia_platform.shared.api.labels import PlatformLabels
 from vigia_platform.shared.clock import SystemClock
 from vigia_platform.shared.context import ActorUnit, Role, ScopeContext
 from vigia_platform.shared.crypto import EnvelopeCipher
@@ -72,6 +73,13 @@ from vigia_contracts.models.enumerations import (  # isort: skip
     GateStatus,
     PredicateFamily,
 )
+
+
+def _role_name(role: Role) -> str:
+    """El rol con su nombre en español («Gerente de planta»): ningún código crudo en un nombre."""
+    caption = PlatformLabels.load().label("role", role.value)
+    return caption[:1].upper() + caption[1:]
+
 
 NAMESPACE: Final = uuid.UUID("5d0b7a2e-9f6c-4d51-8a3e-2f7c1b6e4d90")
 CLIENT_CODE: Final = "INT-CLI"
@@ -210,7 +218,7 @@ async def ensure_user(
             user,
             organization,
             email,
-            f"Persona de prueba ({role.value})",
+            f"Persona de prueba ({_role_name(role)})",
             now,
             CURRENT_PRIVACY_NOTICE_VERSION,
         )

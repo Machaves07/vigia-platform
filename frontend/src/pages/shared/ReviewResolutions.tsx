@@ -8,7 +8,7 @@ import platform from '../../../../backend/resources/labels.platform.es.json';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { reviewReasonCategories, type ReviewResolutionItem } from '@/ports/shared';
 import { text } from '@/texts';
-import { capitalizedTable, label } from '@/texts/labels';
+import { capitalizedTable, label, personName } from '@/texts/labels';
 
 const roles: Readonly<Record<string, string>> = capitalizedTable(platform.role);
 
@@ -56,7 +56,7 @@ export function ReviewResolutions({
               {timeAggregated && <> ({text('finding_journey.aggregated')})</>}
             </p>
             <p data-role-in-use={item.resolved_by.role_in_use}>
-              {text('finding_journey.resolved_by')}: {item.resolved_by.display_name}{' '}
+              {text('finding_journey.resolved_by')}: {personName(item.resolved_by.display_name)}{' '}
               {text('finding_journey.role')} {roleLabel(item.resolved_by.role_in_use)}
             </p>
           </li>

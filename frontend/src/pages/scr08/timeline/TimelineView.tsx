@@ -41,7 +41,7 @@ import type {
 import type { Clock } from '@/state/clock';
 import { text } from '@/texts';
 import { formatDuration } from '@/texts/duration';
-import { hasLabel, label, labelInline } from '@/texts/labels';
+import { hasLabel, label, labelInline, personName } from '@/texts/labels';
 
 /** Los hitos de un tramo del episodio: los que traen su foto (A-128). */
 const WITH_PHOTO: ReadonlySet<MilestoneKind> = new Set([
@@ -183,7 +183,11 @@ function MilestoneDetails({
     add('description', text('scr08.timeline.description'), details.description);
   }
   add('expected', text('scr08.timeline.expected'), details.expected_outcome);
-  add('assignee', text('scr08.timeline.assignee'), details.assignee_display_name);
+  add(
+    'assignee',
+    text('scr08.timeline.assignee'),
+    details.assignee_display_name === null ? null : personName(details.assignee_display_name),
+  );
   add(
     'due_at',
     text('scr08.timeline.due_at'),
@@ -376,7 +380,8 @@ function Milestone({
         )}
         {actor !== null && (
           <p data-part="actor">
-            {text('scr08.timeline.by')}: <span data-part="actor_name">{actor.display_name}</span>
+            {text('scr08.timeline.by')}:{' '}
+            <span data-part="actor_name">{personName(actor.display_name)}</span>
             {actor.role_in_use !== null && (
               <>
                 {' · '}

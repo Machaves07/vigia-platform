@@ -35,6 +35,8 @@ export const DESCRIPTION = 'Instalar un resguardo fijo sobre el acceso lateral d
 export const LICENSE = 'LICENCIA-SINTETICA';
 /** Nombre visible sintético del responsable de la acción (O-16). */
 export const ASSIGNEE = 'Persona de prueba (line_manager)';
+/** Como se lee: el código de rol del nombre sembrado, con su nombre (recorrido del 14-12). */
+export const ASSIGNEE_SHOWN = 'Persona de prueba (Mando de línea)';
 export const PERMISSIONS = [
   'findings.read',
   'actions.manage',

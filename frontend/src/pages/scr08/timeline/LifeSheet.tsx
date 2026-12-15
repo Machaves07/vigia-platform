@@ -26,7 +26,7 @@ import type { Clock } from '@/state/clock';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { formatDuration } from '@/texts/duration';
-import { hasLabel, label } from '@/texts/labels';
+import { hasLabel, label, personName } from '@/texts/labels';
 
 import styles from './timeline.module.css';
 
@@ -280,7 +280,7 @@ export function Pair({
               {closure?.actor != null && (
                 <div>
                   <dt>{text('scr08_life.signed')}</dt>
-                  <dd data-part="signed_by">{closure.actor.display_name}</dd>
+                  <dd data-part="signed_by">{personName(closure.actor.display_name)}</dd>
                 </div>
               )}
             </dl>
