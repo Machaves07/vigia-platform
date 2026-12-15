@@ -17,7 +17,7 @@
  */
 import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, type LinkProps } from 'react-router';
 import platform from '../../../../../backend/resources/labels.platform.es.json';
 import { ClipGallery } from '@/components/BlurredClipPlayer/ClipGallery';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
@@ -404,6 +404,15 @@ function Actions({
  * el enunciado, la conclusión y la fecha de firma. El enlace a SCR-11 solo si la sesión puede abrir
  * esa ruta (`rootCauseHref`; `canEnterGroup` en la página).
  */
+/**
+ * Un enlace que conserva la pantalla anterior pedida a propósito (`whole`, A-141). Lee la ruta solo
+ * al pintarse: la vista sin enlaces (RV-12) se monta fuera de un router.
+ */
+function Carried(props: Omit<LinkProps, 'state'>) {
+  const whole = useWhole();
+  return <Link {...props} state={whole} />;
+}
+
 function RootCause({
   detail,
   timeZone,
@@ -413,7 +422,6 @@ function RootCause({
   readonly timeZone: string;
   readonly rootCauseHref: string | null;
 }) {
-  const whole = useWhole();
   if (detail.analyses.length === 0) return null;
   const missing = text('scr08.detail.analysis_missing');
   return (
@@ -462,9 +470,9 @@ function RootCause({
       </ol>
       {rootCauseHref !== null && (
         <p>
-          <Link to={rootCauseHref} state={whole} data-part="root_cause_link">
+          <Carried to={rootCauseHref} data-part="root_cause_link">
             {text('scr08.detail.root_cause_link')}
-          </Link>
+          </Carried>
         </p>
       )}
     </section>
@@ -846,15 +854,14 @@ export function DetailView({
   /** Sin ellas si ya están a la vista, en los cuatro pasos (A-141). */
   readonly photos?: boolean;
 }) {
-  const whole = useWhole();
   return (
     <>
       {/* La ficha de vida (TASK-585): el ciclo completo con sus tiempos y plazos, en una página. */}
       {timelineHref !== null && (
         <p>
-          <Link to={timelineHref} state={whole} data-part="timeline_link">
+          <Carried to={timelineHref} data-part="timeline_link">
             {text('scr08.timeline.link')}
-          </Link>
+          </Carried>
         </p>
       )}
       <Notices detail={detail} timeZone={timeZone} />
