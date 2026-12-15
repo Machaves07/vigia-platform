@@ -132,6 +132,7 @@ def test_the_hours_and_the_bands_add_up_the_period(stack: FleetStack) -> None:
     _schedule(stack, place, "06:00", "14:00", "22:00")
     _minute(stack, place, zone, 2 * 60, 1_000)  # 02:00, de la franja que cruza la medianoche
     _minute(stack, place, zone, 7 * 60, 2_000)
+    _minute(stack, place, zone, 9 * 60)  # una hora sin presencia: su lista viene nula
     _minute(stack, place, zone, 23 * 60 + 30, 4_000)
     _observation(stack, place, zone, 21 * 60 + 59, 22 * 60 + 30)
     response = _get(stack, _coordinator(stack, place), place.day, zone=zone)
@@ -143,13 +144,14 @@ def test_the_hours_and_the_bands_add_up_the_period(stack: FleetStack) -> None:
         ("22:00", "06:00", 5_000),
     ]
     assert [b["counts"]["pending"] for b in served["bands"]] == [0, 1, 0]
-    assert [b["minutes_received"] for b in served["bands"]] == [1, 0, 2]
+    assert [b["minutes_received"] for b in served["bands"]] == [2, 0, 2]
     assert {(h["hour"], h["exposure_ms"]) for h in served["hours"]} == {
         (2, 1_000),
         (7, 2_000),
+        (9, 0),
         (23, 4_000),
     }
-    assert served["bands"][0]["exposure_ratio"] == pytest.approx(2_000 / 60_000)
+    assert served["bands"][0]["exposure_ratio"] == pytest.approx(2_000 / 120_000)
     assert "TURNO" not in response.text
 
 
