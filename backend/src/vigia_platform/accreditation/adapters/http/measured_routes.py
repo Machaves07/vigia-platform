@@ -46,6 +46,7 @@ from vigia_platform.accreditation.measured.service import (
     MeasuredPeriodInvalid,
     MeasuredPeriodTooLong,
     MeasuredReport,
+    NodeReport,
     ZoneReport,
 )
 from vigia_platform.identity.authz.matrix import PermissionKey
@@ -55,7 +56,19 @@ from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
 from vigia_platform.shared.signing.keys import format_timestamp
 
-__all__ = ["MEASURED_PATH", "MeasuredExposureOut", "measured_router", "measured_view"]
+__all__ = [
+    "MEASURED_PATH",
+    "MeasuredCountsOut",
+    "MeasuredExposureOut",
+    "MeasuredNodeOut",
+    "MeasuredTotalsOut",
+    "measured_counts",
+    "measured_date",
+    "measured_node",
+    "measured_router",
+    "measured_totals",
+    "measured_view",
+]
 
 MEASURED_PATH: Final = "/accreditation/measured-exposure"
 _READ: Final = PermissionKey.METRICS_READ.value
@@ -261,7 +274,7 @@ class MeasuredExposureOut(_Strict):
     zones: tuple[MeasuredZoneOut, ...]
 
 
-def _totals(totals: Totals, ratio: float | None) -> MeasuredTotalsOut:
+def measured_totals(totals: Totals, ratio: float | None) -> MeasuredTotalsOut:
     return MeasuredTotalsOut(
         minutes_expected=totals.minutes_expected,
         minutes_received=totals.minutes_received,
@@ -279,7 +292,7 @@ def _totals(totals: Totals, ratio: float | None) -> MeasuredTotalsOut:
     )
 
 
-def _counts(counts: Counts) -> MeasuredCountsOut:
+def measured_counts(counts: Counts) -> MeasuredCountsOut:
     return MeasuredCountsOut(
         registered=counts.registered,
         reviewed=counts.reviewed,
@@ -317,8 +330,8 @@ def _day(report: DayReport) -> MeasuredDayOut:
         start=format_timestamp(report.start),
         minutes=report.minutes,
         elapsed_minutes=report.elapsed_minutes,
-        totals=_totals(report.totals, report.totals.exposure_ratio),
-        counts=_counts(report.counts),
+        totals=measured_totals(report.totals, report.totals.exposure_ratio),
+        counts=measured_counts(report.counts),
         active=_spans(report.active),
         hours=tuple(
             MeasuredHourOut(
@@ -422,9 +435,21 @@ def _zone(zone: ZoneReport) -> MeasuredZoneOut:
             )
             for signal in zone.signals
         ),
-        totals=_totals(zone.totals, zone.totals.exposure_ratio),
-        counts=_counts(zone.counts),
+        totals=measured_totals(zone.totals, zone.totals.exposure_ratio),
+        counts=measured_counts(zone.counts),
         days=tuple(_day(report) for report in zone.days),
+    )
+
+
+def measured_node(node: NodeReport) -> MeasuredNodeOut:
+    """Las zonas de un nodo, sumadas (también en el resumen)."""
+    return MeasuredNodeOut(
+        node_id=node.node_id,
+        zone_ids=node.zone_ids,
+        totals=measured_totals(node.totals.totals, node.totals.exposure_ratio),
+        counts=measured_counts(node.totals.counts),
+        top_zone_id=None if node.totals.top_zone is None else node.zone_ids[node.totals.top_zone],
+        top_zone_share=node.totals.top_share,
     )
 
 
@@ -433,19 +458,7 @@ def measured_view(report: MeasuredReport) -> MeasuredExposureOut:
         from_=report.first_day.isoformat(),
         to=report.last_day.isoformat(),
         usage_notice_es=MEASURED_NOTICE_ES,
-        nodes=tuple(
-            MeasuredNodeOut(
-                node_id=node.node_id,
-                zone_ids=node.zone_ids,
-                totals=_totals(node.totals.totals, node.totals.exposure_ratio),
-                counts=_counts(node.totals.counts),
-                top_zone_id=None
-                if node.totals.top_zone is None
-                else node.zone_ids[node.totals.top_zone],
-                top_zone_share=node.totals.top_share,
-            )
-            for node in report.nodes
-        ),
+        nodes=tuple(measured_node(node) for node in report.nodes),
         zones=tuple(_zone(zone) for zone in report.zones),
     )
 
@@ -454,7 +467,7 @@ def _body(report: MeasuredReport) -> bytes:
     return measured_view(report).model_dump_json(by_alias=True).encode()
 
 
-def _date(value: str) -> date:
+def measured_date(value: str) -> date:
     try:
         day = date.fromisoformat(value)
     except ValueError:
@@ -485,8 +498,8 @@ def measured_router() -> APIRouter:
         try:
             report = await measured.report(
                 request_context(request),
-                first_day=_date(from_),
-                last_day=_date(to),
+                first_day=measured_date(from_),
+                last_day=measured_date(to),
                 zone_id=zone_id,
             )
         except MeasuredPeriodInvalid:

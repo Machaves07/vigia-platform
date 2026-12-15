@@ -17,6 +17,13 @@ en la auditoría: son datos de máquina agregados, como las métricas.
   clasificación de su hallazgo y, si la zona era unipersonal cuando ocurrió, su ventana. Sin fila
   de estado todavía, cuenta como por revisar: nunca se omite.
 - ``active``: cuándo estuvo activa cada zona: montaje **y** uso aprobados (``productive``).
+
+Para el resumen de la Semana y el Mes (``MeasuredExposure.summary``), sin minutos ni tramos:
+
+- ``slots``: lo recibido ya sumado en la base por zona, día local, hora local y franja, con los
+  minutos que tuvieron presencia en marcha uno a uno (son pocos: el resto del mes no sale);
+- ``signal_totals``: por zona y señal, si cambió y si se abrió con la máquina en marcha en todo el
+  periodo, sin tramos, desde el resumen por turno.
 """
 
 from __future__ import annotations
@@ -31,13 +38,17 @@ from typing import Any, Final
 from sqlalchemy import text
 
 from vigia_platform.accreditation.measured.compute import MinuteInput, ObservationInput
+from vigia_platform.accreditation.measured.summary import PresenceInput, SlotInput
 from vigia_platform.loop.domain.enums import FindingLifecycleState, SubjectKind
 from vigia_platform.shared.db import ReadRows
 
-__all__ = ["MeasuredQueries", "SignalDay", "ZonePlace"]
+__all__ = ["MeasuredQueries", "SignalDay", "SignalTotal", "ZonePlace", "ZoneSlots"]
 
 SLICE_ROWS: Final = 2_880
 """Minutos de cada lectura (los de dos zonas en un día): convertirlos ocupa menos de 20 ms."""
+SUMMARY_SLICE_ROWS: Final = 7 * 1_440 * 5
+"""Minutos que suma la base en cada sentencia del resumen (una semana de cinco zonas): entre una y
+otra, la base y el bucle de eventos atienden a los nodos."""
 
 _PLACES: Final = text(
     "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone, a.node_id"
@@ -107,6 +118,54 @@ _SIGNALS: Final = text(
     " AND s.signal_code = ANY(CAST(:signal_codes AS text[]))) AS minutes"
     " GROUP BY zone_id, signal_code, day, active, island ORDER BY zone_id, signal_code, since"
 )
+# El resumen: cada minuto se une primero (dos nodos, un minuto) y después se suma por hora local y
+# franja. La franja es ``width_bucket`` del minuto del día sobre los cortes de su planta (0: antes
+# del primero, la que cruza la medianoche). Un minuto llegado antes de existir la zona, o que aún
+# está de camino (``late``), cuenta también como esperado. Los minutos con presencia en marcha
+# salen en dos listas paralelas: son los únicos que se reparten entre observaciones.
+_SLOTS: Final = text(
+    "SELECT m.zone_id, (m.minute AT TIME ZONE q.timezone)::date AS day,"
+    " CAST(extract(hour FROM m.minute AT TIME ZONE q.timezone) AS integer) AS hour,"
+    " width_bucket(CAST(extract(hour FROM m.minute AT TIME ZONE q.timezone) * 60"
+    " + extract(minute FROM m.minute AT TIME ZONE q.timezone) AS integer),"
+    " CAST(q.cuts AS integer[])) AS band,"
+    " count(*) AS received, sum(m.running_ms) AS running_ms,"
+    " sum(m.stopped_presence_ms) AS stopped_presence_ms,"
+    " count(*) FILTER (WHERE m.minute < q.created_at OR m.minute > :late) AS unexpected,"
+    " max(m.minute) AS last,"
+    " array_agg(m.minute ORDER BY m.minute) FILTER (WHERE m.presence_running_ms > 0)"
+    " AS presence_minutes,"
+    " array_agg(m.presence_running_ms ORDER BY m.minute) FILTER (WHERE m.presence_running_ms > 0)"
+    " AS presence_ms"
+    " FROM (SELECT zone_id, minute, sum(running_ms) AS running_ms,"
+    " sum(presence_ms - presence_running_ms) AS stopped_presence_ms,"
+    " sum(presence_running_ms) AS presence_running_ms FROM fleet.zone_minute"
+    " WHERE organization_id = :organization_id AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
+    " AND minute >= :start AND minute < :end GROUP BY zone_id, minute) AS m"
+    " JOIN unnest(CAST(:zone_ids AS uuid[]), CAST(:timezones AS text[]),"
+    " CAST(:created AS timestamptz[]), CAST(:cuts AS text[]))"
+    " AS q(zone_id, timezone, created_at, cuts) ON q.zone_id = m.zone_id"
+    " GROUP BY m.zone_id, day, hour, band"
+)
+# Las señales del periodo, sin tramos: ¿se movió alguna vez?, ¿se abrió con la máquina en marcha?
+# Salen del resumen por turno (TASK-618), no del minuto: en un mes, el minuto a minuto de las
+# señales son cientos de miles de filas, y cada una pasa por la seguridad a nivel de fila. La
+# lectura válida de un turno es lo recibido menos lo inválido; un minuto llegado a medias la deja
+# por encima de lo afirmado, y entonces no se dice que la señal no cambió (nunca de más).
+_SIGNAL_TOTALS: Final = text(
+    "SELECT g.zone_id, g.signal_code, sum(g.changes) AS changes,"
+    " sum(g.asserted_ms) AS asserted_ms,"
+    " sum(CAST(t.minutes_received AS bigint) * 60000 - g.invalid_ms) AS valid_ms,"
+    " bool_or(g.deasserts_while_running > 0) AS opened_running"
+    " FROM fleet.zone_shift_signal AS g JOIN fleet.zone_shift_summary AS t"
+    " ON t.organization_id = g.organization_id AND t.zone_id = g.zone_id"
+    " AND t.shift_date = g.shift_date AND t.shift_code = g.shift_code"
+    " WHERE g.organization_id = :organization_id AND g.zone_id = ANY(CAST(:zone_ids AS uuid[]))"
+    " AND g.signal_code = ANY(CAST(:signal_codes AS text[]))"
+    " AND g.shift_date >= :first_day AND g.shift_date <= :last_day"
+    " AND t.shift_date >= :first_day AND t.shift_date <= :last_day"
+    " GROUP BY g.zone_id, g.signal_code"
+)
 _OBSERVATIONS: Final = text(
     "SELECT e.zone_id, fs.finding_state_id, e.started_at, e.ended_at,"
     " e.total_condition_duration_ms, e.standard_id, e.standard_version, fs.lifecycle_state,"
@@ -156,6 +215,26 @@ class SignalDay:
     changes: int
     active: tuple[tuple[datetime, datetime], ...]
     """``[desde, hasta]``: el inicio del primer y del último minuto activo de cada tramo."""
+
+
+@dataclass(frozen=True, slots=True)
+class SignalTotal:
+    """Una señal en todo el periodo: sus sumas, sin tramos."""
+
+    signal_code: str
+    changes: int
+    asserted_ms: int
+    valid_ms: int
+    opened_running: bool
+    """¿Pasó a «sin afirmar» (abierta) alguna vez con la máquina en marcha?"""
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneSlots:
+    """Lo recibido de una zona para el resumen."""
+
+    slots: list[SlotInput]
+    presence: list[PresenceInput]
 
 
 def _uuid(value: Any) -> uuid.UUID:
@@ -350,6 +429,96 @@ class MeasuredQueries:
                     ),
                     outcome=row.current_classification_outcome,
                     window_minutes=row.window_minutes,
+                )
+            )
+        return result
+
+    async def slots(
+        self,
+        rows: ReadRows,
+        places: Sequence[ZonePlace],
+        cuts: Mapping[uuid.UUID, Sequence[int]],
+        start: datetime,
+        end: datetime,
+        late: datetime,
+    ) -> dict[uuid.UUID, ZoneSlots]:
+        """Lo recibido de ``places`` en ``[start, end)``, sumado por día, hora y franja (``cuts``,
+        por zona), en tramos de ``SUMMARY_SLICE_ROWS`` minutos. ``late``: después de ese instante,
+        un minuto aún está de camino."""
+        result = {place.zone_id: ZoneSlots([], []) for place in places}
+        if not places:
+            return result
+        parameters = self._scope(
+            zone_ids=[place.zone_id for place in places],
+            timezones=[place.timezone for place in places],
+            created=[place.created_at for place in places],
+            cuts=[
+                "{" + ",".join(str(cut) for cut in cuts[place.zone_id]) + "}" for place in places
+            ],
+            late=late,
+        )
+        step = timedelta(minutes=max(1_440, SUMMARY_SLICE_ROWS // len(places)))
+        since = start
+        while since < end:
+            until = min(end, since + step)
+            for row in await rows(_SLOTS, {**parameters, "start": since, "end": until}):
+                zone = _uuid(row.zone_id)
+                found = result[zone]
+                found.slots.append(
+                    SlotInput(
+                        day=row.day,
+                        hour=int(row.hour),
+                        band=(int(row.band) - 1) % len(cuts[zone]),
+                        received=int(row.received),
+                        running_ms=int(row.running_ms),
+                        stopped_presence_ms=int(row.stopped_presence_ms),
+                        unexpected=int(row.unexpected),
+                        last=row.last,
+                    )
+                )
+                if row.presence_minutes is not None:
+                    found.presence.extend(
+                        PresenceInput(moment, int(measured))
+                        for moment, measured in zip(
+                            row.presence_minutes, row.presence_ms, strict=True
+                        )
+                    )
+            since = until
+        return result
+
+    async def signal_totals(
+        self,
+        rows: ReadRows,
+        codes: Mapping[uuid.UUID, Sequence[str]],
+        first_day: date,
+        last_day: date,
+    ) -> dict[uuid.UUID, list[SignalTotal]]:
+        """Las señales ``codes`` de cada zona en los turnos que empiezan en ``[first_day,
+        last_day]``, sin tramos. Sin resumen por turno (una planta sin horario), ninguna."""
+        zones = [zone for zone, found in codes.items() if found]
+        if not zones:
+            return {}
+        wanted = {(zone, code) for zone in zones for code in codes[zone]}
+        result: dict[uuid.UUID, list[SignalTotal]] = {}
+        for row in await rows(
+            _SIGNAL_TOTALS,
+            self._scope(
+                zone_ids=zones,
+                signal_codes=sorted({code for _, code in wanted}),
+                first_day=first_day,
+                last_day=last_day,
+            ),
+        ):
+            zone, code = _uuid(row.zone_id), str(row.signal_code)
+            if (zone, code) not in wanted:
+                continue  # el mismo código en otra zona, sin declararse en esta
+            result.setdefault(zone, []).append(
+                SignalTotal(
+                    code,
+                    int(row.changes),
+                    int(row.asserted_ms),
+                    int(row.valid_ms),
+                    bool(row.opened_running),
                 )
             )
         return result

@@ -93,6 +93,7 @@ export type QueryOperationId =
   | 'get_adoption_accreditation_adoption_get'
   | 'get_exposure_accreditation_exposure_get'
   | 'get_measured_exposure_accreditation_measured_exposure_get'
+  | 'get_measured_summary_accreditation_measured_exposure_summary_get'
   | 'get_monthly_package_accreditation_monthly_packages_get'
   | 'list_admissions_plants__plant_id__admissions_get'
   | 'list_assignees_loop_findings__finding_state_id__assignees_get'

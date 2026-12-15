@@ -556,6 +556,24 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/accreditation/measured-exposure/summary"): (
+        "SUP-U05-30",
+        Difference(
+            design="§6.7 solo da el indicador mensual confirmado (SUP-U05-31)",
+            code="GET /accreditation/measured-exposure/summary, metrics.read, zona",
+            reason=(
+                "A-139, entrega 3 (dueño, 2026-12-13): la Semana y el Mes de Métricas necesitan "
+                "la exposición medida por día y por franja horaria sin el minuto a minuto"
+            ),
+            note=(
+                "**Resumen de la exposición medida** (SCR-13): U-04 sirve "
+                "`GET /accreditation/measured-exposure/summary?from=&to=[&zone_id=]` "
+                "(`metrics.read`, zona; 31 días como mucho): por día, hora y franja, sin minutos, "
+                "señales al minuto ni identificadores de observación. De cada señal, solo si no "
+                "cambió o si se abrió con la máquina en marcha."
+            ),
+        ),
+    ),
 }
 
 _TREATMENT: Final = "/loop/zones/{zone_id}/standards/{standard_id}/treatment"

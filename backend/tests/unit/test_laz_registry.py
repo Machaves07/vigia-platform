@@ -281,8 +281,9 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("GET", "/accreditation/exposure"),
                 ("GET", "/accreditation/adoption"),
                 ("GET", "/accreditation/metrics"),
-                # A-139: la exposición medida por zona y día.
+                # A-139: la exposición medida por zona y día, y su resumen (entrega 3).
                 ("GET", "/accreditation/measured-exposure"),
+                ("GET", "/accreditation/measured-exposure/summary"),
             ]
             assert set(state) == {ACCREDITATION_STATE_KEY}
             http = state[ACCREDITATION_STATE_KEY]

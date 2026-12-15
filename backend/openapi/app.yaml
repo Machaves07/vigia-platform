@@ -6294,6 +6294,49 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/accreditation/measured-exposure/summary":
+    "get":
+      "tags":
+        - "acreditación"
+      "summary": "Exposición medida por día, hora y franja: la semana o el mes, sin minutos"
+      "operationId": "get_measured_summary_accreditation_measured_exposure_summary_get"
+      "parameters":
+        - "name": "from"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "From"
+        - "name": "to"
+          "in": "query"
+          "required": true
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            "title": "To"
+        - "name": "zone_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "format": "uuid"
+              - "type": "null"
+            "title": "Zone Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/MeasuredSummaryOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/notifications":
     "get":
       "tags":
@@ -14274,6 +14317,262 @@
         - "at"
         - "duration_ms"
       "title": "MeasuredStopOut"
+    "MeasuredSummaryBandOut":
+      "properties":
+        "from":
+          "type": "string"
+          "title": "From"
+        "to":
+          "type": "string"
+          "title": "To"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+        "exposure_ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Exposure Ratio"
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "unobserved_ms":
+          "type": "integer"
+          "title": "Unobserved Ms"
+        "false_alarm_ms":
+          "type": "integer"
+          "title": "False Alarm Ms"
+        "authorized_ms":
+          "type": "integer"
+          "title": "Authorized Ms"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+        - "minutes_received"
+        - "running_ms"
+        - "exposure_ms"
+        - "exposure_ratio"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "unobserved_ms"
+        - "false_alarm_ms"
+        - "authorized_ms"
+        - "counts"
+      "title": "MeasuredSummaryBandOut"
+      "description": "Una franja del día (``HH:MM`` a ``HH:MM``; si ``to`` no es mayor, cruza la medianoche),\nsumada en todos los días del periodo. Las observaciones, por la franja de su inicio."
+    "MeasuredSummaryDayOut":
+      "properties":
+        "day":
+          "type": "string"
+          "title": "Day"
+        "minutes":
+          "type": "integer"
+          "title": "Minutes"
+        "elapsed_minutes":
+          "type": "integer"
+          "title": "Elapsed Minutes"
+        "totals":
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "day"
+        - "minutes"
+        - "elapsed_minutes"
+        - "totals"
+        - "counts"
+      "title": "MeasuredSummaryDayOut"
+    "MeasuredSummaryHourOut":
+      "properties":
+        "hour":
+          "type": "integer"
+          "title": "Hour"
+        "minutes_received":
+          "type": "integer"
+          "title": "Minutes Received"
+        "running_ms":
+          "type": "integer"
+          "title": "Running Ms"
+        "exposure_ms":
+          "type": "integer"
+          "title": "Exposure Ms"
+        "exposure_ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Exposure Ratio"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "hour"
+        - "minutes_received"
+        - "running_ms"
+        - "exposure_ms"
+        - "exposure_ratio"
+      "title": "MeasuredSummaryHourOut"
+      "description": "Una hora local, sumada en todos los días del periodo."
+    "MeasuredSummaryOut":
+      "properties":
+        "from":
+          "type": "string"
+          "title": "From"
+        "to":
+          "type": "string"
+          "title": "To"
+        "usage_notice_es":
+          "type": "string"
+          "title": "Usage Notice Es"
+        "nodes":
+          "items":
+            "$ref": "#/components/schemas/MeasuredNodeOut"
+          "type": "array"
+          "title": "Nodes"
+        "zones":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSummaryZoneOut"
+          "type": "array"
+          "title": "Zones"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "from"
+        - "to"
+        - "usage_notice_es"
+        - "nodes"
+        - "zones"
+      "title": "MeasuredSummaryOut"
+    "MeasuredSummarySignalOut":
+      "properties":
+        "signal_code":
+          "type": "string"
+          "title": "Signal Code"
+        "role":
+          "type": "string"
+          "title": "Role"
+        "description_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Description Es"
+        "unchanged":
+          "type": "boolean"
+          "title": "Unchanged"
+        "opened_running":
+          "type": "boolean"
+          "title": "Opened Running"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "signal_code"
+        - "role"
+        - "description_es"
+        - "unchanged"
+        - "opened_running"
+      "title": "MeasuredSummarySignalOut"
+    "MeasuredSummaryZoneOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "node_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Node Id"
+        "timezone":
+          "type": "string"
+          "title": "Timezone"
+        "single_occupancy":
+          "type": "boolean"
+          "title": "Single Occupancy"
+        "aggregation_minutes":
+          "type": "integer"
+          "title": "Aggregation Minutes"
+        "standard_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Standard Es"
+        "totals":
+          "$ref": "#/components/schemas/MeasuredTotalsOut"
+        "counts":
+          "$ref": "#/components/schemas/MeasuredCountsOut"
+        "days_expected":
+          "type": "integer"
+          "title": "Days Expected"
+        "days_with_data":
+          "type": "integer"
+          "title": "Days With Data"
+        "days":
+          "items":
+            "$ref": "#/components/schemas/MeasuredSummaryDayOut"
+          "type": "array"
+          "title": "Days"
+        "hours":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredSummaryHourOut"
+              "type": "array"
+            - "type": "null"
+          "title": "Hours"
+        "bands":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredSummaryBandOut"
+              "type": "array"
+            - "type": "null"
+          "title": "Bands"
+        "signals":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredSummarySignalOut"
+              "type": "array"
+            - "type": "null"
+          "title": "Signals"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "plant_id"
+        - "node_id"
+        - "timezone"
+        - "single_occupancy"
+        - "aggregation_minutes"
+        - "standard_es"
+        - "totals"
+        - "counts"
+        - "days_expected"
+        - "days_with_data"
+        - "days"
+        - "hours"
+        - "bands"
+        - "signals"
+      "title": "MeasuredSummaryZoneOut"
     "MeasuredTotalsOut":
       "properties":
         "minutes_expected":

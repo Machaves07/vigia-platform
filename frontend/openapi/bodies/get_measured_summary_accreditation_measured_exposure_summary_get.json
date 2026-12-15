@@ -1,0 +1,19 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "get_measured_summary_accreditation_measured_exposure_summary_get",
+  "method": "get",
+  "path": "/accreditation/measured-exposure/summary",
+  "bodyRequired": false,
+  "body": null,
+  "query": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "from": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      "to": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      "zone_id": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+    },
+    "required": ["from", "to"],
+    "additionalProperties": false
+  }
+}
