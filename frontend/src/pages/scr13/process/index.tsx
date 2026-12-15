@@ -7,8 +7,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 
 import { ScreenState } from '@/pages/shared/ScreenState';
-import { measuredPort } from '@/ports/scr13Measured';
-import { metricsFailure } from '@/ports/scr13Metrics';
+import { metricsFailure, metricsPort } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -32,7 +31,7 @@ export default function Page(): ReactNode {
       concession,
     }),
     policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
+    read: ({ signal }) => metricsPort.hierarchy.read({}, signal),
   });
   let body: ReactNode;
   if (hierarchy.data !== undefined)
