@@ -4,7 +4,7 @@
  * señales. Salieron del Mes de Métricas, que va por franja horaria (v6), y se abren desde Informes.
  * La pantalla va en la porción diferida de SCR-13: no pesa en el inicio.
  */
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { measuredPort } from '@/ports/scr13Measured';
@@ -13,8 +13,12 @@ import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
-import { IndicatorsView } from './IndicatorsView';
 import styles from '../scr13.module.css';
+
+/** Con su biblioteca de gráficos, en su propia porción, como cuando estaba en el Mes. */
+const IndicatorsView = lazy(async () => ({
+  default: (await import('./IndicatorsView')).IndicatorsView,
+}));
 
 export default function Page(): ReactNode {
   const { principal } = useUiSession();
@@ -33,15 +37,17 @@ export default function Page(): ReactNode {
   let body: ReactNode;
   if (hierarchy.data !== undefined)
     body = (
-      <IndicatorsView
-        plants={hierarchy.data.plants}
-        organizationId={organizationId}
-        concession={concession}
-        permissions={principal?.effective_permissions ?? []}
-        organizationTarget={hierarchy.data.organization.organization_id}
-        organizationName={hierarchy.data.organization.name}
-        initialZone={null}
-      />
+      <Suspense fallback={<ScreenState state="loading" />}>
+        <IndicatorsView
+          plants={hierarchy.data.plants}
+          organizationId={organizationId}
+          concession={concession}
+          permissions={principal?.effective_permissions ?? []}
+          organizationTarget={hierarchy.data.organization.organization_id}
+          organizationName={hierarchy.data.organization.name}
+          initialZone={null}
+        />
+      </Suspense>
     );
   else if (hierarchy.error !== null) {
     const failure = metricsFailure(hierarchy.error);

@@ -199,12 +199,14 @@ describe('inicio', () => {
     expect(router.state.location.pathname).toBe('/metrics');
   });
 
-  it('m_home_vieja: /home y /metrics/process llevan al coordinador a su inicio (A-141)', async () => {
-    for (const path of ['/home', '/metrics/process']) {
-      const { router, unmount } = await renderAt(coordinator, path);
-      expect(router.state.location.pathname).toBe('/metrics');
-      unmount();
-    }
+  it('m_home_vieja: /home lleva al coordinador a su inicio (A-141)', async () => {
+    const { router, unmount } = await renderAt(coordinator, '/home');
+    expect(router.state.location.pathname).toBe('/metrics');
+    unmount();
+    // Los indicadores del programa vuelven a ser una página, desde Informes (A-139, entrega 3).
+    const program = await renderAt(coordinator, '/metrics/process');
+    expect(program.router.state.location.pathname).toBe('/metrics/process');
+    program.unmount();
   });
 
   it('m_paginas_de_otro_rol: las del menú del coordinador no existen para los demás', async () => {
