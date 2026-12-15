@@ -172,6 +172,13 @@ _ZONES_OF_ORGANIZATION: Final = text(
     " WHERE organization_id = :organization_id ORDER BY plant_id, zone_id"
 )
 
+_OPERATING_SINCE: Final = text(
+    "SELECT min(effective_from) AS since FROM catalog.gate_state_history"
+    " WHERE organization_id = :organization_id AND zone_id = :zone_id"
+    " AND gate = 'usage' AND status = 'approved'"
+)
+"""Desde cuándo opera la zona: la primera vez que su compuerta de uso quedó aprobada (O-94)."""
+
 _SEALED_PERIODS: Final = text(
     "SELECT period FROM accreditation.monthly_package"
     " WHERE organization_id = :organization_id AND zone_id = :zone_id AND state = 'sealed'"
@@ -415,6 +422,19 @@ class MonthlyPackageRepository:
             )
             for row in rows
         )
+
+    async def operating_since(
+        self, transaction: Transaction, zone_id: uuid.UUID
+    ) -> datetime | None:
+        """La primera aprobación del uso de ``zone_id``, o ``None`` si nunca se aprobó (O-94)."""
+        row = (
+            await transaction.execute(
+                _OPERATING_SINCE,
+                {"organization_id": transaction.context.organization_id, "zone_id": zone_id},
+            )
+        ).one()
+        since: datetime | None = row.since
+        return since
 
     async def sealed_periods(self, transaction: Transaction, zone_id: uuid.UUID) -> frozenset[str]:
         """Los periodos (``"AAAA-MM"``) ya sellados de ``zone_id``."""

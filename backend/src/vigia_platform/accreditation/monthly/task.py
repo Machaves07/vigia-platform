@@ -9,11 +9,22 @@ por uno»), con su propia composición (``monthly.package.MonthlyPackageComposer
 propias transacciones cortas de reclamo y de sellado —independientes de la transacción barata de
 esta tarea.
 
-``BR-LAZ-141`` («el fallo en una no detiene a las demás»): si compone un periodo y falla, se
-registra el fallo y se abandona el resto de periodos **de esa zona** en este ciclo (se reintentan
-al día siguiente, porque siguen sin sellar); el ciclo sigue con la siguiente zona, y una zona sin
-configuración de lazo todavía (``plant_config is None``) simplemente se omite, sin romper el
-ciclo de la organización.
+**Desde cuándo** (O-94): solo los meses desde el primero en que la zona **opera**, que es el de la
+primera aprobación de su compuerta de uso (``catalog.gate_state_history``, en la hora local de la
+planta). Antes no hay programa que acreditar, y el puerto de métricas rechaza un mes que terminó
+antes de existir la zona (``MetricsRequestInvalid``): la recuperación de 36 meses empezaba por un
+mes así, fallaba siempre en el primero y nunca llegaba a los de verdad. Una zona que nunca tuvo el
+uso aprobado no genera ningún paquete. Una fila de un mes anterior que quedó en ``generating`` (de
+aquella recuperación) no se vuelve a reclamar ni estorba: queda como estaba, sin tocar la base.
+
+``BR-LAZ-141`` («el fallo en una no detiene a las demás»): si un periodo falla, se registra con su
+motivo (``reason``, la clase del error) y la tarea **sigue con el siguiente periodo de la misma
+zona** y después con las demás: el que falló queda en ``generating`` (su estado se lee en
+``GET /accreditation/monthly-packages/{package_id}``) y se reintenta al día siguiente, porque sigue
+sin sellar. El orden sigue siendo del más antiguo al más reciente (PAT-LAZ-RES-05) y el sellado,
+exactamente una vez (BR-LAZ-102): un mes no depende de que el anterior esté sellado (los
+compromisos del mes anterior solo existen sobre un paquete sellado). Una zona sin configuración de
+lazo todavía (``plant_config is None``) se omite, sin romper el ciclo de la organización.
 """
 
 from __future__ import annotations
@@ -23,7 +34,7 @@ from typing import Final
 
 from vigia_platform.accreditation.monthly.package import MonthlyPackageComposer
 from vigia_platform.accreditation.monthly.repository import MonthlyPackageRepository, ZoneRef
-from vigia_platform.loop.calendar import today
+from vigia_platform.loop.calendar import local_date, today
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, repository
@@ -71,19 +82,26 @@ def _due_date(period_year: int, period_month: int, generation_day: int) -> date:
 
 
 def _due_periods(
-    today_local: date, generation_day: int, already_sealed: frozenset[str], max_months: int
+    today_local: date,
+    generation_day: int,
+    already_sealed: frozenset[str],
+    max_months: int,
+    first_period: str = "0001-01",
 ) -> list[str]:
     """Los periodos (``"AAAA-MM"``) que le faltan a una zona, del más antiguo al más reciente.
 
     Función **pura**: solo depende de la fecha local de hoy, el día de generación configurado,
-    los periodos ya sellados y el tope de recuperación. No intenta detectar «huecos»: calcula,
-    dentro de ``max_months`` hacia atrás, qué meses ya están vencidos y no sellados, y los
+    los periodos ya sellados, el tope de recuperación y el primer mes en que la zona opera
+    (``first_period``, O-94). No intenta detectar «huecos»: calcula, dentro de ``max_months`` hacia
+    atrás y nunca antes de ``first_period``, qué meses ya están vencidos y no sellados, y los
     devuelve en orden cronológico (PAT-LAZ-RES-05).
     """
     due: list[str] = []
     for offset in range(0, max_months + 1):
         year, month = _add_months(today_local.year, today_local.month, -offset)
         period = _period_of_month(year, month)
+        if period < first_period:
+            break
         if period in already_sealed:
             continue
         if _due_date(year, month, generation_day) <= today_local:
@@ -131,10 +149,21 @@ class MonthlyPackageTask:
         if plant_config is None:
             # Sin configuración del lazo todavía: nada que generar, y no rompe el ciclo.
             return
+        since = await self._repository.operating_since(transaction, zone.zone_id)
+        if since is None:
+            # Nunca tuvo el uso aprobado: no opera, no hay programa que acreditar (O-94).
+            return
+        operating = local_date(since, plant_config.timezone)
         today_local = today(self._clock, plant_config.timezone)
         generation_day = plant_config.value("monthly_package_generation_day")
         already_sealed = await self._repository.sealed_periods(transaction, zone.zone_id)
-        due = _due_periods(today_local, generation_day, already_sealed, self._max_catchup_months)
+        due = _due_periods(
+            today_local,
+            generation_day,
+            already_sealed,
+            self._max_catchup_months,
+            first_period=_period_of_month(operating.year, operating.month),
+        )
         if not due:
             return
         sample_percent = plant_config.value("sample_percent")
@@ -151,16 +180,15 @@ class MonthlyPackageTask:
                     sample_min=sample_min,
                     sample_max=sample_max,
                 )
-            except Exception:
-                # BR-LAZ-141: el fallo en un periodo no detiene a las demás zonas; esta zona
-                # reintenta el resto de sus periodos pendientes en el próximo ciclo (siguen sin
-                # sellar), así que basta con abandonar el resto de esta zona en este ciclo.
+            except Exception as error:
+                # BR-LAZ-141: el fallo en un periodo no detiene ni a los siguientes de esta zona ni
+                # a las demás zonas (O-94). Ese periodo sigue sin sellar y se reintenta mañana.
                 _log.exception(
-                    "fallo al componer el paquete mensual: se sigue con la siguiente zona",
+                    "fallo al componer el paquete mensual: se sigue con el siguiente periodo",
                     zone_id=str(zone.zone_id),
                     period=period,
+                    reason=type(error).__name__,
                 )
-                return
 
 
 def register_monthly_package(
