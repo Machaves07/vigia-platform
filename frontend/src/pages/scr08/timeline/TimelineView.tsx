@@ -25,7 +25,7 @@
  * cierre» y el tipo de la acción no se repite.
  */
 import { DueDay } from '@/components/DueDay/DueDay';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPreview';
 import { AttachmentReadLink } from '@/components/DirectUploadField/AttachmentReadLink';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
@@ -70,6 +70,7 @@ type Attachment = TimelineMilestone['attachments'][number];
 /** Los adjuntos que se pintan en un lienzo; los demás (PDF) se descargan. */
 const PHOTO_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png']);
 
+import { milestoneAnchor } from './LifeSheet';
 import styles from './timeline.module.css';
 
 /** Un símbolo por tipo de hito (decorativo: el título dice lo mismo con texto). */
@@ -149,7 +150,7 @@ function Field({ name, children }: { readonly name: string; readonly children: R
 }
 
 function When({ instant, timeZone }: { readonly instant: string; readonly timeZone: string }) {
-  return <TimestampWithOffset instant={instant} timeZone={timeZone} />;
+  return <TimestampWithOffset instant={instant} timeZone={timeZone} zone="header" />;
 }
 
 /** Los campos elegidos del hito; solo los que trae, en un orden fijo. */
@@ -314,32 +315,6 @@ function MilestoneAttachments({
   );
 }
 
-/** El sello del expediente, copiable. */
-function RecordId({ recordId }: { readonly recordId: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <p className={styles.record}>
-      <span>{text('scr08.timeline.record_id')}: </span>
-      <code data-part="record_id">{recordId}</code>{' '}
-      <button
-        type="button"
-        className={styles.copy}
-        data-part="copy_record_id"
-        onClick={() => {
-          void navigator.clipboard.writeText(recordId).then(() => {
-            setCopied(true);
-          });
-        }}
-      >
-        {text('scr08.timeline.copy')}
-      </button>
-      <span role="status" data-part="copied">
-        {copied ? text('scr08.timeline.copied') : ''}
-      </span>
-    </p>
-  );
-}
-
 function Milestone({
   milestone,
   timeZone,
@@ -356,7 +331,13 @@ function Milestone({
       ? null
       : formatDuration(milestone.elapsed_ms_since_previous);
   return (
-    <li className={styles.milestone} data-part="milestone" data-kind={milestone.kind}>
+    <li
+      id={milestoneAnchor(milestone.record_id)}
+      tabIndex={-1}
+      className={styles.milestone}
+      data-part="milestone"
+      data-kind={milestone.kind}
+    >
       <span className={styles.icon} aria-hidden="true" data-part="icon">
         {ICONS[milestone.kind]}
       </span>
@@ -424,7 +405,6 @@ function Milestone({
           />
         )}
         <MilestoneAttachments attachments={milestone.attachments} photo={photo} />
-        <RecordId recordId={milestone.record_id} />
       </div>
     </li>
   );
@@ -437,8 +417,9 @@ function Summary({ summary }: { readonly summary: TimelineSummary }) {
   if (summary.closed_at !== null && days !== null) {
     parts.push({
       key: 'summary_closed',
+      // La unidad es la del calendario con que se contó, el de la recepción (R-2).
       value: `${text('scr08.timeline.summary_closed')} ${String(days)} ${text(
-        days === 1 ? 'scr08.timeline.business_day' : 'scr08.timeline.business_days',
+        `scr08.timeline.${summary.every_day_counted ? 'calendar' : 'business'}_${days === 1 ? 'day' : 'days'}`,
       )}`,
     });
   } else {
@@ -483,7 +464,7 @@ function Summary({ summary }: { readonly summary: TimelineSummary }) {
   );
 }
 
-/** La ficha completa, sin lecturas: la usa la página. */
+/** La historia paso a paso, sin lecturas: la usa la hoja de vida. */
 export function TimelineView({
   timeline,
   timeZone,
@@ -518,6 +499,9 @@ export function TimelineView({
       )}
       <section aria-label={text('scr08.timeline.milestones')} data-part="milestones">
         <h2>{text('scr08.timeline.milestones')}</h2>
+        <p className={styles.note} data-part="time_note">
+          {text('scr08_life.time_note').replace('{zone}', timeZone)}
+        </p>
         <ol className={styles.timeline}>
           {timeline.milestones.map((milestone) => (
             <Milestone

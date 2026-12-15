@@ -145,3 +145,173 @@
   padding: 0;
   list-style: none;
 }
+
+/* --- La hoja de vida (A-141, R-6) --- */
+.sheet {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.head h1 {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.route {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.route button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.route small {
+  color: var(--color-text-muted);
+}
+
+.say,
+.since,
+.card {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.say p,
+.since p {
+  margin: 0;
+}
+
+.say span {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.say small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-3);
+}
+
+.card h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.0625rem;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+
+.facts dt {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.quote {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--color-action);
+}
+
+.since {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.since p {
+  flex: 1 1 18rem;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-action);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-action);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.seals {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: anywhere;
+}
+
+.seals th {
+  padding-inline-end: var(--space-3);
+  font-weight: 500;
+  text-align: start;
+}
+
+.note {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+@media (width <= 40rem) {
+  .route {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Para imprimir la hoja: sin menú, sin botones, con lo plegado abierto. */
+@media print {
+  .noPrint {
+    display: none;
+  }
+
+  .milestone {
+    break-inside: avoid;
+  }
+}

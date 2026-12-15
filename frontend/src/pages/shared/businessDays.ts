@@ -11,6 +11,18 @@ export interface BusinessCalendar {
   readonly non_working_dates: readonly string[];
 }
 
+/**
+ * ¿Cuenta todos los días? Con los siete y ninguna fecha excluida, un día hábil es un día, y la
+ * consola dice «días» (R-2). Sin calendario no se sabe: dice «días hábiles», como siempre.
+ */
+export function countsEveryDay(calendar: BusinessCalendar | null | undefined): boolean {
+  return (
+    calendar != null &&
+    new Set(calendar.working_weekdays.filter((day) => day >= 1 && day <= 7)).size === 7 &&
+    calendar.non_working_dates.length === 0
+  );
+}
+
 const DAY = 86_400_000;
 /** El tope del servidor: diez años de días hábiles. */
 const MOST = 3_660;

@@ -616,3 +616,41 @@ svg.around {
 .technical :is(blockquote, figure) {
   margin: 0;
 }
+
+/* Los cargos de la planta, de un toque. */
+.jobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.jobs > .label {
+  flex-basis: 100%;
+}
+
+.jobs button {
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-action);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-action);
+  font-weight: 600;
+  font: inherit;
+}
+
+.jobs button[aria-pressed='true'] {
+  border-color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

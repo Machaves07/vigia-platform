@@ -28,6 +28,17 @@ import { timelineNotice, timelinePort } from '@/ports/scr08Timeline';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
+import {
+  Audit,
+  LifeSteps,
+  Pair,
+  readExposure,
+  Result,
+  SinceSigned,
+  sheetTitle,
+  stepsLink,
+} from './LifeSheet';
+import sheet from './timeline.module.css';
 import { TimelineView } from './TimelineView';
 
 const TIMELINE = 'GET /loop/findings/{finding_state_id}/timeline';
@@ -102,6 +113,21 @@ export default function Page() {
   const data = timeline.data;
   const plant = plants.find((candidate) => candidate.plant_id === data?.plant_id);
   const zone = plant?.zones.find((candidate) => candidate.zone_id === data?.zone_id) ?? null;
+  const timeZone = plant?.timezone ?? 'UTC';
+  const granted = new Set(principal?.effective_permissions ?? []);
+  // La exposición la dan las listas, sin auditoría de consulta (BR-LAZ-09).
+  const exposure = useScreenQuery({
+    key: screenKey({
+      screen: 'scr08',
+      operation: 'GET /loop/findings',
+      scope,
+      concession,
+      params: { exposure_of: findingId, occurred_at: data?.occurred_at ?? '' },
+    }),
+    policy: policyFor('GET /loop/findings'),
+    enabled: data?.occurred_at != null && !data.time_aggregated,
+    read: ({ signal }) => (data === undefined ? Promise.resolve(null) : readExposure(data, signal)),
+  });
   return (
     <main className={styles.page}>
       <nav aria-label={text('scr08.timeline.navigation')}>
@@ -119,7 +145,10 @@ export default function Page() {
       </nav>
       <header className={styles.header}>
         <div className={styles.heading}>
-          <h1>{text('scr08.timeline.title')}</h1>
+          <h1>
+            {(data === undefined ? null : sheetTitle(data, zone?.name ?? null, timeZone)) ??
+              text('scr08.timeline.title')}
+          </h1>
           {data !== undefined && (
             <>
               <p data-part="finding_title">{findingTitle(data.family, zone?.name ?? null)}</p>
@@ -127,6 +156,18 @@ export default function Page() {
             </>
           )}
         </div>
+        {data !== undefined && (
+          <button
+            type="button"
+            className={`${sheet.go ?? ''} ${sheet.noPrint ?? ''}`}
+            data-part="print"
+            onClick={() => {
+              window.print();
+            }}
+          >
+            {text('scr08_life.print')}
+          </button>
+        )}
       </header>
       <p>{text('scr08.timeline.audited')}</p>
       {timeline.error !== null ? (
@@ -139,15 +180,37 @@ export default function Page() {
       ) : data === undefined ? (
         <ScreenState state="loading" />
       ) : (
-        <TimelineView
-          timeline={data}
-          timeZone={plant?.timezone ?? 'UTC'}
-          canViewPhoto={principal?.effective_permissions.includes('evidence.read') ?? false}
-          canReadAttachments={
-            principal?.effective_permissions.includes('closure_attachments.read') ?? false
-          }
-          clock={detailClock()}
-        />
+        <div className={sheet.sheet}>
+          <LifeSteps timeline={data} />
+          <Result timeline={data} />
+          <Pair
+            timeline={data}
+            timeZone={timeZone}
+            canViewPhoto={granted.has('evidence.read')}
+            canReadAttachments={granted.has('closure_attachments.read')}
+            exposureMs={exposure.data ?? null}
+            clock={detailClock()}
+          />
+          <SinceSigned
+            timeline={data}
+            scope={scope}
+            concession={concession}
+            now={detailClock().now()}
+            reopen={
+              steps && granted.has('actions.manage') && data.lifecycle_state === 'closed'
+                ? stepsLink(data, timeZone)
+                : null
+            }
+          />
+          <TimelineView
+            timeline={data}
+            timeZone={timeZone}
+            canViewPhoto={granted.has('evidence.read')}
+            canReadAttachments={granted.has('closure_attachments.read')}
+            clock={detailClock()}
+          />
+          <Audit timeline={data} findingId={findingId} />
+        </div>
       )}
     </main>
   );

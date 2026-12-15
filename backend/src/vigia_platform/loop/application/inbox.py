@@ -58,6 +58,7 @@ from vigia_platform.loop.calendar import (
     BusinessCalendar,
     CalendarInvalid,
     add_business_days,
+    age_in_days,
     local_date,
 )
 from vigia_platform.loop.config.classification_deadline import ClassificationDeadlineRule
@@ -68,6 +69,7 @@ from vigia_platform.loop.domain.enums import (
     InboxZoneNotice,
 )
 from vigia_platform.loop.domain.time_aggregation import presented
+from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, ScopeLevel, repository
 from vigia_platform.shared.db import Transaction
 
@@ -284,9 +286,14 @@ def _answer_last_day(
         return None
 
 
-def inbox_item(row: Mapping[str, Any], configuration: Mapping[str, Any] | None = None) -> InboxItem:
+def inbox_item(
+    row: Mapping[str, Any],
+    configuration: Mapping[str, Any] | None = None,
+    now: datetime | None = None,
+) -> InboxItem:
     """El elemento de una fila de la proyección, con **todas** sus marcas presentadas.
-    ``configuration`` es la del plazo de su planta; sin ella, la de fábrica."""
+    ``configuration`` es la del plazo de su planta; sin ella, la de fábrica. ``now`` es el reloj de
+    la lectura: de él sale la antigüedad, que la proyección no guarda (depende de «hoy»)."""
     single = bool(row["single_occupancy_zone"])
     window = int(row["aggregation_window_minutes"])
 
@@ -334,7 +341,11 @@ def inbox_item(row: Mapping[str, Any], configuration: Mapping[str, Any] | None =
         lifecycle_state=FindingLifecycleState(row["lifecycle_state"]),
         classification_outcome=row["current_classification_outcome"],
         classification_count=int(row["classification_count"]),
-        age_days=int(row["age_days"]),
+        age_days=(
+            int(row["age_days"])
+            if now is None
+            else age_in_days(shown(_instant(row["occurred_at_exact"])), now, timezone)
+        ),
         observability_state_at_event=str(row["observability_state_at_event"]),
         occurred_at=shown(_instant(row["occurred_at_exact"])),
         due_at=None if due_at is None else shown(due_at),
@@ -400,11 +411,17 @@ class InboxService:
     """``listar_bandeja`` (SUP-U05-01)."""
 
     def __init__(
-        self, *, database: _Database, authorizer: Authorizer, query: InboxQuery | None = None
+        self,
+        *,
+        database: _Database,
+        authorizer: Authorizer,
+        query: InboxQuery | None = None,
+        clock: Clock | None = None,
     ) -> None:
         self._database = database
         self._authorizer = authorizer
         self._query = query if query is not None else InboxQuery()
+        self._clock: Clock = clock if clock is not None else SystemClock()
 
     async def page(
         self,
@@ -444,8 +461,9 @@ class InboxService:
                     await self._authorizer.deny(
                         reduced, _READ, Resource(organization_id, "zone", zone_id)
                     )
+        now = self._clock.now()
         items = tuple(
-            inbox_item(row, rows.configurations.get(str(row["plant_id"])))
+            inbox_item(row, rows.configurations.get(str(row["plant_id"])), now)
             for row in rows.items[:limit]
         )
         more = len(rows.items) > limit

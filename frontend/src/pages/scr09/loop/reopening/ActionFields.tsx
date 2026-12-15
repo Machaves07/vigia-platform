@@ -8,6 +8,7 @@ import {
   submittedText,
 } from '@/components/ReasonField/ReasonField';
 import { ACTION_TYPES, type ReopeningBody } from '@/ports/scr09Closure';
+import { countsEveryDay } from '@/pages/shared/businessDays';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import type { ClosureContext } from '../closure/common';
@@ -126,7 +127,11 @@ export function ActionFields({
         invalid={invalid}
       />
       <label>
-        {text('scr09.reopening.deadline')}
+        {text(
+          countsEveryDay(configuration.data?.business_calendar)
+            ? 'scr09.reopening.deadline_calendar'
+            : 'scr09.reopening.deadline',
+        )}
         <input
           type="number"
           name="deadline_days"

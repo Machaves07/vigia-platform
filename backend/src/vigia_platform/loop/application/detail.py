@@ -121,11 +121,13 @@ from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
 )
 from vigia_platform.loop.application.classification import SUBJECT_RESOURCE_KIND
+from vigia_platform.loop.calendar import age_in_days
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingDetailNotice, FindingLifecycleState, SubjectKind
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.loop.domain.treatment import TreatmentVersion
 from vigia_platform.shared.api.errors import ExternalDependencyDown
+from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
@@ -192,8 +194,10 @@ _SUBJECT: Final = text(
     " observability_state_at_event, zone_gate_status_at_event, zone_agreement_revoked,"
     " zone_agreement_revoked_at, single_occupancy_zone, aggregation_window_minutes,"
     " walk_test_regression_pending, walk_test_regression_cause, occurred_at_exact,"
-    " evidence_flagged, missing_segments_declared"
-    " FROM loop.finding_state"
+    " evidence_flagged, missing_segments_declared,"
+    " (SELECT p.timezone FROM identity.plant p WHERE p.organization_id = f.organization_id"
+    " AND p.plant_id = f.plant_id) AS plant_timezone"
+    " FROM loop.finding_state f"
     " WHERE organization_id = :organization_id AND finding_state_id = :finding_state_id"
 )
 _EPISODE: Final = text(
@@ -588,6 +592,8 @@ class DetailInputs:
     cited_treatment: Mapping[str, Any] | None = None
     """``treatment`` del registro ``controlled_risk_classification`` del sujeto (``record_id``,
     ``version`` y ``treatment`` de la versión aplicada), solo si es ``controlled_risk``."""
+    now: datetime | None = None
+    """El reloj de la lectura: de él sale la antigüedad, que la proyección no guarda."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1049,7 +1055,13 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
         lifecycle_state=FindingLifecycleState(subject["lifecycle_state"]),
         classification_outcome=subject["current_classification_outcome"],
         classification_count=int(subject["classification_count"]),
-        age_days=int(subject["age_days"]),
+        age_days=(
+            int(subject["age_days"])
+            if inputs.now is None
+            else age_in_days(
+                shown(subject["occurred_at_exact"]), inputs.now, subject.get("plant_timezone")
+            )
+        ),
         observability_state_at_event=str(subject["observability_state_at_event"]),
         occurred_at=shown(subject["occurred_at_exact"]),
         due_at=shown.optional(_optional_instant(subject["due_at"])),
@@ -1134,7 +1146,9 @@ class FindingDetailService:
         coverage: CoveragePort,
         photos: FindingPhotoPort,
         catalogs: RecordCatalogPort | None = None,
+        clock: Clock | None = None,
     ) -> None:
+        self._clock: Clock = clock if clock is not None else SystemClock()
         self._database = database
         self._authorizer = authorizer
         self._reader = reader
@@ -1182,6 +1196,7 @@ class FindingDetailService:
                 declarations=declarations,
                 treatments=treatments,
                 cited_treatment=cited,
+                now=self._clock.now(),
             )
         )
 

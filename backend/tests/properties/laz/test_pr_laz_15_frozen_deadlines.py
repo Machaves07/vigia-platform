@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 import pytest
@@ -196,3 +196,24 @@ def test_pr_laz_15_a_declared_deadline_does_not_move_when_the_calendar_shrinks(
     assert second.overdue_id == overdue_id(action_id, due_at, EscalationLevel.MANAGER_WEEKLY)
     (row,) = stack.actions.action_rows(finding)
     assert row["due_at"] == due_at
+
+
+def test_pr_laz_15_counting_every_day_keeps_the_deadlines_already_set(
+    stack: DeadlinesStack,
+) -> None:
+    """R-2: la planta pasa a contar los siete días. La acción ya comprometida conserva su plazo; la
+    siguiente se cuenta con todos los días."""
+    organization = stack.actions.world.organization()
+    coordinator, assignee = stack.actions.member(organization), stack.assignee(organization)
+    finding, action_id, due_at = stack.with_action(organization, coordinator, assignee, 5)
+    timezone = _timezone(stack, organization)
+    stack.change_deadline_range(organization, 1, 5, 90, (1, 2, 3, 4, 5, 6, 7))
+    calendar = _calendar(stack, organization)
+    assert calendar.every_day
+    (row,) = stack.actions.action_rows(finding)
+    assert (row["action_id"], row["due_at"]) == (action_id, due_at)
+    # Contados todos, del día 1 al 5 van cuatro días naturales, también en fin de semana.
+    start = datetime(2026, 12, 18, 15, tzinfo=UTC)  # viernes
+    assert business_deadline(start, 5, calendar, timezone) - business_deadline(
+        start, 1, calendar, timezone
+    ) == timedelta(days=4)

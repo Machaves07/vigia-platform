@@ -109,6 +109,11 @@ class BusinessCalendar:
                 f"non_working_dates: a lo sumo {MAX_NON_WORKING_DATES_PER_YEAR} por año"
             )
 
+    @property
+    def every_day(self) -> bool:
+        """Se trabajan los siete días y no hay ninguna fecha excluida: un día hábil es un día."""
+        return len(self.working_weekdays) == 7 and not self.non_working_dates
+
     @classmethod
     def default(cls) -> BusinessCalendar:
         """Lunes a viernes, sin festivos cargados."""
@@ -230,6 +235,17 @@ def _local_midnight_utc(day: date, zone: ZoneInfo) -> datetime:
         return datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(UTC)
     except OverflowError:
         raise CalendarInvalid("el instante sale del calendario representable") from None
+
+
+def age_in_days(occurred_at: datetime, now: datetime, zone: str | None) -> int:
+    """Días de la planta desde ``occurred_at`` hasta ``now``: los cambios de fecha entre los dos en
+    su zona horaria (UTC si no se sabe), nunca negativo."""
+    try:
+        since = local_date(occurred_at, zone or "UTC")
+        until = local_date(now, zone or "UTC")
+    except CalendarInvalid:
+        since, until = local_date(occurred_at, "UTC"), local_date(now, "UTC")
+    return max(0, (until - since).days)
 
 
 def local_date(instant: datetime, zone: ZoneInfo | str) -> date:

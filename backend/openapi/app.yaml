@@ -12021,6 +12021,11 @@
           "title": "Family"
         "lifecycle_state":
           "$ref": "#/components/schemas/FindingLifecycleState"
+        "occurred_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Occurred At"
         "time_aggregated":
           "type": "boolean"
           "title": "Time Aggregated"
@@ -12048,6 +12053,7 @@
         - "zone_id"
         - "family"
         - "lifecycle_state"
+        - "occurred_at"
         - "time_aggregated"
         - "aggregation_window_minutes"
         - "truncated"
@@ -19634,6 +19640,9 @@
             - "type": "integer"
             - "type": "null"
           "title": "Business Days To Close"
+        "every_day_counted":
+          "type": "boolean"
+          "title": "Every Day Counted"
         "classification_met":
           "anyOf":
             - "type": "boolean"
@@ -19650,6 +19659,7 @@
         - "received_at"
         - "closed_at"
         - "business_days_to_close"
+        - "every_day_counted"
         - "classification_met"
         - "action_met"
       "title": "TimelineSummaryOut"

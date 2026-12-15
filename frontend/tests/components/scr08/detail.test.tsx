@@ -707,7 +707,7 @@ describe('SCR-08 detalle: lo que ya existe (TASK-584)', { timeout: 60_000 }, () 
     });
     const section = screen.getByRole('region', { name: text('scr08.detail.actions') });
     expect(parts(section, 'action', 'action_assignee')).toEqual([
-      'Persona de prueba (line_manager)',
+      'Persona de prueba (Mando de línea)',
       text('finding_journey.assignee_unavailable'),
     ]);
   });

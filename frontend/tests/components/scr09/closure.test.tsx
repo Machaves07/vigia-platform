@@ -7,7 +7,7 @@ import { text } from '@/texts';
 import { apiError, exampleFor } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
-  ASSIGNEE,
+  ASSIGNEE_SHOWN,
   ATTACHMENT,
   DESCRIPTION,
   FINDING,
@@ -276,14 +276,14 @@ describe('SCR-09 cierre y navegación de adjuntos', { timeout: 40_000 }, () => {
           (node) => node.textContent,
         ),
       ).toEqual([
-        named('Persona de prueba (plant_manager)'),
+        named('Persona de prueba (Gerente de planta)'),
         text('finding_journey.assignee_unavailable'),
       ]);
       expect(
         [
           ...region.querySelectorAll('[data-part="overdue_action"] [data-part="overdue_assignee"]'),
         ].map((node) => node.textContent),
-      ).toEqual([named(ASSIGNEE)]);
+      ).toEqual([named(ASSIGNEE_SHOWN)]);
     });
 
     it('la acción vigente con su plazo nombra también a su responsable', async () => {
@@ -300,7 +300,7 @@ describe('SCR-09 cierre y navegación de adjuntos', { timeout: 40_000 }, () => {
       const region = screen.getByRole('region', { name: text('scr09.overdue.title') });
       expect(
         [...region.querySelectorAll('[data-part="live_assignee"]')].map((node) => node.textContent),
-      ).toEqual([named(ASSIGNEE)]);
+      ).toEqual([named(ASSIGNEE_SHOWN)]);
     });
   });
 

@@ -29,6 +29,8 @@
   "scr01_hierarchy.loop_configuration": "Configuración del lazo",
   "scr01_hierarchy.classification_deadline_business_days": "Plazo de clasificación (días hábiles)",
   "scr01_hierarchy.review_deadline_business_days": "Plazo de revisión (días hábiles)",
+  "scr01_hierarchy.classification_deadline_calendar_days": "Plazo de clasificación (días)",
+  "scr01_hierarchy.review_deadline_calendar_days": "Plazo de revisión (días)",
   "scr01_hierarchy.action_deadline_default_days": "Plazo de acción por defecto (días)",
   "scr01_hierarchy.action_deadline_min_days": "Plazo mínimo de acción (días)",
   "scr01_hierarchy.action_deadline_max_days": "Plazo máximo de acción (días)",

@@ -1329,7 +1329,7 @@ describe('De dónde se abre', { timeout: 60_000 }, () => {
 describe('«Es lo mismo»', { timeout: 60_000 }, () => {
   const NEAR: readonly Seen[] = [
     { at: 470, state: 'confirmed', seconds: 10 },
-    { at: 485, state: 'false_alarm', seconds: 10 },
+    { at: 485, state: 'confirmed', seconds: 10 },
     { at: 500, state: 'pending', seconds: 12 },
     { at: 521, state: 'pending', seconds: 12 },
   ];
@@ -1339,7 +1339,7 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
     await ready(view, 2);
     const offer = need(part(view, 'same_as'));
     expect(offer.textContent).toContain('15 min antes hubo otra');
-    expect(offer.textContent).toContain(stateName('false_alarm'));
+    expect(offer.textContent).toContain(stateName('confirmed'));
     // Lo que se respondió allí no se pide hasta que la persona lo quiere.
     expect(view.asked.detail).toEqual([findingId(2)]);
     expect(view.container.querySelector('textarea')).toBeNull();
@@ -1348,13 +1348,13 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
       expect(textarea(view).value).toBe('Motivo sintético número 1 con detalle suficiente');
     }, WAIT);
     expect(view.asked.detail).toEqual([findingId(2), findingId(1)]);
-    expect(pressed(view, '[data-answer="false_positive"]')).toBe(true);
+    expect(pressed(view, '[data-answer="confirmed"]')).toBe(true);
     expect(view.posted).toEqual([]);
     fireEvent.click(submit(view));
     await ready(view, 3);
     expect(view.posted[0]?.body).toMatchObject({
-      outcome: 'false_positive',
-      reason_category: 'reflection_or_glare',
+      outcome: 'confirmed',
+      reason_category: 'real_coexistence',
     });
     // La siguiente está a 21 minutos de la recién respondida: no se ofrece.
     expect(part(view, 'same_as')).toBeNull();

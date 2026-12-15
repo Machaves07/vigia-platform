@@ -658,6 +658,31 @@ def test_in_a_single_occupancy_zone_every_time_and_every_gap_comes_from_the_aggr
     assert compose(records).aggregation_window_minutes is None
 
 
+def test_when_it_happened_is_the_exact_time_or_the_start_of_its_window() -> None:
+    """La hoja de vida dice cuándo pasó (A-141, R-6); en zona unipersonal, solo su ventana."""
+    exact = datetime(2026, 3, 2, 15, 7, 31, tzinfo=UTC)
+    records = tuple(cycle())
+
+    def when(*, single: bool) -> datetime | None:
+        subject = {**subject_row(single=single), "occurred_at_exact": stamp(exact)}
+        return finding_timeline(
+            TimelineInputs(
+                subject=subject,
+                records=records,
+                truncated=False,
+                configuration=(),
+                timezone="UTC",
+            )
+        ).occurred_at
+
+    assert when(single=False) == exact
+    shown = when(single=True)
+    assert shown is not None and _on_grid(shown) and shown <= exact
+    assert exact - shown < timedelta(minutes=WINDOW)
+    # Sin el instante en el sujeto, no se inventa.
+    assert compose(list(records)).occurred_at is None
+
+
 def test_the_action_deadline_is_met_only_when_closed_before_its_frozen_due_date() -> None:
     def action_deadlines(records: Sequence[TimelineSource]) -> list[bool | None]:
         return [
@@ -723,7 +748,19 @@ def test_business_days_to_close_follow_the_plant_calendar() -> None:
         received_at=T0 - timedelta(days=1),
         document=configuration_document(T0 - timedelta(days=1), None, [2]),
     )
-    for configuration, days in (((), 3), ((change,), 1)):
+    # Con los siete días y ninguna fecha excluida, son días (R-2): de lunes a jueves, tres.
+    every = TimelineSource(
+        record_id=uuid.UUID(int=4001),
+        chain_sequence=1,
+        record_type="loop_configuration_changed",
+        received_at=T0 - timedelta(days=1),
+        document=configuration_document(T0 - timedelta(days=1), None, [1, 2, 3, 4, 5, 6, 7]),
+    )
+    for configuration, days, every_day in (
+        ((), 3, False),
+        ((change,), 1, False),
+        ((every,), 3, True),
+    ):
         timeline = finding_timeline(
             TimelineInputs(
                 subject=subject_row(state="closed"),
@@ -734,6 +771,7 @@ def test_business_days_to_close_follow_the_plant_calendar() -> None:
             )
         )
         assert timeline.summary.business_days_to_close == days
+        assert timeline.summary.every_day_counted is every_day
 
 
 def test_the_actor_appears_only_where_the_record_carries_it_and_never_with_an_identifier() -> None:
@@ -1405,3 +1443,29 @@ def test_the_photos_of_a_segment_go_by_frame_time_and_aggregated_ties_by_index()
             )
         )
         assert [p.photo_index for p in timeline.milestones[0].photos] == expected
+
+
+def test_the_unit_of_a_closed_sheet_is_the_one_of_its_reception() -> None:
+    """R-2: la planta pasa a contar todos los días después de recibirla; la hoja ya cerrada sigue
+    diciendo días hábiles, que es como se contó."""
+    closed = closed_cycle(close_offset=timedelta(days=3))
+    later = TimelineSource(
+        record_id=uuid.UUID(int=4002),
+        chain_sequence=10_000,
+        record_type="loop_configuration_changed",
+        received_at=T0 + timedelta(days=4),
+        document=configuration_document(T0 + timedelta(days=4), None, [1, 2, 3, 4, 5, 6, 7]),
+    )
+    timeline = finding_timeline(
+        TimelineInputs(
+            subject=subject_row(state="closed"),
+            records=tuple(closed),
+            truncated=False,
+            configuration=(later,),
+            timezone="UTC",
+        )
+    )
+    assert (timeline.summary.business_days_to_close, timeline.summary.every_day_counted) == (
+        3,
+        False,
+    )

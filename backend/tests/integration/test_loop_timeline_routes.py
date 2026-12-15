@@ -681,6 +681,7 @@ def test_in_a_single_occupancy_zone_every_time_and_gap_is_aggregated(
             if m["details"][key] is not None
         ],
         *[v for v in (body["summary"]["received_at"], body["summary"]["closed_at"]) if v],
+        body["occurred_at"],
     ]
     assert len(marks) > len(milestones)
     assert all(_on_grid(mark) for mark in marks), marks

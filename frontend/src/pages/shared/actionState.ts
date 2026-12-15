@@ -13,6 +13,7 @@
  * visible), «Responsable no disponible».
  */
 import { text } from '@/texts';
+import { personName } from '@/texts/labels';
 
 /** Los cuatro estados de `corrective_action.state` que tienen etiqueta en cada pantalla. */
 export const ACTION_STATES: readonly string[] = ['assigned', 'overdue', 'closed', 'superseded'];
@@ -31,13 +32,13 @@ function named(name: string | null): name is string {
 
 /** El nombre del responsable que se muestra; sin nombre, «Responsable no disponible». */
 export function assigneeName(name: string | null): string {
-  return named(name) ? name : text('finding_journey.assignee_unavailable');
+  return named(name) ? personName(name) : text('finding_journey.assignee_unavailable');
 }
 
 /** «Responsable: <nombre>» con la etiqueta del catálogo; sin nombre, «Responsable no disponible». */
 export function assigneeLine(name: string | null): string {
   return named(name)
-    ? `${text('finding_journey.assignee')}: ${name}`
+    ? `${text('finding_journey.assignee')}: ${personName(name)}`
     : text('finding_journey.assignee_unavailable');
 }
 

@@ -62,6 +62,7 @@
   "scr09.assignee.empty": "Ningún usuario de la plataforma puede ser responsable en esta zona todavía",
   "scr09.assignee.unavailable": "No se pudo cargar la lista de responsables: por ahora puedes asignártela tú.",
   "scr09.reopening.deadline": "Plazo de la acción nueva en días hábiles",
+  "scr09.reopening.deadline_calendar": "Plazo de la acción nueva en días",
   "scr09.reopening.submit": "Registrar reapertura y acción nueva",
   "scr09.overdue.title": "Vencidos y escalamiento por zona",
   "scr09.overdue.count": "Acciones vencidas",
