@@ -2,14 +2,14 @@
  * Dónde está la persona en Métricas, en la dirección: la zona, el periodo, el día, el filtro de la
  * lista y la observación de la que vuelve. Así «atrás» funciona y se vuelve al mismo punto.
  *
- * `?z=<zona>&v=mes&d=2026-03-10&f=pending&o=largo&obs=<de la que vuelve>&ver=<la que se está
+ * `?z=<zona>&v=mes|semana&d=2026-03-10&f=pending&o=largo&obs=<de la que vuelve>&ver=<la que se está
  * viendo>`. Lo que falta vale lo de
  * siempre: todas las zonas, el día de hoy, todas las observaciones y por hora. Un valor que no se
  * entiende se ignora: nunca rompe la pantalla.
  */
 import type { MinuteState } from '@/ports/scr13Measured';
 
-type View = 'day' | 'month';
+type View = 'day' | 'week' | 'month';
 export type Filter = 'all' | Exclude<MinuteState, 'unobserved'>;
 export type Order = 'hour' | 'longest';
 
@@ -26,6 +26,7 @@ export interface Place {
   readonly review: string | null;
 }
 
+const VIEWS: Readonly<Record<string, View>> = { mes: 'month', semana: 'week' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILTERS: readonly Filter[] = [
   'all',
@@ -61,7 +62,7 @@ export function readPlace(params: URLSearchParams): Place {
   const filter = params.get('f');
   return {
     zoneId: identifier(params.get('z')),
-    view: params.get('v') === 'mes' ? 'month' : 'day',
+    view: VIEWS[params.get('v') ?? ''] ?? 'day',
     day: day !== null && isDay(day) ? day : null,
     filter: FILTERS.find((candidate) => candidate === filter) ?? 'all',
     order: params.get('o') === 'largo' ? 'longest' : 'hour',
@@ -74,6 +75,7 @@ export function writePlace(place: Place): URLSearchParams {
   const params = new URLSearchParams();
   if (place.zoneId !== null) params.set('z', place.zoneId);
   if (place.view === 'month') params.set('v', 'mes');
+  if (place.view === 'week') params.set('v', 'semana');
   if (place.day !== null) params.set('d', place.day);
   if (place.filter !== 'all') params.set('f', place.filter);
   if (place.order === 'longest') params.set('o', 'largo');

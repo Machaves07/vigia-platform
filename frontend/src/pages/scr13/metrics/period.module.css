@@ -1,0 +1,208 @@
+/*
+ * La Semana y el Mes de Métricas (A-139, entrega 3; prototipo v6). Las barras son el % del tiempo
+ * en marcha con personas dentro; lo que no tiene dato lleva trama y texto, nunca solo un color.
+ */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-block-end: var(--space-3);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-3);
+}
+
+.zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-3);
+}
+
+/* En un teléfono la tira se desplaza a lo ancho, dentro de su caja. */
+.scroll {
+  overflow-x: auto;
+}
+
+.scroll:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.strip {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 40rem;
+}
+
+.row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.rowName {
+  font-weight: 600;
+}
+
+.days {
+  display: grid;
+  gap: 3px;
+  height: 9rem;
+  margin: 0;
+  padding: 0;
+  border-block-end: 1px solid var(--color-text-muted);
+  list-style: none;
+}
+
+.cell {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px 4px 0 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.day:hover {
+  background: var(--color-action-subtle);
+}
+
+.day:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.bar {
+  display: block;
+  width: min(1.375rem, 80%);
+  border-radius: 4px 4px 0 0;
+  background: var(--brand-mid);
+}
+
+.day[data-kind='idle'] .bar {
+  height: 0;
+}
+
+[data-top='true'] > .bar,
+.day[data-top='true'] .bar {
+  background: var(--color-action);
+}
+
+.peak {
+  margin-block-end: 2px;
+  font-size: var(--font-size-xsmall);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin-block-start: var(--space-2);
+  border-radius: 3px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xsmall);
+  text-align: center;
+}
+
+.gap[data-kind='none'] {
+  background: repeating-linear-gradient(45deg, #c3c9d1 0 2px, #eceef1 2px 6px);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.gap[data-kind='future'] {
+  background: var(--color-surface-muted);
+}
+
+.axis {
+  display: grid;
+  gap: 3px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xsmall);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.swatchTop {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--color-action);
+}
+
+.bands {
+  width: 100%;
+  margin-block-start: var(--space-2);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.bands th,
+.bands td {
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-block-end: 1px solid var(--color-border-subtle);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.bands thead th {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) auto;
+  gap: 0 var(--space-2);
+  align-items: center;
+}
+
+.fill {
+  display: block;
+  height: 0.875rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--brand-mid);
+}
+
+[data-top='true'] .fill {
+  background: var(--color-action);
+}
+
+.meter small {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xsmall);
+}
+
+.note {
+  margin-block-start: var(--space-2);
+}
+
+.signals {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-4);
+}

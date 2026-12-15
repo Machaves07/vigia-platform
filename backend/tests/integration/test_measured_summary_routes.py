@@ -291,6 +291,18 @@ def test_a_zone_out_of_scope_is_not_found_and_the_period_is_bounded(stack: Fleet
     assert measured_service.MAX_SUMMARY_ZONE_DAYS == 620
 
 
+def test_too_many_zones_for_the_summary_is_period_too_long(
+    stack: FleetStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``m_tope_de_zonas``: el resumen admite más zonas que el día, pero no sin tope."""
+    place = _place(stack)
+    monkeypatch.setattr(measured_service, "MAX_SUMMARY_ZONE_DAYS", 3)
+    who = _coordinator(stack, place)
+    assert _get(stack, who, place.day).status_code == 200
+    two_days = _get(stack, who, place.day - dt.timedelta(days=1), place.day)
+    assert (two_days.status_code, two_days.json()["code"]) == (400, "period_too_long")
+
+
 # --- rendimiento ---------------------------------------------------------------------------------
 
 ZONES: Final = 5

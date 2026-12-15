@@ -3,8 +3,8 @@
  * `weekly` (resumen semanal, inicio del gerente de planta). Claves de §6: `executive_summary.read`,
  * `metrics.read` y `exposure.read`. Cada grupo tiene su entrada en el menú con el nombre de su
  * página (VIG-363): el resumen del gerente deja de ser solo una dirección. `process` (TASK-625) ya no
- * es una pantalla: su dirección lleva a Métricas, que tiene el minuto a minuto en el Día y los
- * indicadores por turno, día y mes en Mes (A-139).
+ * es una pantalla: su dirección lleva a Métricas, que tiene el minuto a minuto en el Día; la Semana y
+ * el Mes van por día y por franja horaria (A-139, entrega 3).
  * `metrics` es el inicio del coordinador SST, con lo que le toca (A-141, BR-APP-04).
  */
 import type { ScreenDescriptor } from '@/app/descriptor';
