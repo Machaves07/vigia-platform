@@ -10,8 +10,8 @@ llegaba a los meses de verdad.
 - ``m_desde_hace_36_meses``: la zona empezó a operar en noviembre de 2026; el 01-01-2027, con
   ``monthly_package_generation_day = 1``, se sellan noviembre y diciembre de 2026 y no se reclama
   ningún mes anterior;
-- ``m_un_fallo_frena_la_zona``: si un mes falla, los siguientes de la zona se componen igual en el
-  mismo ciclo, y el que falló queda en ``generating`` para el día siguiente;
+- ``m_sella_fuera_de_orden``: si un mes falla, el siguiente de la zona espera a que se selle (sus
+  compromisos vienen del mes anterior sellado); al día siguiente van los dos, en orden;
 - ``m_filas_viejas_estorban``: una fila de un mes anterior a la operación, atascada en
   ``generating`` (como las de 2023 del ensayo), no se vuelve a reclamar ni impide sellar los meses
   de verdad;
@@ -135,7 +135,7 @@ def test_m_dia_de_generacion_december_waits_for_its_day(world: World) -> None:
     assert _rows(world, organization) == {"2026-11": "sealed"}
 
 
-def test_m_un_fallo_frena_la_zona_the_next_month_is_still_sealed(world: World) -> None:
+def test_m_sella_fuera_de_orden_the_next_month_waits_for_the_failed_one(world: World) -> None:
     organization = _activated_zone(world)
     world.clock.set(_NEW_YEAR)
     composer = world.composer()
@@ -144,16 +144,20 @@ def test_m_un_fallo_frena_la_zona_the_next_month_is_still_sealed(world: World) -
 
     async def failing(context: Any, zone: Any, period: str, *args: Any, **more: Any) -> Any:
         if period == "2026-11":
-            await real(context, zone, period, *args, **more)
-            raise RuntimeError("fallo sintético después del reclamo")
+            raise RuntimeError("fallo sintético de noviembre")
         return await real(context, zone, period, *args, **more)
 
-    # Noviembre se compone y sella, y aun así se simula un fallo: lo que importa es que diciembre
-    # no espera a que noviembre salga bien.
     composer.compose_and_seal = failing  # type: ignore[method-assign]
     _run(world, organization, _task(world, composer))
 
-    assert _rows(world, organization)["2026-12"] == "sealed"
+    # Diciembre no se sella antes que noviembre: perdería los compromisos de noviembre.
+    assert _rows(world, organization) == {}
+
+    # Al día siguiente, sin el fallo, van los dos y en orden.
+    world.clock.set(datetime(2027, 1, 2, 14, tzinfo=UTC))
+    _run(world, organization, _task(world))
+    assert _rows(world, organization) == {"2026-11": "sealed", "2026-12": "sealed"}
+    assert world.produced_periods(organization.zone_id) == ["2026-11", "2026-12"]
 
 
 def test_m_filas_viejas_estorban_a_stuck_old_row_is_left_alone(world: World) -> None:

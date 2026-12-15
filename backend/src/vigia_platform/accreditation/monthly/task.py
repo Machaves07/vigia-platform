@@ -17,14 +17,16 @@ mes así, fallaba siempre en el primero y nunca llegaba a los de verdad. Una zon
 uso aprobado no genera ningún paquete. Una fila de un mes anterior que quedó en ``generating`` (de
 aquella recuperación) no se vuelve a reclamar ni estorba: queda como estaba, sin tocar la base.
 
-``BR-LAZ-141`` («el fallo en una no detiene a las demás»): si un periodo falla, se registra con su
-motivo (``reason``, la clase del error) y la tarea **sigue con el siguiente periodo de la misma
-zona** y después con las demás: el que falló queda en ``generating`` (su estado se lee en
-``GET /accreditation/monthly-packages/{package_id}``) y se reintenta al día siguiente, porque sigue
-sin sellar. El orden sigue siendo del más antiguo al más reciente (PAT-LAZ-RES-05) y el sellado,
-exactamente una vez (BR-LAZ-102): un mes no depende de que el anterior esté sellado (los
-compromisos del mes anterior solo existen sobre un paquete sellado). Una zona sin configuración de
-lazo todavía (``plant_config is None``) se omite, sin romper el ciclo de la organización.
+``BR-LAZ-141`` («el fallo en una no detiene a las demás»): si un periodo falla, se escribe en el
+registro del trabajador con su zona, su periodo y su motivo (``reason``, la clase del error) y se
+abandona el resto de periodos **de esa zona** en este ciclo; el ciclo sigue con la siguiente zona.
+El que falló queda sin sellar (``generating`` si llegó a reclamar su fila; el motivo no se guarda
+en la base) y se reintenta al día siguiente. Los siguientes de la zona **esperan** a que se selle:
+un mes toma los compromisos del anterior solo si está sellado, así que sellarlo antes lo dejaría
+para siempre sin ellos (BR-LAZ-102) y rompería el orden del más antiguo al más reciente
+(PAT-LAZ-RES-05). Con el primer mes de operación, un mes imposible ya no frena la zona para
+siempre. Una zona sin configuración de lazo todavía (``plant_config is None``) se omite, sin romper
+el ciclo de la organización.
 """
 
 from __future__ import annotations
@@ -181,14 +183,16 @@ class MonthlyPackageTask:
                     sample_max=sample_max,
                 )
             except Exception as error:
-                # BR-LAZ-141: el fallo en un periodo no detiene ni a los siguientes de esta zona ni
-                # a las demás zonas (O-94). Ese periodo sigue sin sellar y se reintenta mañana.
+                # BR-LAZ-141: el fallo en un periodo no detiene a las demás zonas. Los siguientes de
+                # esta esperan a que se selle (sus compromisos vienen del mes anterior sellado,
+                # PAT-LAZ-RES-05): se reintenta mañana, empezando por él.
                 _log.exception(
-                    "fallo al componer el paquete mensual: se sigue con el siguiente periodo",
+                    "fallo al componer el paquete mensual: se sigue con la siguiente zona",
                     zone_id=str(zone.zone_id),
                     period=period,
                     reason=type(error).__name__,
                 )
+                return
 
 
 def register_monthly_package(

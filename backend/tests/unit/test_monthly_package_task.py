@@ -124,11 +124,16 @@ def _run(repository: _Repository, composer: _Composer, now: datetime) -> None:
 _NEW_YEAR = datetime(2027, 1, 1, 14, tzinfo=UTC)
 
 
-def test_m_un_fallo_frena_la_zona_a_failed_month_does_not_stop_the_next() -> None:
-    """Antes, el primer fallo abandonaba la zona: diciembre no se intentaba."""
+def test_m_sella_fuera_de_orden_the_next_month_waits_for_the_failed_one() -> None:
+    """Si noviembre falla, diciembre no se compone en ese ciclo: tomaría sus compromisos de un
+    noviembre sin sellar (BR-LAZ-102, PAT-LAZ-RES-05). Al día siguiente van los dos, en orden."""
+    since = datetime(2026, 11, 11, 17, tzinfo=UTC)
     composer = _Composer(failing=frozenset({"2026-11"}))
-    _run(_Repository(since=datetime(2026, 11, 11, 17, tzinfo=UTC)), composer, _NEW_YEAR)
-    assert composer.composed == ["2026-11", "2026-12"]
+    _run(_Repository(since=since), composer, _NEW_YEAR)
+    assert composer.composed == ["2026-11"]
+    again = _Composer()
+    _run(_Repository(since=since), again, _NEW_YEAR)
+    assert again.composed == ["2026-11", "2026-12"]
 
 
 def test_m_zona_sin_activar_a_zone_never_approved_composes_nothing() -> None:
