@@ -28,6 +28,7 @@ import layout from '@/pages/shared/findingLayout.module.css';
 import { openRequested, requestedAnswer } from '@/pages/shared/NextStepPanel';
 import panel from '@/pages/shared/NextStepPanel.module.css';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
+import { useWhole } from '@/pages/shared/useWhole';
 import {
   CLASSIFICATION_REASON_LIMITS,
   OUTCOMES,
@@ -50,6 +51,7 @@ import { DoubtNotice } from './DoubtNotice';
 import { FindingEvidence } from './Evidence';
 import { DETAIL, HISTORY, useFindingDetail, useFindingHistory } from './findingReads';
 import { ClassificationHistory } from './History';
+import { InSteps } from './InSteps';
 import {
   EMPTY_DRAFT,
   standingOf,
@@ -314,10 +316,11 @@ function canOpenLoop(permissions: readonly string[]): boolean {
   return group !== undefined && canEnterGroup(group, new Set(permissions));
 }
 
-export default function Page() {
+function Anterior() {
   const context = useLoopContext();
   const opening = useOpening();
   const location = useLocation();
+  const whole = useWhole();
   const [written, setWritten] = useState<Written | null>(null);
   // Reclasificar se abre a propósito (VIG-365, S3-20): con el botón o al llegar del panel
   // «Siguiente paso» con ese paso; cada apertura monta un formulario nuevo, sin errores previos.
@@ -370,6 +373,7 @@ export default function Page() {
               <p>{text('scr09.classify.receipt_next')}</p>
               <Link
                 to={`/findings/${context.findingId}/loop`}
+                state={whole}
                 className={panel.primary}
                 data-primary="true"
               >
@@ -452,5 +456,14 @@ export default function Page() {
         </Result>
       </section>
     </main>
+  );
+}
+
+/** Quien responde observaciones la ve en sus cuatro pasos (A-141). */
+export default function Page() {
+  return (
+    <InSteps>
+      <Anterior />
+    </InSteps>
   );
 }

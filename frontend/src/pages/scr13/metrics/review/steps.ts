@@ -46,7 +46,7 @@ const view = (step: Step, status: StepStatus, done: boolean, open = done): StepV
 const todo = (step: Step) => view(step, 'todo', false, true);
 
 /** Estados con una acción comprometida que espera su evidencia o su firma. */
-const WITH_ACTION: ReadonlySet<string> = new Set(['action_assigned', 'overdue']);
+export const WITH_ACTION: ReadonlySet<string> = new Set(['action_assigned', 'overdue']);
 
 /** Estados en los que el expediente tiene algo que enseñar. */
 export const WITH_RECORDS: ReadonlySet<string> = new Set([

@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 
-import { readOrigin } from '@/pages/shared/observationOrigin';
+import { readOrigin, type Origin } from '@/pages/shared/observationOrigin';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { text } from '@/texts';
 
@@ -13,11 +13,19 @@ import styles from './AppShell.module.css';
 import { entryAt, type CoordinatorEntry, type CoordinatorEntryId } from './coordinatorMenu';
 import type { ScreenDescriptor } from './descriptor';
 
-/** La entrada de la que se abrió una observación. «Avisos» no es una: lo que pide está en «Pendientes». */
+/** La entrada de cada sitio desde el que se abre una observación. Lo que pide un aviso está en «Pendientes». */
+const ENTRIES: Readonly<Record<Origin['from'], CoordinatorEntryId>> = {
+  pending: 'pending',
+  notices: 'pending',
+  search: 'pending',
+  loops: 'pending',
+  history: 'history',
+  closed: 'history',
+};
+
 function entryOfOrigin(state: unknown): CoordinatorEntryId | null {
   const from = readOrigin(state)?.from;
-  if (from === undefined) return null;
-  return from === 'notices' ? 'pending' : from;
+  return from === undefined ? null : ENTRIES[from];
 }
 
 /** La entrada de ahora; recuerda la última para saber por dónde se entró a una observación. */

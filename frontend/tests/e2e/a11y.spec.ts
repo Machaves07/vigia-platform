@@ -117,27 +117,19 @@ function auditedRoutes(
   readonly path: string;
   /** La consulta que se pulsa; `null` si la pantalla abre cargada. */
   readonly button: string | RegExp | null;
+  /** El desplegable que se abre antes de analizar. */
+  readonly fold?: string;
   readonly content: string;
 }[] {
   const selected = required(world.journeys.findings[engine]);
   const history = 'Historial de evidencia, cierres y declaraciones';
   return [
     {
-      path: `/findings/${selected.closure}/classify`,
-      // Clasificar y el lazo abren cargados (VIG-365): sin botón de consulta.
+      // Todas sus direcciones de antes llevan a sus cuatro pasos (A-141).
+      path: `/findings/${selected.closure}`,
+      fold: 'Datos técnicos y todo lo registrado',
       button: null,
       content: 'Historial de clasificaciones',
-    },
-    {
-      path: `/findings/${selected.closure}/loop`,
-      button: null,
-      // El título del panel depende del estado (VIG-365); las acciones comprometidas están en todos.
-      content: 'Acciones comprometidas',
-    },
-    {
-      path: `/findings/${selected.closure}/loop/closure`,
-      button: 'Consultar el expediente de cierre',
-      content: history,
     },
     {
       path: `/findings/${selected.unclosable}/loop/unclosable`,
@@ -200,8 +192,9 @@ for (const role of [...DESKTOP, ...TABLET]) {
           await audit(page, `${role} ${path.replace(/[0-9a-f-]{36}/g, ':id')}`);
         }
         if (role === 'coordinator_sst') {
-          for (const { path, button, content } of auditedRoutes(world, browserName)) {
+          for (const { path, button, fold, content } of auditedRoutes(world, browserName)) {
             await page.goto(path);
+            if (fold !== undefined) await page.getByText(fold, { exact: true }).click();
             if (button !== null) {
               await page.getByRole('button', { name: button, exact: true }).click();
             }

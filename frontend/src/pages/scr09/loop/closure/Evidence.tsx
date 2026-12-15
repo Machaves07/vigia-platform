@@ -52,6 +52,8 @@ export const LONG_TEXT = { minLength: 20, maxLength: 2000 };
 
 /** Los límites de la descripción de una evidencia, del esquema generado. */
 export const EVIDENCE_LIMITS = () => reasonLimits(evidenceBody, 'description');
+/** Los de la nota de verificación, del mismo esquema. */
+export const NOTE_LIMITS = () => reasonLimits(evidenceBody, 'verification_note');
 
 const FUTURE_KEY = 'scr09.closure.performed_at_future';
 /** El rechazo del servidor de una fecha de ejecución posterior a la entrada (O-65). */
@@ -176,7 +178,7 @@ export function Evidence({
   }, [receipt]);
   const [limits] = useState(() => ({
     description: EVIDENCE_LIMITS(),
-    verification: reasonLimits(evidenceBody, 'verification_note'),
+    verification: NOTE_LIMITS(),
   }));
   const mutation = useScreenMutation({
     write: (body: EvidenceBody) =>

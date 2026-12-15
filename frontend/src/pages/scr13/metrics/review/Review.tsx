@@ -62,10 +62,11 @@ import { currentAction } from '@/pages/shared/actionState';
 import { findingAccess } from '@/pages/shared/FindingActions';
 import { helpsFor } from '@/pages/shared/helps';
 import { ANSWERS } from '@/pages/shared/NextStepPanel';
+import { opensSteps } from '@/pages/shared/observationDoor';
 import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useUiSession } from '@/state/session';
-import { text } from '@/texts';
+import { loadScreenTexts, text } from '@/texts';
 import { duration, fill, longDay } from '../format';
 import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
@@ -91,15 +92,28 @@ import { EvidenceStep } from './EvidenceStep';
 import { Facts } from './Facts';
 import { Photos } from './Photos';
 import { itemsOf, kindOf, nextIn, pendingOf, queueOf, stateOfOutcome, timeOf } from './queue';
-import { ActionRead, AnswerRead, Answers, ClosureRead, EvidenceRead, UnclosableRead } from './Read';
+import {
+  ActionRead,
+  AnswerRead,
+  Answers,
+  ClosureRead,
+  EvidenceRead,
+  Owed,
+  UnclosableRead,
+} from './Read';
 import styles from './review.module.css';
 import { SameAs } from './SameAs';
 import { StepBar } from './StepBar';
-import { walkOf, WITH_RECORDS, type Step } from './steps';
+import { walkOf, WITH_ACTION, WITH_RECORDS, type Step } from './steps';
 import { useEntry } from './useEntry';
 
 const Cause = lazy(() => import('./Cause'));
 const CannotClose = lazy(() => import('./CannotClose'));
+/** Con las palabras del detalle, que esta pantalla solo necesita aquí. */
+const Technical = lazy(async () => {
+  await loadScreenTexts(['SCR-08']);
+  return import('./Technical');
+});
 
 export interface ReviewProps {
   readonly entry: ZoneDay;
@@ -166,7 +180,7 @@ export default function Review(props: ReviewProps): ReactNode {
   const organizationId = principal?.organization.organization_id ?? '';
   const index = day.observations.findIndex((each) => each.finding_state_id === id);
   const observation = day.observations[index];
-  const opening = useOpening();
+  const opening = useOpening(id);
   const context = {
     scope: props.scope,
     concession: props.concession,
@@ -198,7 +212,9 @@ export default function Review(props: ReviewProps): ReactNode {
   /** Lo que no se pudo registrar porque otra persona se adelantó. */
   const [clash, setClash] = useState<Entry | null>(null);
   /** Dentro del paso. Lo que se dejó a medias se abre donde estaba. */
-  const [inside, setInside] = useState<'cause' | 'cannot_close' | 'reopening' | null>(() =>
+  const [inside, setInside] = useState<
+    'cause' | 'cannot_close' | 'reopening' | 'more_evidence' | null
+  >(() =>
     work.draftOf(id, 'cause') !== null
       ? 'cause'
       : work.draftOf(id, 'declaration') !== null
@@ -376,6 +392,7 @@ export default function Review(props: ReviewProps): ReactNode {
       // Cambia el expediente, no el hallazgo: solo se vuelve a pedir lo que cambió.
       void records.refresh();
       setAsked(null);
+      setInside(null);
       focusPanel();
     },
   });
@@ -471,6 +488,9 @@ export default function Review(props: ReviewProps): ReactNode {
     };
   }, []);
 
+  // Quien la responde tiene aquí todo lo que había en la pantalla anterior (R-1).
+  const steps = opensSteps(new Set(permissions));
+  const [technical, setTechnical] = useState(false);
   const helps = helpsFor(props.code);
   const canAct = permissions.includes('actions.manage');
   const canSign = permissions.includes('findings.close_and_sign');
@@ -501,13 +521,30 @@ export default function Review(props: ReviewProps): ReactNode {
           <p id={titleId} role="alert" data-part="not_in_day">
             {text('scr13_review.not_in_day')}
           </p>
-          <button type="button" className={metrics.secondary} onClick={onClose}>
-            ‹ {fill('scr13_steps.back', { place: props.back })}
-          </button>
+          <div className={styles.buttons}>
+            <button type="button" className={metrics.secondary} onClick={onClose}>
+              ‹ {fill('scr13_steps.back', { place: props.back })}
+            </button>
+            {permissions.includes('findings.read') && (
+              <Link
+                className={metrics.secondary}
+                to={`/findings/${id}`}
+                state={{ whole: true, origin: readOrigin(location.state) }}
+                data-part="whole"
+              >
+                {text('scr13_review.not_in_day.whole')}
+              </Link>
+            )}
+          </div>
         </section>
       </div>
     );
 
+  /** Lo que viaja a sus otras páginas, para volver aquí tal como estaba. */
+  const away = {
+    observation: { id, zoneId: zone.zone_id, day: day.day } satisfies Stop,
+    origin: readOrigin(location.state),
+  };
   const state =
     found === undefined ? observation.state : stateOfOutcome(found.classification_outcome);
   const closed = found === undefined ? observation.closed : found.lifecycle_state === 'closed';
@@ -558,7 +595,7 @@ export default function Review(props: ReviewProps): ReactNode {
   const actionBody = (from: ActionDraft) => ({
     action_type: from.type,
     action_description: submittedText(from.description),
-    expected_outcome: null,
+    expected_outcome: optionalText(from.expected ?? ''),
     assignee_user_id: from.assigneeId,
     deadline_days: from.days,
   });
@@ -588,6 +625,9 @@ export default function Review(props: ReviewProps): ReactNode {
     .join(' · ');
   const signed = found?.analyses.findLast((each) => each.state === 'signed');
   const permissionNote = <p data-part="not_yours">{text('scr13_steps.not_yours')}</p>;
+
+  /** Otra evidencia, además de la registrada. */
+  const adding = status === 'recorded' && inside === 'more_evidence' && canAct;
 
   let title = stateName(state);
   let hint: string | null = null;
@@ -794,12 +834,31 @@ export default function Review(props: ReviewProps): ReactNode {
       );
     else if (records.data === undefined) body = <ScreenState state="loading" />;
     else if (status === 'unclosable')
-      body = <UnclosableRead findingId={id} commitment={commitment} timeZone={zone.timezone} />;
-    else if (status === 'recorded')
+      body = (
+        <UnclosableRead
+          findingId={id}
+          commitment={commitment}
+          timeZone={zone.timezone}
+          canReopen={canAct}
+          away={away}
+        />
+      );
+    else if (status === 'recorded' && !adding)
       body = (
         <EvidenceRead
           evidences={evidences ?? []}
           timeZone={zone.timezone}
+          more={
+            canAct && action !== null && WITH_ACTION.has(found.lifecycle_state)
+              ? {
+                  resumes: work.draftOf(id, 'evidence') !== null,
+                  onOpen: () => {
+                    setInside('more_evidence');
+                    focusPanel();
+                  },
+                }
+              : null
+          }
           onNext={
             walk.current === 'closure' && !closed
               ? () => {
@@ -836,7 +895,8 @@ export default function Review(props: ReviewProps): ReactNode {
           />
         </Suspense>
       );
-    } else if (action !== null)
+    } else if (action !== null) {
+      if (adding) title = text('scr13_steps.evidence.title_more');
       body = (
         <EvidenceStep
           actionId={action.action_id}
@@ -856,14 +916,37 @@ export default function Review(props: ReviewProps): ReactNode {
                 description: submittedText(value.description),
                 performed_at: executionInstant(value.performedAt, zone.timezone) ?? '',
                 performed_by_role: value.role.trim(),
-                verification_note: optionalText(''),
+                verification_note: optionalText(value.note ?? ''),
                 attachments: [...value.attachments],
               },
-              // El paso solo está abierto sin ninguna: cualquiera que aparezca es posterior.
-              [],
+              // Las que ya tenía: cualquier otra que aparezca es posterior.
+              (evidences ?? []).map((each) => each.entryId),
+            );
+          }}
+          repeats={(value) => {
+            const last = evidences?.at(-1);
+            return (
+              last?.description.trim() === submittedText(value.description) &&
+              last.role.trim() === value.role.trim() &&
+              Date.parse(last.performedAt) ===
+                Date.parse(executionInstant(value.performedAt, zone.timezone) ?? '')
             );
           }}
         >
+          {adding && (
+            <p>
+              <button
+                type="button"
+                className={styles.link}
+                data-part="back_to_evidence"
+                onClick={() => {
+                  go('evidence');
+                }}
+              >
+                ‹ {text('scr13_steps.evidence.back')}
+              </button>
+            </p>
+          )}
           <p className={metrics.muted}>
             {text('scr13_steps.cannot_close.ask')}{' '}
             <button
@@ -882,6 +965,7 @@ export default function Review(props: ReviewProps): ReactNode {
           </p>
         </EvidenceStep>
       );
+    }
   } else if (found !== undefined && shown === 'closure') {
     title = text(`scr13_steps.closure.title_${closed ? 'done' : 'todo'}`);
     hint = closed ? null : text('scr13_steps.closure.hint');
@@ -961,7 +1045,7 @@ export default function Review(props: ReviewProps): ReactNode {
             closureEntry.submit(
               {
                 closure_description: submittedText(value.description),
-                verification_note: null,
+                verification_note: optionalText(value.note ?? ''),
                 professional_license: person.license,
               },
               closureIds(records.data ?? []),
@@ -978,7 +1062,8 @@ export default function Review(props: ReviewProps): ReactNode {
     answer: mayAnswer && (admits.includes('classify') || changing),
     action: todo('action') && canAct,
     cause: todo('action') && canAct,
-    evidence: todo('evidence') && canAct,
+    // Con una registrada se puede añadir otra mientras no se firme.
+    evidence: canAct && WITH_ACTION.has(found?.lifecycle_state ?? ''),
     declaration: todo('evidence') && canAct,
     closure: todo('closure') && canSign,
     reopening: closed && canAct,
@@ -1136,17 +1221,21 @@ export default function Review(props: ReviewProps): ReactNode {
                 {text('scr13_review.already')}
               </p>
             )}
+          {found !== undefined &&
+            action !== null &&
+            shown === 'evidence' &&
+            WITH_ACTION.has(found.lifecycle_state) && (
+              <Owed
+                action={action}
+                state={found.lifecycle_state}
+                overdueDays={found.overdue_days}
+                timeZone={zone.timezone}
+              />
+            )}
           {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
           {found !== undefined && FINISHED.has(found.lifecycle_state) && (
             <p>
-              <Link
-                to={`/findings/${id}/timeline`}
-                state={{
-                  observation: { id, zoneId: zone.zone_id, day: day.day } satisfies Stop,
-                  origin: readOrigin(location.state),
-                }}
-                data-part="life_sheet"
-              >
+              <Link to={`/findings/${id}/timeline`} state={away} data-part="life_sheet">
                 {text('scr13_review.life_sheet')} ›
               </Link>
             </p>
@@ -1159,12 +1248,39 @@ export default function Review(props: ReviewProps): ReactNode {
             {zone.standard_es !== null && <p>{zone.standard_es}</p>}
             {found !== undefined && <Answers detail={found} timeZone={zone.timezone} />}
             <p className={metrics.muted}>
-              <Link to={`/findings/${id}`} data-part="full_detail">
-                {text('scr13_review.full_detail')} ›
-              </Link>{' '}
+              {!steps && (
+                <>
+                  <Link to={`/findings/${id}`} data-part="full_detail">
+                    {text('scr13_review.full_detail')} ›
+                  </Link>{' '}
+                </>
+              )}
               {text('scr13_review.audited')}
             </p>
           </details>
+          {steps && found !== undefined && (
+            <details
+              data-part="technical"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setTechnical(true);
+              }}
+            >
+              <summary>{text('scr13_review.technical')}</summary>
+              <p className={metrics.muted}>{text('scr13_review.technical.hint')}</p>
+              {technical && (
+                <Suspense fallback={<ScreenState state="loading" />}>
+                  <Technical
+                    context={context}
+                    detail={found}
+                    zone={entry.name}
+                    timeZone={zone.timezone}
+                    opening={opening}
+                    away={away}
+                  />
+                </Suspense>
+              )}
+            </details>
+          )}
         </section>
       </div>
     </div>

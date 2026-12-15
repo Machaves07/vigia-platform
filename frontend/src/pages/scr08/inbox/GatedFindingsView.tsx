@@ -1,4 +1,5 @@
 /** La compuerta sustituye la fila completa de una zona no productiva, sin convertirla en cero; la regresión pendiente no (BR-GOB-53). */
+import type { Origin } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { findingsClock, readGates, type InboxPage } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -8,7 +9,9 @@ import { FindingsView } from './FindingsView';
 export function GatedFindingsView({
   page,
   context,
+  origin,
 }: {
+  readonly origin: Origin;
   readonly page: InboxPage;
   readonly context: ReturnType<typeof useFindingsContext>;
 }) {
@@ -35,6 +38,7 @@ export function GatedFindingsView({
         gates={[]}
         permissions={permissions}
         now={findingsClock().now()}
+        origin={origin}
       />
     );
   if (!allowed) return <ScreenState state="unavailable" />;
@@ -47,6 +51,7 @@ export function GatedFindingsView({
         gates={query.data ?? []}
         permissions={permissions}
         now={findingsClock().now()}
+        origin={origin}
       />
     </Result>
   );

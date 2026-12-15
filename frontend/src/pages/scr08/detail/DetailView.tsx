@@ -17,7 +17,7 @@
  */
 import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, type LinkProps } from 'react-router';
 import platform from '../../../../../backend/resources/labels.platform.es.json';
 import { ClipGallery } from '@/components/BlurredClipPlayer/ClipGallery';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
@@ -38,6 +38,7 @@ import {
   type FindingRecord,
 } from '@/ports/scr08Detail';
 import type { Clock } from '@/state/clock';
+import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
 import { capitalized, capitalizedTable, hasLabel, label } from '@/texts/labels';
 import { formatDuration } from '@/texts/duration';
@@ -403,6 +404,15 @@ function Actions({
  * el enunciado, la conclusión y la fecha de firma. El enlace a SCR-11 solo si la sesión puede abrir
  * esa ruta (`rootCauseHref`; `canEnterGroup` en la página).
  */
+/**
+ * Un enlace que conserva la pantalla anterior pedida a propósito (`whole`, A-141). Lee la ruta solo
+ * al pintarse: la vista sin enlaces (RV-12) se monta fuera de un router.
+ */
+function Carried(props: Omit<LinkProps, 'state'>) {
+  const whole = useWhole();
+  return <Link {...props} state={whole} />;
+}
+
 function RootCause({
   detail,
   timeZone,
@@ -460,9 +470,9 @@ function RootCause({
       </ol>
       {rootCauseHref !== null && (
         <p>
-          <Link to={rootCauseHref} data-part="root_cause_link">
+          <Carried to={rootCauseHref} data-part="root_cause_link">
             {text('scr08.detail.root_cause_link')}
-          </Link>
+          </Carried>
         </p>
       )}
     </section>
@@ -580,7 +590,9 @@ function Records({
   timeZone,
   clock,
   canViewClips,
+  photos,
 }: {
+  readonly photos: boolean;
   readonly detail: FindingDetail;
   readonly records: RecordsState;
   readonly timeZone: string;
@@ -621,7 +633,7 @@ function Records({
           return (
             <li key={record.record_id} data-part="record">
               <h3>{title}</h3>
-              {clock !== null && (
+              {photos && clock !== null && (
                 <FindingPhoto
                   findingStateId={detail.finding_state_id}
                   recordId={record.record_id}
@@ -690,7 +702,7 @@ type AppliedTreatment = NonNullable<FindingDetail['applied_treatment']>;
  * persona, con el tratamiento del estándar y la versión que cita su registro (`applied_treatment`
  * del detalle). Nunca se presenta como «Descartado».
  */
-function SystemClassification({
+export function SystemClassification({
   applied,
   timeZone,
   timeAggregated,
@@ -826,6 +838,7 @@ export function DetailView({
   canViewClips,
   rootCauseHref,
   timelineHref = null,
+  photos = true,
 }: {
   readonly detail: FindingDetail;
   readonly zone: string | null;
@@ -838,15 +851,17 @@ export function DetailView({
   readonly rootCauseHref: string | null;
   /** La ficha de vida del hallazgo (TASK-585); sin ella (la vista RV-12), ningún enlace. */
   readonly timelineHref?: string | null;
+  /** Sin ellas si ya están a la vista, en los cuatro pasos (A-141). */
+  readonly photos?: boolean;
 }) {
   return (
     <>
       {/* La ficha de vida (TASK-585): el ciclo completo con sus tiempos y plazos, en una página. */}
       {timelineHref !== null && (
         <p>
-          <Link to={timelineHref} data-part="timeline_link">
+          <Carried to={timelineHref} data-part="timeline_link">
             {text('scr08.timeline.link')}
-          </Link>
+          </Carried>
         </p>
       )}
       <Notices detail={detail} timeZone={timeZone} />
@@ -866,6 +881,7 @@ export function DetailView({
         timeZone={timeZone}
         clock={clock}
         canViewClips={canViewClips}
+        photos={photos}
       />
     </>
   );

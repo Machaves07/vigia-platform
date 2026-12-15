@@ -4,7 +4,10 @@ import { Link, useParams } from 'react-router';
 import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
 import { TextNotice } from '@/components/ReasonField/TextNotice';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
+import { opensSteps } from '@/pages/shared/observationDoor';
+import { useWhole } from '@/pages/shared/useWhole';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { ToObservation } from '@/pages/shared/ToObservation';
 import {
   closureClock,
   closureNotice,
@@ -64,6 +67,20 @@ export function Failure({
   }
   if (notice !== null) return <FieldNotice id={notice.id} notice={notice} />;
   return error === null ? null : <p role="alert">{text('screen_state.unavailable')}</p>;
+}
+
+/** La vuelta: a la observación en sus pasos, o al lazo para quien la abre ahí. */
+export function BackToLoop({ context }: { readonly context: ClosureContext }) {
+  const steps = opensSteps(new Set(context.permissions));
+  const whole = useWhole();
+  // Abierta a propósito porque en el día no está: se vuelve al lazo de siempre (A-141).
+  return steps && whole.whole === undefined ? (
+    <ToObservation findingId={context.findingId} steps />
+  ) : (
+    <Link to={`/findings/${context.findingId}/loop`} state={whole}>
+      {text('scr09.closure.back')}
+    </Link>
+  );
 }
 
 interface ClosureScreenProps {
@@ -126,7 +143,7 @@ export function ClosureScreen({
   };
   return (
     <main className={styles.page}>
-      <Link to={`/findings/${context.findingId}/loop`}>{text('scr09.closure.back')}</Link>
+      <BackToLoop context={context} />
       <h1>{title}</h1>
       <p>{text('scr09.closure.audited')}</p>
       <button type="button" onClick={load} disabled={detail.isFetching || records.isFetching}>

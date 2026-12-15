@@ -28,6 +28,7 @@ import { text } from '@/texts';
 import { fill, longDay } from '../format';
 import metrics from '../metrics.module.css';
 import type { ActionDraft, ReopeningDraft } from '../work';
+import { More, moreReady } from './More';
 import { Submit } from './Submit';
 import styles from './review.module.css';
 
@@ -85,6 +86,7 @@ function actionIssues(draft: ActionDraft, reason: string | null): ReadonlySet<st
     ...(reasonIssueKey(draft.description, limits.description, { loopText: true }) === null
       ? []
       : ['description']),
+    ...(moreReady(draft.expected, limits.expected) ? [] : ['expected']),
     ...(draft.days === null ? ['days'] : []),
     ...(draft.assigneeId === '' ? ['assignee'] : []),
     ...(reason === null || reasonIssueKey(reason, LONG_TEXT, { loopText: true }) === null
@@ -149,7 +151,11 @@ export function ActionStep<D extends ActionDraft>({
   const limits = ACTION_LIMITS();
   const reason = reasonOf(draft);
   const notice = closureNotice(error, {
-    ...textFields({ description: draft.description, reason }),
+    ...textFields({
+      description: draft.description,
+      expected_outcome: draft.expected ?? '',
+      reason,
+    }),
     ...FIELDS,
   });
   const at = (field: string) => (notice?.field === field ? notice : undefined);
@@ -257,6 +263,18 @@ export function ActionStep<D extends ActionDraft>({
                   </button>
                 </div>
               )}
+              <More
+                name="expected_outcome"
+                ask="scr13_steps.action.more"
+                label="scr13_steps.action.expected_optional"
+                value={draft.expected}
+                limits={limits.expected}
+                showErrors={showErrors}
+                notice={at('expected_outcome')}
+                onChange={(expected) => {
+                  change({ expected });
+                }}
+              />
               <div className={styles.two}>
                 <div role="group" aria-labelledby={`${id}-when`}>
                   <span id={`${id}-when`} className={styles.label}>
@@ -322,7 +340,7 @@ export function ActionStep<D extends ActionDraft>({
             <TextNotice
               id={`${id}-notice`}
               notice={notice}
-              written={[draft.description, reason ?? ''].join('\n')}
+              written={[draft.description, draft.expected ?? '', reason ?? ''].join('\n')}
               loopText
             />
           )}

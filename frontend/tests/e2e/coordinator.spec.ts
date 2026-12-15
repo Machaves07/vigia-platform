@@ -2,17 +2,21 @@ import { fileURLToPath } from 'node:url';
 
 import { authenticatedTest as test, expect } from './fixtures';
 import {
+  commitAction,
   confirmFinding,
-  expectNextStepBeside,
   expectNoPageOverflow,
   expectOneRefresh,
   expectOwnHome,
+  expectStep,
+  expectSteps,
   fillDateTime,
   spanishDate,
   logout,
   nextSteps,
   openFromInbox,
   openInbox,
+  reopenFromInbox,
+  technical,
 } from './journeys';
 
 test.use({ role: 'coordinator_sst', actionTimeout: 30_000, reuseRoleSession: false });
@@ -86,17 +90,20 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     page.on('request', (request) => {
       if (/\/evidence\/[^/]+\/read-url$/.test(request.url())) grants += 1;
     });
-    await openFromInbox(page, `/findings/${selected.closure}`);
-    // VIG-365 (S3-13): título humano, chip de estado, paso a paso y el panel «Siguiente paso».
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/ en /);
-    await expect(page.locator('main [data-part="status_chip"]').first()).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Ciclo de la observación' })).toBeVisible();
-    await expect(nextSteps(page).locator('[data-primary="true"]')).toHaveCount(1);
-    await expectNextStepBeside(page);
-    const play = page.getByRole('button', { name: 'Reproducir clip', exact: true }).first();
+    await openFromInbox(page, selected.closure);
+    // A-141: sus cuatro pasos, en el que toca, y la vuelta a la lista de la que se abrió.
+    await expect(page.locator('[data-part="review"] h2').first()).toContainText(', ');
+    await expectStep(page, 'answer');
+    await expect(page.locator('[data-part="panel"]')).toBeFocused();
+    await expect(page.getByRole('button', { name: '‹ Volver a la búsqueda' })).toBeVisible();
+    await expect(page.locator('[data-entry][aria-current="page"]')).toHaveAttribute(
+      'data-entry',
+      'pending',
+    );
+    await expectNoPageOverflow(page);
+    const fold = await technical(page);
+    const play = fold.getByRole('button', { name: 'Reproducir clip', exact: true }).first();
     await expect(play).toBeVisible();
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expectOneRefresh(page);
     expect(grants).toBe(0);
     const grant = page.waitForResponse(/\/evidence\/[^/]+\/read-url$/);
     await play.click();
@@ -114,67 +121,27 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     });
   });
 
-  await test.step('del detalle a clasificar y al lazo, solo con clics (VIG-359)', async () => {
-    await nextSteps(page).getByRole('link', { name: 'Sí, pasó', exact: true }).click();
-    // La respuesta llega marcada; falta la categoría, el motivo y enviar.
-    await expect(page.locator('input[name="outcome"]:checked')).toHaveValue('confirmed');
-    let grants = 0;
-    const countGrant = (request: { url(): string }) => {
-      if (/\/evidence\/[^/]+\/read-url$/.test(request.url())) grants += 1;
-    };
-    page.on('request', countGrant);
-    await confirmFinding(
-      page,
-      selected.closure,
-      'Coexistencia real observada junto al acceso de la zona sintética',
-    );
-    // VIG-363 (hallazgo 29): se clasifica viendo el resumen y el clip; la URL, solo al pulsar.
-    const summary = page.getByRole('region', { name: 'Resumen de la observación', exact: true });
-    await expect(summary).toBeVisible();
-    const play = summary.getByRole('button', { name: 'Reproducir clip', exact: true }).first();
-    await expect(play).toBeVisible();
-    expect(grants).toBe(0);
-    const grant = page.waitForResponse(/\/evidence\/[^/]+\/read-url$/);
-    await play.click();
-    expect((await grant).status()).toBe(200);
-    expect(grants).toBe(1);
-    page.off('request', countGrant);
-    await page
-      .locator('video')
-      .first()
-      .evaluate((element: HTMLVideoElement) => {
-        element.pause();
-      });
-    // VIG-365 (S3-20): el recibo ofrece «Ir al lazo», y el lazo llega cargado (S3-22).
-    await page.getByRole('link', { name: 'Ir al lazo', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/findings/${selected.closure}/loop$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      'Lazo de cierre de la observación',
-    );
-    await expect(page.locator('[data-part="lifecycle_state"]')).toHaveAttribute(
-      'data-value',
-      'open',
-    );
-    await expect(page.getByRole('button', { name: 'Consultar el lazo' })).toHaveCount(0);
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expectOneRefresh(page);
+  await test.step('la respuesta se registra en su paso y queda, con su rol', async () => {
+    const reason = 'Coexistencia real observada junto al acceso de la zona sintética';
+    await confirmFinding(page, selected.closure, reason);
+    await reopenFromInbox(page, selected.closure);
+    // Confirmada, lo que toca es la acción.
+    await expectStep(page, 'action');
+    const history = (await technical(page)).getByRole('region', {
+      name: 'Historial de clasificaciones',
+    });
+    await expect(history).toContainText(reason);
+    await expect(history).toContainText('Coordinador SST');
   });
 
-  await test.step('clasificación conservada con motivo y rol efectivo', async () => {
-    await openInbox(page);
-    await openFromInbox(page, `/findings/${selected.closure}`);
-    const history = page.getByRole('region', { name: 'Historial completo de clasificaciones' });
-    await expect(history).toContainText('Coexistencia real observada junto al acceso');
-    await expect(history).toContainText('Coordinador SST');
-    // Ya clasificado (abierto), el panel da comprometer la acción como principal y reclasificar
-    // como secundaria, con su aviso (BR-LAZ-24; VIG-365).
-    await expect(nextSteps(page).locator('[data-primary="true"]')).toHaveText(
-      'Comprometer una acción',
-    );
-    await expect(nextSteps(page).getByRole('link', { name: 'Reclasificar' })).toBeVisible();
-    await expect(nextSteps(page).getByRole('note')).toHaveText(
-      'Reclasificar como operación autorizada o falso positivo suspende el lazo mientras se resuelve.',
-    );
+  await test.step('las direcciones de antes llevan a la misma pantalla, y «atrás» sale de ella', async () => {
+    for (const rest of ['', '/classify', '/loop', '/loop/closure']) {
+      await page.goto('/pending');
+      await page.goto(`/findings/${selected.closure}${rest}`);
+      await expectSteps(page, selected.closure);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/pending$/);
+    }
   });
 
   await test.step('de la bandeja a la cola: la detección se resuelve junto a su fila', async () => {
@@ -229,129 +196,84 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     );
   });
 
-  await test.step('acción, PNG declarado sin personas y cierre firmado', async () => {
-    // De la bandeja al lazo con el acceso de la fila (VIG-359).
-    await openInbox(page);
-    await openFromInbox(page, `/findings/${selected.closure}/loop`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      'Lazo de cierre de la observación',
-    );
-    // VIG-365 (S3-24): el lazo llega cargado y «Comprometer una acción» es el siguiente paso.
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expectOneRefresh(page);
-    await expectNextStepBeside(page);
-    await nextSteps(page)
-      .getByRole('button', { name: 'Comprometer una acción', exact: true })
-      .click();
-    const action = page.getByRole('form', { name: 'Comprometer una acción sobre la zona' });
-    await action.getByLabel('Tipo de acción').selectOption('engineering');
-    await action
-      .getByLabel('Descripción de la acción (Obligatorio)', { exact: true })
-      .fill('Instalar un resguardo fijo en el acceso de la zona sintética');
-    await action.getByRole('button', { name: 'Registrar la acción', exact: true }).click();
-    await expect(page.getByText('Acción registrada con plazo', { exact: false })).toBeVisible();
-    await page.getByRole('link', { name: 'Registrar evidencia y cierre' }).click();
-    await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
-    const evidence = page.getByRole('form', { name: 'Añadir evidencia de la acción' });
-    await evidence.getByLabel('Acción cuya evidencia se registra').selectOption({
-      label: 'Instalar un resguardo fijo en el acceso de la zona sintética',
-    });
-    await evidence
-      .getByLabel('Descripción estructurada de lo ejecutado (Obligatorio)', { exact: true })
+  await test.step('acción, PNG declarado sin personas y cierre firmado, en la misma pantalla', async () => {
+    const description = 'Instalar un resguardo fijo en el acceso de la zona sintética';
+    const panel = page.locator('[data-part="panel"]');
+    await reopenFromInbox(page, selected.closure);
+    await commitAction(page, selected.closure, description);
+    await reopenFromInbox(page, selected.closure);
+    await expectStep(page, 'evidence');
+    // R-4: quién responde y hasta cuándo, a la vista.
+    await expect(panel.locator('[data-part="owed"]')).toContainText(/Responde .+ vence el /);
+    await expect(panel).toContainText(description);
+    await panel
+      .locator('textarea[name="description"]')
       .fill('Resguardo fijo instalado y anclado al piso del acceso de la zona');
     // Fecha `dd/mm/aaaa` y hora `hh:mm` en sus dos campos (VIG-366: sin `datetime-local`).
     await fillDateTime(
-      evidence.getByRole('textbox', {
-        name: 'Fecha y hora de ejecución en la planta',
-        exact: true,
-      }),
+      panel.locator('[data-field-name="performed_at"]').first(),
       `${new Date(Date.parse(world.journeys.today) - 86_400_000).toISOString().slice(0, 10)}T08:00`,
     );
-    await evidence.getByLabel('Cargo responsable de la ejecución').fill('Mantenimiento');
-    await evidence
+    await panel.locator('input[name="performed_by_role"]').fill('Mantenimiento');
+    await panel
       .locator('input[type="file"]')
       .setInputFiles(fileURLToPath(new URL('./data/guard.png', import.meta.url)));
-    await evidence.getByLabel('El adjunto no contiene ninguna persona identificable').check();
-    await evidence.getByRole('button', { name: 'Subir', exact: true }).click();
-    await expect(evidence.getByRole('listitem').filter({ hasText: 'guard.png' })).toBeVisible();
+    // Al declararlo, sube solo.
+    await panel.getByLabel('El adjunto no contiene ninguna persona identificable').check();
+    await expect(panel.locator('[data-part="attachments"] li')).toContainText('guard.png');
     const added = page.waitForResponse(
       (response) => response.url().endsWith('/evidence') && response.request().method() === 'POST',
     );
-    await evidence.getByRole('button', { name: 'Registrar evidencia', exact: true }).click();
+    await panel.locator('button[type="submit"]').click();
     const addedResponse = await added;
     expect(addedResponse.status()).toBe(201);
     const addedBody: unknown = await addedResponse.json();
     expect(addedBody).toMatchObject({ attachment_ids: [expect.any(String)] });
+    // Registrada, sigue la firma; el adjunto se puede abrir desde todo lo registrado.
+    await expectStep(page, 'closure');
     await expect(
-      page
-        .getByRole('region', { name: 'Historial de evidencia, cierres y declaraciones' })
-        .getByRole('button', { name: 'Preparar el enlace del adjunto' }),
+      (await technical(page)).getByRole('button', { name: 'Preparar el enlace del adjunto' }),
     ).toBeVisible();
-    const close = page.getByRole('region', { name: 'Cerrar y firmar', exact: true });
-    await close
-      .getByLabel('Descripción del cierre (Obligatorio)', { exact: true })
+    await panel
+      .locator('textarea[name="closure_description"]')
       .fill('Resguardo fijo verificado con la evidencia de la acción sobre la zona');
-    await expect(close).toContainText('SST-SINTETICA-E2E');
+    await expect(panel.locator('[data-part="license"]')).toHaveText('SST-SINTETICA-E2E');
     const signed = page.waitForResponse(
       (response) => response.url().endsWith('/closure') && response.request().method() === 'POST',
     );
-    await close.getByRole('button', { name: 'Firmar', exact: true }).click();
+    await panel.locator('button[type="submit"]').click();
     const response = await signed;
     expect(response.status()).toBe(201);
     expect(await response.json()).toMatchObject({ lifecycle_state: 'closed' });
-    await expect(
-      page.getByRole('region', { name: 'Historial de evidencia, cierres y declaraciones' }),
-    ).toContainText('Cierre firmado');
-    // VIG-363 (hallazgo 20): el lazo cerrado solo ofrece la reapertura y la acción figura cerrada.
-    // VIG-365: llega cargado, con la franja «Cerrado y firmado» y solo la reapertura.
-    await page.getByRole('link', { name: 'Volver al lazo', exact: true }).click();
-    await expect(page.locator('[data-part="lifecycle_state"]')).toHaveAttribute(
-      'data-value',
-      'closed',
-    );
-    const banner = page.getByRole('region', { name: 'Cerrada y firmada', exact: true });
-    await expect(banner).toContainText('SST-SINTETICA-E2E');
-    await expect(nextSteps(page).getByRole('link')).toHaveText(['Registrar una reapertura']);
-    await expect(nextSteps(page).getByRole('button')).toHaveCount(0);
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expectOneRefresh(page);
-    await expectNextStepBeside(page);
-    await expect(
-      page.getByRole('form', { name: 'Comprometer una acción sobre la zona' }),
-    ).toHaveCount(0);
-    await expect(page.locator('[data-part="action_state"]').first()).toHaveAttribute(
-      'data-value',
-      'closed',
-    );
+    // Cerrada sale de la bandeja: se vuelve a ella por su dirección.
+    await page.goto(`/findings/${selected.closure}`);
+    await expectSteps(page, selected.closure);
+    await expectStep(page, 'closure');
+    await expect(panel.locator('[data-part="signature"]')).toContainText('SST-SINTETICA-E2E');
+    await expect(panel.locator('[data-part="reopen"]')).toBeVisible();
+    await expect(panel.locator('button[type="submit"]')).toHaveCount(0);
+    await panel.locator('[data-part="life_sheet"]').click();
+    await expect(page).toHaveURL(new RegExp(`/findings/${selected.closure}/timeline$`));
+    await page.locator('[data-part="to_observation"]').click();
+    await expectSteps(page, selected.closure);
   });
 
   await test.step('incerrable con política real y fecha de revisión', async () => {
-    // De la bandeja a clasificar y al lazo con los accesos de la fila y de la pantalla.
-    await openInbox(page);
-    await openFromInbox(page, `/findings/${selected.unclosable}/classify`);
+    await reopenFromInbox(page, selected.unclosable);
     await confirmFinding(
       page,
       selected.unclosable,
       'Coexistencia real documentada en el acceso de la zona sintética',
     );
-    // VIG-365: abierto, el siguiente paso es comprometer la acción; con la acción comprometida
-    // el panel ofrece además declarar que no hay alternativa segura.
-    await page.getByRole('link', { name: 'Ir al lazo', exact: true }).click();
-    await nextSteps(page)
-      .getByRole('button', { name: 'Comprometer una acción', exact: true })
-      .click();
-    const action = page.getByRole('form', { name: 'Comprometer una acción sobre la zona' });
-    await action.getByLabel('Tipo de acción').selectOption('engineering');
-    await action
-      .getByLabel('Descripción de la acción (Obligatorio)', { exact: true })
-      .fill('Evaluar un resguardo fijo para el acceso de la zona sintética');
-    await action.getByRole('button', { name: 'Registrar la acción', exact: true }).click();
-    await expect(page.getByText('Acción registrada con plazo', { exact: false })).toBeVisible();
-    await nextSteps(page)
-      .getByRole('link', { name: 'Declarar que no hay alternativa segura', exact: true })
-      .click();
-    await expect(page).toHaveURL(new RegExp(`/findings/${selected.unclosable}/loop/unclosable$`));
-    await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
+    await reopenFromInbox(page, selected.unclosable);
+    await commitAction(
+      page,
+      selected.unclosable,
+      'Evaluar un resguardo fijo para el acceso de la zona sintética',
+    );
+    await reopenFromInbox(page, selected.unclosable);
+    await expectStep(page, 'evidence');
+    await page.locator('[data-part="cannot_close_open"]').click();
     await expect(page.getByRole('region', { name: 'Política de planta' })).toContainText(
       'Criterios sintéticos de hallazgos sin alternativa segura',
     );
@@ -389,23 +311,19 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     const response = await declared;
     expect(response.status()).toBe(201);
     expect(await response.json()).toMatchObject({ lifecycle_state: 'unclosable' });
-    await expect(
-      page.getByRole('region', { name: 'Historial de evidencia, cierres y declaraciones' }),
-    ).toContainText('Declaración de hallazgo incerrable');
-    // VIG-365: el incerrable ofrece solo la revisión en la fecha comprometida, con su fecha y su
-    // medida; la revisión abre su pestaña.
-    await page.getByRole('link', { name: 'Volver al lazo', exact: true }).click();
-    const next = nextSteps(page);
-    await expect(next.getByRole('link')).toHaveText(['Revisar en la fecha comprometida']);
-    const commitment = next.locator('[data-part="unclosable_commitment"]');
-    await expect(commitment.locator('dd').last()).toHaveText(
+    // Declarada, en su paso están la medida y el día en que se vuelve a mirar.
+    const read = page.locator('[data-part="unclosable_read"]');
+    await expect(read).toContainText(
       'Delimitar el acceso con una barrera física temporal en la zona',
     );
-    await expect(commitment.locator('dd time')).toHaveCount(1);
+    await expect(read.locator('dd time')).toHaveCount(1);
+    await expect(read.locator('[data-part="unclosable_reopen"]')).toBeVisible();
     await expect(
-      page.getByRole('form', { name: 'Comprometer una acción sobre la zona' }),
-    ).toHaveCount(0);
-    await next.locator('a[data-primary="true"]').click();
+      (await technical(page)).getByRole('region', {
+        name: 'Historial de evidencia, cierres y declaraciones',
+      }),
+    ).toContainText('Declaración de hallazgo incerrable');
+    await read.locator('[data-part="unclosable_review"]').click();
     await expect(page).toHaveURL(new RegExp(`/findings/${selected.unclosable}/loop/unclosable$`));
     await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
     await expect(
@@ -422,7 +340,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     const resume = page.getByRole('button', { name: 'Continuar el análisis', exact: true });
     await expect(start.or(resume)).toBeVisible();
     await ((await start.isVisible()) ? start : resume).click();
-    await page.getByLabel('Respuesta 1', { exact: true }).fill(why);
+    await page.locator('textarea[name="why-1"]').fill(why);
     await page.getByRole('button', { name: 'Guardar este porqué en el servidor' }).click();
     await expect(page.getByText('Porqué guardado en el servidor.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Pedir un borrador al asistente' }).click();
@@ -469,7 +387,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     };
     page.on('request', countStart);
     await saved.getByRole('button', { name: 'Continuar el análisis', exact: true }).click();
-    await expect(page.getByLabel('Respuesta 1', { exact: true })).toHaveValue(why);
+    await expect(page.locator('textarea[name="why-1"]')).toHaveValue(why);
     await expect(
       page.getByText('Borrador del asistente, requiere revisión', { exact: true }),
     ).toBeVisible({ timeout: 120_000 });

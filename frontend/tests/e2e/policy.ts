@@ -152,12 +152,45 @@ function matches(segments: readonly string[], template: string): boolean {
   );
 }
 
+/** Las únicas consultas admitidas: el sitio en que se está, con valores de forma cerrada. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
+  '/metrics': {
+    z: UUID,
+    v: /^mes$/,
+    d: DAY,
+    f: /^(?:pending|confirmed|false_alarm|authorized|controlled)$/,
+    o: /^largo$/,
+    obs: UUID,
+    ver: UUID,
+  },
+  '/pending': {
+    t: /^(?:overdue|to_review|doubtful|without_action|in_progress)$/,
+    z: UUID,
+    obs: UUID,
+  },
+  '/history': {
+    t: /^(?:closed|excluded|controlled)$/,
+    z: UUID,
+    p: /^\d{1,2}$/,
+    d: DAY,
+    dz: UUID,
+    obs: UUID,
+  },
+};
+
+function searchProblem(url: URL): boolean {
+  const forms = SEARCH_FORMS[url.pathname] ?? {};
+  return [...url.searchParams].some(([name, value]) => forms[name]?.test(value) !== true);
+}
+
 /**
  * Problema de una URL del propio origen (NFR-APP-32): una ruta declarada (o un documento de la
- * API) con cada parámetro de su forma cerrada; sin consulta y como mucho el ancla de un elemento.
+ * API) con cada parámetro de su forma cerrada; sin consulta, salvo la del sitio en que se está
+ * (A-139 y A-141), y como mucho el ancla de un elemento.
  */
 export function urlProblem(url: URL): string | null {
-  if (url.search !== '') return 'consulta en la URL';
+  if (searchProblem(url)) return 'consulta en la URL';
   if (!/^(?:#[A-Za-z0-9_-]{1,80})?$/.test(url.hash)) return 'fragmento con datos en la URL';
   if (url.pathname === '/') return null;
   const segments = url.pathname.split('/').slice(1);

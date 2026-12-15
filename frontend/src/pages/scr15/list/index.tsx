@@ -35,7 +35,7 @@ import {
 } from '../shared';
 import styles from '../scr15.module.css';
 
-const JustRegistered = lazy(() => import('./JustRegistered'));
+const JustRegistered = lazy(() => import('@/pages/scr13/metrics/JustRegistered'));
 
 function List({
   coordinator,
@@ -59,6 +59,7 @@ function List({
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   const timeZone = usePlantTimeZone();
+  const { scope, concession } = useNotificationsContext();
   const query = useNotificationsRead(
     'GET /notifications',
     { pages, ...(asks ? { asks } : {}) },
@@ -126,7 +127,12 @@ function List({
       <NotificationsRefresh query={query} />
       {steps && (
         <Suspense fallback={null}>
-          <JustRegistered notice={back} timeZone={timeZone} />
+          <JustRegistered
+            origin={{ from: 'notices', ...(back === null ? {} : { notice: back }) }}
+            timeZoneOf={() => timeZone}
+            scope={scope}
+            concession={concession}
+          />
         </Suspense>
       )}
       {coordinator && (

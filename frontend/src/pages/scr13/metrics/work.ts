@@ -23,7 +23,10 @@ export interface AnswerDraft extends Draft {
   readonly help: string | null;
 }
 
-export type ActionDraft = ReusableAction;
+export interface ActionDraft extends ReusableAction {
+  /** Qué se espera lograr, si se dijo. */
+  readonly expected?: string;
+}
 
 export interface ReopeningDraft extends ActionDraft {
   readonly reason: string;
@@ -34,6 +37,8 @@ export interface EvidenceDraft {
   /** `aaaa-mm-ddThh:mm` en la planta. */
   readonly performedAt: string;
   readonly role: string;
+  /** La nota de verificación, si se dijo. */
+  readonly note?: string;
   readonly attachments: readonly EvidenceAttachment[];
   /**
    * La foto elegida que aún no es un adjunto. Es del borrador y no de la pantalla: si la persona se va
@@ -49,6 +54,8 @@ export interface EvidenceDraft {
 
 export interface ClosureDraft {
   readonly description: string;
+  /** La nota de verificación, si se dijo. */
+  readonly note?: string;
 }
 
 export interface Drafts {
@@ -183,7 +190,11 @@ export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): stri
       case 'answer':
         return [(draft as AnswerDraft).reason];
       case 'reopening':
-        return [(draft as ReopeningDraft).reason, (draft as ReopeningDraft).description];
+        return [
+          (draft as ReopeningDraft).reason,
+          (draft as ReopeningDraft).description,
+          (draft as ReopeningDraft).expected ?? '',
+        ];
       case 'cause': {
         const { whys, root } = draft as RootCauseDraft;
         return [...whys.map(({ statement }) => statement), root.statement, root.conclusion];
@@ -200,11 +211,18 @@ export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): stri
       }
       case 'evidence': {
         // Una foto sin descripción también es algo que se dejó: se dice por su nombre.
-        const { description, attachments, photo } = draft as EvidenceDraft;
-        return [description, ...attachments.map(({ filename }) => filename), photo?.name ?? ''];
+        const { description, attachments, note = '', photo } = draft as EvidenceDraft;
+        return [
+          description,
+          note,
+          ...attachments.map(({ filename }) => filename),
+          photo?.name ?? '',
+        ];
       }
+      case 'closure':
+        return [(draft as ClosureDraft).description, (draft as ClosureDraft).note ?? ''];
       default:
-        return [(draft as ActionDraft).description];
+        return [(draft as ActionDraft).description, (draft as ActionDraft).expected ?? ''];
     }
   };
   return texts()

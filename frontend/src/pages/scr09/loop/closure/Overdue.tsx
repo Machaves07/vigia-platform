@@ -16,6 +16,7 @@ import {
   type OverduePage,
 } from '@/ports/scr09Closure';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { Failure, type ClosureContext } from './common';
@@ -24,7 +25,10 @@ export function OverdueView({
   page,
   timeZone,
   zoneNames = {},
+  whole = {},
 }: {
+  /** La pantalla anterior abierta a propósito: sus enlaces siguen en ella (A-141). */
+  readonly whole?: { readonly whole?: true };
   readonly page: OverduePage;
   readonly timeZone: string;
   readonly zoneNames?: Readonly<Record<string, string>>;
@@ -44,7 +48,9 @@ export function OverdueView({
       <ul>
         {page.items.map((item) => (
           <li key={item.action_id}>
-            <Link to={`/findings/${item.finding_state_id}/loop`}>{text('scr09.closure.back')}</Link>
+            <Link to={`/findings/${item.finding_state_id}/loop`} state={whole}>
+              {text('scr09.closure.back')}
+            </Link>
             {' · '}
             {label('finding_lifecycle_state', item.lifecycle_state)}
             {' · '}
@@ -72,6 +78,7 @@ export function Overdue({
   readonly records: readonly LedgerRecord[];
 }) {
   const executive = context.permissions.includes('executive_summary.read');
+  const whole = useWhole();
   const [cursor, setCursor] = useState<string | null>(null);
   const [previous, setPrevious] = useState<OverduePage[]>([]);
   const query = useScreenQuery({
@@ -119,7 +126,13 @@ export function Overdue({
         <>
           <Failure error={query.error} />
           {[...previous, ...(query.data === undefined ? [] : [query.data])].map((page, index) => (
-            <OverdueView key={index} page={page} timeZone={timeZone} zoneNames={zoneNames} />
+            <OverdueView
+              key={index}
+              page={page}
+              timeZone={timeZone}
+              zoneNames={zoneNames}
+              whole={whole}
+            />
           ))}
           {query.data?.next_cursor != null && (
             <button

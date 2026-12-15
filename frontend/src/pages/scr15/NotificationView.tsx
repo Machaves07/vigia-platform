@@ -26,6 +26,7 @@ export function notificationDestination(
   const to = path(item);
   const { observation, deep_link_ref: link } = item;
   if (link.kind === 'queue_item') return { to: '/review-queue', state: { detection: link.id } };
+  const from: Origin = { from: 'notices', ...(place === undefined ? {} : { notice: place }) };
   // Los cuatro pasos salen del día medido de la zona: una detección no está en él.
   if (steps && link.kind === 'finding' && observation?.subject_kind === 'finding')
     return {
@@ -34,9 +35,13 @@ export function notificationDestination(
         zoneId: observation.zone_id,
         day: observation.day,
       }),
-      state: { origin: { from: 'notices', ...(place === undefined ? {} : { notice: place }) } },
+      state: { origin: from },
     };
-  return to === null ? null : { to };
+  if (to === null) return null;
+  // Sin saber dónde está, la dirección lo resuelve al abrirse, y sabe de dónde se vino.
+  return steps && link.kind === 'finding' && observation?.subject_kind !== 'detection'
+    ? { to, state: { origin: from } }
+    : { to };
 }
 
 function path(item: Notification): string | null {

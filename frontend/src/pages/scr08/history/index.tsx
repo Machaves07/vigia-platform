@@ -15,6 +15,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { areaChoices, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { KeysetTable, type KeysetFilterField } from '@/components/KeysetTable/KeysetTable';
 import type { KeysetFilters, KeysetRequest } from '@/components/KeysetTable/keyset';
+import type { Origin } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { reasonList } from '@/ports/scr08Detail';
 import type { Plant } from '@/ports/scr08Findings';
@@ -146,6 +147,9 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
     ],
     [zones, plants],
   );
+  const view = searchParams.toString();
+  // A esta lista se vuelve desde la observación que se abra de ella (A-141).
+  const origin = useMemo<Origin>(() => ({ from: 'closed', view }), [view]);
   const columns = useMemo(() => {
     const zoneName = (id: string) =>
       zones.find((zone) => zone.zone_id === id)?.name ?? text('scr08.inbox.unknown');
@@ -158,6 +162,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         cell: (finding: ClosedFinding) => (
           <Link
             to={`/findings/${finding.finding_state_id}/timeline`}
+            state={{ origin }}
             data-part="timeline_link"
             tabIndex={-1}
           >
@@ -212,7 +217,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         cell: (finding: ClosedFinding) => yesNo(finding.has_signed_root_cause),
       },
     ];
-  }, [plants, zones]);
+  }, [plants, zones, origin]);
   return (
     <>
       {partitions.length > 0 && (
@@ -263,7 +268,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         }}
         emptyText={text('scr08.history.empty')}
         onRowActivate={(finding) => {
-          void navigate(`/findings/${finding.finding_state_id}/timeline`);
+          void navigate(`/findings/${finding.finding_state_id}/timeline`, { state: { origin } });
         }}
         cardsOnTablet
       />

@@ -3,14 +3,12 @@
  * cada uno y por dónde se empieza. Ningún número sin salida: cada tarea abre la lista que enseña
  * exactamente lo que cuenta.
  */
-import { formatInTimeZone } from 'date-fns-tz';
-
 import type { PendingWork } from '@/ports/scr08Pending';
 import { text } from '@/texts';
 
 import { canTake } from './NextStepPanel';
+import { stopOf } from './observationDoor';
 import { observationPath, type Origin } from './observationOrigin';
-import { validTimeZone } from './timeZone';
 
 /** Los grupos de lo pendiente: los del servidor y las pestañas de «Pendientes». */
 export type PendingGroup = 'overdue' | 'to_review' | 'doubtful' | 'without_action' | 'in_progress';
@@ -65,13 +63,6 @@ export function guideOf(work: PendingWork): string {
   return text('coordinator.guide.none');
 }
 
-/** El día de la planta en que ocurrió; `null` si la fecha o la zona horaria no se entienden. */
-function localDay(instant: string, timeZone: string): string | null {
-  return Number.isFinite(Date.parse(instant)) && validTimeZone(timeZone)
-    ? formatInTimeZone(instant, timeZone, 'yyyy-MM-dd')
-    : null;
-}
-
 export interface Start {
   readonly id: 'review' | 'action';
   readonly to: string;
@@ -90,12 +81,9 @@ export function startOf(
 ): Start | null {
   /** La observación en sus cuatro pasos, que necesita el día medido de su zona. */
   const pathOf = (finding: PendingWork['first_to_review']): string | null => {
-    const day =
-      finding === null ? null : localDay(finding.occurred_at, timeZoneOf(finding.plant_id));
     // Una detección confirmada no tiene episodio medido: no está en el día de su zona.
-    return finding?.subject_kind !== 'finding' || day === null || !permissions.has('metrics.read')
-      ? null
-      : observationPath({ id: finding.finding_state_id, zoneId: finding.zone_id, day });
+    const stop = finding === null ? null : stopOf(finding, timeZoneOf(finding.plant_id));
+    return stop === null || !permissions.has('metrics.read') ? null : observationPath(stop);
   };
   const review = pathOf(work.first_to_review);
   if (review !== null && canTake('classify', permissions)) return { id: 'review', to: review };
