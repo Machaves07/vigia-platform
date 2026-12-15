@@ -361,6 +361,28 @@ describe('SCR-01 configuración del lazo', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('las etiquetas «días» o «días hábiles» siguen al calendario que se está editando', async () => {
+    const { form } = await editReady();
+    const says = (key: string) => form.textContent.includes(text(key));
+    const group = within(form).getByRole('group', {
+      name: text('scr01_hierarchy.working_weekdays'),
+    });
+    const dates = within(group).getByRole('textbox', {
+      name: text('scr01_hierarchy.non_working_dates_input'),
+    });
+    fireEvent.change(dates, { target: { value: '' } });
+    for (const checkbox of within(group).getAllByRole<HTMLInputElement>('checkbox'))
+      if (!checkbox.checked) fireEvent.click(checkbox);
+    // Los siete días y ninguna fecha excluida: «días», aunque lo guardado no los cuente.
+    expect(says('scr01_hierarchy.classification_deadline_calendar_days')).toBe(true);
+    expect(says('scr01_hierarchy.classification_deadline_business_days')).toBe(false);
+    fireEvent.click(within(group).getByRole('checkbox', { name: text('scr01_hierarchy.sunday') }));
+    expect(says('scr01_hierarchy.classification_deadline_business_days')).toBe(true);
+    fireEvent.click(within(group).getByRole('checkbox', { name: text('scr01_hierarchy.sunday') }));
+    fireEvent.change(dates, { target: { value: '2026-12-25' } });
+    expect(says('scr01_hierarchy.classification_deadline_business_days')).toBe(true);
+  });
+
   it('el 400 invalid_request/detail_code del servidor prevalece; conserva motivo y parámetros sin reintentar', async () => {
     const { form, clock } = await editReady();
     let writes = 0;

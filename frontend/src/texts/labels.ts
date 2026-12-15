@@ -34,7 +34,8 @@ const ROLE_CODE = new RegExp(`\\b(${[...(tables.get('role')?.keys() ?? [])].join
 /**
  * El nombre de una persona como se muestra: un código de rol que traiga dentro («Persona de prueba
  * (plant_manager)», de un sembrado) se lee con su nombre en español («Persona de prueba (Gerente
- * de planta)»). Ningún código crudo llega a la pantalla.
+ * de planta)»). Solo para el responsable en las listas y los pasos; lo sellado o de auditoría
+ * (quien firmó, quien clasificó, los hitos de la ficha) lleva el nombre tal como quedó registrado.
  */
 export function personName(name: string): string {
   return name.replace(ROLE_CODE, (code) => label('role', code));

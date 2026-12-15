@@ -10,7 +10,7 @@ import {
   type LedgerRecord,
 } from '@/ports/scr09Closure';
 import { text } from '@/texts';
-import { label, personName } from '@/texts/labels';
+import { label } from '@/texts/labels';
 
 const TEXT_FIELDS = [
   'description',
@@ -94,7 +94,7 @@ export function ClosureHistory({
               )}
               {typeof signature.display_name === 'string' && (
                 <p>
-                  {text('scr09.closure.signed_by')}: {personName(signature.display_name)}
+                  {text('scr09.closure.signed_by')}: {signature.display_name}
                 </p>
               )}
               {typeof signature.professional_license === 'string' && (

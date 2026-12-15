@@ -1,12 +1,17 @@
 /**
  * Ningún código de rol crudo llega a la pantalla (recorrido del dueño, 14-12): el nombre de una
  * persona que lo traiga dentro («Persona de prueba (plant_manager)», de un sembrado) se lee con el
- * nombre del rol en español, en el paso 3, en el lazo, en la ficha de vida y en el selector.
+ * nombre del rol en español donde se nombra al responsable: el paso 3, el lazo, las listas y el
+ * selector. Lo sellado o de auditoría (quien firmó, quien clasificó, los hitos de la ficha) lleva el
+ * nombre tal como quedó registrado.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import platform from '../../../backend/resources/labels.platform.es.json';
+import { Pair } from '@/pages/scr08/timeline/LifeSheet';
 import { TimelineView } from '@/pages/scr08/timeline/TimelineView';
 import { Owed } from '@/pages/scr13/metrics/review/Read';
 import { assigneeLine, assigneeName } from '@/pages/shared/actionState';
@@ -73,7 +78,7 @@ describe('los códigos de rol no se muestran crudos', () => {
     }
   });
 
-  it('la ficha de vida: ni el responsable de la acción ni quien hizo el paso salen con su código', () => {
+  it('lo sellado de la ficha de vida lleva el nombre tal como quedó registrado', () => {
     const details = {
       outcome: null,
       reason_category: null,
@@ -97,6 +102,20 @@ describe('los códigos de rol no se muestran crudos', () => {
       review_due_at: null,
       review_note: null,
     } satisfies TimelineMilestone['details'];
+    const closure: TimelineMilestone = {
+      kind: 'closure',
+      record_type: 'closure',
+      record_id: '0190a1b2-7777-7000-8000-000000000002',
+      chain_sequence: 2,
+      at: '2026-12-15T15:00:00.000Z',
+      elapsed_ms_since_previous: 86_400_000,
+      actor: { role_in_use: 'plant_manager', display_name: seeded('plant_manager') },
+      details: { ...details, assignee_display_name: null, due_at: null },
+      deadline: null,
+      photos: [],
+      process: [],
+      attachments: [],
+    };
     const milestone: TimelineMilestone = {
       kind: 'action_assigned',
       record_type: 'action_assigned',
@@ -143,8 +162,38 @@ describe('los códigos de rol no se muestran crudos', () => {
         />
       </MemoryRouter>,
     );
-    expect(document.body.textContent).toContain(shown('plant_manager'));
-    expect(document.body.textContent).toContain(shown('coordinator_sst'));
-    expect(document.body.textContent).not.toMatch(RAW);
+    // El hito es un registro sellado: su responsable y su autor, tal cual.
+    expect(document.body.textContent).toContain(seeded('plant_manager'));
+    expect(document.body.textContent).toContain(seeded('coordinator_sst'));
+    cleanup();
+    // «Firmó», en la hoja de vida: el nombre del cierre firmado, tal cual.
+    render(
+      <MemoryRouter>
+        <Pair
+          timeline={{ ...timeline, lifecycle_state: 'closed', milestones: [milestone, closure] }}
+          timeZone="America/Bogota"
+          canViewPhoto={false}
+          canReadAttachments={false}
+          exposureMs={null}
+          clock={systemClock}
+        />
+      </MemoryRouter>,
+    );
+    expect(document.querySelector('[data-part="signed_by"]')?.textContent).toBe(
+      seeded('plant_manager'),
+    );
+  });
+
+  it('ningún componente de lo sellado o de auditoría reescribe el nombre registrado', () => {
+    const sealed = [
+      'src/pages/scr08/timeline/TimelineView.tsx',
+      'src/pages/scr08/timeline/LifeSheet.tsx',
+      'src/pages/scr09/loop/closure/History.tsx',
+      'src/pages/scr09/classify/History.tsx',
+      'src/pages/shared/ReviewResolutions.tsx',
+      'src/pages/scr08/detail/DetailView.tsx',
+    ];
+    for (const file of sealed)
+      expect(readFileSync(join(process.cwd(), file), 'utf8'), file).not.toContain('personName');
   });
 });

@@ -196,7 +196,6 @@ export default function Page() {
             scope={scope}
             concession={concession}
             now={detailClock().now()}
-            steps={steps}
             reopen={
               steps && granted.has('actions.manage') && data.lifecycle_state === 'closed'
                 ? stepsLink(data, timeZone)

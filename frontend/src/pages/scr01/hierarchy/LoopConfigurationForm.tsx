@@ -59,6 +59,14 @@ export function LoopConfigurationForm({
       hierarchyPort.saveConfiguration.write({ path: { plant_id: plantId }, body }),
     invalidates: { screen: 'scr01', resources: ['loop_configuration'] },
   });
+  // La unidad de los plazos sigue al calendario que se está editando, no al guardado.
+  const everyDay = countsEveryDay({
+    working_weekdays: weekdays,
+    non_working_dates: dates
+      .split('\n')
+      .map((value) => value.trim())
+      .filter((value) => value !== ''),
+  });
   const calendarIssue = issues.find(
     (issue) => issue.field?.startsWith('business_calendar') === true,
   );
@@ -114,7 +122,7 @@ export function LoopConfigurationForm({
       <h4>{text('scr01_hierarchy.edit_loop')}</h4>
       {LOOP_FIELDS.map((field) => (
         <AdminField
-          label={loopFieldText(field, countsEveryDay(baseline.business_calendar))}
+          label={loopFieldText(field, everyDay)}
           key={field}
           name={field}
           value={values[field]}

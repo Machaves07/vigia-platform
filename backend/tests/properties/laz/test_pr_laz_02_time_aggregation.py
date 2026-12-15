@@ -55,6 +55,7 @@ from vigia_platform.loop.adapters.http.findings_routes import (
 )
 from vigia_platform.loop.application.detail import classification_history, finding_detail
 from vigia_platform.loop.application.inbox import inbox_item
+from vigia_platform.loop.calendar.business_days import age_in_days
 from vigia_platform.loop.domain.time_aggregation import (
     GRID_ORIGIN,
     MAX_WINDOW_MINUTES,
@@ -194,6 +195,29 @@ def test_pr_laz_02_every_mark_of_an_item_is_aggregated_only_in_single_occupancy_
                     )
         # El cursor es el cubo de la proyección, nunca la marca exacta.
         assert item.cursor.occurred_at_bucket == datetime.fromisoformat(row["occurred_at_bucket"])
+
+
+@given(st.data(), zones_with_privacy(), instants())
+def test_in_a_single_occupancy_zone_the_age_says_only_days_counted_from_the_window_start(
+    data: st.DataObject, zone: Any, now: datetime
+) -> None:
+    """A3: la antigüedad en zona unipersonal parte del inicio de la ventana y solo dice días: el
+    minuto dentro de la ventana no la mueve, ni al cruzar la medianoche."""
+    single = PrivacyZone(zone.zone_id, True, zone.window_minutes)
+    row = data.draw(findings_over_time(single, max_size=1))[0]
+    start = bucket_start(datetime.fromisoformat(row["occurred_at_exact"]), single.window_minutes)
+    later = max(now, start + timedelta(minutes=single.window_minutes))
+    ages = {
+        inbox_item({**row, "occurred_at_exact": moment.isoformat()}, None, later).age_days
+        for moment in (
+            start,
+            start + timedelta(seconds=1),
+            start + timedelta(minutes=single.window_minutes) - timedelta(microseconds=1),
+        )
+    }
+    assert ages == {age_in_days(start, later, row["timezone"])}, ages
+    (age,) = ages
+    assert type(age) is int and age >= 0
 
 
 @given(st.data())

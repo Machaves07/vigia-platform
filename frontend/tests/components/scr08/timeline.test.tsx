@@ -1142,7 +1142,16 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
       `${text('scr08_life.since_count_other').replace('{count}', '2')} ${text('scr08_life.in')} ${formatDuration(now - Date.parse(iso(4400))) ?? ''}.`,
     );
     expect(since.textContent).toContain(text('scr08_life.since_note'));
-    expect(part(since, 'see_them')?.getAttribute('href')).toBe(`/pending?z=${ZONE}`);
+    // Ninguna lista enseña exactamente lo contado (bandeja y cerrado juntos): no hay «Verlas».
+    expect(part(since, 'see_them')).toBeNull();
+    expect(since.querySelectorAll('a')).toHaveLength(1);
+    // Solo cuentan las confirmadas: una suspendida por reclasificación ya no lo es.
+    const live = asked
+      .map((search) => new URLSearchParams(search))
+      .filter((query) => query.has('lifecycle_state') && !query.has('cursor'))
+      .map((query) => query.getAll('lifecycle_state'));
+    expect(live).toContainEqual(['open', 'action_assigned', 'overdue', 'unclosable']);
+    expect(live.flat()).not.toContain('suspended_by_reclassification');
     const reopen = part(since, 'reopen_case')?.getAttribute('href') ?? '';
     expect(reopen.startsWith('/metrics?')).toBe(true);
     expect(reopen).toContain(FINDING);
@@ -1155,7 +1164,7 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
     );
   });
 
-  it('sin los pasos ni actions.manage: ni «Verlas» ni «Reabrir este caso»', async () => {
+  it('sin los pasos ni actions.manage: sin «Reabrir este caso»', async () => {
     const env = await fixture();
     env.responses.timeline = () => HttpResponse.json(closed());
     env.responses.inbox = (url) =>
@@ -1170,6 +1179,43 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
     );
     expect(document.querySelector('[data-part="see_them"]')).toBeNull();
     expect(document.querySelector('[data-part="reopen_case"]')).toBeNull();
+  });
+
+  it('m_hoja_completa: cada dato que enseñaba la hoja anterior sigue en la nueva', async () => {
+    const env = await fixture(['findings.read', 'evidence.read', 'closure_attachments.read']);
+    env.responses.timeline = () =>
+      HttpResponse.json(closed({ milestones: cycle(), summary: CLOSED_SUMMARY }));
+    await opened(env);
+    const page = document.body.textContent;
+    const FREE_TEXT = [
+      'reason_text',
+      'description',
+      'expected_outcome',
+      'assignee_display_name',
+      'performed_by_role',
+      'verification_note',
+      'professional_license',
+      'root_cause_statement',
+      'conclusion',
+      'compensatory_measure',
+      'review_note',
+    ] as const;
+    for (const each of cycle()) {
+      // Cada hito con su título, su autor y sus textos registrados.
+      expect(page).toContain(label('milestone_kind', each.kind));
+      if (each.actor !== null) expect(page).toContain(each.actor.display_name);
+      for (const field of FREE_TEXT) {
+        const value = each.details[field];
+        if (typeof value === 'string') expect(page, `${each.kind}.${field}`).toContain(value);
+      }
+      // Su sello, en «Para auditoría».
+      expect(document.querySelector('[data-part="audit"]')?.textContent, each.record_id).toContain(
+        each.record_id,
+      );
+    }
+    expect(items()).toHaveLength(cycle().length);
+    // El resumen de siempre, también.
+    expect(screen.getByRole('region', { name: text('scr08.timeline.summary') })).toBeDefined();
   });
 
   it('«Imprimir la hoja» abre la impresión; la auditoría, plegada; axe sin violaciones', async () => {

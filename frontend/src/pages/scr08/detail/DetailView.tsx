@@ -40,7 +40,7 @@ import {
 import type { Clock } from '@/state/clock';
 import { useWhole } from '@/pages/shared/useWhole';
 import { text } from '@/texts';
-import { capitalized, capitalizedTable, hasLabel, label, personName } from '@/texts/labels';
+import { capitalized, capitalizedTable, hasLabel, label } from '@/texts/labels';
 import { formatDuration } from '@/texts/duration';
 
 const roles: Readonly<Record<string, string>> = capitalizedTable(platform.role);
@@ -813,7 +813,7 @@ export function History({
                   />
                 </Field>
                 <Field name={text('scr08.detail.classified_by')}>
-                  {personName(item.classified_by.display_name)}
+                  {item.classified_by.display_name}
                 </Field>
                 <Field name={text('scr08.detail.role')}>
                   {roleLabel(item.classified_by.role_in_use)}

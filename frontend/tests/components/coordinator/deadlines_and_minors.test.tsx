@@ -250,10 +250,10 @@ describe('«¿Quién lo hizo?» con los cargos de la planta', { timeout: 60_000 
     expect((await shown(view, 'missing_role')).textContent).toBe(
       text('scr13_steps.evidence.missing_who'),
     );
-    fireEvent.change(field(), { target: { value: 'Jefe de mantenimineto' } });
+    fireEvent.change(field(), { target: { value: 'Cargo sintético de prueba' } });
     fireEvent.click(submit(view));
     await waitFor(() => {
-      expect(posted(view)).toEqual(['Jefe de mantenimineto']);
+      expect(posted(view)).toEqual(['Cargo sintético de prueba']);
     }, WAIT);
     // No coincide con ninguno: en la siguiente no sale nada marcado ni escrito.
     await view.router.navigate(`/metrics${reviewing(2)}`);

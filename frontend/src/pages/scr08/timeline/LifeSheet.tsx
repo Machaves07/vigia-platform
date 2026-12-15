@@ -26,7 +26,7 @@ import type { Clock } from '@/state/clock';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { formatDuration } from '@/texts/duration';
-import { hasLabel, label, personName } from '@/texts/labels';
+import { hasLabel, label } from '@/texts/labels';
 
 import styles from './timeline.module.css';
 
@@ -280,7 +280,7 @@ export function Pair({
               {closure?.actor != null && (
                 <div>
                   <dt>{text('scr08_life.signed')}</dt>
-                  <dd data-part="signed_by">{personName(closure.actor.display_name)}</dd>
+                  <dd data-part="signed_by">{closure.actor.display_name}</dd>
                 </div>
               )}
             </dl>
@@ -291,34 +291,29 @@ export function Pair({
   );
 }
 
-/** Los estados de una confirmada que sigue viva: lo que cuenta como «otra confirmada». */
-const CONFIRMED_LIVE = [
-  'open',
-  'action_assigned',
-  'overdue',
-  'unclosable',
-  'suspended_by_reclassification',
-];
+/**
+ * Los estados de una confirmada que sigue viva: lo que cuenta como «otra confirmada». Una
+ * suspendida por reclasificación ya no es confirmada.
+ */
+const CONFIRMED_LIVE = ['open', 'action_assigned', 'overdue', 'unclosable'];
 const MOST = 200;
 
 /**
  * Desde que se firmó: cuántas confirmadas más hubo en la zona. Es un dato para volver a mirar la
- * mejora, nunca una conclusión (P2). Lo dan las listas, sin auditoría de consulta.
+ * mejora, nunca una conclusión (P2). Lo dan las listas, sin auditoría de consulta. No se ofrece
+ * «Verlas»: la cuenta junta la bandeja y lo cerrado, y ninguna lista enseña exactamente eso.
  */
 export function SinceSigned({
   timeline,
   scope,
   concession,
   now,
-  steps,
   reopen,
 }: {
   readonly timeline: FindingTimeline;
   readonly scope: string;
   readonly concession: string | null;
   readonly now: number;
-  /** La sesión abre las observaciones en sus pasos (A-141). */
-  readonly steps: boolean;
   /** Sus pasos, donde se reabre; `null` si la sesión no puede. */
   readonly reopen: string | null;
 }): ReactNode {
@@ -370,11 +365,6 @@ export function SinceSigned({
         <br />
         <small>{text('scr08_life.since_note')}</small>
       </p>
-      {steps && count > 0 && (
-        <Link className={styles.go} to={`/pending?z=${zone}`} data-part="see_them">
-          {text('scr08_life.see_them')}
-        </Link>
-      )}
       {reopen !== null && (
         <Link className={styles.go} to={reopen} data-part="reopen_case">
           {text('scr08_life.reopen')}

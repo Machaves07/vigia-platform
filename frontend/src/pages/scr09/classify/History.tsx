@@ -10,7 +10,7 @@ import { ReviewResolutions } from '@/pages/shared/ReviewResolutions';
 import { reasonCategories, type ClassificationItem } from '@/ports/scr09Classify';
 import type { ReviewResolutionItem } from '@/ports/shared';
 import { text } from '@/texts';
-import { capitalizedTable, label, personName } from '@/texts/labels';
+import { capitalizedTable, label } from '@/texts/labels';
 
 const roles: Readonly<Record<string, string>> = capitalizedTable(platform.role);
 
@@ -94,7 +94,7 @@ function Classifications({
             {timeAggregated && <> ({text('scr09.classify.aggregated')})</>}
           </p>
           <p>
-            {text('scr09.classify.classified_by')}: {personName(item.classified_by.display_name)}{' '}
+            {text('scr09.classify.classified_by')}: {item.classified_by.display_name}{' '}
             {text('scr09.classify.role')} {roleLabel(item.classified_by.role_in_use)}
           </p>
         </li>
