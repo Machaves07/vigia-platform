@@ -437,7 +437,7 @@ def test_m_fuera_de_alcance_a_zone_that_is_no_longer_theirs_has_no_link(links: L
     # Ni el enlace ni nada de la observación: ni su zona ni su día.
     assert notice["observation"] is None
     # m_zona_ajena: tampoco cómo se llama.
-    assert (notice["fact"]["zone_id"], notice["fact"]["zone_name"]) == (None, None)
+    assert (notice["fact"]["zone_id"], notice["fact"]["zone_label"]) == (None, None)
 
 
 def _seen(
@@ -776,7 +776,7 @@ def test_m_hora_del_aviso_a_notice_tells_when_it_happened_not_when_it_arrived(
     assert fact["window_minutes"] is None
     assert fact["day"] == started.astimezone(BOGOTA).date().isoformat()
     assert fact["timezone"] == "America/Bogota"
-    assert fact["zone_name"] == "Zona sintética"
+    assert fact["zone_label"] == "Zona sintética"
     assert fact["zone_id"] == str(place.zone_id)
     assert fact["situation_es"] == STANDARD_TITLE
 
@@ -833,5 +833,5 @@ def test_the_notices_survive_without_the_names_of_their_zones(
     links.deliver(event)
     with monkeypatch.context() as broken:
         broken.setattr(facts, "_PLACES", text("SELECT 1 / 0"))
-        assert links.notice(who, event)["fact"]["zone_name"] is None
-    assert links.notice(who, event)["fact"]["zone_name"] == "Zona sintética"
+        assert links.notice(who, event)["fact"]["zone_label"] is None
+    assert links.notice(who, event)["fact"]["zone_label"] == "Zona sintética"

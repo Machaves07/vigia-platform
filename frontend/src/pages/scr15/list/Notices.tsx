@@ -311,7 +311,7 @@ export function Notices({ steps }: { readonly steps: boolean }): ReactNode {
   const timeZone = usePlantTimeZone();
   const { scope, concession } = useNotificationsContext();
   const query = useNotificationsRead('GET /notifications', { all_pages: true }, (signal) =>
-    readNotificationPages(Infinity, signal, { whole: true }),
+    readNotificationPages(Infinity, signal, { longest: true }),
   );
   const mutation = useScreenMutation({
     write: (id: string) => notificationsPort.markRead.write({ path: { notification_id: id } }),

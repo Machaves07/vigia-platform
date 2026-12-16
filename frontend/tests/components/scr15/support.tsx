@@ -36,7 +36,7 @@ export function notification(id = ID): Notification {
     own: false,
     fact: {
       zone_id: '0190a1b2-0000-7000-8000-0000000000e1',
-      zone_name: 'Zona sintética 1',
+      zone_label: 'Zona sintética 1',
       timezone: 'America/Bogota',
       day: '2026-03-01',
       at: INSTANT,

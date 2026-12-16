@@ -14996,7 +14996,7 @@
             }
           ]
         },
-        "zone_name": {
+        "zone_label": {
           "anyOf": [
             {
               "type": "string"
@@ -15072,7 +15072,7 @@
       "type": "object",
       "required": [
         "zone_id",
-        "zone_name",
+        "zone_label",
         "timezone",
         "day",
         "at",

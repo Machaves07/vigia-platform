@@ -67,7 +67,7 @@ class Fact:
     """Lo que la frase del aviso necesita; lo que no se sabe queda en ``None``."""
 
     zone_id: uuid.UUID | None
-    zone_name: str | None
+    zone_label: str | None
     timezone: str | None
     day: date | None
     """El día de la planta."""
@@ -159,7 +159,7 @@ def fact_of(
         day = at.astimezone(ZoneInfo(timezone)).date()
     return Fact(
         zone_id=None if place is None else place.zone_id,
-        zone_name=None if place is None else place.name,
+        zone_label=None if place is None else place.name,
         timezone=timezone,
         day=day,
         at=at,

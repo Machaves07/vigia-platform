@@ -2,7 +2,8 @@
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
-import { observationPath, type NoticePlace, type Origin } from '@/pages/shared/observationOrigin';
+import { doorTo, type Door } from '@/pages/shared/observationDoor';
+import type { NoticePlace, Origin } from '@/pages/shared/observationOrigin';
 import type { Notification } from '@/ports/scr15Notifications';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
@@ -11,7 +12,7 @@ import styles from './scr15.module.css';
 /** Adónde lleva un aviso, con lo que necesita la pantalla para abrir justo eso. */
 export interface NotificationDestination {
   readonly to: string;
-  readonly state?: { readonly detection: string } | { readonly origin: Origin };
+  readonly state?: { readonly detection: string } | { readonly origin: Origin } | Door['state'];
 }
 
 /**
@@ -29,14 +30,14 @@ export function notificationDestination(
   const from: Origin = { from: 'notices', ...(place === undefined ? {} : { notice: place }) };
   // Los cuatro pasos salen del día medido de la zona: una detección no está en él.
   if (steps && link.kind === 'finding' && observation?.subject_kind === 'finding')
-    return {
-      to: observationPath({
+    return doorTo(
+      {
         id: observation.finding_state_id,
         zoneId: observation.zone_id,
         day: observation.day,
-      }),
-      state: { origin: from },
-    };
+      },
+      from,
+    );
   if (to === null) return null;
   // Sin saber dónde está, la dirección lo resuelve al abrirse, y sabe de dónde se vino.
   return steps && link.kind === 'finding' && observation?.subject_kind !== 'detection'

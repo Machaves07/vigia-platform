@@ -15791,11 +15791,11 @@
               "format": "uuid"
             - "type": "null"
           "title": "Zone Id"
-        "zone_name":
+        "zone_label":
           "anyOf":
             - "type": "string"
             - "type": "null"
-          "title": "Zone Name"
+          "title": "Zone Label"
         "timezone":
           "anyOf":
             - "type": "string"
@@ -15831,7 +15831,7 @@
       "type": "object"
       "required":
         - "zone_id"
-        - "zone_name"
+        - "zone_label"
         - "timezone"
         - "day"
         - "at"

@@ -7882,8 +7882,8 @@ export interface components {
     NotificationFactOut: {
       /** Zone Id */
       zone_id: string | null;
-      /** Zone Name */
-      zone_name: string | null;
+      /** Zone Label */
+      zone_label: string | null;
       /** Timezone */
       timezone: string | null;
       /** Day */

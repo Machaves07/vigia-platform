@@ -89,7 +89,7 @@ def test_m_fin_exclusivo_an_overdue_action_is_told_by_its_last_day() -> None:
 
 def test_a_notice_of_the_organization_has_no_zone_and_keeps_its_time() -> None:
     fact = fact_of("concession_granted", {}, CREATED, None, None)
-    assert (fact.zone_name, fact.timezone, fact.day, fact.at) == (None, None, None, CREATED)
+    assert (fact.zone_label, fact.timezone, fact.day, fact.at) == (None, None, None, CREATED)
 
 
 def test_the_monthly_package_tells_its_month() -> None:

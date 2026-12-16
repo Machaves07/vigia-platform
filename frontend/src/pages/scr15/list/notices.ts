@@ -180,7 +180,7 @@ function when({ day, time, windowed }: Notice, today: string): string {
 /** La frase del aviso; dentro de un grupo, sin la zona, que ya la dice el grupo. */
 export function sentence(notice: Notice, today: string, inGroup = false): string {
   const { item } = notice;
-  const zone = inGroup ? '' : (item.fact.zone_name ?? '');
+  const zone = inGroup ? '' : (item.fact.zone_label ?? '');
   const where = [zone, when(notice, today)].filter((part) => part !== '').join(', ');
   return where === '' ? upper(what(item)) : upper(`${where}: ${what(item)}`);
 }
@@ -195,7 +195,7 @@ export function meaning(notice: Notice): string {
 /** Varios juntos: «Zona, ayer: 8 observaciones», y de ellas lo que falta y la más reciente. */
 export function groupSentence({ notices }: Row, today: string): string {
   const [{ item, day }] = notices;
-  const where = [item.fact.zone_name ?? '', day === null ? '' : dayName(day, today)];
+  const where = [item.fact.zone_label ?? '', day === null ? '' : dayName(day, today)];
   return `${upper(where.join(', '))}: ${String(notices.length)} ${words(item, 'many')}`;
 }
 

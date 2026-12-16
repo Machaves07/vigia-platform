@@ -97,7 +97,7 @@ class NotificationFactOut(_Strict):
     """Dónde y cuándo ocurrió lo que cuenta el aviso; lo que no se sabe o no se puede ver, nada."""
 
     zone_id: uuid.UUID | None
-    zone_name: str | None
+    zone_label: str | None
     timezone: str | None
     day: date | None
     """El día de la planta."""
@@ -190,7 +190,7 @@ def _view(item: NotificationItem) -> NotificationOut:
         own=item.own,
         fact=NotificationFactOut(
             zone_id=item.fact.zone_id,
-            zone_name=item.fact.zone_name,
+            zone_label=item.fact.zone_label,
             timezone=item.fact.timezone,
             day=item.fact.day,
             at=None if item.fact.at is None else format_timestamp(item.fact.at),

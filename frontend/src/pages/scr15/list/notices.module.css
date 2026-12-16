@@ -90,11 +90,14 @@ button.row:hover {
   content: '';
 }
 
+/* Lo propio no espera lectura. */
+.parts details .row::before,
 [data-read='true'] > .row::before {
   border-color: var(--color-border);
   background: none;
 }
 
+.parts details .row b,
 [data-read='true'] > .row b {
   font-weight: 400;
 }

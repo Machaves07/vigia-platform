@@ -56,13 +56,13 @@ export async function readNotificationPages(
   {
     unread = false,
     asks = false,
-    whole = unread,
+    longest = unread,
   }: {
     readonly unread?: boolean;
     /** Solo lo que le pide algo al coordinador SST (A-141). */
     readonly asks?: boolean;
     /** Con las páginas más largas que da el servidor: es para leerlas todas. */
-    readonly whole?: boolean;
+    readonly longest?: boolean;
   } = {},
 ) {
   const items = new Map<string, Notification>();
@@ -72,7 +72,7 @@ export async function readNotificationPages(
     const result = await notificationsPort.list.read(
       {
         query: {
-          limit: whole ? 200 : 50,
+          limit: longest ? 200 : 50,
           ...(unread ? { status: 'unread' } : {}),
           ...(asks ? { asks: true } : {}),
           ...(after === null ? {} : { after }),

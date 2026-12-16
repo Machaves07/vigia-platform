@@ -138,7 +138,7 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
   it('m_minuto_por_el_orden: en zona unipersonal, la ventana, y el orden no dice más', async () => {
     const single = {
       zone_id: OTHER,
-      zone_name: 'Zona sintética 2',
+      zone_label: 'Zona sintética 2',
       at: '2026-03-01T11:00:00.000Z',
       window_minutes: 60,
     };
@@ -190,7 +190,7 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
       items: [
         ...[1, 2, 3].map((n) => notice(n, { fact: yesterday })),
         notice(4),
-        notice(5, { fact: { ...yesterday, zone_id: OTHER, zone_name: 'Zona sintética 2' } }),
+        notice(5, { fact: { ...yesterday, zone_id: OTHER, zone_label: 'Zona sintética 2' } }),
         notice(6, { event_name: 'action_assigned', fact: yesterday }),
       ],
     });
