@@ -82,8 +82,9 @@ const DONE: Partial<ZoneStanding> = {
 interface Options {
   readonly route?: string;
   readonly standings?: readonly ZoneStanding[] | 'fails' | 'never';
-  /** Cuántas lecturas contesta; las demás se quedan esperando. */
+  /** Cuántas lecturas contesta; las demás se quedan esperando, o fallan. */
   readonly answers?: number;
+  readonly afterwards?: 'fails';
   readonly waiting?: { readonly items: number; readonly more?: boolean };
   readonly permissions?: readonly string[];
   readonly role?: 'coordinator_sst' | 'plant_manager';
@@ -105,6 +106,7 @@ async function open({
   route = '/zones',
   standings = STANDINGS,
   answers = Number.MAX_SAFE_INTEGER,
+  afterwards,
   waiting = { items: 0 },
   permissions = COORDINATOR,
   role = 'coordinator_sst',
@@ -121,7 +123,9 @@ async function open({
     http.get(`${API}/zones/standing`, () => {
       asked.standing += 1;
       if (standings === 'never' || asked.standing > answers)
-        return new Promise<never>(() => undefined);
+        return afterwards === 'fails'
+          ? apiError('internal_error', 500)
+          : new Promise<never>(() => undefined);
       return standings === 'fails'
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings });
@@ -289,6 +293,22 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
       expect(view.asked.standing).toBe(2);
     }, WAIT);
     expect(group.querySelector(`[data-zone="${SECOND}"] small`)).toBeNull();
+  });
+
+  it('m_relectura_fallida: si falla volver a leer, sigue lo de antes y dice de cuándo es', async () => {
+    const view = await open({ route: `/zones?z=${SECOND}`, answers: 1, afterwards: 'fails' });
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    expect(view.part('old_reading')).toBeNull();
+    act(() => {
+      view.clock.advance(2 * 3_600_000);
+    });
+    fireEvent.click(group.querySelector(`[data-zone="${THIRD}"]`) ?? group);
+    expect((await view.shown('old_reading')).textContent).toBe(
+      'No pude volver a comprobar las zonas. Esto es del 11 de marzo, 10:00.',
+    );
+    expect(view.part('unknown_use')).toBeNull();
+    expect(view.part('rest')).not.toBeNull();
+    expect(names(group)).toEqual([SECOND, THIRD]);
   });
 
   it('m_corte_callado: al cambiar de zona vuelve a leer, y un corte de verdad se dice', async () => {
