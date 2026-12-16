@@ -73,6 +73,8 @@ function routes(world: World, role: Role): readonly string[] {
         '/notifications/preferences',
         `/zones/${zone}/coverage`,
         `/zones/${zone}/catalog`,
+        `/zones/${zone}/gates`,
+        `/transparency/${zone}`,
         `/plants/${plant}/gates`,
         '/account',
       ];

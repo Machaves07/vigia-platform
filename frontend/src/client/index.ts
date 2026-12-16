@@ -197,6 +197,7 @@ export const OPERATIONS = {
     method: 'get',
     path: '/zones/{zone_id}/transparency',
   },
+  zones_standing_zones_standing_get: { method: 'get', path: '/zones/standing' },
   open_walk_test_zones__zone_id__walk_tests_post: {
     method: 'post',
     path: '/zones/{zone_id}/walk-tests',

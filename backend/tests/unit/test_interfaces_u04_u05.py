@@ -555,6 +555,11 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "A-112 (TASK-573, QF10): imagen difuminada del episodio, del mismo origen y auditada en "
         "cada petición; la interfaz no la lista",
     ),
+    ("GET", "/zones/standing"): (
+        "catalog.read",
+        "A-141 (R-13, entrega 7): en qué está cada zona del alcance (en uso, compuertas y qué "
+        "registros tiene), de solo lectura; posterior a la interfaz v1.5; la interfaz no la lista",
+    ),
     ("GET", "/plants/{plant_id}/shift-schedule"): (
         "hierarchy.read",
         "TASK-618 (M14, V3.3): horario de turnos de la planta, versión vigente y siguiente; "

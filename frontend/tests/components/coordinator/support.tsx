@@ -127,6 +127,8 @@ export async function world({
         ? HttpResponse.json({}, { status: 500 })
         : HttpResponse.json(served);
     }),
+    // Cuáles están en uso no se sabe aquí: se enseñan todas (`zones.test.tsx` lo prueba).
+    http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: [] })),
     http.get(`${API}/zones/:zone/coverage/at`, ({ params, request }) => {
       const zone = String(params.zone);
       asked.coverage.push(zone);

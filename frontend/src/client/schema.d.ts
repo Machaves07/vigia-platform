@@ -1232,6 +1232,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/zones/standing': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Las zonas del alcance: si están en uso y qué registros tienen */
+    get: operations['zones_standing_zones_standing_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/zones/{zone_id}/walk-tests': {
     parameters: {
       query?: never;
@@ -7865,6 +7882,17 @@ export interface components {
        */
       zone_id: string;
     };
+    /**
+     * NotInUse
+     * @description Por qué una zona no está en uso; uno solo, el primero que aplica.
+     * @enum {string}
+     */
+    NotInUse:
+      | 'usage_not_approved'
+      | 'mounting_not_approved'
+      | 'node_not_assigned'
+      | 'never_reported'
+      | 'silent';
     /** NoticeAcceptRequest */
     NoticeAcceptRequest: {
       /** Notice Version */
@@ -10852,6 +10880,44 @@ export interface components {
        */
       aggregation_window_minutes: number;
     };
+    /** ZoneStandingOut */
+    ZoneStandingOut: {
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** In Use */
+      in_use: boolean;
+      not_in_use: components['schemas']['NotInUse'] | null;
+      mounting_status: components['schemas']['GateStatus'];
+      /** Mounting Decided At */
+      mounting_decided_at: string | null;
+      usage_status: components['schemas']['GateStatus'];
+      /** Usage Decided At */
+      usage_decided_at: string | null;
+      /** Node Assigned */
+      node_assigned: boolean;
+      /** Last Heartbeat At */
+      last_heartbeat_at: string | null;
+      /** Reporting */
+      reporting: boolean;
+      /** Catalog Version */
+      catalog_version: number | null;
+      /** Scope Record */
+      scope_record: boolean;
+      /** Site Test Closed At */
+      site_test_closed_at: string | null;
+      /** Site Test Repeat */
+      site_test_repeat: boolean;
+      /** Agreement Approved At */
+      agreement_approved_at: string | null;
+    };
     /** ZoneStateView */
     ZoneStateView: {
       /**
@@ -10902,6 +10968,11 @@ export interface components {
       node_id: string | null;
       /** Area Id */
       area_id?: string | null;
+    };
+    /** ZonesStandingOut */
+    ZonesStandingOut: {
+      /** Zones */
+      zones: components['schemas']['ZoneStandingOut'][];
     };
     /**
      * GateState
@@ -13680,6 +13751,35 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['TransparencyOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  zones_standing_zones_standing_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ZonesStandingOut'];
         };
       };
       /** @description Error genérico (ApiError) */

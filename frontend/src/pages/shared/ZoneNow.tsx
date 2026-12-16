@@ -116,10 +116,13 @@ export function ZoneNow({
   zoneId,
   now,
   timeZone,
+  seen,
 }: {
   readonly zoneId: string;
   readonly now: ZonesNow | null | undefined;
   readonly timeZone: string;
+  /** Otras palabras para «En línea», en negrita y el resto, donde la zona ya es el tema. */
+  readonly seen?: readonly [strong: string, rest: string];
 }): ReactNode {
   if (now === null) return null;
   if (now === undefined)
@@ -131,6 +134,7 @@ export function ZoneNow({
   if (!now.has(zoneId)) return null;
   const coverage = now.get(zoneId) ?? null;
   const standing = standingOf(coverage);
+  const own = standing === 'seen' ? seen : undefined;
   const cause = standing === 'partly' || standing === 'unseen' ? coverage?.causes[0] : undefined;
   const why = cause === undefined ? undefined : causeLabel(cause);
   const checked =
@@ -152,8 +156,8 @@ export function ZoneNow({
         className={styles.eye}
       />
       <span>
-        <b>{text(`coordinator.now.${standing}`)}</b>
-        {text(`coordinator.now.${standing}_rest`)}
+        <b>{own?.[0] ?? text(`coordinator.now.${standing}`)}</b>
+        {own?.[1] ?? text(`coordinator.now.${standing}_rest`)}
         {why !== undefined && ` ${text('coordinator.now.why')} ${why}.`}
         {checked !== null && ` ${text('coordinator.now.checked')} ${checked}.`}
       </span>

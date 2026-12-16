@@ -48,6 +48,7 @@ from vigia_platform.catalog.application.agreements import (
 from vigia_platform.catalog.application.gates import GateService
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
+from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.domain.agreements import UseAgreement
 from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedger
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME, SessionCookie
@@ -147,6 +148,15 @@ class AgreementsWorld:
             audit=g.authz.sessions.audit,
         )
 
+    def build_zone_standing(self) -> ZoneStandingService:
+        g = self.g
+        return ZoneStandingService(
+            database=g.database,
+            authorizer=g.authz.authorizer,
+            audit=g.authz.sessions.audit,
+            clock=g.authz.sessions.clock,
+        )
+
     def install(self) -> None:
         g = self.g
         authz = g.authz
@@ -168,6 +178,7 @@ class AgreementsWorld:
                         signatory_policies=self.signatory_policies,
                         agreements=self.agreements,
                         transparency=self.transparency,
+                        zone_standing=self.build_zone_standing(),
                     )
                 },
             },

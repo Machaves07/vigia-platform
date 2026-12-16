@@ -328,7 +328,8 @@ export function Surface({
   readonly wide?: boolean;
   readonly onMove: (pointer: Pointer) => void;
   readonly onLeave: () => void;
-  readonly onPick: (minute: number) => void;
+  /** `undefined` si ahí no hay nada que abrir: entonces no parece un enlace. */
+  readonly onPick: ((minute: number) => void) | undefined;
 }): ReactNode {
   const left = wide ? 0 : LEFT;
   const minuteAt = (clientX: number, element: HTMLElement) => {
@@ -345,6 +346,7 @@ export function Surface({
       tabIndex={-1}
       aria-hidden="true"
       data-part="surface"
+      data-opens={onPick !== undefined}
       onPointerMove={(event) => {
         onMove({
           minute: minuteAt(event.clientX, event.currentTarget),
@@ -354,7 +356,14 @@ export function Surface({
       }}
       onPointerLeave={onLeave}
       onClick={(event) => {
-        onPick(minuteAt(event.clientX, event.currentTarget));
+        // Sin nada que abrir, tocar enseña el cuadro que dice por qué (en el teléfono no hay puntero).
+        if (onPick !== undefined) onPick(minuteAt(event.clientX, event.currentTarget));
+        else
+          onMove({
+            minute: minuteAt(event.clientX, event.currentTarget),
+            left: event.clientX,
+            top: event.clientY,
+          });
       }}
     />
   );

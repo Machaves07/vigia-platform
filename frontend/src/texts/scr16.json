@@ -46,5 +46,6 @@
   "scr16.confirm.action": "Confirmar mi firma",
   "scr16.confirm.done": "Tu firma quedó confirmada en el acuerdo de uso.",
   "scr16.confirm.receipt": "Firma confirmada el",
-  "scr16.live_view.intro": "Antes de abrir la vista en vivo, lee cómo funciona."
+  "scr16.live_view.intro": "Antes de abrir la vista en vivo, lee cómo funciona.",
+  "scr16.live_view.not_yet": "La vista en vivo todavía no está disponible."
 }
