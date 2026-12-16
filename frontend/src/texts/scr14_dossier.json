@@ -5,7 +5,7 @@
   "scr14_dossier.integrity.intact": "Nada fue alterado.",
   "scr14_dossier.integrity.old": "Hace más de un día que no se comprueba si algo fue alterado.",
   "scr14_dossier.integrity.unknown": "No puedo decirte ahora si algo fue alterado: me falta alguna comprobación.",
-  "scr14_dossier.integrity.broken": "Una comprobación falló: algo del expediente no coincide. No lo entregues hasta que se revise.",
+  "scr14_dossier.integrity.broken": "Una comprobación falló: algo del expediente no coincide. No lo entregues todavía: hay que revisarlo.",
   "scr14_dossier.integrity.checked": "Comprobado {moment}.",
   "scr14_dossier.integrity.last": "La última vez fue {moment}.",
   "scr14_dossier.today": "hoy",
