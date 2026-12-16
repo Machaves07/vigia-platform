@@ -804,6 +804,27 @@ def test_m_minuto_exacto_a_single_occupancy_zone_only_tells_its_window(links: Li
     )
 
 
+def test_m_zona_unipersonal_hoy_an_arrival_not_resolved_yet_follows_its_zone(links: Links) -> None:
+    """Todavía no está en la proyección: manda el catálogo de la zona."""
+    place = links.stack.world.organization()
+    who = links.stack.member(place)
+    event = links.stack.world.outbox_event(links.stack.world.ingest_finding(place))
+    links.deliver(event)
+    (stored,) = links.stack.fetch(
+        "SELECT DISTINCT created_at FROM notifications.notification WHERE source_event_id = $1",
+        event.event_id,
+    )
+    arrived: datetime = stored["created_at"]
+    for single, shown in (
+        (False, arrived.replace(microsecond=arrived.microsecond // 1000 * 1000)),
+        (True, arrived.replace(minute=0, second=0, microsecond=0)),
+    ):
+        links.stack.world.set_single_occupancy(place, single, 60)
+        notice = links.notice(who, event)
+        assert datetime.fromisoformat(notice["created_at"]) == shown
+        assert (notice["fact"]["at"], notice["fact"]["day"]) == (None, None)
+
+
 def test_the_notices_survive_without_the_names_of_their_zones(
     links: Links, monkeypatch: pytest.MonkeyPatch
 ) -> None:

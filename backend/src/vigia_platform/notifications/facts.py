@@ -105,7 +105,10 @@ async def find_places(
             zone_id=uuid.UUID(str(row.zone_id)),
             name=str(row.name),
             timezone=str(row.timezone),
-            window_minutes=int(row.aggregation_window_minutes) if row.single_occupancy else None,
+            # Sin catálogo no se sabe si es unipersonal: como si lo fuera.
+            window_minutes=None
+            if row.single_occupancy is False
+            else int(row.aggregation_window_minutes or MAX_WINDOW_MINUTES),
         )
         for row in rows
     }
