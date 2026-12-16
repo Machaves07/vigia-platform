@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 176 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 177 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -197,6 +197,7 @@ export const OPERATIONS = {
     method: 'get',
     path: '/zones/{zone_id}/transparency',
   },
+  zones_standing_zones_standing_get: { method: 'get', path: '/zones/standing' },
   open_walk_test_zones__zone_id__walk_tests_post: {
     method: 'post',
     path: '/zones/{zone_id}/walk-tests',

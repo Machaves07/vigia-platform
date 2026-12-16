@@ -462,7 +462,9 @@ export function DayChart({
                   ? 'scr13_day.chart.open_pending'
                   : 'scr13_day.chart.open',
               )
-            : null,
+            : day.active.length === 0
+              ? text('scr13_day.chart.not_opens')
+              : null,
         ],
       };
     }
@@ -522,7 +524,7 @@ export function DayChart({
             setPointer(null);
             onPoint(null);
           }}
-          onPick={pick}
+          onPick={onOpen === undefined ? undefined : pick}
         />
       </div>
       {pointer !== null && shown !== null && <Tip pointer={pointer} {...shown} />}

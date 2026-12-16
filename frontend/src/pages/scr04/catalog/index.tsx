@@ -5,9 +5,11 @@ import { GateStateChip } from '@/components/GateStateChip/GateStateChip';
 import { catalogPayload, catalogPort, type Plant, type Standard } from '@/ports/scr04Catalog';
 import { text } from '@/texts';
 import { useUiSession } from '@/state/session';
+import { isCoordinator } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { CatalogView } from './CatalogView';
 import { Changes } from './Changes';
+import { Measures } from './Measures';
 import { StandardForm } from './StandardForm';
 import { TreatmentField } from './TreatmentField';
 import { Versions } from './Versions';
@@ -185,6 +187,26 @@ export default function Page() {
       : null;
   if (hierarchy.status === 'success' && plant === undefined)
     return <ScreenState state="not_available_in_scope" />;
+  // El coordinador SST lee qué se mide, en claro; el catálogo entero va plegado (A-141, R-11).
+  const reads = zone_id !== undefined && !standards && isCoordinator(principal);
+  // Sin enseñar antes, mientras llega la zona, el título del catálogo.
+  if (reads && hierarchy.status === 'pending') return <ScreenState state="loading" />;
+  if (reads && plant !== undefined)
+    return (
+      <Measures
+        key={zone_id}
+        zoneId={zone_id}
+        zoneName={plant.zones.find((zone) => zone.zone_id === zone_id)?.name ?? ''}
+        timeZone={plant.timezone}
+        technical={
+          <ZoneCatalog
+            zoneId={zone_id}
+            plant={plant}
+            concessionOrganizationId={concessionOrganizationId}
+          />
+        }
+      />
+    );
   return (
     <main className={styles.catalog}>
       <h1>{text('scr04.catalog.title')}</h1>

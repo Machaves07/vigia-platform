@@ -613,6 +613,11 @@
   cursor: pointer;
 }
 
+/* Un día sin observaciones: no hay nada que abrir, y no lo parece (R-9). */
+.surface[data-opens='false'] {
+  cursor: default;
+}
+
 .tip {
   position: fixed;
   z-index: 9;

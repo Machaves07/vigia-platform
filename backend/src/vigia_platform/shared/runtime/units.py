@@ -107,6 +107,7 @@ from vigia_platform.catalog.application.scope_record import ScopeRecordService
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
 from vigia_platform.catalog.application.walk_test import WalkTestService
+from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.detail_codes import (
     CATALOG_DETAIL_CODE_LABEL_BINDINGS,
     CatalogDetailCode,
@@ -769,6 +770,12 @@ def _catalog_state(services: UnitServices) -> Mapping[str, object]:
                 catalog=catalog,
                 database=services.database,
                 audit=services.audit,
+            ),
+            zone_standing=ZoneStandingService(
+                database=services.database,
+                authorizer=services.authorizer,
+                audit=services.audit,
+                clock=services.clock,
             ),
             walk_tests=walk_tests,
             occlusions=occlusions,

@@ -154,6 +154,7 @@ from vigia_platform.catalog.application.scope_record import (
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
 from vigia_platform.catalog.application.walk_test import WalkTestService
+from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.record_types import CATALOG_RECORD_TYPES
 from vigia_platform.fleet.adapters.http import FLEET_STATE_KEY, FleetHttp
 from vigia_platform.fleet.adapters.postgres.commissioning_queries import (
@@ -841,6 +842,8 @@ _U02_U03_CASES: Final[dict[tuple[str, str], Case]] = {
             "PUT", f"/zones/{i.zone}/windows", json={"episode": {}, "reason_es": REASON}
         ),
     ),
+    # A-141 (R-13): las zonas del alcance de la sesión, sin identificador: nunca las de B.
+    ("GET", "/zones/standing"): Case(Kind.OWN, lambda i: Call("GET", "/zones/standing")),
     ("GET", "/zones/{zone_id}/regression"): Case(
         Kind.RESOURCE, lambda i: Call("GET", f"/zones/{i.zone}/regression")
     ),
@@ -2174,6 +2177,12 @@ def isolation(postgres_endpoint: PostgresEndpoint) -> Iterator[Isolation]:
                             database=sessions.database,
                             audit=sessions.audit,
                         ),
+                        zone_standing=ZoneStandingService(
+                            database=sessions.database,
+                            authorizer=authz.authorizer,
+                            audit=sessions.audit,
+                            clock=sessions.clock,
+                        ),
                         walk_tests=walk_tests,
                         occlusions=occlusions,
                         records=records,
@@ -2504,6 +2513,7 @@ def test_pr_nuc_01_under_concession_the_provider_installer_column_decides(
         "GET /zones/{zone_id}/catalog",
         "GET /zones/{zone_id}/catalog/versions",
         "GET /zones/{zone_id}/catalog/versions/{catalog_version}",
+        "GET /zones/standing",
         "GET /zones/{zone_id}/regression",
         "POST /zones/{zone_id}/framing-recaptures",
         "PUT /plants/{plant_id}/signatory-policy",
