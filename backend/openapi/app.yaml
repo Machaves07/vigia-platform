@@ -15762,6 +15762,7 @@
       "type": "string"
       "enum":
         - "usage_not_approved"
+        - "mounting_not_approved"
         - "node_not_assigned"
         - "never_reported"
         - "silent"
@@ -21227,6 +21228,9 @@
             - "type": "string"
             - "type": "null"
           "title": "Last Heartbeat At"
+        "reporting":
+          "type": "boolean"
+          "title": "Reporting"
         "catalog_version":
           "anyOf":
             - "type": "integer"
@@ -21261,6 +21265,7 @@
         - "usage_decided_at"
         - "node_assigned"
         - "last_heartbeat_at"
+        - "reporting"
         - "catalog_version"
         - "scope_record"
         - "site_test_closed_at"

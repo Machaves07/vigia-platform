@@ -37,15 +37,25 @@ const TRANSPARENCY = 'GET /zones/{zone_id}/transparency';
 const SIGNATORIES = 'GET /plants/{plant_id}/signatory-policy';
 const GATES = 'GET /zones/{zone_id}/gates';
 
+/** Cómo funciona hoy. Solo dice que funciona si está en uso: aprobada y con datos de su equipo. */
+function standingText(zone: ZoneStanding, day: (instant: string) => string): string {
+  const { not_in_use: reason, usage_decided_at: decided, last_heartbeat_at: heard } = zone;
+  if (reason === 'usage_not_approved')
+    return zone.usage_status === 'revoked' && decided !== null
+      ? fill('scr05_real.revoked', { day: day(decided) })
+      : text('scr05_real.pending');
+  if (reason === 'mounting_not_approved') return text('scr05_real.mounting');
+  if (reason !== null)
+    return fill(`scr05_real.${reason}`, { day: heard === null ? '' : day(heard) });
+  return fill(`scr05_real.${isTrial(zone) ? 'trial' : 'real'}`, {
+    day: decided === null ? text('common.unknown') : day(decided),
+  });
+}
+
 /** Lo que se dice arriba: cómo funciona hoy y cuántos obligatorios faltan. */
 function headline(zone: ZoneStanding, day: (instant: string) => string) {
   const { total, missing } = mandatoryOf(zone);
-  const decided = zone.usage_decided_at;
-  const kind = zone.usage_status === 'revoked' ? 'revoked' : isTrial(zone) ? 'trial' : 'real';
-  const said =
-    zone.usage_status === 'pending' || decided === null
-      ? text('scr05_real.pending')
-      : fill(`scr05_real.${kind}`, { day: day(decided) });
+  const said = standingText(zone, day);
   const rest =
     missing === 0 ? fill('scr05_real.complete', { total }) : counted('scr05_real.missing', missing);
   return { said, rest: isTrial(zone) ? `${rest} ${text('scr05_real.trial_rest')}` : rest };
@@ -172,6 +182,12 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
   const roles = signatories.data?.required_roles ?? [];
 
   const detail = ({ id, state }: Step, found: ZoneStanding): ReactNode => {
+    if (id === 'camera' && !found.reporting && found.last_heartbeat_at !== null)
+      return (
+        <p data-part="silent">
+          {fill('scr05_real.step.camera.silent', { day: day(found.last_heartbeat_at) })}
+        </p>
+      );
     if (id === 'test' && found.site_test_closed_at !== null)
       return (
         <p>

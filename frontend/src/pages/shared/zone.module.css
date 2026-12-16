@@ -37,6 +37,18 @@
   font-weight: 400;
 }
 
+/* Zonas aprobadas de las que no llegan datos: arriba y a la vista. */
+.alerts {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-left: 3px solid var(--color-degraded);
+  background: var(--state-due-soon-bg);
+  color: var(--state-due-soon-text);
+  font-weight: 600;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .choices button:focus-visible,
 .fold > summary:focus-visible,
 .back:focus-visible {

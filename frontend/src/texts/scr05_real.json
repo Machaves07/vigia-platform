@@ -6,6 +6,10 @@
   "scr05_real.real": "Está en uso desde el {day}.",
   "scr05_real.revoked": "Su uso se detuvo el {day}.",
   "scr05_real.pending": "Su uso todavía no está aprobado.",
+  "scr05_real.mounting": "No está en uso: el montaje de su cámara no está aprobado.",
+  "scr05_real.silent": "Su uso está aprobado, pero dejé de recibir datos el {day}.",
+  "scr05_real.never_reported": "Su uso está aprobado, pero su equipo nunca ha enviado datos.",
+  "scr05_real.node_not_assigned": "Su uso está aprobado, pero no tiene un equipo asignado.",
   "scr05_real.missing_one": "Para usarla en serio falta {count} paso obligatorio.",
   "scr05_real.missing_other": "Para usarla en serio faltan {count} pasos obligatorios.",
   "scr05_real.complete": "Los {total} pasos obligatorios tienen su registro.",
@@ -34,5 +38,6 @@
   "scr05_real.heartbeat_at": "Últimos datos del equipo",
   "scr05_real.heartbeat_never": "Nunca",
   "scr05_real.test_at": "Última prueba en el sitio",
-  "scr05_real.test_never": "Sin registro"
+  "scr05_real.test_never": "Sin registro",
+  "scr05_real.step.camera.silent": "No recibo datos de su equipo desde el {day}."
 }

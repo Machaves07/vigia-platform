@@ -39,6 +39,7 @@ function zoneOf(zone_id: string, changes: Partial<ZoneStanding> = {}): ZoneStand
     usage_decided_at: '2026-03-01T23:25:00.000Z',
     node_assigned: true,
     last_heartbeat_at: '2026-03-11T14:59:00.000Z',
+    reporting: true,
     catalog_version: 7,
     scope_record: false,
     site_test_closed_at: null,
@@ -54,16 +55,25 @@ const STANDINGS: readonly ZoneStanding[] = [
   zoneOf(SECOND),
   zoneOf(THIRD),
   zoneOf(ZONES[3] ?? '', {
-    in_use: false,
-    not_in_use: 'silent',
-    last_heartbeat_at: '2026-02-20T03:00:00.000Z',
+    ...UNUSED,
+    not_in_use: 'usage_not_approved',
+    usage_status: 'revoked',
   }),
   zoneOf(ZONES[4] ?? '', {
     in_use: false,
-    not_in_use: 'never_reported',
-    last_heartbeat_at: null,
+    not_in_use: 'mounting_not_approved',
+    mounting_status: 'revoked',
   }),
 ];
+/** Aprobada y sin datos de su equipo desde hace semanas, o nunca, o sin equipo. */
+const SILENT = {
+  in_use: false,
+  not_in_use: 'silent',
+  reporting: false,
+  last_heartbeat_at: '2026-02-20T03:00:00.000Z',
+} as const;
+const NEVER = { ...SILENT, not_in_use: 'never_reported', last_heartbeat_at: null } as const;
+const UNASSIGNED = { ...NEVER, not_in_use: 'node_not_assigned', node_assigned: false } as const;
 const DONE: Partial<ZoneStanding> = {
   scope_record: true,
   site_test_closed_at: '2026-02-10T15:00:00.000Z',
@@ -179,10 +189,10 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
     expect(rest.querySelector('summary')?.textContent).toBe('Otras zonas, sin usar (3)');
     expect([...rest.querySelectorAll('button small')].map((each) => each.textContent)).toEqual([
       'Su uso no está aprobado',
-      // La hora de la planta: allí todavía era el 19.
-      'Su equipo no envía datos desde el 19 de febrero',
-      'Su equipo nunca ha enviado datos',
+      'Su uso no está aprobado',
+      'El montaje de su cámara no está aprobado',
     ]);
+    expect(view.part('blind')).toBeNull();
     await waitFor(() => {
       expect(view.part('zone_now')?.textContent).toContain('Viéndola ahora: la cámara ve bien.');
     }, WAIT);
@@ -202,6 +212,63 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
     const real = view.container.querySelector('[data-slot="SCR-05:gates"]');
     expect(real?.textContent).toContain(text('scr03_zones.real_hint'));
     expect(real?.textContent).not.toContain(text('scr03_zones.trial'));
+  });
+
+  it('m_pliega_la_que_calla: una zona aprobada que dejó de verse queda arriba, con su aviso', async () => {
+    const view = await open({
+      standings: [
+        zoneOf(FIRST, SILENT),
+        zoneOf(SECOND),
+        zoneOf(THIRD, NEVER),
+        zoneOf(ZONES[3] ?? '', UNASSIGNED),
+        zoneOf(ZONES[4] ?? '', { ...UNUSED, not_in_use: 'usage_not_approved' }),
+      ],
+    });
+    const blind = await view.shown('blind');
+    expect([...blind.querySelectorAll('li')].map((each) => each.textContent)).toEqual([
+      // La hora de la planta: allí todavía era el 19.
+      `Dejé de recibir datos de ${zoneName(0)} desde el 19 de febrero.`,
+      `Nunca he recibido datos de ${zoneName(2)}, y su uso está aprobado.`,
+      `${zoneName(3)} no tiene un equipo asignado, y su uso está aprobado.`,
+    ]);
+    expect(names(screen.getByRole('group', { name: text('scr03_zones.choose') }))).toEqual(
+      ZONES.slice(0, 4),
+    );
+    expect(view.part('rest')?.querySelectorAll('button')).toHaveLength(1);
+    // Se abre en una que sí se ve.
+    expect(view.part('zone_card')?.querySelector('h2')?.textContent).toBe(zoneName(1));
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('m_ninguna_en_uso: si la única aprobada calla, no dice que ninguna esté en uso todavía', async () => {
+    const view = await open({
+      standings: ZONES.map((id, index) =>
+        zoneOf(id, index === 0 ? SILENT : { ...UNUSED, not_in_use: 'usage_not_approved' }),
+      ),
+    });
+    await view.shown('blind');
+    expect(view.part('none_in_use')).toBeNull();
+    expect(view.part('zone_card')?.querySelector('h2')?.textContent).toBe(zoneName(0));
+    // Tampoco es un ensayo que funcione.
+    expect(view.container.querySelector('[data-slot="SCR-05:gates"]')?.textContent).not.toContain(
+      text('scr03_zones.trial'),
+    );
+  });
+
+  it('m_calla_hace_horas: desde una hora sin datos lo dice el botón, aunque no sea la elegida', async () => {
+    await open({
+      standings: [
+        zoneOf(FIRST, { last_heartbeat_at: '2026-03-11T13:59:00.000Z' }),
+        zoneOf(SECOND, { last_heartbeat_at: '2026-03-11T14:01:00.000Z' }),
+        ...STANDINGS.slice(2),
+      ],
+      route: `/zones?z=${SECOND}`,
+    });
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    const said = (id: string) =>
+      group.querySelector(`[data-zone="${id}"] small`)?.textContent ?? null;
+    expect(said(FIRST)).toBe('Sin datos desde el 11 de marzo, 08:59');
+    expect(said(SECOND)).toBeNull();
   });
 
   it('una zona que la respuesta no trae también se enseña', async () => {
@@ -391,6 +458,42 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
     expect(test?.textContent).toContain('Se hizo el 10 de febrero, pero algo cambió');
   });
 
+  it('m_montaje_revocado: con el montaje retirado no está en uso, ni es ensayo, ni tiene acta', async () => {
+    transparency();
+    policy(null);
+    const revoked = zoneOf(SECOND, {
+      ...DONE,
+      in_use: false,
+      not_in_use: 'mounting_not_approved',
+      mounting_status: 'revoked',
+      scope_record: false,
+    });
+    const view = await open({ route: gates, standings: [revoked] });
+    expect((await view.shown('real_headline')).textContent).toBe(
+      'No está en uso: el montaje de su cámara no está aprobado.Para usarla en serio falta 1 paso obligatorio.',
+    );
+    expect(isTrial(revoked)).toBe(false);
+  });
+
+  it.each([
+    [SILENT, 'Su uso está aprobado, pero dejé de recibir datos el 19 de febrero.'],
+    [NEVER, 'Su uso está aprobado, pero su equipo nunca ha enviado datos.'],
+    [UNASSIGNED, 'Su uso está aprobado, pero no tiene un equipo asignado.'],
+  ])(
+    'm_funciona_callada: sin datos no dice que funciona ni da la cámara por hecha (%#)',
+    async (lack, said) => {
+      transparency();
+      policy(null);
+      const view = await open({ route: gates, standings: [zoneOf(SECOND, { ...DONE, ...lack })] });
+      const headline = await view.shown('real_headline');
+      expect(headline.textContent).toBe(`${said}Para usarla en serio falta 1 paso obligatorio.`);
+      expect(steps(view.container)[0]).toEqual(['camera', 'missing']);
+      expect(view.part('silent')?.textContent).toBe(
+        lack === SILENT ? 'No recibo datos de su equipo desde el 19 de febrero.' : undefined,
+      );
+    },
+  );
+
   it('sin el uso aprobado no dice que funcione ni que se pueda activar sin acuerdo', async () => {
     transparency();
     policy(null);
@@ -555,7 +658,7 @@ describe('«Qué mido aquí»', { timeout: 40_000 }, () => {
     const [first, second] = situations(view.container);
     expect(first?.querySelector('h2')?.textContent).toBe('1. Situación conocida');
     expect(first?.querySelector('[data-part="when"]')?.textContent).toBe(
-      'La máquina tiene energía y alguien lleva dentro 1 segundo o más.',
+      'La máquina tiene energía y hay alguien dentro de la zona, todo a la vez y sin interrupción durante 1 segundo o más.',
     );
     expect(first?.querySelector('[data-part="after"]')?.textContent).toBe(
       text('scr04_measure.after.controlled_risk'),
@@ -647,13 +750,16 @@ describe('los pasos, de los registros', () => {
   it('el acuerdo no cuenta entre los que faltan', () => {
     expect(mandatoryOf(zoneOf(SECOND))).toEqual({ total: 3, missing: 2 });
     expect(mandatoryOf(zoneOf(SECOND, DONE))).toEqual({ total: 3, missing: 0 });
-    expect(isTrial(zoneOf(SECOND, { ...DONE, usage_status: 'revoked' }))).toBe(false);
-    expect(isTrial(zoneOf(SECOND, { usage_status: 'revoked' }))).toBe(false);
+    expect(isTrial(zoneOf(SECOND))).toBe(true);
+    expect(isTrial(zoneOf(SECOND, DONE))).toBe(false);
+    expect(isTrial(zoneOf(SECOND, { in_use: false, not_in_use: 'usage_not_approved' }))).toBe(
+      false,
+    );
   });
 
   it.each([
     { node_assigned: false },
-    { last_heartbeat_at: null },
+    { reporting: false },
     { catalog_version: null },
   ] satisfies Partial<ZoneStanding>[])('cámara y reglas pide las tres cosas: %o', (lack) => {
     expect(stepsOf(zoneOf(SECOND, lack))[0]).toEqual({ id: 'camera', state: 'missing' });

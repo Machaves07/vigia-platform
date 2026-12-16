@@ -4,7 +4,7 @@
   "scr04_measure.when": "Cuándo lo cuento",
   "scr04_measure.after": "Qué pasa después",
   "scr04_measure.sentence": "{conditions} y hay alguien dentro de la zona.",
-  "scr04_measure.sentence_held": "{conditions} y alguien lleva dentro {duration} o más.",
+  "scr04_measure.sentence_held": "{conditions} y hay alguien dentro de la zona, todo a la vez y sin interrupción durante {duration} o más.",
   "scr04_measure.speed_above": "la máquina va a más de {value} metros por minuto",
   "scr04_measure.speed_not_above": "la máquina no pasa de {value} metros por minuto",
   "scr04_measure.reading_above": "«{signal}» marca más de {value} {unit}",

@@ -163,30 +163,39 @@ export function situationOf(
   if (!fits(standard.family, conditions, rows)) return null;
   const withRole = (role: Signal['role']) =>
     catalog.signals.filter((signal) => signal.role === role);
-  const used = new Set(rows.map(({ signal }) => signal));
+  const unwired = (signal: Signal) => signal.no_data === true;
+  const blind = new Set(rows.map(({ signal }) => signal).filter(unwired));
   const parts: (string | null)[] = [];
-  const say = (signals: readonly Signal[], part: string | null) => {
-    signals.forEach((signal) => used.add(signal));
+  /**
+   * Un rol basta con una de sus señales (`any`) o las necesita todas. Con `any`, las que tienen dato
+   * siguen pudiendo cumplirla; si las necesita todas, una sin dato ya la deja sin saberse (BR-BOR-13
+   * y 14).
+   */
+  const say = (signals: readonly Signal[], part: string | null, needs: 'any' | 'all') => {
+    if (needs === 'all' || signals.every(unwired))
+      signals.filter(unwired).forEach((signal) => blind.add(signal));
     // Una condición sobre un rol sin ninguna señal no se cumple nunca: no hay qué decir de ella.
     parts.push(signals.length === 0 ? null : part);
   };
   if (conditions.has('start_command:asserted'))
-    say(withRole('start_command'), fill('scr04_measure.start'));
+    say(withRole('start_command'), fill('scr04_measure.start'), 'any');
   const energy = withRole('energy');
   for (const value of ['asserted', 'deasserted'] as const)
-    if (conditions.has(`energy:${value}`)) say(energy, machine(energy, value));
+    // Sin energía pide que ninguna la tenga: una sin dato no deja saberlo.
+    if (conditions.has(`energy:${value}`))
+      say(energy, machine(energy, value), value === 'asserted' ? 'any' : 'all');
   if (conditions.has('guard:asserted')) {
     const guards = withRole('guard');
     const only = guards.length === 1 ? guards[0] : undefined;
     say(
       guards,
       only === undefined ? fill('scr04_measure.guards') : guard(only, 'asserted', catalog),
+      'all',
     );
   }
   parts.push(...rows.map(({ signal, value }) => guard(signal, value, catalog)));
   const said = parts.filter((part) => part !== null);
   if (said.length === 0 || said.length < parts.length) return null;
-  const blind = [...used].filter((signal) => signal.no_data === true);
   const all = capitalized(said.join(', '));
   return {
     when:
@@ -194,10 +203,10 @@ export function situationOf(
         ? fill('scr04_measure.sentence', { conditions: all })
         : fill('scr04_measure.sentence_held', { conditions: all, duration: spell(held) }),
     blocked:
-      blind.length === 0
+      blind.size === 0
         ? null
-        : counted('scr04_measure.no_data', blind.length, {
-            signals: conjunction(blind.map((signal) => `«${nameOf(signal)}»`)),
+        : counted('scr04_measure.no_data', blind.size, {
+            signals: conjunction([...blind].map((signal) => `«${nameOf(signal)}»`)),
           }),
   };
 }

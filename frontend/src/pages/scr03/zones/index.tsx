@@ -1,13 +1,15 @@
 /**
  * SCR-03 `zones` · «Zonas» del coordinador SST (A-141, entrega 7): si la estoy viendo, qué mido y qué
  * falta. Abre en las zonas **en uso** y deja las demás plegadas, cada una con su porqué. «En uso» lo
- * dice el servidor (uso aprobado y equipo que envía datos), nunca el nombre de la zona; si no se
- * puede saber, se enseñan todas.
+ * dice el servidor (montaje y uso aprobados y equipo que envía datos), nunca el nombre de la zona; si
+ * no se puede saber, se enseñan todas. Una zona aprobada de la que no llegan datos no se pliega: se
+ * avisa arriba, que es cuando más importa verla.
  *
  * La zona se elige una sola vez, va en la dirección (`?z=`) y se recuerda en memoria. Sin haber
  * elegido ninguna se abre la que mejor se veía según el inicio. Aquí solo se comprueba la zona que se
  * enseña: cada consulta de la cobertura queda en la auditoría.
  */
+import { formatInTimeZone } from 'date-fns-tz';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
@@ -17,12 +19,19 @@ import coordinator from '@/pages/shared/coordinator.module.css';
 import { HubLinks } from '@/pages/shared/HubLinks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
+import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import styles from '@/pages/shared/zone.module.css';
 import { mostSeen, nextOpening, useLastSeen, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
 import { useWaiting, type Waiting } from '@/pages/shared/useWaiting';
-import { dayOf, isTrial, mandatoryOf, type ZoneStanding } from '@/pages/shared/zoneStanding';
+import {
+  dayOf,
+  isBlind,
+  isTrial,
+  mandatoryOf,
+  type ZoneStanding,
+} from '@/pages/shared/zoneStanding';
 import { counted, fill } from '@/pages/scr13/metrics/format';
 import { sessionPort } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -32,6 +41,8 @@ import { label } from '@/texts/labels';
 
 /** La última zona elegida, solo para quien la eligió; nunca en el almacenamiento del navegador. */
 const remembered = { owner: '', zoneId: '' };
+/** Desde cuándo el silencio de un equipo se dice en el botón de su zona. */
+const QUIET_MS = 3_600_000;
 
 interface Zone {
   readonly zone_id: string;
@@ -145,9 +156,17 @@ export default function Page(): ReactNode {
   const byZone = new Map(standings.data?.zones.map((each) => [each.zone_id, each]));
   const plants: readonly Plant[] = hierarchy.data?.plants ?? [];
   const zones = plants.flatMap((plant) => plant.zones);
-  // Solo se aparta la que se sabe que no está en uso.
-  const rest = zones.filter(({ zone_id: id }) => byZone.get(id)?.in_use === false);
+  // Solo se aparta la que se sabe que no está en uso, y no porque dejara de verse.
+  const blind = zones.filter(({ zone_id: id }) => {
+    const found = byZone.get(id);
+    return found !== undefined && isBlind(found);
+  });
+  const rest = zones.filter(
+    (zone) => byZone.get(zone.zone_id)?.in_use === false && !blind.includes(zone),
+  );
   const inUse = zones.filter((zone) => !rest.includes(zone));
+  const seeing = inUse.filter((zone) => !blind.includes(zone));
+  const approved = standings.data?.zones.some((each) => each.usage_status === 'approved') ?? true;
   const known = (id: string | null) => zones.find((zone) => zone.zone_id === id);
   const chosen =
     known(params.get('z')) ?? (remembered.owner === owner ? known(remembered.zoneId) : undefined);
@@ -157,7 +176,7 @@ export default function Page(): ReactNode {
   if (first === null && settled && zones.length > 0)
     setFirst(
       mostSeen(
-        (inUse.length > 0 ? inUse : zones).map((each) => each.zone_id),
+        (seeing.length > 0 ? seeing : inUse.length > 0 ? inUse : zones).map((each) => each.zone_id),
         seen,
       ),
     );
@@ -173,14 +192,26 @@ export default function Page(): ReactNode {
   const why = (each: Zone) => {
     const found = byZone.get(each.zone_id);
     if (found?.not_in_use == null) return undefined;
-    const why = label('not_in_use', found.not_in_use);
-    const heard = found.last_heartbeat_at;
-    return found.not_in_use === 'silent' && heard !== null
-      ? `${why} ${fill('scr03_zones.since', {
-          day: dayOf(heard, plantOf(each)?.timezone ?? 'UTC', standings.now),
-        })}`
-      : why;
+    return label('not_in_use', found.not_in_use);
   };
+  const dayIn = (each: Zone, instant: string) =>
+    dayOf(instant, plantOf(each)?.timezone ?? 'UTC', standings.now);
+  /** Más de una hora sin datos: también lo dice el botón de la que no está elegida. */
+  const quiet = (each: Zone) => {
+    const heard = byZone.get(each.zone_id)?.last_heartbeat_at;
+    const zoneTime = plantOf(each)?.timezone ?? 'UTC';
+    return heard == null || !(standings.now - Date.parse(heard) > QUIET_MS)
+      ? undefined
+      : fill('scr03_zones.quiet', {
+          day: dayIn(each, heard),
+          time: formatInTimeZone(heard, validTimeZone(zoneTime) ? zoneTime : 'UTC', 'HH:mm'),
+        });
+  };
+  /** La que se usa: si calla, desde cuándo; si no, dónde queda. */
+  const about = (each: Zone) =>
+    blind.includes(each) && byZone.get(each.zone_id)?.not_in_use !== 'silent'
+      ? why(each)
+      : (quiet(each) ?? place(each));
   const choices = (
     list: readonly Zone[],
     label: string,
@@ -232,13 +263,30 @@ export default function Page(): ReactNode {
               {text('scr03_zones.unknown')}
             </p>
           )}
-          {inUse.length === 0 ? (
+          {blind.length > 0 && (
+            <div role="status">
+              <ul className={styles.alerts} data-part="blind">
+                {blind.map((each) => {
+                  const found = byZone.get(each.zone_id);
+                  const heard = found?.last_heartbeat_at ?? null;
+                  return (
+                    <li key={each.zone_id}>
+                      {fill(`scr03_zones.blind.${found?.not_in_use ?? 'silent'}`, {
+                        zone: each.name,
+                        day: heard === null ? '' : dayIn(each, heard),
+                      })}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {inUse.length === 0 && !approved && (
             <p className={coordinator.note} data-part="none_in_use">
               {text('scr03_zones.none_in_use')}
             </p>
-          ) : (
-            choices(inUse, text('scr03_zones.choose'), place)
           )}
+          {inUse.length > 0 && choices(inUse, text('scr03_zones.choose'), about)}
           {rest.length > 0 && (
             <details
               className={styles.fold}

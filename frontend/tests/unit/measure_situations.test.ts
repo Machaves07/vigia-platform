@@ -117,7 +117,9 @@ describe('cada forma del contrato, dicha en claro', () => {
   it('permanencia y arranque, con su tiempo', () => {
     expect(
       say('dwell', { all_of: [IN, is('energy')], min_duration_ms: 90_000 }, [ENERGY])?.when,
-    ).toBe('La máquina tiene energía y alguien lleva dentro 90 segundos o más.');
+    ).toBe(
+      'La máquina tiene energía y hay alguien dentro de la zona, todo a la vez y sin interrupción durante 90 segundos o más.',
+    );
     expect(
       say(
         'startup_transition',
@@ -136,6 +138,32 @@ describe('cada forma del contrato, dicha en claro', () => {
     const predicate = { all_of: [IN], min_duration_ms: 0, guard_conditions: [row(DOOR)] };
     const unwired = { ...DOOR, no_data: true } as Signal;
     expect(say('guard_bypass', predicate, [unwired])?.blocked).toBe(
+      'Hoy no la puedo contar: falta conectar «Puerta de prueba».',
+    );
+  });
+
+  it('m_bloquea_de_mas: con varias de energía o de arranque, solo si ninguna tiene dato', () => {
+    const second = { ...ENERGY, signal_id: id(9), description_es: 'Energía dos' };
+    const off = (of: Signal) => ({ ...of, no_data: true }) as Signal;
+    const running = { all_of: [IN, is('energy')], min_duration_ms: 0 };
+    expect(say('coexistence', running, [off(ENERGY), second])?.blocked).toBeNull();
+    expect(say('coexistence', running, [off(ENERGY), off(second)])?.blocked).toBe(
+      'Hoy no la puedo contar: falta conectar «Energía» y «Energía dos».',
+    );
+    const starting = { all_of: [IN, is('start_command')], min_duration_ms: 0 };
+    const other = { ...START, signal_id: id(8) };
+    expect(say('startup_transition', starting, [off(START), other])?.blocked).toBeNull();
+    expect(say('startup_transition', starting, [off(START)])?.blocked).not.toBeNull();
+    // Que no haya energía pide que ninguna la tenga, y los resguardos, que estén todos.
+    const rest = {
+      all_of: [IN, is('start_command'), is('energy', 'deasserted')],
+      min_duration_ms: 0,
+    };
+    expect(say('startup_transition', rest, [START, off(ENERGY), second])?.blocked).toBe(
+      'Hoy no la puedo contar: falta conectar «Energía».',
+    );
+    const closed = { all_of: [IN, is('guard')], min_duration_ms: 0 };
+    expect(say('guard_bypass', closed, [off(DOOR), ROLL])?.blocked).toBe(
       'Hoy no la puedo contar: falta conectar «Puerta de prueba».',
     );
   });

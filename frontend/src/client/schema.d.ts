@@ -7876,7 +7876,12 @@ export interface components {
      * @description Por qué una zona no está en uso; uno solo, el primero que aplica.
      * @enum {string}
      */
-    NotInUse: 'usage_not_approved' | 'node_not_assigned' | 'never_reported' | 'silent';
+    NotInUse:
+      | 'usage_not_approved'
+      | 'mounting_not_approved'
+      | 'node_not_assigned'
+      | 'never_reported'
+      | 'silent';
     /** NoticeAcceptRequest */
     NoticeAcceptRequest: {
       /** Notice Version */
@@ -10825,6 +10830,8 @@ export interface components {
       node_assigned: boolean;
       /** Last Heartbeat At */
       last_heartbeat_at: string | null;
+      /** Reporting */
+      reporting: boolean;
       /** Catalog Version */
       catalog_version: number | null;
       /** Scope Record */

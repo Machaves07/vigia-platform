@@ -3,8 +3,7 @@
 Sobre PostgreSQL 16 real como ``vigia_app`` y los servicios reales de compuertas, actas y acuerdo
 (``agreements_support``):
 
-- **En uso**: uso aprobado hoy y un latido reciente; el motivo si no lo está, y que el nombre no
-  cuenta;
+- **En uso**: montaje y uso aprobados hoy y un latido reciente; el motivo si no lo está;
 - **los registros** se dicen por sus filas: con las compuertas aprobadas sin acta, prueba ni
   acuerdo, ninguno aparece (fallaría si se dedujeran de la compuerta);
 - **alcance**: otra organización, otra planta y otra zona no aparecen; bajo concesión, solo la
@@ -111,6 +110,7 @@ def test_approved_gates_without_their_records_do_not_invent_them(world: Agreemen
     assert found["usage_decided_at"] is not None
     assert (found["in_use"], found["not_in_use"]) == (True, None)
     assert found["last_heartbeat_at"] == format_timestamp(heard)
+    assert found["reporting"] is True
     assert found["catalog_version"] == 1
     # Aprobadas no prueba nada de esto: no hay acta, prueba ni acuerdo.
     assert found["scope_record"] is False
@@ -156,6 +156,25 @@ def test_each_record_shows_when_it_exists_and_stops_when_it_is_revoked(
     assert revoked["usage_status"] == "revoked"
     assert revoked["agreement_approved_at"] is None
     assert revoked["not_in_use"] == "usage_not_approved"
+
+
+def test_a_revoked_mounting_is_not_in_use_and_its_scope_record_no_longer_counts(
+    world: AgreementsWorld,
+) -> None:
+    """Revocar el montaje deja el uso aprobado y la compuerta citando el acta anterior."""
+    ready = world.ready()
+    assert ready.agreement is not None
+    world.approve(ready.installer, ready.agreement.agreement_id)
+    _heard(world, ready.zone, world.g.authz.now())
+    before = _body(world, ready.site)[str(ready.zone)]
+    assert (before["in_use"], before["scope_record"]) == (True, True)
+    world.g.revoke(ready.installer, ready.zone, GateKind.MOUNTING)
+    after = _body(world, ready.site)[str(ready.zone)]
+    assert (after["mounting_status"], after["usage_status"]) == ("revoked", "approved")
+    assert (after["in_use"], after["not_in_use"]) == (False, "mounting_not_approved")
+    assert after["scope_record"] is False
+    # El equipo sigue enviando datos: eso no cambió.
+    assert after["reporting"] is True
 
 
 def test_a_pending_regression_says_the_site_test_has_to_be_repeated(
@@ -206,8 +225,25 @@ NOW = datetime.fromisoformat("2026-03-02T12:00:00+00:00")
 def test_in_use_is_the_approved_gate_and_a_recent_heartbeat(
     usage: GateStatus, assigned: bool, heard: datetime | None, expected: str | None
 ) -> None:
-    found = not_in_use(usage=usage, node_assigned=assigned, last_heartbeat_at=heard, now=NOW)
+    found = not_in_use(
+        mounting=GateStatus.APPROVED,
+        usage=usage,
+        node_assigned=assigned,
+        last_heartbeat_at=heard,
+        now=NOW,
+    )
     assert found == expected
+
+
+@pytest.mark.parametrize("mounting", [GateStatus.PENDING, GateStatus.REVOKED])
+def test_in_use_asks_for_the_mounting_gate_too(mounting: GateStatus) -> None:
+    def reason(usage: GateStatus) -> str | None:
+        return not_in_use(
+            mounting=mounting, usage=usage, node_assigned=True, last_heartbeat_at=NOW, now=NOW
+        )
+
+    assert reason(GateStatus.APPROVED) == "mounting_not_approved"
+    assert reason(GateStatus.PENDING) == "usage_not_approved"
 
 
 def test_only_the_zones_of_the_session_scope_appear(world: AgreementsWorld) -> None:

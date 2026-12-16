@@ -2,8 +2,9 @@
 
 Lo que dice de cada zona sale de su registro, nunca de que una compuerta esté aprobada:
 
-- el acta de alcance existe si la compuerta de montaje cita una fila de ``mounting_gate_record`` de
-  **esa** zona (la misma comprobación que la vista de transparencia);
+- el acta de alcance existe si la compuerta de montaje, aprobada hoy, cita una fila de
+  ``mounting_gate_record`` de **esa** zona. Al revocar el montaje la compuerta sigue citando el acta
+  anterior: por eso se exige su estado;
 - la prueba en el sitio existe si hay un ``commissioning_record`` cerrado de la zona, y está
   pendiente de repetir si ``walk_test_regression`` lo dice;
 - el acuerdo de uso existe si hay un ``use_agreement`` ``approved`` de la zona.
@@ -41,7 +42,8 @@ _STANDING: Final = text(
              WHERE v.organization_id = z.organization_id AND v.zone_id = z.zone_id
                AND v.superseded_at IS NULL
              ORDER BY v.catalog_version DESC LIMIT 1) AS catalog_version,
-           EXISTS (SELECT 1 FROM catalog.mounting_gate_record m
+           g.mounting ->> 'status' = 'approved'
+           AND EXISTS (SELECT 1 FROM catalog.mounting_gate_record m
                     WHERE m.organization_id = z.organization_id AND m.plant_id = z.plant_id
                       AND m.zone_id = z.zone_id
                       AND CAST(m.record_id AS text) = g.mounting ->> 'record_id') AS scope_record,

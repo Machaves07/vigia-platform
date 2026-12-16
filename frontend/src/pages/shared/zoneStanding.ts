@@ -15,8 +15,8 @@ export interface Step {
 
 export function stepsOf(zone: ZoneStanding): readonly Step[] {
   const tested = zone.site_test_closed_at !== null;
-  const camera =
-    zone.node_assigned && zone.last_heartbeat_at !== null && zone.catalog_version !== null;
+  // Un equipo que dejó de enviar datos no es una cámara lista, esté o no aprobado su uso.
+  const camera = zone.node_assigned && zone.reporting && zone.catalog_version !== null;
   return [
     { id: 'camera', state: camera ? 'done' : 'missing' },
     { id: 'scope', state: zone.scope_record ? 'done' : 'missing' },
@@ -34,9 +34,21 @@ export function mandatoryOf(zone: ZoneStanding): {
   return { total: own.length, missing: own.filter(({ state }) => state !== 'done').length };
 }
 
-/** Funciona, pero sin todos sus registros: lo que se guarda sirve para probar. */
+/** Está en uso, pero sin todos sus registros: lo que se guarda sirve para probar. */
 export function isTrial(zone: ZoneStanding): boolean {
-  return zone.usage_status === 'approved' && mandatoryOf(zone).missing > 0;
+  return zone.in_use && mandatoryOf(zone).missing > 0;
+}
+
+/**
+ * Con las dos compuertas aprobadas y sin datos de su equipo: debería verse y no se ve. Nunca se
+ * aparta con las que no están en uso.
+ */
+export function isBlind(zone: ZoneStanding): boolean {
+  return (
+    zone.not_in_use === 'silent' ||
+    zone.not_in_use === 'never_reported' ||
+    zone.not_in_use === 'node_not_assigned'
+  );
 }
 
 /** «11 de diciembre», y con el año si no es el de ahora, en la hora de la planta. */

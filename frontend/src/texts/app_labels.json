@@ -35,6 +35,7 @@
   "labels.minute_state.false_alarm": "Falsa alarma",
   "labels.minute_state.authorized": "Trabajo autorizado",
   "labels.not_in_use.usage_not_approved": "su uso no está aprobado",
+  "labels.not_in_use.mounting_not_approved": "el montaje de su cámara no está aprobado",
   "labels.not_in_use.node_not_assigned": "no tiene un equipo asignado",
   "labels.not_in_use.never_reported": "su equipo nunca ha enviado datos",
   "labels.not_in_use.silent": "su equipo no envía datos"

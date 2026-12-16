@@ -44,7 +44,7 @@ class ZoneStandingOut(Strict):
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     in_use: bool
-    """Uso aprobado hoy y un latido de su nodo en los últimos siete días."""
+    """Montaje y uso aprobados hoy y un latido de su nodo en los últimos siete días."""
     not_in_use: NotInUse | None
     """Por qué no está en uso; ``null`` si lo está."""
     mounting_status: GateStatus
@@ -53,9 +53,11 @@ class ZoneStandingOut(Strict):
     usage_decided_at: str | None
     node_assigned: bool
     last_heartbeat_at: str | None
+    reporting: bool
+    """Su nodo envió un latido en los últimos siete días, esté o no en uso."""
     catalog_version: int | None
     scope_record: bool
-    """Hay un acta de alcance firmada; una compuerta aprobada no lo prueba."""
+    """Hay un acta de alcance firmada y su montaje sigue aprobado."""
     site_test_closed_at: str | None
     """Cierre de la última prueba en el sitio, si la hay."""
     site_test_repeat: bool
@@ -84,6 +86,7 @@ def zone_standing_view(standing: ZoneStanding) -> ZoneStandingOut:
         usage_decided_at=_stamp(standing.usage_decided_at),
         node_assigned=standing.node_assigned,
         last_heartbeat_at=_stamp(standing.last_heartbeat_at),
+        reporting=standing.reporting,
         catalog_version=standing.catalog_version,
         scope_record=standing.scope_record,
         site_test_closed_at=_stamp(standing.site_test_closed_at),
