@@ -115,7 +115,7 @@ SCREEN_ROUTES: Final[tuple[str, ...]] = (
     "/plants/*",
     "/pending",
     "/history",
-    "/reports",
+    "/reports/*",
 )
 """Rutas de pantalla de U-05 (``plataforma-aplicacion/infrastructure-design.md`` §3).
 
@@ -128,7 +128,8 @@ VIG-288 (Q1 del dueño, 2026-10-23): ``/login/*`` cubre los pasos de SCR-01
 ``/admissions``, ``/gates``, ``/policy``, ``/fleet-thresholds``). Ambas solo ante navegación
 (D-3): ``GET /plants/{plant_id}/admissions`` con ``Accept: application/json`` sigue en la API.
 
-A-141: ``/pending``, ``/history`` y ``/reports`` son del menú del coordinador SST.
+A-141: ``/pending``, ``/history`` y ``/reports`` son del menú del coordinador SST;
+``/reports/month``, la reunión del mes (R-16).
 ``test_static_screen_routes`` compara esta lista con las rutas que declara la consola."""
 
 _SEGMENT: Final = r"[A-Za-z0-9_~][A-Za-z0-9._~-]{0,127}"

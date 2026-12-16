@@ -48,6 +48,8 @@ const DESIGN_ABUSE = Array.from({ length: 10 }, (_, i) => `A-${String(i + 1)}`);
 
 const NODES = 'ruta del nodo (mTLS, contrato de U-01): la consume el nodo de U-06, no la SPA';
 const PLATFORM = 'operación `platform.*` del operador de plataforma: ninguna pantalla la expone';
+const NEXT =
+  'control temporal y uso sin acuerdo (A-143, A-144): su pantalla llega en el PR que sigue';
 const SHIFTS =
   'horario de turnos de la planta (TASK-618): lo consume la consola de turnos en TASK-625';
 
@@ -75,6 +77,9 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
   'GET /plants/{plant_id}/shift-schedule': SHIFTS,
   'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
+  'POST /loop/actions/{action_id}/interim-controls': NEXT,
+  'GET /loop/zones/{zone_id}/solutions': NEXT,
+  'POST /zones/{zone_id}/gates/usage/approval-without-agreement': NEXT,
 };
 
 function files(dir: string): string[] {
@@ -144,7 +149,7 @@ describe('hito U-05: pantallas', () => {
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
     // `history` (TASK-586) de SCR-08, `process` de SCR-13 (TASK-625) y las cuatro páginas del menú
     // del coordinador (A-141).
-    expect(groups).toHaveLength(56);
+    expect(groups).toHaveLength(57);
     const relays = groups.filter((file) => {
       const source = read(file);
       return /\bRelayPage\b/.test(source) || /\brelevo de VIG-290\b/.test(source);

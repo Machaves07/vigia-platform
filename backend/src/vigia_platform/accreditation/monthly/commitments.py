@@ -34,6 +34,12 @@ fuera del alcance en el que registra compromisos, sin revelar nada que no vea ya
 - ``of_zone`` (SUP-U05-29): los compromisos de los paquetes de una zona y un mes, completos
   (``review_package.read`` sobre la zona).
 
+- ``responsibles`` (R-16): las personas entre las que el coordinador elige al responsable de un
+  compromiso. Son **las mismas** que ya ve al asignar una acción (la sentencia ``ASSIGNEES`` de
+  ``loop.application.actions``), con **sus mismas dos condiciones**: ``actions.manage`` y, además,
+  ``commitments.write`` sobre la zona. El mando de línea registra compromisos, pero hoy no ve esa
+  lista y sigue sin verla. Cada una es aceptada por ``record``: pide menos que ``ASSIGNEES``.
+
 Los textos pasan la política base aquí (forma y longitud) y, al escribir, los dos validadores de
 U-04 (``blocked_vocabulary_term`` o ``person_attribution_detected``).
 
@@ -77,12 +83,14 @@ from vigia_platform.ledger.free_text import (
     FreeTextRejected,
     apply_base_policy,
 )
+from vigia_platform.loop.application.actions import ASSIGNEE_ROLES, ASSIGNEES
+from vigia_platform.loop.application.assignees import MAX_ASSIGNEES_PAGE, Assignee
 from vigia_platform.loop.detail_codes import LoopDetailCode, U04DetailCode
 from vigia_platform.loop.domain.enums import CommitmentState
 from vigia_platform.loop.projection.store import LoopProjectionStore
 from vigia_platform.shared.api.errors import ApiErrorCode, ExternalDependencyDown
 from vigia_platform.shared.clock import Clock
-from vigia_platform.shared.context import ActorUnit, ScopeContext, repository
+from vigia_platform.shared.context import ActorUnit, Role, ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.ids import uuid7
 from vigia_platform.shared.outbox.publish import NewEvent
@@ -685,6 +693,50 @@ class CommitmentService:
             {"organization_id": context.organization_id, "zone_id": zone_id, "period": month},
         )
         return tuple(_row(row) for row in found)
+
+    async def responsibles(
+        self, context: ScopeContext, package_id: uuid.UUID
+    ) -> tuple[tuple[Assignee, ...], bool]:
+        """Entre quienes se elige al responsable de un compromiso del paquete ``package_id``, y si
+        hay más de las que caben (``MAX_ASSIGNEES_PAGE``)."""
+        if not isinstance(context, ScopeContext) or type(package_id) is not uuid.UUID:
+            raise ResourceNotFound()
+        rows = await self._database.read(
+            context,
+            _PACKAGE,
+            {"organization_id": context.organization_id, "package_id": package_id},
+        )
+        if not rows:
+            raise ResourceNotFound()
+        data = rows[0]._mapping
+        plant_id, zone_id = _uuid(data["plant_id"]), _uuid(data["zone_id"])
+        resource = Resource.zone(context.organization_id, plant_id, zone_id)
+        await self._authorizer.authorize(context, PermissionKey.COMMITMENTS_WRITE, resource)
+        authorized = await self._authorizer.authorize(
+            context, PermissionKey.ACTIONS_MANAGE, resource
+        )
+        found = await self._database.read(
+            authorized,
+            ASSIGNEES,
+            {
+                "organization_id": context.organization_id,
+                "plant_id": plant_id,
+                "zone_id": zone_id,
+                "roles": [role.value for role in ASSIGNEE_ROLES],
+                "user_id": None,
+                "after": None,
+                "limit": MAX_ASSIGNEES_PAGE + 1,
+            },
+        )
+        people = tuple(
+            Assignee(
+                user_id=_uuid(row.user_id),
+                display_name=str(row.display_name),
+                roles=tuple(Role(role) for role in row.roles),
+            )
+            for row in found[:MAX_ASSIGNEES_PAGE]
+        )
+        return people, len(found) > MAX_ASSIGNEES_PAGE
 
     # --- alcance ---------------------------------------------------------------------------------
 

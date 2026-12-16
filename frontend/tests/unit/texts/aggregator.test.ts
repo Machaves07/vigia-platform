@@ -140,6 +140,7 @@ describe('textos por ruta (VIG-364)', () => {
       './scr10.json',
       './scr16.json',
       './scr16_home.json',
+      './scr16_live_view.json',
     ]);
   });
 

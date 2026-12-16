@@ -931,6 +931,18 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             ),
         ),
     ),
+    # R-16: los meses sellados son los del alcance de la sesión, sin identificador.
+    (
+        ("GET", "/accreditation/monthly-reviews"),
+        Case(Kind.OWN, lambda i: Call("GET", "/accreditation/monthly-reviews")),
+    ),
+    (
+        ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call("GET", f"/accreditation/monthly-packages/{i.package}/responsibles"),
+        ),
+    ),
     (
         ("GET", "/accreditation/monthly-packages/{package_id}/sample"),
         Case(
@@ -1171,10 +1183,19 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
         {("GET", "/accreditation/exports/{export_id}"), ("GET", "/accreditation/exports")}
     ),
     "SUP-U05-23": frozenset({("POST", "/accreditation/exports/{export_id}/download-url")}),
-    "SUP-U05-24": frozenset({("GET", "/accreditation/monthly-packages")}),
+    # R-16: la lista de meses sellados es otra lectura del mismo paquete, y elegir al responsable
+    # de un compromiso, el segundo verbo de registrarlo.
+    "SUP-U05-24": frozenset(
+        {("GET", "/accreditation/monthly-packages"), ("GET", "/accreditation/monthly-reviews")}
+    ),
     "SUP-U05-25": frozenset({("GET", "/accreditation/monthly-packages/{package_id}/sample")}),
     "SUP-U05-26": frozenset({("POST", "/accreditation/sample-items/{sample_item_id}/result")}),
-    "SUP-U05-27": frozenset({("POST", "/accreditation/monthly-packages/{package_id}/commitments")}),
+    "SUP-U05-27": frozenset(
+        {
+            ("POST", "/accreditation/monthly-packages/{package_id}/commitments"),
+            ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"),
+        }
+    ),
     "SUP-U05-28": frozenset({("PATCH", "/accreditation/commitments/{commitment_id}")}),
     "SUP-U05-29": frozenset({("GET", "/accreditation/commitments")}),
     # A-139: la exposición medida del día, y su resumen de la semana o el mes (entrega 3), son
@@ -1210,7 +1231,7 @@ además el análisis en curso para retomarlo (VIG-363), ``SUP-U05-07`` lista ade
 responsables posibles de la acción (TASK-583), ``SUP-U05-02`` también la ficha de vida del
 mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SUP-U05-01``
 también el histórico de lo cerrado (TASK-586), y la secuencia de fotos (TASK-621); por eso las 41
-operaciones ocupan 49 rutas declaradas y 49 casos de aislamiento.
+operaciones ocupan 55 rutas declaradas y 55 casos de aislamiento.
 """
 
 LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
@@ -1221,7 +1242,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 55 rutas declaradas y 55 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 57 rutas declaradas y 57 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(

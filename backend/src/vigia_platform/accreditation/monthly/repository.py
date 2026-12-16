@@ -113,6 +113,19 @@ class MonthlyPackageRow:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SealedMonthRow:
+    """Un mes sellado de una zona: lo que hace falta para elegirlo y leer sus cifras."""
+
+    package_id: uuid.UUID
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    period: str
+    generated_at: datetime
+    findings_summary: Mapping[str, Any]
+    open_commitments: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SampleItemRow:
     """Una fila de ``accreditation.audit_sample_item`` con su clasificación, para ``GET
     .../sample`` (TASK-320: «con su clasificación, motivo, autor, fecha»).
@@ -334,6 +347,18 @@ _SEALED_PACKAGES_OF_PLANT: Final = text(
     " AND period = CAST(:period AS date) AND state = 'sealed' ORDER BY zone_id"
 )
 
+_SEALED_MONTHS: Final = text(
+    "SELECT p.package_id, p.plant_id, p.zone_id, p.period, p.generated_at, p.findings_summary,"
+    " (SELECT count(*) FROM accreditation.commitment AS c"
+    " WHERE c.organization_id = p.organization_id AND c.package_id = p.package_id"
+    " AND c.state = 'open') AS open_commitments"
+    " FROM accreditation.monthly_package AS p"
+    " WHERE p.organization_id = :organization_id AND p.state = 'sealed'"
+    " AND (:organization_wide OR p.plant_id = ANY(CAST(:plant_ids AS uuid[]))"
+    " OR p.zone_id = ANY(CAST(:zone_ids AS uuid[])))"
+    " ORDER BY p.period DESC, p.zone_id"
+)
+
 _SAMPLE_ITEMS: Final = text(
     "SELECT ai.sample_item_id, ai.classification_id, ai.subject_id, ai.outcome, ai.comment,"
     " ai.reviewed_by, ai.reviewed_at, c.outcome AS classification_outcome, c.reason_category,"
@@ -357,6 +382,20 @@ _PREVIOUS_COMMITMENTS: Final = text(
     " AND p.period = CAST(:previous_period AS date) AND p.state = 'sealed'"
     " ORDER BY c.commitment_id"
 )
+
+
+def _scope_parameters(transaction: Transaction) -> dict[str, Any]:
+    """El alcance del contexto ya reducido, como lo piden las sentencias de lista."""
+    scopes = transaction.context.allowed_scopes
+    return {
+        "organization_wide": any(
+            scope.scope_level is ScopeLevel.ORGANIZATION
+            and scope.scope_id == transaction.context.organization_id
+            for scope in scopes
+        ),
+        "plant_ids": [scope.scope_id for scope in scopes if scope.scope_level is ScopeLevel.PLANT],
+        "zone_ids": [scope.scope_id for scope in scopes if scope.scope_level is ScopeLevel.ZONE],
+    }
 
 
 def _package_row(row: Any) -> MonthlyPackageRow:
@@ -740,6 +779,30 @@ class MonthlyPackageRepository:
         ).first()
         return None if row is None else uuid.UUID(str(row.plant_id))
 
+    async def sealed_months(self, transaction: Transaction) -> tuple[SealedMonthRow, ...]:
+        """Todos los meses sellados del contexto **reducido**, del más nuevo al más antiguo."""
+        rows = (
+            await transaction.execute(
+                _SEALED_MONTHS,
+                {
+                    "organization_id": transaction.context.organization_id,
+                    **_scope_parameters(transaction),
+                },
+            )
+        ).all()
+        return tuple(
+            SealedMonthRow(
+                package_id=uuid.UUID(str(row.package_id)),
+                plant_id=uuid.UUID(str(row.plant_id)),
+                zone_id=uuid.UUID(str(row.zone_id)),
+                period=date_to_period(row.period),
+                generated_at=row.generated_at,
+                findings_summary=_json(row.findings_summary),
+                open_commitments=int(row.open_commitments),
+            )
+            for row in rows
+        )
+
     async def plant_in_scope(self, transaction: Transaction, plant_id: uuid.UUID) -> bool:
         """¿La planta existe y el contexto reducido tiene alcance sobre ella o alguna zona?
 
@@ -748,24 +811,13 @@ class MonthlyPackageRepository:
         igual el ``plant_id`` pedido en la respuesta, lo que la deja distinguible de un
         identificador realmente inexistente (PR-NUC-01).
         """
-        scopes = transaction.context.allowed_scopes
         row = (
             await transaction.execute(
                 _PLANT_OF_ORGANIZATION,
                 {
                     "organization_id": transaction.context.organization_id,
                     "plant_id": plant_id,
-                    "organization_wide": any(
-                        scope.scope_level is ScopeLevel.ORGANIZATION
-                        and scope.scope_id == transaction.context.organization_id
-                        for scope in scopes
-                    ),
-                    "plant_ids": [
-                        scope.scope_id for scope in scopes if scope.scope_level is ScopeLevel.PLANT
-                    ],
-                    "zone_ids": [
-                        scope.scope_id for scope in scopes if scope.scope_level is ScopeLevel.ZONE
-                    ],
+                    **_scope_parameters(transaction),
                 },
             )
         ).first()

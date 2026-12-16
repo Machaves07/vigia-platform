@@ -78,7 +78,6 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/pages/scr15/list/index.tsx', 'scr15'],
     // Métricas abre sin la biblioteca de gráficos de las vistas mensuales (A-139).
     ['/repo/frontend/src/pages/scr13/metrics/Day.tsx', 'metrics-day'],
-    ['/repo/frontend/src/ports/scr13Measured.ts', 'metrics-day'],
     ['/repo/frontend/src/pages/shared/PendingTasks.tsx', 'metrics-day'],
     ['/repo/frontend/src/pages/shared/ScreenState.tsx', null],
     ['/repo/frontend/src/pages/scr13/metrics/review/Review.tsx', null],
@@ -86,6 +85,10 @@ describe('porciones y modo de API', () => {
     // Lo que también usan «Pendientes» e «Historial» (A-141): en la porción del Día, se importarían
     // una a otra y ninguna cargaría.
     ['/repo/frontend/src/pages/scr13/metrics/format.ts', 'metrics-words'],
+    // Y lo que lee la reunión del mes (R-16), que no descarga el Día.
+    ['/repo/frontend/src/ports/scr13Measured.ts', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/periods.ts', 'metrics-words'],
+    ['/repo/frontend/src/pages/scr13/metrics/gaps.ts', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/Notices.tsx', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/JustRegistered.tsx', 'metrics-words'],
     ['/repo/frontend/src/pages/scr13/metrics/metrics.module.css', 'metrics-words'],
@@ -107,6 +110,9 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/texts/scr01.json', null],
     ['/repo/frontend/src/texts/scr15.json', null],
     ['/repo/frontend/src/texts/common.json', null],
+    // Los de las piezas comunes llegan con la primera ruta, juntos.
+    ['/repo/frontend/src/texts/media.json', 'texts-shared'],
+    ['/repo/frontend/src/texts/components_forms.json', 'texts-shared'],
     ['/repo/frontend/src/pages/scr08/home/index.tsx', null],
   ])('textos %s → porción %s', (id, chunk) => {
     expect(screenTextsChunkName(id)).toBe(chunk);

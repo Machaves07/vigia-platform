@@ -27,8 +27,9 @@ describe('relevos de los grupos de rutas', () => {
     );
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
     // `history` (TASK-586) de SCR-08, `process` de SCR-13 (TASK-625) y las cuatro páginas del menú
-    // del coordinador (A-141): `pending` y `record`, `zones` de SCR-03 y `reports` de SCR-12.
-    expect(expected).toHaveLength(56);
+    // del coordinador (A-141): `pending` y `record`, `zones` de SCR-03 y `reports` de SCR-12,
+    // y la reunión del mes (R-16), `month` de SCR-12.
+    expect(expected).toHaveLength(57);
     expect(expected.filter((file) => !files.has(file))).toEqual([]);
     const ignored = spawnSync('git', ['check-ignore', '--no-index', ...expected], {
       cwd: root,

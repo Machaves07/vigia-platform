@@ -42,6 +42,7 @@ __all__ = [
     "AssigneeOut",
     "AssigneePageOut",
     "AssigneeRole",
+    "assignee_view",
     "assignees_router",
     "decode_assignee_cursor",
     "encode_assignee_cursor",
@@ -95,7 +96,7 @@ def decode_assignee_cursor(value: str) -> uuid.UUID:
         raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
 
 
-def _view(item: Assignee) -> AssigneeOut:
+def assignee_view(item: Assignee) -> AssigneeOut:
     roles: tuple[AssigneeRole, ...] = tuple(
         role.value  # type: ignore[misc]  # ASSIGNEE_ROLES son exactamente los tres de AssigneeRole
         for role in item.roles
@@ -105,7 +106,7 @@ def _view(item: Assignee) -> AssigneeOut:
 
 def page_view(page: AssigneePage) -> AssigneePageOut:
     return AssigneePageOut(
-        items=tuple(_view(item) for item in page.items),
+        items=tuple(assignee_view(item) for item in page.items),
         next_cursor=None if page.next_cursor is None else encode_assignee_cursor(page.next_cursor),
     )
 

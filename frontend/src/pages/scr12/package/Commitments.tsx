@@ -40,7 +40,7 @@ export function CommitmentView({ item }: { readonly item: Commitment }) {
   );
 }
 
-function UpdateCommitment({
+export function UpdateCommitment({
   item,
   onSaved,
 }: {

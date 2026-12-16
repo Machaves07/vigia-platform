@@ -68,5 +68,7 @@ export const descriptor: ScreenDescriptor = {
   backend_unit: 'U-03',
   home_for_roles: [],
   home_group: null,
+  // La vista en vivo se dice con los textos de la transparencia (SCR-16).
+  texts_from: ['SCR-16'],
   device_classes: ['desktop', 'tablet'],
 };

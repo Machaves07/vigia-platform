@@ -78,39 +78,39 @@ describe('cada forma del contrato, dicha en claro', () => {
   it('m_umbral_inventado: la marcha por encima del umbral de su señal', () => {
     const predicate = { all_of: [IN, is('energy')], min_duration_ms: 0 };
     expect(say('coexistence', predicate, [FAST])).toEqual({
-      when: 'La máquina va a más de 100 metros por minuto y hay alguien dentro de la zona.',
+      when: 'Hay alguien dentro de la zona mientras la máquina va a más de 100 metros por minuto.',
       blocked: null,
     });
     const other = { ...FAST, analog_threshold: { ...SPEED.analog_threshold, asserted_above: 60 } };
     expect(say('coexistence', predicate, [other])?.when).toContain('más de 60 metros por minuto');
   });
 
-  it('las señales concretas, con las palabras de sus dos estados', () => {
+  it('m_nombre_adivinado: las señales, con una frase que vale para cualquier nombre', () => {
     const predicate = {
       all_of: [IN, is('energy')],
       min_duration_ms: 0,
       guard_conditions: [row(DOOR, 'deasserted'), row(ROLL)],
     };
     expect(say('coexistence', predicate, [FAST, DOOR, ROLL], STATES)?.when).toBe(
-      'La máquina va a más de 100 metros por minuto, «Puerta de prueba» está abierta, «Rollo de prueba» está en posición y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona mientras la máquina va a más de 100 metros por minuto, sin la señal «Puerta de prueba» y con la señal «Rollo de prueba» activa.',
     );
-    // Sin variable que les ponga palabras, el nombre de la señal y si está activa.
+    // Igual sin variable: un nombre puede decir ya el estado, y decirlo otra vez confunde.
     expect(say('coexistence', predicate, [ENERGY, DOOR, ROLL])?.when).toBe(
-      'La máquina tiene energía, la señal «Puerta de prueba» no está activa, la señal «Rollo de prueba» está activa y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona mientras la máquina tiene energía, sin la señal «Puerta de prueba» y con la señal «Rollo de prueba» activa.',
     );
   });
 
   it('puerta cerrada con alguien dentro, en sus dos formas', () => {
     const concrete = { all_of: [IN], min_duration_ms: 0, guard_conditions: [row(DOOR)] };
     expect(say('guard_bypass', concrete, [DOOR, ROLL], STATES)?.when).toBe(
-      '«Puerta de prueba» está cerrada y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona, con la señal «Puerta de prueba» activa.',
     );
     const whole = { all_of: [is('guard'), IN], min_duration_ms: 0 };
     expect(say('guard_bypass', whole, [DOOR, ROLL], STATES)?.when).toBe(
-      'Todos los resguardos de la zona están cerrados y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona mientras todos los resguardos de la zona están cerrados.',
     );
     expect(say('guard_bypass', whole, [DOOR], STATES)?.when).toBe(
-      '«Puerta de prueba» está cerrada y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona, con la señal «Puerta de prueba» activa.',
     );
   });
 
@@ -118,7 +118,7 @@ describe('cada forma del contrato, dicha en claro', () => {
     expect(
       say('dwell', { all_of: [IN, is('energy')], min_duration_ms: 90_000 }, [ENERGY])?.when,
     ).toBe(
-      'La máquina tiene energía y hay alguien dentro de la zona, todo a la vez y sin interrupción durante 90 segundos o más.',
+      'Hay alguien dentro de la zona mientras la máquina tiene energía. Todo a la vez y sin interrupción durante 90 segundos o más.',
     );
     expect(
       say(
@@ -130,7 +130,7 @@ describe('cada forma del contrato, dicha en claro', () => {
         [START, FAST],
       )?.when,
     ).toBe(
-      'Se da la orden de arrancar la máquina, la máquina no pasa de 100 metros por minuto y hay alguien dentro de la zona.',
+      'Hay alguien dentro de la zona mientras se da la orden de arrancar la máquina y la máquina no pasa de 100 metros por minuto.',
     );
   });
 

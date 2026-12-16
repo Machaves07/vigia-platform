@@ -70,9 +70,11 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     z: UUID,
     obs: UUID,
   },
+  '/reports/month': { m: /^\d{4}-(?:0[1-9]|1[0-2])$/ },
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
     z: UUID,
+    m: /^\d{4}-(?:0[1-9]|1[0-2])$/,
     p: /^[1-9]\d?$/,
     d: /^\d{4}-\d{2}-\d{2}$/,
     dz: UUID,

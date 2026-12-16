@@ -89,6 +89,28 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     ]);
   });
 
+  it('m_historial_de_otro_mes: desde la reunión llega a las de ese mes, y se puede quitar', async () => {
+    const view = await lists({
+      route: '/history?t=closed&m=2026-03',
+      summary: SUMMARY,
+      closed: [closedRow(1, '2026-03-09T08:20')],
+    });
+    await waitFor(() => {
+      expect(view.rows()).toEqual([findingId(1)]);
+    }, WAIT);
+    expect(view.asked.closed.map((each) => each.get('closed_in'))).toEqual(['2026-03']);
+    expect(view.one('[data-part="month"]')?.textContent).toContain(
+      'Solo las que se cerraron en marzo de 2026.',
+    );
+    press(view, '[data-part="month"] button');
+    await waitFor(() => {
+      expect(view.asked.closed.at(-1)?.get('closed_in')).toBeNull();
+    }, WAIT);
+    expect(view.one('[data-part="month"]')).toBeNull();
+    // Un mes que no tiene su forma se ignora.
+    expect(readListPlace(new URLSearchParams('m=2026-13'), ['closed']).month).toBeNull();
+  });
+
   it('las que no fueron un problema dicen qué fueron y por qué', async () => {
     const view = await lists({
       route: '/history?t=excluded',

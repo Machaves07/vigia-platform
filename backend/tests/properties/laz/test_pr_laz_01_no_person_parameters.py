@@ -177,6 +177,13 @@ SIGNER_FIELDS: Final = frozenset(
         # El responsable de cada solución en curso (A-143), como en el panel de vencidos (O-16): un
         # usuario de la plataforma que se comprometió a ejecutarla, nunca una persona observada.
         ("GET", "/loop/zones/{zone_id}/solutions", "response", "assignee_display_name"),
+        # Y el de un compromiso de la reunión del mes (R-16): las mismas personas, con lo mismo.
+        (
+            "GET",
+            "/accreditation/monthly-packages/{package_id}/responsibles",
+            "response",
+            "display_name",
+        ),
         # La ficha de vida (TASK-585): quien hizo cada paso (``TimelineActorOut``, el usuario de la
         # plataforma que clasificó, asignó, firmó o reabrió, P8) y la instantánea del responsable
         # de la acción al asignarla (``assignee_display_name``, un usuario activo de la planta,

@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LiveViewLauncher } from '@/components/LiveViewLauncher/LiveViewLauncher';
 import { installTransport } from '@/ports/base';
 import { text } from '@/texts';
-import catalog from '@/texts/live_view.json';
+import catalog from '@/texts/scr16_live_view.json';
 
 import { server } from '../setup/msw';
 import { handoff, liveViewHarness, LOCAL_URL, tokenFoundIn, ZONE_ID } from '../support/liveView';

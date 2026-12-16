@@ -47,6 +47,7 @@ export function workOf(overrides: Partial<PendingWork> = {}): PendingWork {
     overdue: 0,
     due_soon: 0,
     late_reviews: 0,
+    zones: [],
     first_to_review: OLDEST,
     first_without_action: UNACTED,
     partitions: [],

@@ -133,7 +133,10 @@ describe('al volver a «Pendientes»', { timeout: 40_000 }, () => {
     const notice = await shown(view, 'registered');
     expect(notice.dataset.kind).toBe('answer');
     expect(notice.textContent).toContain('Zona sintética 1');
-    expect(asked).toBeGreaterThan(0);
+    // El aviso viene con la navegación y la lista se pide después: se espera a que se pida.
+    await waitFor(() => {
+      expect(asked).toBeGreaterThan(0);
+    }, WAIT);
     counting.open();
     await shown(view, 'group');
     fireEvent.click(need(part(view, 'change_answer')));

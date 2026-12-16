@@ -19,6 +19,8 @@ export function useMonthlyContext() {
     }`,
     concession: principal?.concession_id ?? null,
     canCommit: principal?.effective_permissions.includes('commitments.write') ?? false,
+    /** Elegir al responsable: la lista es la de quien asigna acciones. */
+    canChoose: principal?.effective_permissions.includes('actions.manage') ?? false,
     canReview: principal?.effective_permissions.includes('findings.classify') ?? false,
   };
 }

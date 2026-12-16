@@ -72,6 +72,30 @@ export async function readClosed(
   return { items, next_cursor: cursor };
 }
 
+/** Las que se cerraron en un mes (`aaaa-mm`, en la hora de su planta): cuántas por zona y cuáles. */
+export async function readClosedIn(
+  period: string,
+  zoneIds: readonly string[],
+  signal: AbortSignal,
+) {
+  const [summary, list] = await Promise.all([
+    historyPort.summary.read({ query: { closed_in: period } }, signal),
+    historyPort.closed.read(
+      { query: { closed_in: period, zone_id: [...zoneIds], limit: 200 } },
+      signal,
+    ),
+  ]);
+  return {
+    /** Cuántas, contadas por el servidor: la lista puede ir cortada. */
+    total: summary.closed_in_month
+      .filter((zone) => zoneIds.includes(zone.zone_id))
+      .reduce((total, zone) => total + zone.closed, 0),
+    /** Alguna planta no se pudo contar: el número es un mínimo. */
+    partial: summary.partitions.length > 0 || list.partitions.length > 0,
+    items: list.items,
+  };
+}
+
 /**
  * Cuántas hay de cada estado por zona y las de riesgo controlado de los días más recientes (A-141).
  * Con `before`, solo los días anteriores a ese: los totales vienen una vez, en la primera.
