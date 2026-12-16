@@ -1,6 +1,12 @@
 /* La reunión del mes (R-16): en pantalla y en papel. */
 .page {
+  /* Una tabla ancha se desplaza en su caja: no ensancha la página. */
+  grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
+}
+
+.page section {
+  min-width: 0;
 }
 
 .bar {
