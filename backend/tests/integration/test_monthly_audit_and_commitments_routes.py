@@ -868,6 +868,8 @@ def test_the_responsibles_say_when_the_list_is_cut(
     seed = _seed(stack)
     coordinator = _coordinator(stack, seed)
     path = f"/accreditation/monthly-packages/{seed.package_id}/responsibles"
+    # Las pruebas de este módulo comparten organización: ya hay cerca de 200 personas.
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", 10_000)
     whole = stack.send(coordinator, "GET", path).json()["items"]
     stack.user(seed.organization, Role.LINE_MANAGER, ScopeLevel.ZONE, seed.zone_id)
     monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", len(whole))
@@ -879,8 +881,9 @@ def test_the_responsibles_say_when_the_list_is_cut(
 
 
 def test_the_responsibles_are_those_who_take_actions_and_every_one_is_accepted(
-    stack: MonthlyReviewStack,
+    stack: MonthlyReviewStack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", 10_000)
     seed = _seed(stack)
     organization = seed.organization
     path = f"/accreditation/monthly-packages/{seed.package_id}/responsibles"

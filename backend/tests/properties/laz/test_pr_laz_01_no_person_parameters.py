@@ -174,6 +174,13 @@ SIGNER_FIELDS: Final = frozenset(
         # plataforma que se compromete a ejecutarla (BR-APP-33, DE §2.2 ``assignee_user_id``), con
         # lo mínimo para elegirlo; nunca una persona observada. Sin parámetro de persona.
         ("GET", "/loop/findings/{finding_state_id}/assignees", "response", "display_name"),
+        # Y el de un compromiso de la reunión del mes (R-16): las mismas personas, con lo mismo.
+        (
+            "GET",
+            "/accreditation/monthly-packages/{package_id}/responsibles",
+            "response",
+            "display_name",
+        ),
         # La ficha de vida (TASK-585): quien hizo cada paso (``TimelineActorOut``, el usuario de la
         # plataforma que clasificó, asignó, firmó o reabrió, P8) y la instantánea del responsable
         # de la acción al asignarla (``assignee_display_name``, un usuario activo de la planta,
