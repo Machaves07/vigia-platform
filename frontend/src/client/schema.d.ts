@@ -7904,6 +7904,28 @@ export interface components {
       pending_legal_text: boolean;
     };
     /**
+     * NotificationFactOut
+     * @description Dónde y cuándo ocurrió lo que cuenta el aviso; lo que no se sabe o no se puede ver, nada.
+     */
+    NotificationFactOut: {
+      /** Zone Id */
+      zone_id: string | null;
+      /** Zone Label */
+      zone_label: string | null;
+      /** Timezone */
+      timezone: string | null;
+      /** Day */
+      day: string | null;
+      /** At */
+      at: string | null;
+      /** Window Minutes */
+      window_minutes: number | null;
+      /** Situation Es */
+      situation_es: string | null;
+      /** Period */
+      period: string | null;
+    };
+    /**
      * NotificationObservationOut
      * @description La observación del aviso, como está hoy: lo que hace falta para abrirla en su sitio.
      */
@@ -7952,6 +7974,11 @@ export interface components {
       archived_at: string | null;
       /** Email Status */
       email_status: string | null;
+      /** Asks */
+      asks: boolean;
+      /** Own */
+      own: boolean;
+      fact: components['schemas']['NotificationFactOut'];
       observation?: components['schemas']['NotificationObservationOut'] | null;
     };
     /** NotificationPageOut */

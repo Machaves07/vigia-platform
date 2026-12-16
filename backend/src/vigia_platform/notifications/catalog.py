@@ -619,8 +619,8 @@ ASKS_COORDINATOR: Final = frozenset(
 )
 """Los avisos que le piden algo al coordinador SST (A-141, encargo del punto 8): una observación
 nueva o dudosa, una acción vencida, una revisión que llegó a su fecha, una zona sin atender o un
-expediente listo, y una acción o una reapertura, que pueden ser suyas. El aviso no guarda de quién
-es la acción ni quién la puso, así que esas dos cuentan siempre: antes de más que escondidas.
+expediente listo, y una acción o una reapertura, que pueden ser suyas. Si las puso él mismo no le
+piden nada, y el lector las aparta (``notifications.reader``, entrega 7, 7A).
 
 Además cuenta **todo lo inmediato** (``urgency``), que ninguna preferencia silencia (BR-LAZ-126):
 por ejemplo ``gate_state_changed`` si revocaron la compuerta y la zona dejó de estar activa. Los

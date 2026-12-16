@@ -324,14 +324,14 @@ _LAST_VERIFIED: Final = text(
 
 # La operación ``integrity_verification`` no es solo de las cadenas: también la escriben la muestra
 # diaria de evidencias (``evidence_sample``: la semilla y cada clip sin marca) y el archivado cuando
-# falla su comprobación. Esas entradas no llevan ``chain_kind``; sin el filtro formarían un grupo
-# más, que ``IntegrityResult.from_filters`` rechaza (O-95). Un resultado de cadena mal formado sí
-# llega hasta allí y sigue fallando.
+# falla su comprobación. Las tres dicen de qué tarea son (``task``) y se apartan por eso, que es lo
+# que se conoce de ellas (O-95). Cualquier otra entrada, también un resultado de cadena al que le
+# falte ``chain_kind``, llega a ``IntegrityResult.from_filters`` y falla en vez de desaparecer.
 _RESULTS: Final = text(
     "SELECT DISTINCT ON (filters_json ->> 'chain_kind', filters_json ->> 'plant_id')"
     " filters, resource_id, occurred_at FROM shared.audit_entry"
     " WHERE organization_id = :organization_id AND operation = 'integrity_verification'"
-    " AND filters_json ->> 'chain_kind' IS NOT NULL"
+    " AND filters_json ->> 'task' IS NULL"
     " ORDER BY filters_json ->> 'chain_kind', filters_json ->> 'plant_id', chain_sequence DESC"
 )
 

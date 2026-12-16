@@ -4,7 +4,9 @@
   reciente al más antiguo, por clave (``after`` opaco y ``limit`` de 1 a 200), con filtro de
   ``status`` (``unread``/``read``), de periodo (``since``/``until`` sobre ``created_at``) y
   ``include_archived`` para ver también lo archivado a los 60 días. ``asks`` deja solo los que le
-  piden algo al coordinador SST (A-141). Cada aviso trae su
+  piden algo al coordinador SST (A-141) y no hizo él; cada aviso lo dice también (``asks``,
+  ``own``), con dónde y cuándo ocurrió (``fact``; en una zona unipersonal, la ventana, y
+  ``created_at`` también la suya: BR-LAZ-06). Cada aviso trae su
   ``deep_link_ref`` estructurado (nunca un enlace público), ``observation`` si es de una que el
   actor puede abrir (A-141; con ``deep_link_ref.kind`` = ``unavailable``, no puede) y
   ``email_status``, el estado de su entrega por correo (``degraded_app_only`` declara que el
@@ -53,6 +55,7 @@ from vigia_platform.shared.api.middleware import request_context
 from vigia_platform.shared.signing.keys import format_timestamp
 
 __all__ = [
+    "NotificationFactOut",
     "NotificationObservationOut",
     "NotificationOut",
     "NotificationPageOut",
@@ -90,6 +93,24 @@ class NotificationObservationOut(_Strict):
     """El día de la planta en que ocurrió; en una zona unipersonal, el de su ventana."""
 
 
+class NotificationFactOut(_Strict):
+    """Dónde y cuándo ocurrió lo que cuenta el aviso; lo que no se sabe o no se puede ver, nada."""
+
+    zone_id: uuid.UUID | None
+    zone_label: str | None
+    timezone: str | None
+    day: date | None
+    """El día de la planta."""
+    at: str | None
+    """La hora del hecho; con ``window_minutes``, el inicio de su ventana."""
+    window_minutes: int | None
+    """Zona unipersonal: lo que dura la ventana."""
+    situation_es: str | None
+    """Lo que se vio, como lo nombra el catálogo de la zona."""
+    period: str | None
+    """El mes del paquete mensual, ``AAAA-MM``."""
+
+
 class NotificationOut(_Strict):
     notification_id: uuid.UUID
     event_name: str
@@ -102,6 +123,11 @@ class NotificationOut(_Strict):
     archived_at: str | None
     email_status: str | None
     """Estado de la entrega por correo (``pending``, ``degraded_app_only``…) o nada."""
+    asks: bool
+    """Le pide algo al coordinador SST."""
+    own: bool
+    """Lo hizo quien lo lee (nunca un aviso inmediato)."""
+    fact: NotificationFactOut
     observation: NotificationObservationOut | None = None
     """La observación del aviso, si es de una y el actor puede abrirla."""
 
@@ -156,10 +182,22 @@ def _view(item: NotificationItem) -> NotificationOut:
         title_es=item.title_es,
         body_es=item.body_es,
         deep_link_ref=DeepLinkOut(kind=item.deep_link_kind, id=item.deep_link_id),
-        created_at=format_timestamp(item.created_at),
+        created_at=format_timestamp(item.fact.received_at),
         read_at=None if item.read_at is None else format_timestamp(item.read_at),
         archived_at=None if item.archived_at is None else format_timestamp(item.archived_at),
         email_status=item.email_status,
+        asks=item.asks,
+        own=item.own,
+        fact=NotificationFactOut(
+            zone_id=item.fact.zone_id,
+            zone_label=item.fact.zone_label,
+            timezone=item.fact.timezone,
+            day=item.fact.day,
+            at=None if item.fact.at is None else format_timestamp(item.fact.at),
+            window_minutes=item.fact.window_minutes,
+            situation_es=item.fact.situation_es,
+            period=item.fact.period,
+        ),
         observation=None
         if item.observation is None
         else NotificationObservationOut(

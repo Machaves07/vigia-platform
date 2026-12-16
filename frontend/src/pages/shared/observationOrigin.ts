@@ -31,7 +31,6 @@ export interface Stop {
 /** El aviso desde el que se abrió, y cómo estaba la lista: al volver se ve el mismo. */
 export interface NoticePlace {
   readonly id: string;
-  readonly asks: boolean;
   /** Cuántas páginas del servidor había cargadas. */
   readonly pages: number;
 }
@@ -84,13 +83,12 @@ const isStop = (value: unknown): value is Stop =>
 /** El aviso al que se vuelve, si la navegación lo trae. */
 export function readNotice(state: unknown): NoticePlace | null {
   if (!isRecord(state) || !isRecord(state.notice)) return null;
-  const { id, asks, pages } = state.notice;
+  const { id, pages } = state.notice;
   return typeof id === 'string' &&
-    typeof asks === 'boolean' &&
     typeof pages === 'number' &&
     Number.isInteger(pages) &&
     pages >= 1
-    ? { id, asks, pages }
+    ? { id, pages }
     : null;
 }
 

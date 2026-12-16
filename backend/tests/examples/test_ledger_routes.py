@@ -39,7 +39,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -107,6 +107,14 @@ from vigia_platform.shared.api.app import platform_permissions
 from vigia_platform.shared.api.declarations import UnauthenticatedRoute, iter_declared_routes
 from vigia_platform.shared.api.labels import PlatformLabels
 from vigia_platform.shared.api.middleware import ContextAuthorizer
+from vigia_platform.shared.archive.audit_archive import (
+    ARCHIVE_AUDIT_PARTITIONS,
+    ARCHIVE_CHECK,
+    ArchiveFailure,
+    ArchiveVerificationFailed,
+    AuditArchiver,
+    AuditPartition,
+)
 from vigia_platform.shared.context import ActorKind, ActorUnit, AllowedScope, Role, ScopeLevel
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.replay import DeadLetterReplay
@@ -1235,8 +1243,8 @@ def test_on_demand_verification_runs_in_the_worker_once_per_request(routes: Rout
 
 
 def test_results_list_only_the_chains_among_the_other_verifications(routes: Routes) -> None:
-    """``m_resultados_sin_filtro`` (O-95): la muestra de evidencias se audita con la misma operación
-    que las cadenas; sin el filtro por ``chain_kind``, la ruta respondía 500."""
+    """``m_resultados_sin_filtro`` (O-95): la muestra de evidencias y el archivado que falla se
+    auditan con la misma operación que las cadenas; sin apartarlos, la ruta respondía 500."""
     site = routes.env.add_site(plants=1, zones_per_plant=1)
     ((plant_id, zone_id),) = site.zones()
     evidence_id = _evidence(routes, site, plant_id, zone_id)
@@ -1253,8 +1261,22 @@ def test_results_list_only_the_chains_among_the_other_verifications(routes: Rout
     )
     outcome = routes.run(sampler.sample_day(context, T0.date()))
     assert set(outcome.broken) == {evidence_id}
+    unused: Any = None
+    archiver = AuditArchiver(
+        database=sessions.database,
+        storage=unused,
+        writer=unused,
+        audit=sessions.audit,
+        outbox=sessions.outbox,
+        checkpoint_keys=unused,
+        verifier=b"sin uso",
+        clock=routes.env.clock,
+    )
+    failure = ArchiveVerificationFailed(ArchiveFailure.PARTITION_CHANGED)
+    routes.run(archiver.alert(context, AuditPartition(date(2025, 1, 1)), failure))
 
-    # En la auditoría conviven las dos cadenas, la semilla de la muestra y el clip sin marca.
+    # En la auditoría conviven las dos cadenas, la semilla de la muestra, el clip sin marca y la
+    # partición que no se pudo archivar.
     audited = [
         json.loads(bytes(entry["filters"]))
         for entry in routes.audit_entries(site.organization_id, "integrity_verification")
@@ -1264,6 +1286,7 @@ def test_results_list_only_the_chains_among_the_other_verifications(routes: Rout
         ("audit", None, None),
         (None, "evidence_sample", None),
         (None, "evidence_sample", "container_marker"),
+        (None, ARCHIVE_AUDIT_PARTITIONS, ARCHIVE_CHECK),
     ]
 
     coordinator = routes.person(site.organization_id, Role.COORDINATOR_SST)
@@ -1277,8 +1300,16 @@ def test_results_list_only_the_chains_among_the_other_verifications(routes: Rout
     assert len(results) == 2
 
 
-def test_a_malformed_chain_result_still_fails(routes: Routes) -> None:
-    """``m_lectura_relajada``: el filtro aparta lo que no es de una cadena, no lo mal formado."""
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"chain_kind": "audit", "plant_id": None, "result": "intact"},
+        # ``m_aparta_por_cadena``: sin decir de qué cadena es, tampoco desaparece.
+        {"plant_id": None, "result": "broken", "mode": "full"},
+    ],
+)
+def test_a_malformed_chain_result_still_fails(routes: Routes, filters: dict[str, Any]) -> None:
+    """``m_lectura_relajada``: se aparta lo que es de otra tarea, nunca lo mal formado."""
     site = routes.env.add_site(plants=1, zones_per_plant=1)
     context = unit_context(site.organization_id, ActorUnit.U02, kind=ActorKind.SYSTEM)
     sessions = routes.env.authz.sessions
@@ -1288,7 +1319,7 @@ def test_a_malformed_chain_result_still_fails(routes: Routes) -> None:
             await sessions.audit.append(
                 context,
                 "integrity_verification",
-                filters={"chain_kind": "audit", "plant_id": None, "result": "intact"},
+                filters=filters,
                 transaction=transaction,
             )
 

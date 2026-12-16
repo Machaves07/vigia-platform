@@ -148,7 +148,7 @@ describe('al volver a «Pendientes»', { timeout: 40_000 }, () => {
 
 describe('al volver a «Avisos»', { timeout: 40_000 }, () => {
   it('m_aviso_mudo: dice lo que quedó registrado, una sola vez, y «Corregir» lo abre', async () => {
-    const notice = { id: findingId(700), asks: true, pages: 1 };
+    const notice = { id: findingId(700), pages: 1 };
     server.use(
       http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], next_after: null })),
     );
@@ -181,7 +181,7 @@ describe('al volver a «Avisos»', { timeout: 40_000 }, () => {
     // Se vuelve sin registrar nada más: ya se dijo.
     fireEvent.click(need(part(view, 'back')));
     await back();
-    await screen.findByText(text('scr15.empty_asks'), {}, WAIT);
+    await screen.findByText(text('scr15_notices.none_asks'), {}, WAIT);
     expect(part(view, 'registered')).toBeNull();
   });
 });
