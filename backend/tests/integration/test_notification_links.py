@@ -29,7 +29,7 @@ from sqlalchemy import text
 
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
-from tests.loop_detail_support import DetailStack, detail_stack
+from tests.loop_detail_support import STANDARD_TITLE, DetailStack, detail_stack
 from tests.writer_support import unit_context
 from vigia_platform.fleet.domain.ingest_order import IngestKind
 from vigia_platform.identity.application.common import IdentityDependencies
@@ -37,7 +37,7 @@ from vigia_platform.identity.application.hierarchy import HierarchyService
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY
 from vigia_platform.loop.adapters.postgres.review_queue_repository import ReviewQueueRepository
 from vigia_platform.loop.application.review_queue import ReviewQueueService
-from vigia_platform.notifications import observations
+from vigia_platform.notifications import facts, observations
 from vigia_platform.notifications.adapters.http.services import (
     NOTIFICATIONS_STATE_KEY,
     NotificationsHttp,
@@ -436,6 +436,8 @@ def test_m_fuera_de_alcance_a_zone_that_is_no_longer_theirs_has_no_link(links: L
     assert notice["deep_link_ref"] == {"kind": UNAVAILABLE, "id": notice["notification_id"]}
     # Ni el enlace ni nada de la observación: ni su zona ni su día.
     assert notice["observation"] is None
+    # m_zona_ajena: tampoco cómo se llama.
+    assert (notice["fact"]["zone_id"], notice["fact"]["zone_label"]) == (None, None)
 
 
 def _seen(
@@ -689,5 +691,147 @@ def test_m_una_por_aviso_a_page_is_resolved_with_one_read(links: Links) -> None:
     assert {item["deep_link_ref"]["id"] for item in items} == {
         str(links.stack.finding_state_id(subject))
     }
-    # La lista y sus observaciones: dos lecturas, sean cuantos sean los avisos.
-    assert links.database.reads == 2
+    # La lista, sus observaciones y sus zonas: tres lecturas, sean cuantos sean los avisos.
+    assert links.database.reads == 3
+
+
+def _signed_by(links: Links, user: uuid.UUID) -> str:
+    """Un registro del expediente firmado por ``user``; devuelve su ``record_id``."""
+    world, place = links.stack.world, links.a
+    context = unit_context(place.organization_id, ActorUnit.U04, actor_id=user)
+    content = world.classification_content(links.finding())
+    receipt: list[Any] = []
+
+    async def run() -> None:
+        async with world.stack.primary.database.transaction(context) as transaction:
+            receipt.append(
+                await world.stack.primary.writer.write(
+                    context,
+                    "classification",
+                    content,
+                    scope=world.scope(place),
+                    transaction=transaction,
+                )
+            )
+
+    links.stack.run(run())
+    return str(receipt[0].record_id)
+
+
+def _asked(links: Links, who: Any) -> set[str]:
+    """Los avisos que cuenta la campana del coordinador."""
+    response = links.stack.get(who, "/notifications?limit=200&status=unread&asks=true")
+    assert response.status_code == 200, response.text
+    return {item["notification_id"] for item in response.json()["items"]}
+
+
+def test_m_lo_propio_what_the_person_did_asks_them_for_nothing(links: Links) -> None:
+    authz = links.stack.world.stack.authz
+    organization = links.a.organization_id
+    people = [authz.add_user(organization) for _ in range(2)]
+    for person in people:
+        authz.assign(organization, person, Role.COORDINATOR_SST)
+    record_id = _signed_by(links, people[0])
+    subject = links.finding()
+    for name in ("action_assigned", "finding_reopened"):
+        event = links.publish(name, {**_payload(name, subject), "record_id": record_id})
+        links.deliver(event)
+        who, mine = _seen(links, organization, people[0], event)
+        assert (mine["own"], mine["asks"]) == (True, False)
+        assert mine["notification_id"] not in _asked(links, who)
+        # Para quien no lo hizo, sigue igual.
+        who, other = _seen(links, organization, people[1], event)
+        assert (other["own"], other["asks"]) == (False, True)
+        assert other["notification_id"] in _asked(links, who)
+    # m_sin_registro: si no se sabe quién lo hizo, es ajeno.
+    event = links.publish("action_assigned", _payload("action_assigned", subject))
+    links.deliver(event)
+    who, unknown = _seen(links, organization, people[0], event)
+    assert (unknown["own"], unknown["asks"]) == (False, True)
+    assert unknown["notification_id"] in _asked(links, who)
+    # m_inmediato_propio: lo inmediato no se aparta aunque lo haya hecho él (BR-LAZ-126).
+    payload = {**_payload("finding_unclosable", subject), "record_id": record_id}
+    event = links.publish("finding_unclosable", payload)
+    links.deliver(event)
+    who, urgent = _seen(links, organization, people[0], event)
+    assert urgent["urgency"] == "immediate"
+    assert (urgent["own"], urgent["asks"]) == (False, True)
+    assert urgent["notification_id"] in _asked(links, who)
+
+
+def test_m_hora_del_aviso_a_notice_tells_when_it_happened_not_when_it_arrived(
+    links: Links,
+) -> None:
+    place = links.stack.world.organization()
+    links.stack.declare_standard(place)
+    who = links.stack.member(place)
+    subject = links.finding(place)
+    event = links.stack.world.outbox_event(subject)
+    links.deliver(event)
+    started = links.stack.world.stack.now().replace(minute=23, second=17, microsecond=0)
+    started -= timedelta(hours=9)
+    _starts(links, subject.subject_id, started)
+    fact = links.notice(who, event)["fact"]
+    assert datetime.fromisoformat(fact["at"]) == started
+    assert fact["window_minutes"] is None
+    assert fact["day"] == started.astimezone(BOGOTA).date().isoformat()
+    assert fact["timezone"] == "America/Bogota"
+    assert fact["zone_label"] == "Zona sintética"
+    assert fact["zone_id"] == str(place.zone_id)
+    assert fact["situation_es"] == STANDARD_TITLE
+
+
+def test_m_minuto_exacto_a_single_occupancy_zone_only_tells_its_window(links: Links) -> None:
+    """Ni la hora del hecho ni la de llegada del aviso, que el nodo manda a los segundos."""
+    who = links.stack.member(links.a)
+    subject = links.finding()
+    event = links.stack.world.outbox_event(subject)
+    links.deliver(event)
+    started = links.stack.world.stack.now().replace(minute=23, second=17)
+    _starts(links, subject.subject_id, started)
+    (stored,) = links.stack.fetch(
+        "SELECT DISTINCT created_at FROM notifications.notification WHERE source_event_id = $1",
+        event.event_id,
+    )
+    links.stack.occupancy(links.stack.finding_state_id(subject), True, 60)
+    notice = links.notice(who, event)
+    hour = started.replace(minute=0, second=0, microsecond=0)
+    assert datetime.fromisoformat(notice["fact"]["at"]) == hour
+    assert notice["fact"]["window_minutes"] == 60
+    arrived: datetime = stored["created_at"]
+    assert datetime.fromisoformat(notice["created_at"]) == arrived.replace(
+        minute=0, second=0, microsecond=0
+    )
+
+
+def test_m_zona_unipersonal_hoy_an_arrival_not_resolved_yet_follows_its_zone(links: Links) -> None:
+    """Todavía no está en la proyección: manda el catálogo de la zona."""
+    place = links.stack.world.organization()
+    who = links.stack.member(place)
+    event = links.stack.world.outbox_event(links.stack.world.ingest_finding(place))
+    links.deliver(event)
+    (stored,) = links.stack.fetch(
+        "SELECT DISTINCT created_at FROM notifications.notification WHERE source_event_id = $1",
+        event.event_id,
+    )
+    arrived: datetime = stored["created_at"]
+    for single, shown in (
+        (False, arrived.replace(microsecond=arrived.microsecond // 1000 * 1000)),
+        (True, arrived.replace(minute=0, second=0, microsecond=0)),
+    ):
+        links.stack.world.set_single_occupancy(place, single, 60)
+        notice = links.notice(who, event)
+        assert datetime.fromisoformat(notice["created_at"]) == shown
+        assert (notice["fact"]["at"], notice["fact"]["day"]) == (None, None)
+
+
+def test_the_notices_survive_without_the_names_of_their_zones(
+    links: Links, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who = links.stack.member(links.a)
+    event = _event(links, "finding_confirmed")
+    links.deliver(event)
+    with monkeypatch.context() as broken:
+        broken.setattr(facts, "_PLACES", text("SELECT 1 / 0"))
+        assert links.notice(who, event)["fact"]["zone_label"] is None
+    assert links.notice(who, event)["fact"]["zone_label"] == "Zona sintética"

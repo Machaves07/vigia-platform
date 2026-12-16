@@ -1,4 +1,10 @@
-/** La lectura de `GET /zones/standing`, la misma para «Zonas» y «Para el productivo real». */
+/**
+ * La lectura de `GET /zones/standing`, la misma para «Zonas» y «Para el productivo real».
+ *
+ * `readAt` es cuándo se leyó. Lo que se diga del último latido se mide contra ese momento, no contra
+ * la hora de ahora: con la pantalla abierta, una lectura de hace dos horas no prueba dos horas de
+ * silencio. `refreshIfOld` la repite al pasar a otra zona, para que un corte de verdad no se calle.
+ */
 import { zoneStandingClock, zoneStandingPort } from '@/ports/zoneStanding';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -6,6 +12,8 @@ import { useUiSession } from '@/state/session';
 import { scopeOf } from './sessionScope';
 
 const STANDING = 'GET /zones/standing';
+/** Lo que dura una lectura antes de repetirla al cambiar de zona. */
+const OLD_MS = 5 * 60_000;
 
 export function useZoneStanding() {
   const { principal } = useUiSession();
@@ -19,7 +27,14 @@ export function useZoneStanding() {
     }),
     policy: policyFor(STANDING),
     enabled: allowed,
-    read: ({ signal }) => zoneStandingPort.standing.read({}, signal),
+    read: async ({ signal }) => {
+      const { zones } = await zoneStandingPort.standing.read({}, signal);
+      return { zones, readAt: zoneStandingClock().now() };
+    },
   });
-  return { ...query, allowed, now: zoneStandingClock().now() };
+  const readAt = query.data?.readAt;
+  const refreshIfOld = () => {
+    if (readAt !== undefined && zoneStandingClock().now() - readAt > OLD_MS) void query.refresh();
+  };
+  return { ...query, allowed, now: zoneStandingClock().now(), refreshIfOld };
 }

@@ -2,7 +2,7 @@
  * «Zonas», «Qué mido aquí» y «Para el productivo real» del coordinador SST (A-141, entrega 7, 7B).
  * Datos sintéticos: cinco zonas, dos en uso, con nombres que dicen lo contrario de lo que son.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +82,8 @@ const DONE: Partial<ZoneStanding> = {
 interface Options {
   readonly route?: string;
   readonly standings?: readonly ZoneStanding[] | 'fails' | 'never';
+  /** Cuántas lecturas contesta; las demás se quedan esperando. */
+  readonly answers?: number;
   readonly waiting?: { readonly items: number; readonly more?: boolean };
   readonly permissions?: readonly string[];
   readonly role?: 'coordinator_sst' | 'plant_manager';
@@ -102,6 +104,7 @@ function Where() {
 async function open({
   route = '/zones',
   standings = STANDINGS,
+  answers = Number.MAX_SAFE_INTEGER,
   waiting = { items: 0 },
   permissions = COORDINATOR,
   role = 'coordinator_sst',
@@ -117,7 +120,8 @@ async function open({
   server.use(
     http.get(`${API}/zones/standing`, () => {
       asked.standing += 1;
-      if (standings === 'never') return new Promise<never>(() => undefined);
+      if (standings === 'never' || asked.standing > answers)
+        return new Promise<never>(() => undefined);
       return standings === 'fails'
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings });
@@ -269,6 +273,58 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
       group.querySelector(`[data-zone="${id}"] small`)?.textContent ?? null;
     expect(said(FIRST)).toBe('Sin datos desde el 11 de marzo, 08:59');
     expect(said(SECOND)).toBeNull();
+  });
+
+  it('m_silencio_inventado: con la pantalla abierta dos horas no dice que las zonas callen', async () => {
+    const view = await open({ route: `/zones?z=${SECOND}`, answers: 1 });
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    const third = () => group.querySelector<HTMLElement>(`[data-zone="${THIRD}"]`);
+    expect(view.asked.standing).toBe(1);
+    act(() => {
+      view.clock.advance(2 * 3_600_000);
+    });
+    fireEvent.click(third() ?? group);
+    // Se vuelve a leer, y hasta que conteste vale lo que se leyó: entonces sí enviaban datos.
+    await waitFor(() => {
+      expect(view.asked.standing).toBe(2);
+    }, WAIT);
+    expect(group.querySelector(`[data-zone="${SECOND}"] small`)).toBeNull();
+  });
+
+  it('m_corte_callado: al cambiar de zona vuelve a leer, y un corte de verdad se dice', async () => {
+    const standings = [...STANDINGS];
+    const view = await open({ route: `/zones?z=${SECOND}`, standings });
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    const pick = (id: string) => {
+      fireEvent.click(group.querySelector(`[data-zone="${id}"]`) ?? group);
+    };
+    act(() => {
+      view.clock.advance(60_000);
+    });
+    pick(THIRD);
+    act(() => {
+      view.clock.advance(2 * 3_600_000);
+    });
+    // La tercera sigue enviando datos; la segunda se quedó en el de antes.
+    standings[2] = zoneOf(THIRD, { last_heartbeat_at: '2026-03-11T17:00:30.000Z' });
+    pick(SECOND);
+    await waitFor(() => {
+      expect(group.querySelector(`[data-zone="${SECOND}"] small`)?.textContent).toBe(
+        'Sin datos desde el 11 de marzo, 09:59',
+      );
+    }, WAIT);
+    expect(group.querySelector(`[data-zone="${THIRD}"] small`)).toBeNull();
+    // Con una lectura de hace menos de cinco minutos no se repite.
+    expect(view.asked.standing).toBe(2);
+  });
+
+  it('m_todavia: si una tuvo el uso y se retiró, no dice «todavía»', async () => {
+    const none = { ...UNUSED, not_in_use: 'usage_not_approved' } as const;
+    const revoked = { ...none, usage_status: 'revoked' } as const;
+    const view = await open({
+      standings: ZONES.map((id, index) => zoneOf(id, index === 0 ? revoked : none)),
+    });
+    expect((await view.shown('none_in_use')).textContent).toBe('Ninguna zona está en uso.');
   });
 
   it('una zona que la respuesta no trae también se enseña', async () => {

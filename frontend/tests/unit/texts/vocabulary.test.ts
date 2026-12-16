@@ -45,9 +45,7 @@ describe('las palabras del coordinador', () => {
   it('cada texto propio sustituye a uno que existe, y ninguno dice «hallazgo»', () => {
     for (const [key, caption] of Object.entries(words)) {
       const [, name = '', value = ''] = key.split('.');
-      const known =
-        key.startsWith('scr15.event.') ||
-        (key.startsWith('label.') ? hasLabel(name, value) : hasText(key));
+      const known = key.startsWith('label.') ? hasLabel(name, value) : hasText(key);
       expect(known, key).toBe(true);
       expect(caption, key).not.toMatch(SAYS);
     }

@@ -5,13 +5,14 @@
  * página siguiente al servidor) y «Marcar todas como leídas», que marca una a una las sin leer ya
  * cargadas con la misma lectura individual (no existe la operación por lote).
  *
- * Abrir un aviso lo marca leído, y al volver la lista está como estaba, con el foco en ese (A-141).
+ * Abrir un aviso lo marca leído, y al volver la lista está como estaba, con el foco en ese (A-141). El
+ * coordinador SST tiene la suya, en frases y sin repetidos: `Notices.tsx`.
  */
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { usePlantTimeZone } from '@/app/AppShell';
 import { PAGE_SIZE, Pager, usePaged } from '@/components/Pager/Pager';
-import { isCoordinator, onlyCoordinator } from '@/pages/shared/coordinator';
+import { isCoordinator } from '@/pages/shared/coordinator';
 import { readNotice } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
@@ -34,36 +35,19 @@ import {
   useNotificationsRead,
 } from '../shared';
 import styles from '../scr15.module.css';
+import { Notices } from './Notices';
 
-const JustRegistered = lazy(() => import('@/pages/scr13/metrics/JustRegistered'));
-
-function List({
-  coordinator,
-  steps,
-  only,
-}: {
-  readonly coordinator: boolean;
-  /** Abre las observaciones en sus cuatro pasos. */
-  readonly steps: boolean;
-  /** Sin ningún otro rol. */
-  readonly only: boolean;
-}) {
-  // Quien solo es coordinador ve primero lo que le pide algo; lo demás está en «Todos». Con otro rol
-  // más abre en «Todos»: hay avisos que le piden algo por ese otro.
+function List() {
   const navigate = useNavigate();
   const location = useLocation();
   /** El aviso del que se vuelve. */
   const [back] = useState(() => readNotice(location.state));
-  const [asks, setAsks] = useState(back?.asks ?? only);
   const [pages, setPages] = useState(back?.pages ?? 1);
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   const timeZone = usePlantTimeZone();
-  const { scope, concession } = useNotificationsContext();
-  const query = useNotificationsRead(
-    'GET /notifications',
-    { pages, ...(asks ? { asks } : {}) },
-    (signal) => readNotificationPages(pages, signal, false, asks),
+  const query = useNotificationsRead('GET /notifications', { pages }, (signal) =>
+    readNotificationPages(pages, signal),
   );
   const mutation = useScreenMutation({
     write: (id: string) => notificationsPort.markRead.write({ path: { notification_id: id } }),
@@ -113,7 +97,7 @@ function List({
     // Esta entrada del historial se queda con el aviso: «atrás» también vuelve a él.
     void navigate('/notifications', {
       replace: true,
-      state: { notice: { id: item.notification_id, asks, pages } },
+      state: { notice: { id: item.notification_id, pages } },
     });
     void navigate(
       destination.to,
@@ -125,39 +109,11 @@ function List({
       <h1>{text('scr15.title')}</h1>
       <Link to="/notifications/preferences">{text('scr15.preferences')}</Link>
       <NotificationsRefresh query={query} />
-      {steps && (
-        <Suspense fallback={null}>
-          <JustRegistered
-            origin={{ from: 'notices', ...(back === null ? {} : { notice: back }) }}
-            timeZoneOf={() => timeZone}
-            scope={scope}
-            concession={concession}
-          />
-        </Suspense>
-      )}
-      {coordinator && (
-        <div className={styles.which} role="group" aria-label={text('scr15.which')}>
-          {([true, false] as const).map((choice) => (
-            <button
-              key={String(choice)}
-              type="button"
-              aria-pressed={asks === choice}
-              data-asks={choice}
-              onClick={() => {
-                setAsks(choice);
-                setPages(1);
-              }}
-            >
-              {text(choice ? 'scr15.which.asks' : 'scr15.which.all')}
-            </button>
-          ))}
-        </div>
-      )}
       {mutation.error !== null && !markAllFailed && <ScreenState state="error" />}
       {markAllFailed && <p role="alert">{text('scr15.mark_all_partial')}</p>}
       <NotificationsResult query={query}>
         {items.length === 0 ? (
-          <ScreenState state="empty" message={text(asks ? 'scr15.empty_asks' : 'scr15.empty')} />
+          <ScreenState state="empty" message={text('scr15.empty')} />
         ) : (
           <>
             {unread.length > 0 && (
@@ -174,11 +130,7 @@ function List({
             )}
             <ul className={styles.list} aria-label={text('scr15.title')}>
               {paged.visible.map((item) => {
-                const destination = notificationDestination(item, steps, {
-                  id: item.notification_id,
-                  asks,
-                  pages,
-                });
+                const destination = notificationDestination(item);
                 return (
                   <li
                     key={item.notification_id}
@@ -230,15 +182,10 @@ function List({
 export default function Page() {
   const context = useNotificationsContext();
   const { principal } = useUiSession();
-  return (
-    <List
-      key={`${context.scope}:${context.concession ?? ''}`}
-      coordinator={isCoordinator(principal)}
-      steps={
-        isCoordinator(principal) &&
-        (principal?.effective_permissions.includes('metrics.read') ?? false)
-      }
-      only={onlyCoordinator(principal)}
-    />
+  const key = `${context.scope}:${context.concession ?? ''}`;
+  return isCoordinator(principal) ? (
+    <Notices key={key} steps={principal?.effective_permissions.includes('metrics.read') ?? false} />
+  ) : (
+    <List key={key} />
   );
 }

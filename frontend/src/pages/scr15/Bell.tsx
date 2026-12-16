@@ -6,7 +6,8 @@
  * el sondeo periódico sigue igual y la cabecera cabe en una fila.
  *
  * Al coordinador SST solo le cuenta lo que le pide algo (A-141): los cambios técnicos siguen en la
- * lista completa, pero no en su número. Si además tiene otro rol, cuenta todo: también son los suyos.
+ * lista completa, pero no en su número. Si además tiene otro rol, cuenta todo menos lo que hizo él
+ * mismo: también son los suyos.
  */
 import { Link } from 'react-router';
 import { onlyCoordinator } from '@/pages/shared/coordinator';
@@ -24,10 +25,11 @@ export function Bell({ coordinator = false }: { readonly coordinator?: boolean }
   const query = useNotificationsRead(
     'GET /notifications',
     { status: 'unread', all_pages: true, ...(asks ? { asks } : {}) },
-    (signal) => readNotificationPages(Infinity, signal, true, asks),
+    (signal) => readNotificationPages(Infinity, signal, { unread: true, asks }),
     true,
   );
-  const count = query.error === null ? query.data?.items.length : undefined;
+  const items = query.error === null ? query.data?.items : undefined;
+  const count = coordinator ? items?.filter(({ own }) => !own).length : items?.length;
   if (concession !== null) return <span>{text('scr15.own_without_concession')}</span>;
   if (coordinator && count !== undefined)
     return (
