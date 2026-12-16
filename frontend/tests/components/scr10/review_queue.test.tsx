@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import fc from 'fast-check';
 import { http, HttpResponse } from 'msw';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import Page from '@/pages/scr10/queue';
@@ -75,9 +75,15 @@ function item(index = 1, due = '2026-01-01T11:00:00.000Z'): QueueItem {
   };
 }
 
+function Where() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="where">{`${pathname}${search}`}</output>;
+}
+
 async function mount(
   permissions = ['findings.read', 'review_queue.resolve'],
   entry: string | { pathname: string; state: unknown } = '/review-queue',
+  role: 'administrator' | 'coordinator_sst' = 'administrator',
 ) {
   const clock = new FakeClock(Date.parse(INSTANT));
   const connection = createPortConnection(clock);
@@ -91,6 +97,7 @@ async function mount(
   });
   const me = meResponse({
     permissions,
+    role,
     idleExpiresAt: clock.now() + 1_800_000,
     absoluteExpiresAt: clock.now() + 28_800_000,
   });
@@ -141,7 +148,10 @@ async function mount(
     <SessionProvider store={session}>
       <ScreenQueryProvider cache={cache}>
         <MemoryRouter initialEntries={[entry]}>
-          <Page />
+          <Routes>
+            <Route path="/review-queue" element={<Page />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
         </MemoryRouter>
       </ScreenQueryProvider>
     </SessionProvider>,
@@ -470,6 +480,22 @@ describe('SCR-10 cola de revisión', { timeout: 40_000 }, () => {
         'coordinator_sst',
       );
     }, WAIT);
+  });
+
+  it('m_cola_antigua: el coordinador SST va a las dudosas de «Pendientes», sin leer la cola', async () => {
+    const asked: string[] = [];
+    queueServer([item()]);
+    server.events.on('request:start', ({ request }) => {
+      asked.push(new URL(request.url).pathname);
+    });
+    await mount(
+      ['findings.read', 'review_queue.resolve', 'metrics.read'],
+      { pathname: '/review-queue', state: { detection: item().detection_id } },
+      'coordinator_sst',
+    );
+    expect((await screen.findByTestId('where')).textContent).toBe('/pending?t=doubtful');
+    expect(asked).not.toContain('/loop/review-queue');
+    server.events.removeAllListeners();
   });
 
   it.each(['compartida', 'unipersonal'])(

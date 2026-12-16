@@ -5033,6 +5033,47 @@ export interface components {
       expires_at: string;
     };
     /**
+     * DoubtOut
+     * @description Lo que el nodo midió y no se atrevió a publicar.
+     */
+    DoubtOut: {
+      /** Review Reason */
+      review_reason: string;
+      /** Max Confidence */
+      max_confidence: number;
+      /** Review Threshold */
+      review_threshold: number;
+      /** Publication Threshold */
+      publication_threshold: number;
+      /** Photos Expired */
+      photos_expired: boolean;
+      resolution: components['schemas']['DoubtResolutionOut'] | null;
+    };
+    /**
+     * DoubtResolutionOut
+     * @description Cómo se resolvió en la cola (T05 o T06); el historial trae además quién y con qué rol.
+     */
+    DoubtResolutionOut: {
+      /**
+       * Resolution Id
+       * Format: uuid
+       */
+      resolution_id: string;
+      /** Outcome */
+      outcome: string;
+      /** Reason Category */
+      reason_category: string;
+      /** Reason Text */
+      reason_text: string;
+      /** Resolved At */
+      resolved_at: string;
+      /**
+       * Resolved By User Id
+       * Format: uuid
+       */
+      resolved_by_user_id: string;
+    };
+    /**
      * DraftOut
      * @description El borrador del asistente: una propuesta, nunca una decisión (P8).
      */
@@ -5874,6 +5915,7 @@ export interface components {
       /** Notices */
       notices: components['schemas']['DetailNoticeOut'][];
       applied_treatment?: components['schemas']['AppliedTreatmentOut'] | null;
+      doubt?: components['schemas']['DoubtOut'] | null;
     };
     /**
      * FindingLifecycleState
@@ -8360,6 +8402,7 @@ export interface components {
       first_without_action: components['schemas']['PendingFindingOut'] | null;
       /** Partitions */
       partitions: components['schemas']['PartitionOut'][];
+      first_doubtful?: components['schemas']['PendingFindingOut'] | null;
     };
     /**
      * PeriodBody

@@ -12,7 +12,6 @@ import {
   fillDateTime,
   spanishDate,
   logout,
-  nextSteps,
   openFromInbox,
   openInbox,
   reopenFromInbox,
@@ -144,56 +143,39 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     }
   });
 
-  await test.step('de la bandeja a la cola: la detección se resuelve junto a su fila', async () => {
-    const reason = 'Coexistencia sintética confirmada al revisar el clip de la detección';
+  await test.step('de la bandeja a una dudosa: se responde en los mismos cuatro pasos', async () => {
+    const reason = 'Coexistencia sintética confirmada al revisar las fotos de la detección';
+    const panel = page.locator('[data-part="panel"]');
     await openInbox(page);
-    await page
-      .locator('tbody tr')
-      .filter({ has: page.locator('a[data-access="review_queue"]') })
-      .first()
-      .locator('td a')
-      .first()
-      .click();
-    await expect(nextSteps(page)).toBeVisible();
-    await nextSteps(page)
-      .getByRole('link', { name: 'Revisar en la cola de revisión', exact: true })
-      .click();
-    // Sin consulta en la URL: la detección viaja en el estado de la navegación.
-    await expect(page).toHaveURL(/\/review-queue$/);
-    const target = page.locator('tbody tr[aria-current="true"]');
-    await expect(target).toHaveCount(1);
-    await expect(target.getByRole('rowheader')).toBeFocused();
-    const resolve = target.getByRole('button', { name: 'Resolver', exact: true });
-    await resolve.click();
-    await expect(resolve).toHaveAttribute('aria-expanded', 'true');
-    // El panel se abre en la fila siguiente a la de su detección, con el foco en su encabezado.
-    const panel = page.locator('tbody tr[aria-current="true"] + tr [data-part="panel"]');
-    await expect(panel.getByRole('heading', { level: 2 }).first()).toBeFocused();
-    const form = panel.getByRole('form', { name: 'Registrar resolución individual' });
-    await form.getByRole('radio', { name: 'Confirmado en revisión', exact: true }).check();
-    await form.getByLabel('Categoría del motivo').selectOption('real_coexistence');
-    await form.getByLabel('Motivo de la decisión (Obligatorio)', { exact: true }).fill(reason);
+    await page.locator('tbody a[data-access="review_queue"]').first().click();
+    // No está en el día medido: se abre con su detalle, y la dirección lo dice.
+    await expect(page).toHaveURL(/[?&]dudosa=1$/);
+    await expectStep(page, 'answer');
+    await expect(panel.locator('[data-part="doubt"]')).toContainText(
+      'No suma tiempo de exposición',
+    );
+    await expect(
+      page.locator('[data-part="no_photos"], [data-part="finding_photo"]').first(),
+    ).toBeVisible();
+    await expect(page.locator('[data-fact="exposure"]')).toHaveCount(0);
+    await panel.locator('[data-answer="confirmed"]').click();
+    await panel.locator('[data-help="other"]').click();
+    await panel.locator('textarea[name="reason_text"]').fill(reason);
     const written = page.waitForResponse(
       (response) =>
         response.url().endsWith('/resolution') && response.request().method() === 'POST',
       { timeout: 60_000 },
     );
-    await form.getByRole('button', { name: 'Registrar resolución', exact: true }).click();
+    await panel.locator('button[type="submit"]').click();
     expect((await written).status()).toBe(201);
-    await expect(page.getByText('Resolución registrada', { exact: true })).toBeVisible();
-    // De vuelta al detalle: la resolución está en el historial y el hallazgo ya tiene lazo.
-    await page.goBack();
-    await expect(nextSteps(page)).toBeVisible();
-    const resolution = page
-      .getByRole('region', { name: 'Historial completo de clasificaciones' })
-      .getByRole('region', { name: 'Resolución de la cola de revisión' });
+    // Confirmada, sigue con su acción sin cambiar de pantalla, y su respuesta queda en el historial.
+    await expectStep(page, 'action');
+    await expect(page).toHaveURL(/[?&]dudosa=1$/);
+    const resolution = (await technical(page)).getByRole('region', {
+      name: 'Resolución de la cola de revisión',
+    });
     await expect(resolution).toContainText(reason);
-    await expect(resolution).toContainText('Confirmado en revisión');
     await expect(resolution).toContainText('Coordinador SST');
-    await page.locator('main [data-part="loop_link"]').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      'Lazo de cierre de la observación',
-    );
   });
 
   await test.step('acción, PNG declarado sin personas y cierre firmado, en la misma pantalla', async () => {

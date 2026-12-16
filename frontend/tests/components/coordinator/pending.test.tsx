@@ -187,38 +187,39 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(scrolled).toContain(view.one(`[data-row="${findingId(3)}"]`));
   });
 
-  it('m_dudosa_al_dia: una dudosa va a su cola, señalada; una sin episodio, a su detalle', async () => {
+  it('m_dudosa_al_dia: una dudosa se abre en sus pasos, con las demás dudosas en cola', async () => {
+    const doubtful = { subject_kind: 'detection', lifecycle_state: 'in_review' } as const;
     const items = [
-      row(1, '2026-03-10T06:00', { subject_kind: 'detection', lifecycle_state: 'in_review' }),
+      row(1, '2026-03-10T06:00', doubtful),
+      // En zona unipersonal la lista no dice cuál es la detección (BR-LAZ-06): no hace falta.
+      row(3, '2026-03-10T08:00', { ...doubtful, subject_id: null }),
       row(2, '2026-03-10T07:00', {
         ...CONFIRMED,
         subject_kind: 'detection',
         lifecycle_state: 'open',
       }),
     ];
+    const at = (id: number) => `/metrics?z=${ZONE}&d=2026-03-10&ver=${findingId(id)}&dudosa=1`;
+    const stop = (id: number) => ({
+      id: findingId(id),
+      zoneId: ZONE,
+      day: '2026-03-10',
+      doubtful: true,
+    });
     const view = await lists({ route: '/pending?t=without_action', items });
     await view.loaded();
-    expect(view.one('[data-row] a')?.getAttribute('href')).toBe(`/findings/${findingId(2)}`);
+    expect(view.one('[data-row] a')?.getAttribute('href')).toBe(at(2));
     press(view, '[data-tab="doubtful"]');
-    press(view, '[data-row] a');
-    expect(view.where()).toBe('/review-queue');
-    expect(view.state()).toEqual({ detection: findingId(901) });
-    view.unmount();
-    // En zona unipersonal la lista no dice cuál es (BR-LAZ-06): se abre la cola.
-    const single = await lists({
-      route: '/pending',
-      items: [
-        row(1, '2026-03-10T06:00', {
-          subject_kind: 'detection',
-          subject_id: null,
-          lifecycle_state: 'in_review',
-        }),
-      ],
+    expect(view.one('[data-part="start"]')?.textContent).toBe('Revisar las 2 ›');
+    press(view, `[data-row="${findingId(3)}"] a`);
+    expect(view.where()).toBe(at(3));
+    expect(view.state()).toEqual({
+      origin: {
+        from: 'pending',
+        view: 't=doubtful',
+        queue: { kind: 'doubtful', stops: [stop(1), stop(3)] },
+      },
     });
-    await single.loaded();
-    press(single, '[data-row] a');
-    expect(single.where()).toBe('/review-queue');
-    expect(single.state()).toBeNull();
   });
 
   it('m_en_curso_revuelto: por lo que falta, con responsable y el último día', async () => {

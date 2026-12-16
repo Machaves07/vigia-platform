@@ -6,7 +6,7 @@
  * - Son las filas que cuenta `GET /loop/pending` (la bandeja con `pending`), así que el número de cada
  *   pestaña es el de su lista. Si no se pudieron traer todas, se dice.
  * - Cada una abre la observación en sus cuatro pasos, con la cola que se está recorriendo, y se vuelve
- *   a la misma fila. Las dudosas se resuelven en su cola. Una por una: ninguna acción masiva.
+ *   a la misma fila. También las dudosas (7E). Una por una: ninguna acción masiva.
  * - Los plazos son los del servidor, dichos por su último día.
  * - Vacía, nunca dice que no haya riesgo (P2).
  */
@@ -21,7 +21,12 @@ import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
 import { useToldOnce } from '@/pages/scr13/metrics/useToldOnce';
 import { useWork } from '@/pages/scr13/metrics/work';
 import { canTake } from '@/pages/shared/NextStepPanel';
-import { observationPath, type Origin, type Stop } from '@/pages/shared/observationOrigin';
+import {
+  observationPath,
+  type Origin,
+  type QueueKind,
+  type Stop,
+} from '@/pages/shared/observationOrigin';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import type { PendingGroup } from '@/pages/shared/pendingWork';
 import { findingsClock, readPending, type Finding } from '@/ports/scr08Findings';
@@ -60,12 +65,20 @@ const NEXT: Readonly<Record<PendingGroup, PendingGroup>> = {
   in_progress: 'without_action',
 };
 
+/** Las pestañas que se recorren de una en una. */
+const QUEUES: Readonly<Partial<Record<PendingGroup, QueueKind>>> = {
+  to_review: 'pending',
+  without_action: 'no_action',
+  doubtful: 'doubtful',
+};
+
 type Row = Placed<Finding>;
 
 const stopOf = ({ item, day }: Row): Stop => ({
   id: item.finding_state_id,
   zoneId: item.zone_id,
   day,
+  ...(item.subject_kind === 'detection' ? { doubtful: true } : {}),
 });
 
 /** La acción, con el cargo de quien responde y su último día. */
@@ -166,23 +179,14 @@ export default function Page(): ReactNode {
   const partial =
     query.data !== undefined && (query.data.partitions.length > 0 || !query.data.complete);
 
-  const walkable = shown.filter(({ item }) => item.subject_kind === 'finding').map(stopOf);
+  const walkable = shown.map(stopOf);
   /** Adónde va y qué viaja con ella. */
   const target = (row: Row): { readonly to: string; readonly state?: unknown } => {
     const { item } = row;
     const id = item.finding_state_id;
-    if (tab === 'doubtful' && canTake('review_queue', permissions))
-      // En zona unipersonal no viene cuál es: su identificador diría la hora exacta (BR-LAZ-06).
-      return {
-        to: '/review-queue',
-        ...(item.subject_id === null ? {} : { state: { detection: item.subject_id } }),
-      };
-    // Sin episodio medido no está en el día de su zona: se sigue desde su detalle.
-    if (item.subject_kind !== 'finding' || !permissions.has('metrics.read'))
-      return { to: `/findings/${id}` };
+    if (!permissions.has('metrics.read')) return { to: `/findings/${id}` };
     const origin: Origin = { from: 'pending', view: view(tab) };
-    const kind =
-      tab === 'to_review' ? 'pending' : tab === 'without_action' ? 'no_action' : undefined;
+    const kind = QUEUES[tab];
     const at = walkable.findIndex((stop) => stop.id === id);
     const first = Math.max(0, Math.min(at, walkable.length - MOST_STOPS));
     return {
@@ -243,7 +247,7 @@ export default function Page(): ReactNode {
   };
 
   const first = shown[0];
-  const starts = first !== undefined && (tab === 'to_review' || tab === 'without_action');
+  const starts = first !== undefined && QUEUES[tab] !== undefined;
   const start = starts ? target(first) : null;
   const say = (
     <div className={styles.say} data-part="say">
@@ -271,9 +275,11 @@ export default function Page(): ReactNode {
         >
           {tab === 'to_review' && canTake('classify', permissions)
             ? counted('scr08_lists.start.to_review', shown.length)
-            : tab === 'without_action' && canTake('action', permissions)
-              ? text('scr08_lists.start.without_action')
-              : text('scr08_lists.do.see')}{' '}
+            : tab === 'doubtful' && canTake('review_queue', permissions)
+              ? counted('scr08_lists.start.doubtful', shown.length)
+              : tab === 'without_action' && canTake('action', permissions)
+                ? text('scr08_lists.start.without_action')
+                : text('scr08_lists.do.see')}{' '}
           ›
         </Link>
       )}

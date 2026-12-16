@@ -419,14 +419,6 @@ export async function technical(page: Page): Promise<Locator> {
 }
 
 /**
- * El panel del siguiente paso, en el detalle y en el lazo (VIG-365): una sola acción principal. Sin
- * clasificar, su título es la pregunta de AngeLIA («¿Pasó de verdad?»).
- */
-export function nextSteps(page: Page): Locator {
-  return page.locator('section[data-part="next_step"]');
-}
-
-/**
  * Una sola actualización por página (VIG-365, S3-03): con la pantalla ya cargada, cuenta los
  * botones «Actualizar» de la zona principal.
  */

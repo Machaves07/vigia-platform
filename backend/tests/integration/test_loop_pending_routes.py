@@ -135,7 +135,11 @@ def test_each_group_counts_the_rows_the_inbox_shows(stack: InboxStack) -> None:
     assert found["total"] == sum(found[group] for group in GROUPS)
     assert found["total"] == len(stack.ids(who))
     # Se empieza por la más antigua: la última de la lista, que va de la más nueva a la más vieja.
-    for first, state in (("first_to_review", "received"), ("first_without_action", "open")):
+    for first, state in (
+        ("first_to_review", "received"),
+        ("first_without_action", "open"),
+        ("first_doubtful", "in_review"),
+    ):
         assert found[first]["finding_state_id"] == stack.ids(who, {"lifecycle_state": state})[-1]
     assert found["first_to_review"]["zone_id"] == str(stack.world.a.site.zone_id)
     assert found["first_to_review"]["subject_kind"] == "finding"
@@ -243,7 +247,11 @@ def test_a_single_occupancy_zone_never_gives_the_exact_time(stack: InboxStack) -
     finding = stack.finding()
     exact = (stack.now() - timedelta(days=9)).replace(minute=17, second=23, microsecond=0)
     bucket = exact.replace(minute=0, second=0)
-    for state, first in (("received", "first_to_review"), ("open", "first_without_action")):
+    for state, first in (
+        ("received", "first_to_review"),
+        ("open", "first_without_action"),
+        ("in_review", "first_doubtful"),
+    ):
         row = stack.row(
             finding,
             occurred_at_exact=exact,

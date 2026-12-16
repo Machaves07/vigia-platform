@@ -5,8 +5,8 @@
  *
  * Quien la abra desde otra pantalla enlaza `observationPath(stop)` con `state={{ origin }}`.
  */
-/** Las que faltan por revisar, o las confirmadas sin acción. */
-export type QueueKind = 'pending' | 'no_action';
+/** Las que faltan por revisar, las confirmadas sin acción o las dudosas. */
+export type QueueKind = 'pending' | 'no_action' | 'doubtful';
 
 const ORIGINS = {
   pending: { to: '/pending', title_text: 'coordinator.menu.pending' },
@@ -26,6 +26,8 @@ export interface Stop {
   readonly zoneId: string;
   /** El día de la planta, `aaaa-mm-dd`. */
   readonly day: string;
+  /** Es una dudosa (7E): no está en el día medido, se abre con su detalle por sí solo. */
+  readonly doubtful?: true;
 }
 
 /** El aviso desde el que se abrió, y cómo estaba la lista: al volver se ve el mismo. */
@@ -64,8 +66,9 @@ export function returnTo(
 }
 
 /** La dirección de la observación, sin decir de dónde se viene. */
-export function observationPath({ id, zoneId, day }: Stop): string {
-  return `/metrics?${new URLSearchParams({ z: zoneId, d: day, ver: id }).toString()}`;
+export function observationPath({ id, zoneId, day, doubtful }: Stop): string {
+  const alone = doubtful === true ? { dudosa: '1' } : {};
+  return `/metrics?${new URLSearchParams({ z: zoneId, d: day, ver: id, ...alone }).toString()}`;
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -102,7 +105,7 @@ export function readOrigin(state: unknown): Origin | null {
   const view = typeof state.origin.view === 'string' ? { view: state.origin.view } : {};
   if (
     !isRecord(queue) ||
-    (queue.kind !== 'pending' && queue.kind !== 'no_action') ||
+    (queue.kind !== 'pending' && queue.kind !== 'no_action' && queue.kind !== 'doubtful') ||
     !Array.isArray(queue.stops)
   )
     return { from, ...view };

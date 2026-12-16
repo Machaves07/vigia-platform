@@ -57,6 +57,8 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     o: /^largo$/,
     obs: UUID,
     ver: UUID,
+    // Una dudosa: no está en el día medido (7E).
+    dudosa: /^1$/,
   },
   // Los estados que cuenta cada tarea del coordinador y la zona elegida (A-141).
   '/findings': {

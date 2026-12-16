@@ -70,6 +70,8 @@ class PendingWorkOut(_Strict):
     first_without_action: PendingFindingOut | None
     partitions: tuple[PartitionOut, ...]
     """Las plantas que no se pudieron contar: con alguna, los números son un mínimo."""
+    first_doubtful: PendingFindingOut | None = None
+    """La dudosa más antigua que espera en la cola de revisión (7E)."""
 
 
 def _finding_view(found: PendingFinding | None) -> PendingFindingOut | None:
@@ -99,6 +101,7 @@ def pending_view(work: PendingWork) -> PendingWorkOut:
             PartitionOut(plant_id=partition.plant_id, notice=partition.notice)
             for partition in work.partitions
         ),
+        first_doubtful=_finding_view(work.first_doubtful),
     )
 
 

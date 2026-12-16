@@ -163,6 +163,8 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     o: /^largo$/,
     obs: UUID,
     ver: UUID,
+    // Una dudosa: no está en el día medido (7E).
+    dudosa: /^1$/,
   },
   '/pending': {
     t: /^(?:overdue|to_review|doubtful|without_action|in_progress)$/,

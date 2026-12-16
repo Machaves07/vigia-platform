@@ -10462,6 +10462,71 @@
         - "required_headers"
         - "expires_at"
       "title": "DocumentUploadOut"
+    "DoubtOut":
+      "properties":
+        "review_reason":
+          "type": "string"
+          "title": "Review Reason"
+        "max_confidence":
+          "type": "number"
+          "title": "Max Confidence"
+        "review_threshold":
+          "type": "number"
+          "title": "Review Threshold"
+        "publication_threshold":
+          "type": "number"
+          "title": "Publication Threshold"
+        "photos_expired":
+          "type": "boolean"
+          "title": "Photos Expired"
+        "resolution":
+          "anyOf":
+            - "$ref": "#/components/schemas/DoubtResolutionOut"
+            - "type": "null"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "review_reason"
+        - "max_confidence"
+        - "review_threshold"
+        - "publication_threshold"
+        - "photos_expired"
+        - "resolution"
+      "title": "DoubtOut"
+      "description": "Lo que el nodo midió y no se atrevió a publicar."
+    "DoubtResolutionOut":
+      "properties":
+        "resolution_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Resolution Id"
+        "outcome":
+          "type": "string"
+          "title": "Outcome"
+        "reason_category":
+          "type": "string"
+          "title": "Reason Category"
+        "reason_text":
+          "type": "string"
+          "title": "Reason Text"
+        "resolved_at":
+          "type": "string"
+          "title": "Resolved At"
+        "resolved_by_user_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Resolved By User Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "resolution_id"
+        - "outcome"
+        - "reason_category"
+        - "reason_text"
+        - "resolved_at"
+        - "resolved_by_user_id"
+      "title": "DoubtResolutionOut"
+      "description": "Cómo se resolvió en la cola (T05 o T06); el historial trae además quién y con qué rol."
     "DraftOut":
       "properties":
         "is_draft":
@@ -11903,6 +11968,10 @@
         "applied_treatment":
           "anyOf":
             - "$ref": "#/components/schemas/AppliedTreatmentOut"
+            - "type": "null"
+        "doubt":
+          "anyOf":
+            - "$ref": "#/components/schemas/DoubtOut"
             - "type": "null"
       "additionalProperties": false
       "type": "object"
@@ -16668,6 +16737,10 @@
             "$ref": "#/components/schemas/PartitionOut"
           "type": "array"
           "title": "Partitions"
+        "first_doubtful":
+          "anyOf":
+            - "$ref": "#/components/schemas/PendingFindingOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":

@@ -270,18 +270,22 @@ describe('SCR-15 · abrir la observación de un aviso (A-141)', { timeout: 60_00
     }, WAIT);
   });
 
-  it('m_dudosa: una dudosa lleva a la cola con su detección; resuelta, al detalle', () => {
+  it('m_dudosa: una dudosa abre sus pasos, espere o no; a los demás roles, su cola', () => {
     const doubtful = {
       ...observed(ID, { subject_kind: 'detection', lifecycle_state: 'in_review' }),
       deep_link_ref: { kind: 'queue_item', id: DETECTION },
     };
-    expect(notificationDestination(doubtful, true)).toEqual({
-      to: '/review-queue',
-      state: { detection: DETECTION },
-    });
-    // Una detección no tiene episodio en el día medido: los cuatro pasos no la tendrían.
+    const queue = { to: '/review-queue', state: { detection: DETECTION } };
+    const steps = {
+      to: `/metrics?z=${ZONE}&d=2026-02-28&ver=${FOUND}&dudosa=1`,
+      state: { origin: { from: 'notices' } },
+    };
+    expect(notificationDestination(doubtful, true)).toEqual(steps);
+    expect(notificationDestination(doubtful)).toEqual(queue);
+    expect(notificationDestination({ ...doubtful, observation: null }, true)).toEqual(queue);
     const resolved = observed(ID, { subject_kind: 'detection', lifecycle_state: 'open' });
-    expect(notificationDestination(resolved, true)).toEqual({ to: `/findings/${FOUND}` });
+    expect(notificationDestination(resolved, true)).toEqual(steps);
+    expect(notificationDestination(resolved)).toEqual({ to: `/findings/${FOUND}` });
   });
 
   it('m_sin_decirlo: si no se puede abrir, sin enlace y dicho con claridad', async () => {

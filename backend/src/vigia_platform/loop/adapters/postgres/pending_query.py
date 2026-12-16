@@ -74,7 +74,7 @@ shown AS MATERIALIZED (
 first_rows AS (
     SELECT DISTINCT ON (s.lifecycle_state) s.*
     FROM shown s
-    WHERE s.lifecycle_state IN ('received', 'open')
+    WHERE s.lifecycle_state IN ('received', 'open', 'in_review')
     ORDER BY s.lifecycle_state, s.occurred_at_bucket, s.finding_state_id
 )
 SELECT
@@ -106,7 +106,7 @@ class PendingRows:
     counts: dict[str, int]
     due_soon: int
     first: dict[str, dict[str, Any]]
-    """Por estado (``received`` y ``open``), la fila más antigua."""
+    """Por estado (``received``, ``open`` e ``in_review``), la fila más antigua."""
     partitions: tuple[dict[str, Any], ...]
 
 

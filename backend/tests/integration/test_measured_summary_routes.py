@@ -130,6 +130,31 @@ def test_each_day_is_the_same_as_the_day_of_the_zone(stack: FleetStack) -> None:
         assert f'"{forbidden}"' not in summary.text
 
 
+def test_m_dudosa_sin_exposicion_a_doubtful_one_never_adds_exposure(stack: FleetStack) -> None:
+    """7E (O-99): una dudosa no es una observación medida. Ni esperando ni confirmada cambia el
+    tiempo ni los recuentos del día, aunque caiga dentro de una que sí lo está."""
+    place = _place(stack)
+    zone = place.zones[0]
+    _seeded(stack, place, zone)
+    who = _coordinator(stack, place)
+    before = {
+        path: _get(stack, who, place.day, zone=zone, path=path).json() for path in (PATH, DETAIL)
+    }
+    assert before[PATH]["zones"][0]["counts"]["registered"] > 0
+    for lifecycle in ("in_review", "open", "discarded"):
+        stack.execute(
+            "INSERT INTO loop.finding_state SELECT (jsonb_populate_record(f, jsonb_build_object("
+            "'finding_state_id', gen_random_uuid(), 'subject_kind', 'detection',"
+            " 'lifecycle_state', $2::text, 'current_classification_outcome', NULL,"
+            " 'classification_count', 0))).*"
+            " FROM (SELECT * FROM loop.finding_state WHERE zone_id = $1 LIMIT 1) AS f",
+            zone,
+            lifecycle,
+        )
+    for path, shown in before.items():
+        assert _get(stack, who, place.day, zone=zone, path=path).json() == shown, path
+
+
 def test_the_hours_and_the_bands_add_up_the_period(stack: FleetStack) -> None:
     place = _place(stack)
     zone = place.zones[0]

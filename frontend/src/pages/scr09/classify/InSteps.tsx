@@ -4,8 +4,7 @@
  * el día y la zona en que ocurrió, con «Volver a…» según de dónde se vino. Sustituyen su entrada del
  * historial, así que «atrás» no vuelve a caer en ellas.
  *
- * Los demás roles, y lo que no tiene episodio medido (una detección confirmada en la cola), siguen en
- * la pantalla de siempre. La lectura que hace falta para saberlo es la misma que luego se enseña.
+ * Los demás roles siguen en la pantalla de siempre. La lectura que hace falta para saberlo es la misma que luego se enseña.
  */
 import { useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';

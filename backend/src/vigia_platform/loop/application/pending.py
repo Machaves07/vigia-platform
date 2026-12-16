@@ -94,6 +94,7 @@ class PendingWork:
     first_to_review: PendingFinding | None
     first_without_action: PendingFinding | None
     partitions: tuple[PartitionDeclaration, ...]
+    first_doubtful: PendingFinding | None = None
 
     @property
     def total(self) -> int:
@@ -169,4 +170,5 @@ class PendingService:
                 )
                 for row in rows.partitions
             ),
+            first_doubtful=_finding(rows.first.get(_S.IN_REVIEW.value)),
         )

@@ -3,7 +3,7 @@
  * lista y la observación de la que vuelve. Así «atrás» funciona y se vuelve al mismo punto.
  *
  * `?z=<zona>&v=mes|semana&d=2026-03-10&f=pending&o=largo&obs=<de la que vuelve>&ver=<la que se está
- * viendo>`. Lo que falta vale lo de
+ * viendo>&dudosa=1`, que dice que la que se ve no está en el día medido (7E). Lo que falta vale lo de
  * siempre: todas las zonas, el día de hoy, todas las observaciones y por hora. Un valor que no se
  * entiende se ignora: nunca rompe la pantalla.
  */
@@ -24,6 +24,8 @@ export interface Place {
   readonly observation: string | null;
   /** La observación que se está viendo en lugar del día. */
   readonly review: string | null;
+  /** La que se ve es una dudosa: se abre con su detalle por sí solo, sin el día. */
+  readonly doubtful?: boolean;
 }
 
 const VIEWS: Readonly<Record<string, View>> = { mes: 'month', semana: 'week' };
@@ -68,6 +70,7 @@ export function readPlace(params: URLSearchParams): Place {
     order: params.get('o') === 'largo' ? 'longest' : 'hour',
     observation: identifier(params.get('obs')),
     review: identifier(params.get('ver')),
+    doubtful: params.get('dudosa') === '1' && identifier(params.get('ver')) !== null,
   };
 }
 
@@ -81,5 +84,6 @@ export function writePlace(place: Place): URLSearchParams {
   if (place.order === 'longest') params.set('o', 'largo');
   if (place.observation !== null) params.set('obs', place.observation);
   if (place.review !== null) params.set('ver', place.review);
+  if (place.review !== null && place.doubtful === true) params.set('dudosa', '1');
   return params;
 }

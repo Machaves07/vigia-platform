@@ -8304,6 +8304,79 @@
         "expires_at"
       ]
     },
+    "DoubtOut": {
+      "properties": {
+        "review_reason": {
+          "type": "string"
+        },
+        "max_confidence": {
+          "type": "number"
+        },
+        "review_threshold": {
+          "type": "number"
+        },
+        "publication_threshold": {
+          "type": "number"
+        },
+        "photos_expired": {
+          "type": "boolean"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DoubtResolutionOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "review_reason",
+        "max_confidence",
+        "review_threshold",
+        "publication_threshold",
+        "photos_expired",
+        "resolution"
+      ]
+    },
+    "DoubtResolutionOut": {
+      "properties": {
+        "resolution_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "reason_category": {
+          "type": "string"
+        },
+        "reason_text": {
+          "type": "string"
+        },
+        "resolved_at": {
+          "type": "string"
+        },
+        "resolved_by_user_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "resolution_id",
+        "outcome",
+        "reason_category",
+        "reason_text",
+        "resolved_at",
+        "resolved_by_user_id"
+      ]
+    },
     "DraftOut": {
       "properties": {
         "is_draft": {
@@ -10035,6 +10108,16 @@
           "anyOf": [
             {
               "$ref": "#/components/schemas/AppliedTreatmentOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doubt": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DoubtOut"
             },
             {
               "type": "null"
@@ -16047,6 +16130,16 @@
             "$ref": "#/components/schemas/PartitionOut"
           },
           "type": "array"
+        },
+        "first_doubtful": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PendingFindingOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

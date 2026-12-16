@@ -68,7 +68,7 @@ function routes(world: World, role: Role): readonly string[] {
         '/reports',
         '/findings',
         '/findings/labels',
-        '/review-queue',
+        '/pending?t=doubtful',
         '/notifications',
         '/notifications/preferences',
         `/zones/${zone}/coverage`,

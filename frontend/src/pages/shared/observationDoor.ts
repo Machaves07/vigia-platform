@@ -1,7 +1,7 @@
 /**
  * Una observación, una sola pantalla (A-141, R-1): quien responde observaciones las ve siempre en sus
- * cuatro pasos, entre por donde entre. La pantalla anterior queda para los demás roles y para lo que
- * no tiene episodio medido, que no está en el día de ninguna zona.
+ * cuatro pasos, entre por donde entre. La pantalla anterior queda para los demás roles. Una dudosa no
+ * tiene episodio medido ni está en el día de ninguna zona: va a los mismos pasos, y se dice (7E).
  */
 import { formatInTimeZone } from 'date-fns-tz';
 
@@ -29,10 +29,14 @@ interface Placeable {
   readonly occurred_at: string;
 }
 
-/** Dónde está en sus pasos; `null` si no tiene episodio medido o no se sabe su día. */
+/** Dónde está en sus pasos; `null` si no se sabe su día o esta versión no conoce su clase. */
 export function stopOf(finding: Placeable, timeZone: string): Stop | null {
-  const day = finding.subject_kind === 'finding' ? localDay(finding.occurred_at, timeZone) : null;
-  return day === null ? null : { id: finding.finding_state_id, zoneId: finding.zone_id, day };
+  const { subject_kind: kind } = finding;
+  const day =
+    kind === 'finding' || kind === 'detection' ? localDay(finding.occurred_at, timeZone) : null;
+  if (day === null) return null;
+  const stop = { id: finding.finding_state_id, zoneId: finding.zone_id, day };
+  return kind === 'detection' ? { ...stop, doubtful: true } : stop;
 }
 
 /** Una puerta: adónde va y de dónde se dice que se viene. */

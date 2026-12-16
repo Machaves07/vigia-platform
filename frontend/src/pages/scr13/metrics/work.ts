@@ -86,6 +86,8 @@ export interface Where {
   readonly time: string;
   readonly zoneId: string;
   readonly day: string;
+  /** Es una dudosa: no está en el día medido (7E). */
+  readonly doubtful?: true;
 }
 
 /** Lo escrito sin registrar. */

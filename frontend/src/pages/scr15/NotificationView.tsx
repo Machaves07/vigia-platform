@@ -26,23 +26,26 @@ export function notificationDestination(
 ): NotificationDestination | null {
   const to = path(item);
   const { observation, deep_link_ref: link } = item;
-  if (link.kind === 'queue_item') return { to: '/review-queue', state: { detection: link.id } };
   const from: Origin = { from: 'notices', ...(place === undefined ? {} : { notice: place }) };
-  // Los cuatro pasos salen del día medido de la zona: una detección no está en él.
-  if (steps && link.kind === 'finding' && observation?.subject_kind === 'finding')
+  if (
+    steps &&
+    (link.kind === 'finding' || link.kind === 'queue_item') &&
+    (observation?.subject_kind === 'finding' || observation?.subject_kind === 'detection')
+  )
     return doorTo(
       {
         id: observation.finding_state_id,
         zoneId: observation.zone_id,
         day: observation.day,
+        // Una dudosa no está en el día medido: se abre con su detalle (7E).
+        ...(observation.subject_kind === 'detection' ? { doubtful: true } : {}),
       },
       from,
     );
+  if (link.kind === 'queue_item') return { to: '/review-queue', state: { detection: link.id } };
   if (to === null) return null;
   // Sin saber dónde está, la dirección lo resuelve al abrirse, y sabe de dónde se vino.
-  return steps && link.kind === 'finding' && observation?.subject_kind !== 'detection'
-    ? { to, state: { origin: from } }
-    : { to };
+  return steps && link.kind === 'finding' ? { to, state: { origin: from } } : { to };
 }
 
 function path(item: Notification): string | null {

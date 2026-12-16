@@ -44,6 +44,7 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
 from tests.loop_classification_support import REASON, REINFORCED_REASON
 from tests.loop_detail_support import STANDARD_TEXT, DetailStack, Who, detail_stack
+from vigia_platform.fleet.application.finding_photos import FindingPhotos
 from vigia_platform.ledger.application.reader import LectorExpediente, LedgerFilters, PageRequest
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN
 from vigia_platform.shared.context import Role, ScopeLevel
@@ -177,6 +178,91 @@ def test_the_detail_of_a_detection_reads_its_anchor_record_without_episode(
     assert body["episode"] is None
     assert [r["record_id"] for r in body["records"]] == [str(detection.record_id)]
     assert stack.ports.u03_calls <= 3
+
+
+def _queued(stack: DetailStack, subject: IngestedSubject, reason: str = "low_confidence") -> None:
+    """El elemento de la cola, como lo deja ``ReviewQueueConsumer``."""
+    site = subject.organization.site
+    now = stack.world.stack.now()
+    stack.world.stack.execute(
+        "INSERT INTO loop.review_queue_item (detection_id, source_event_id, organization_id,"
+        " plant_id, zone_id, anchor_record_id, family, standard_id, standard_version,"
+        " max_confidence, review_threshold, publication_threshold, review_reason,"
+        " observability_state_at_event, occurred_at_exact, occurred_at_bucket, received_at,"
+        " review_due_at, state, reminders_sent)"
+        " SELECT $1, gen_random_uuid(), $2, $3, $4, f.anchor_record_id, f.family, f.standard_id,"
+        " f.standard_version, 0.41, 0.35, 0.6, $5, f.observability_state_at_event,"
+        " f.occurred_at_exact, f.occurred_at_bucket, $6, $6, 'pending', 0"
+        " FROM loop.finding_state AS f WHERE f.organization_id = $2 AND f.subject_id = $1",
+        subject.subject_id,
+        site.organization_id,
+        site.plant_id,
+        site.zone_id,
+        reason,
+        now,
+    )
+
+
+def test_the_detail_of_a_doubtful_one_says_why_and_how_it_was_answered(
+    stack: DetailStack, coordinator: Who
+) -> None:
+    """7E (O-99): el motivo y los umbrales con que el nodo dudó; la resolución, con su autor."""
+    detection = stack.in_review()
+    other = stack.in_review()
+    finding_state_id = stack.finding_state_id(detection)
+    stack.occupancy(finding_state_id, False)
+    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"] is None  # aún sin la cola
+    _queued(stack, detection, "no_bounding_box")
+    _queued(stack, other)
+    waiting = {
+        "review_reason": "no_bounding_box",
+        "max_confidence": 0.41,
+        "review_threshold": 0.35,
+        "publication_threshold": 0.6,
+        "photos_expired": False,  # sin plazo para guardarlas, no tenerlas es que no llegaron
+        "resolution": None,
+    }
+    before = _ok(stack.detail(coordinator, finding_state_id))
+    assert before["doubt"] == waiting
+    # Mirarla no la resuelve: sigue esperando, y no hay ninguna duración que sumar.
+    assert (before["lifecycle_state"], before["episode"]) == ("in_review", None)
+    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"] == waiting
+    own = _resolution(stack, detection)
+    _resolution(stack, other, outcome="review_discarded", reason_category="reflection_or_glare")
+    resolved = _ok(stack.detail(coordinator, finding_state_id))["doubt"]["resolution"]
+    assert resolved == {
+        "resolution_id": str(own["resolution_id"]),
+        "outcome": "review_confirmed",
+        "reason_category": "real_coexistence",
+        "reason_text": _RESOLUTION_REASON,
+        "resolved_at": format_timestamp(own["resolved_at"]),
+        "resolved_by_user_id": _RESOLVED_BY["user_id"],
+    }
+    # En zona unipersonal, la ventana: tampoco la marca de la resolución dice la hora exacta.
+    stack.occupancy(finding_state_id, True, _WINDOW)
+    shown = _ok(stack.detail(coordinator, finding_state_id))
+    assert _on_grid(shown["doubt"]["resolution"]["resolved_at"])
+    assert _on_grid(shown["occurred_at"])
+
+
+def test_a_doubtful_one_says_if_its_photos_expired_or_never_came(
+    stack: DetailStack, coordinator: Who, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Borrada la foto no queda rastro: el plazo con que se guardan es lo que distingue."""
+    detection = stack.in_review()
+    _queued(stack, detection)
+    finding_state_id = stack.finding_state_id(detection)
+    kept = {"until": stack.world.stack.now() + timedelta(hours=1)}
+    monkeypatch.setattr(FindingPhotos, "kept_until", lambda _self, _received: kept["until"])
+    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"]["photos_expired"] is False
+    kept["until"] = stack.world.stack.now() - timedelta(days=1)
+    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"]["photos_expired"] is True
+
+
+def test_a_finding_never_has_a_doubt(stack: DetailStack, coordinator: Who) -> None:
+    finding = stack.received()
+    _queued(stack, finding)
+    assert _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["doubt"] is None
 
 
 def test_the_detail_cites_the_evaluated_version_and_notes_the_later_one_never_reevaluating(

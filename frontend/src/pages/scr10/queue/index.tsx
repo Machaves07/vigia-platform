@@ -8,10 +8,11 @@
  */
 import { DueDay } from '@/components/DueDay/DueDay';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router';
+import { Navigate, useLocation } from 'react-router';
 import { PAGE_SIZE, Pager, usePaged } from '@/components/Pager/Pager';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { WriteReceipt } from '@/components/WriteReceipt/WriteReceipt';
+import { isCoordinator } from '@/pages/shared/coordinator';
 import { reviewQueueTarget } from '@/pages/shared/FindingActions';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import {
@@ -188,7 +189,13 @@ function useTarget(): string | null {
   return reviewQueueTarget(useLocation().state);
 }
 
+/** El coordinador SST revisa las dudosas con sus fotos, en sus cuatro pasos (7E); los demás, aquí. */
 export default function Page() {
+  const { principal } = useUiSession();
+  return isCoordinator(principal) ? <Navigate to="/pending?t=doubtful" replace /> : <Queue />;
+}
+
+function Queue() {
   const { principal } = useUiSession();
   const [pages, setPages] = useState(1);
   const [selected, setSelected] = useState<{

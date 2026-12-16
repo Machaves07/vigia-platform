@@ -38,6 +38,8 @@
   "scr08_lists.say.in_progress_hint": "Agrupadas por lo que falta para cerrarlas.",
   "scr08_lists.start.to_review_one": "Revisar la que falta",
   "scr08_lists.start.to_review_other": "Revisar las {count}",
+  "scr08_lists.start.doubtful_one": "Revisar la dudosa",
+  "scr08_lists.start.doubtful_other": "Revisar las {count}",
   "scr08_lists.start.without_action": "Empezar",
   "scr08_lists.none.overdue": "No queda ninguna vencida.",
   "scr08_lists.none.to_review": "No queda ninguna por revisar.",

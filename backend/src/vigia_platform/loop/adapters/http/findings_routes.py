@@ -65,6 +65,7 @@ from vigia_platform.ledger.adapters.http.services import (
     no_store,
     parse_instant,
 )
+from vigia_platform.loop.adapters.http.doubt_view import DoubtOut, doubt_view
 from vigia_platform.loop.adapters.http.services import LoopHttp, installed, loop_http
 from vigia_platform.loop.adapters.postgres.inbox_query import (
     INBOX_STATES,
@@ -567,6 +568,8 @@ class FindingDetailOut(_Strict):
     applied_treatment: AppliedTreatmentOut | None = None
     """Solo en ``controlled_risk``: el tratamiento del estándar aplicado y su versión
     (TASK-619)."""
+    doubt: DoubtOut | None = None
+    """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E, O-99)."""
 
 
 class ReviewResolutionItemOut(_Strict):
@@ -813,6 +816,7 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
                 record_id=detail.applied_treatment.record_id,
             )
         ),
+        doubt=doubt_view(detail.doubt),
     )
 
 
