@@ -1188,7 +1188,7 @@ además el análisis en curso para retomarlo (VIG-363), ``SUP-U05-07`` lista ade
 responsables posibles de la acción (TASK-583), ``SUP-U05-02`` también la ficha de vida del
 mismo hallazgo (TASK-585) y la imagen de la foto del hallazgo (TASK-589), y ``SUP-U05-01``
 también el histórico de lo cerrado (TASK-586), y la secuencia de fotos (TASK-621); por eso las 41
-operaciones ocupan 49 rutas declaradas y 49 casos de aislamiento.
+operaciones ocupan 51 rutas declaradas y 51 casos de aislamiento.
 """
 
 LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
@@ -1199,7 +1199,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 54 rutas declaradas y 54 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 56 rutas declaradas y 56 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(
