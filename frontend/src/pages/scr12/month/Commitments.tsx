@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 
 import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText } from '@/components/DateFields/parse';
+import { LeaveWarning } from '@/components/LeaveDialog/LeaveDialog';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { counted, fill } from '@/pages/scr13/metrics/format';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -184,6 +185,7 @@ function NewCommitment({
           .catch(() => undefined);
       }}
     >
+      <LeaveWarning dirty={writing} />
       <MonthlyWriteError error={mutation.error} id={`${id}-error`} />
       {rows.length > 1 && (
         <>

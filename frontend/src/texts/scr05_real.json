@@ -29,6 +29,7 @@
   "scr05_real.step.scope.registered": "Registrada el {day}.",
   "scr05_real.step.scope.registered_undated": "Registrada.",
   "scr05_real.step.scope.check": "Compruébala antes del productivo real.",
+  "scr05_real.step.scope.check_in_use": "Comprueba que describe lo que ve la cámara.",
   "scr05_real.step.scope.says": "Lo que dice:",
   "scr05_real.step.scope.camera": "Cámara {number}: {framing}",
   "scr05_real.step.scope.no_text": "No tiene texto.",

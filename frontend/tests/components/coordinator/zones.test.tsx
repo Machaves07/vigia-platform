@@ -565,7 +565,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       text('scr05_real.step.scope.unread'),
     );
     expect(view.part('scope_registered')?.textContent).toBe(
-      'Registrada el 1 de febrero. Compruébala antes del productivo real.',
+      'Registrada el 1 de febrero. Comprueba que describe lo que ve la cámara.',
     );
     expect(steps(view.container)[1]).toEqual(['scope', 'to_check']);
     expect(view.part('real_headline')?.textContent).toContain('Queda por comprobar el acta.');

@@ -47,6 +47,15 @@ function pendingPath(tab: string, zones: readonly MeetingZone[]): string {
   return `/pending?t=${tab}${only === undefined ? '' : `&z=${only.zone_id}`}`;
 }
 
+/**
+ * Lo cerrado en el mes, en el Historial: con una sola zona, ya filtrado por ella. El Historial filtra
+ * por una zona o por ninguna, así que con varias salen todas, y se dice.
+ */
+function closedPath(period: string, zones: readonly MeetingZone[]): string {
+  const only = zones.length === 1 ? zones[0] : undefined;
+  return `/history?t=closed&m=${period}${only === undefined ? '' : `&z=${only.zone_id}`}`;
+}
+
 const zoneTime = (zone: MeetingZone | undefined) =>
   zone !== undefined && validTimeZone(zone.timeZone) ? zone.timeZone : 'UTC';
 
@@ -290,8 +299,13 @@ export function Happened({
           {
             id: 'closed',
             value: atLeast(closed.data?.total, closed.data?.partial ?? false),
-            to: `/history?t=closed&m=${month.period}`,
-            note: noted(closed.data?.partial ?? false, text('scr12_month.figure.in_month')),
+            to: closedPath(month.period, zones),
+            note: noted(
+              closed.data?.partial ?? false,
+              text(
+                zones.length > 1 ? 'scr12_month.figure.closed_all' : 'scr12_month.figure.in_month',
+              ),
+            ),
           },
           {
             id: 'overdue',
@@ -422,7 +436,7 @@ export function Corrected({
       {total > SHOWN && (
         <p data-part="cut">
           {fill('scr12_month.cut', { shown: SHOWN, total })}{' '}
-          <Link className={styles.noPrint} to={`/history?t=closed&m=${period}`}>
+          <Link className={styles.noPrint} to={closedPath(period, zones)}>
             {text('scr12_month.corrected.more')}
           </Link>
         </p>
@@ -571,7 +585,7 @@ export function Sealed({
       </p>
       <p data-part="not_listed">
         {text('scr12_month.sealed.not_listed')}{' '}
-        <Link className={styles.noPrint} to={`/history?t=closed&m=${month}`}>
+        <Link className={styles.noPrint} to={closedPath(month, zones)}>
           {text('scr12_month.sealed.history')}
         </Link>
       </p>

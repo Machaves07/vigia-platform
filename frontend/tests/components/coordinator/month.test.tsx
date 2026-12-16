@@ -4,7 +4,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { Link, Route, Routes, useLocation } from 'react-router';
+import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -18,6 +18,8 @@ import type { PendingWork } from '@/ports/scr08Pending';
 import type { SealedMonth } from '@/ports/scr12Monthly';
 import type { MeasuredSummaryZone } from '@/ports/scr13Measured';
 import type { ZoneStanding } from '@/ports/zoneStanding';
+import { ScreenQueryProvider } from '@/state/query';
+import { SessionProvider } from '@/state/session';
 import { screenTextFiles, text } from '@/texts';
 
 import { apiError, exampleFor } from '../../msw/handlers';
@@ -323,17 +325,32 @@ async function open({
       );
     }),
   );
+  // El enrutador de datos, como en la aplicación: es el que sabe detener una salida.
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Outlet />
+            <Where />
+          </>
+        ),
+        children: [
+          { path: '/reports', element: <Reports /> },
+          { path: '/reports/month', element: <Month /> },
+          { path: '/metrics', element: <Metrics /> },
+          { path: '*', element: null },
+        ],
+      },
+    ],
+    { initialEntries: [route] },
+  );
   const view = render(
-    <>
-      <Routes>
-        <Route path="/reports" element={<Reports />} />
-        <Route path="/reports/month" element={<Month />} />
-        <Route path="/metrics" element={<Metrics />} />
-        <Route path="*" element={null} />
-      </Routes>
-      <Where />
-    </>,
-    { wrapper: f.Wrapper },
+    <SessionProvider store={f.session}>
+      <ScreenQueryProvider cache={f.cache}>
+        <RouterProvider router={router} />
+      </ScreenQueryProvider>
+    </SessionProvider>,
   );
   const part = (name: string) => view.container.querySelector<HTMLElement>(`[data-part="${name}"]`);
   const shown = (name: string) =>
@@ -444,6 +461,8 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     expect(
       view.container.querySelector('[data-figure="closed"]')?.closest('a')?.getAttribute('href'),
     ).toBe('/history?t=closed&m=2026-03');
+    // Con varias, allí salen las de todas las zonas: se dice.
+    expect(view.part('figures')?.textContent).toContain('Al abrir, salen las de todas las zonas');
   });
 
   it('actualizar vuelve a pedir todas las cifras, no solo los meses', async () => {
@@ -459,6 +478,14 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     await waitFor(() => {
       expect(view.asked.closed).toEqual(['2026-03', '2026-03']);
     }, WAIT);
+  });
+
+  it('m_cerrados_de_otra_zona: con una sola zona en uso, el enlace ya va filtrado por ella', async () => {
+    const view = await open({ standings: ZONES.map((id, n) => zoneOf(id, n === 0 ? {} : UNUSED)) });
+    await view.shown('zones_table');
+    const tile = view.container.querySelector('[data-figure="closed"]')?.closest('a');
+    expect(tile?.getAttribute('href')).toBe(`/history?t=closed&m=2026-03&z=${FIRST}`);
+    expect(tile?.textContent).not.toContain('todas las zonas');
   });
 
   it('una zona aprobada que dejó de enviar datos entra: no se calla', async () => {
@@ -786,6 +813,30 @@ describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () 
       expect(where()).toBe(route);
     }, WAIT);
     expect(view.part('unsaved')).toBeNull();
+  });
+
+  it('m_salida_sin_avisar: al ir a otra pantalla con texto escrito, avisa antes; sin él, no', async () => {
+    const view = await open({ route, reviews: rows });
+    const area = await write('Instalar el tope de la guarda');
+    const where = () => screen.getByTestId('where').textContent;
+    const back = () => screen.getByRole('link', { name: text('scr12_month.back') });
+    fireEvent.click(back());
+    const dialog = await screen.findByRole('alertdialog', {}, WAIT);
+    expect(where()).toBe(route);
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: text('components_structure.wizard.stay') }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    }, WAIT);
+    expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
+    // Borrado lo escrito, sale sin preguntar.
+    await write('');
+    fireEvent.click(back());
+    await waitFor(() => {
+      expect(where()).toBe('/reports');
+    }, WAIT);
+    expect(view.part('commitments')).toBeNull();
   });
 
   it('m_lista_cortada: si no caben todas las personas, lo dice', async () => {

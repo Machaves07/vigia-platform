@@ -239,8 +239,12 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
                 ? text('scr05_real.step.scope.registered_undated')
                 : fill('scr05_real.step.scope.registered', {
                     day: day(found.mounting_decided_at),
-                  })}
-              {` ${text('scr05_real.step.scope.check')}`}
+                  })}{' '}
+              {text(
+                found.in_use && !isTrial(found)
+                  ? 'scr05_real.step.scope.check_in_use'
+                  : 'scr05_real.step.scope.check',
+              )}
             </b>
           </p>
           <ScopeText

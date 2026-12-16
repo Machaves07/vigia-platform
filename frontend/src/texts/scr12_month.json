@@ -40,6 +40,7 @@
   "scr12_month.figure.overdue": "acciones vencidas",
   "scr12_month.figure.to_review": "por revisar",
   "scr12_month.figure.in_month": "En el mes",
+  "scr12_month.figure.closed_all": "En el mes. Al abrir, salen las de todas las zonas",
   "scr12_month.figure.today": "Hoy",
   "scr12_month.figure.sealed": "En el informe",
   "scr12_month.figure.doubtful_one": "Hoy, y {count} dudosa aparte",
