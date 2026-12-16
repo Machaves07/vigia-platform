@@ -25,7 +25,7 @@ from vigia_platform.loop.domain.enums import ExportState, PackageForm
 __all__ = [
     "DOWNLOAD_VALIDITY",
     "MAX_ESTIMATED_BYTES",
-    "MAX_ESTIMATED_PHOTOS",
+    "MAX_MANIFEST_LINES",
     "MAX_PERIOD",
     "MAX_ZONES",
     "TERMINAL_STATES",
@@ -38,9 +38,11 @@ MAX_ZONES: Final = 20
 """Zonas por exportación (BR-LAZ-87, ``[estimación propia]``)."""
 MAX_PERIOD: Final = timedelta(days=366)
 """Periodo máximo (BR-LAZ-87, ``[estimación propia]``); la restricción de laz_0031 es la misma."""
-MAX_ESTIMATED_PHOTOS: Final = 80_000
-"""Fotos de un paquete, como mucho ``[estimación propia]``: cada una ocupa unos 700 bytes del
-manifiesto, que tiene reservados 64 MiB (``volumes.MANIFEST_RESERVE_BYTES``)."""
+MAX_MANIFEST_LINES: Final = 80_000
+"""Lo que el manifiesto lista uno a uno, como mucho ``[estimación propia]``: las fotos, los huecos
+entre ellas, los tramos sin ninguna y los clips. Cada línea ocupa, con su resumen SHA-256 en
+``artifacts``, menos de 800 bytes, y el manifiesto tiene reservados 64 MiB
+(``volumes.MANIFEST_RESERVE_BYTES``)."""
 MAX_ESTIMATED_BYTES: Final = 20 * 1000**3
 """20 GB estimados para la forma con clips (NFR-LAZ-10, ``[estimación propia]``)."""
 DOWNLOAD_VALIDITY: Final = timedelta(days=30)

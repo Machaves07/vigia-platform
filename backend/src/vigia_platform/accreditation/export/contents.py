@@ -74,7 +74,7 @@ import dataclasses
 import hashlib
 import itertools
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -560,6 +560,7 @@ class ExportComposer:
         occupancy = await self._occupancy(context, zones)
         observed_until = min(job.period_to, job.generated_at)
         collected: list[_ZoneDraft] = []
+        numbers = itertools.count(1)
         for zone_id in zones:
             gates = await self._gate_history(context, job, zone_id)
             assignments = await self._assignment_history(context, job, zone_id)
@@ -579,7 +580,7 @@ class ExportComposer:
             )
             findings = _fold_findings(by_subject, job.period_from, job.period_to, started_before)
             flagged = await self._flagged(context, findings, job.generated_at)
-            photos = await self._photos(context, job, zone_id, findings)
+            photos = await self._photos(context, job, zone_id, findings, numbers)
             timeline = await zone_timeline(
                 ports.coverage, context, zone_id, job.period_from, job.period_to, job.generated_at
             )
@@ -744,6 +745,7 @@ class ExportComposer:
         job: ExportJob,
         zone_id: uuid.UUID,
         findings: Sequence[_FoldedFinding],
+        numbers: Iterator[int],
     ) -> tuple[tuple[DeclaredPhoto, uuid.UUID | None], ...]:
         """Las fotos de cada tramo de los hallazgos de la zona, o el motivo de que falten."""
         segments = [
@@ -768,7 +770,7 @@ class ExportComposer:
             item
             for record, subject_id, key in segments
             for item in _declared_photos(
-                record.record_id, subject_id, zone_id, stored.get(key, ()) if key else ()
+                record.record_id, subject_id, zone_id, stored.get(key, ()) if key else (), numbers
             )
         )
 
@@ -942,8 +944,14 @@ def _declared_photos(
     subject_id: uuid.UUID,
     zone_id: uuid.UUID,
     photos: Sequence[ExportPhoto],
+    numbers: Iterator[int],
 ) -> list[tuple[DeclaredPhoto, uuid.UUID | None]]:
-    """Las fotos de un tramo como las declara el manifiesto: ninguna falta en silencio."""
+    """Las fotos de un tramo como las declara el manifiesto: ninguna falta en silencio.
+
+    ``photo_index`` empieza en 0 y es seguido: lo que falta por debajo del mayor recibido se declara
+    como hueco. Las que falten **después** de ese no se pueden saber, y el aviso fijo lo dice. El
+    archivo se llama por su número en el paquete (``numbers``): el identificador del registro lleva
+    la hora a la que llegó."""
     nothing = DeclaredPhoto(
         record_id=record_id,
         subject_id=subject_id,
@@ -956,18 +964,24 @@ def _declared_photos(
     if not photos:
         return [(nothing, None)]
     declared: list[tuple[DeclaredPhoto, uuid.UUID | None]] = []
-    for photo in photos:
+    received = {photo.photo_index: photo for photo in photos}
+    for photo_index in range(max(received) + 1):
+        photo = received.get(photo_index)
+        if photo is None:
+            gap = dataclasses.replace(nothing, photo_index=photo_index, absent_reason="missing")
+            declared.append((gap, None))
+            continue
         absent = _photo_absence(photo)
         slot = dataclasses.replace(
             nothing,
-            photo_index=photo.photo_index,
+            photo_index=photo_index,
             photo_role=photo.photo_role,
             absent_reason=absent,
         )
         if absent is None:
             slot = dataclasses.replace(
                 slot,
-                path=f"photos/{record_id}-{photo.photo_index:02d}.jpg",
+                path=f"photos/{next(numbers):06d}.jpg",
                 sha256=photo.sha256,
                 size_bytes=photo.size_bytes,
                 blur_params_version=photo.blur_params_version,

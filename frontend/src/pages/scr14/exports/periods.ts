@@ -105,8 +105,8 @@ export type Integrity =
   | { readonly kind: 'unknown' };
 
 /**
- * Qué se puede decir de la integridad: lo peor de todas las cadenas. «Intacto» solo si están todas las
- * de las plantas a la vista, ninguna rota y ninguna sin comprobar desde hace más de un día y medio; la
+ * Qué se puede decir de la integridad: lo peor de todas las cadenas. «Intacto» solo si están la de
+ * auditoría y las de las plantas a la vista, ninguna rota y ninguna sin comprobar desde hace más de un día y medio; la
  * hora es la de la que lleva más tiempo sin comprobarse.
  */
 export function integrityOf(
@@ -116,9 +116,11 @@ export function integrityOf(
 ): Integrity {
   const broken = results.find(({ result }) => result === 'broken');
   if (broken !== undefined) return { kind: 'broken', at: broken.verified_at };
-  const checked = plants.every((plant) =>
-    results.some(({ chain }) => chain.kind === 'ledger' && chain.plant_id === plant.plant_id),
-  );
+  const checked =
+    results.some(({ chain }) => chain.kind === 'audit') &&
+    plants.every((plant) =>
+      results.some(({ chain }) => chain.kind === 'ledger' && chain.plant_id === plant.plant_id),
+    );
   const times = results.map(({ verified_at: at }) => (at === null ? NaN : Date.parse(at)));
   if (
     results.length === 0 ||

@@ -295,12 +295,13 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
     await dossier();
     const found = await line();
     expect(found.dataset.integrity).toBe('intact');
-    expect(found.textContent).toBe('Nada fue alterado. Comprobado hoy, 05:35.');
+    expect(found.textContent).toBe('Ningún registro fue alterado. Comprobado hoy, 05:35.');
   });
 
   it.each([
     ['rota', [chain(), chain({ chain: audit, result: 'broken' })], 'broken'],
-    ['vieja', [chain({ verified_at: '2026-03-14T10:35:00.000Z' })], 'old'],
+    ['vieja', [chain({ verified_at: '2026-03-14T10:35:00.000Z' }), chain({ chain: audit })], 'old'],
+    ['sin la de auditoría', [chain()], 'unknown'],
     ['sin la de la planta', [chain({ chain: audit })], 'unknown'],
     ['sin ninguna', [], 'unknown'],
     ['sin respuesta', null, 'unknown'],
@@ -381,6 +382,8 @@ describe('las fechas del expediente', () => {
       kind: 'old',
       at: '2026-03-16T10:35:00.000Z',
     });
-    expect(integrityOf([chain({ verified_at: null })], [small], at).kind).toBe('unknown');
+    expect(
+      integrityOf([chain({ verified_at: null }), chain({ chain: audit })], [small], at).kind,
+    ).toBe('unknown');
   });
 });

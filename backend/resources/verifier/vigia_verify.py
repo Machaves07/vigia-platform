@@ -1664,8 +1664,8 @@ control, y le añade la lectura del paquete exportado con estas defensas, en est
    unipersonal: la declaración viaja siempre con su contenido y la entrada de evidencia, sin él,
    con su lista ``attachment_refs`` (identificador y hash de cada adjunto). Desde el manifiesto 3,
    cada tramo de un hallazgo lleva en ``photos`` sus fotos, con el hash de sus bytes y la versión
-   del difuminado, o el motivo por el que faltan: un tramo sin ninguna de las dos cosas, o una foto
-   sin declarar, es ``manifest_mismatch``.
+   del difuminado, o el motivo por el que faltan: un tramo sin ninguna de las dos cosas, un
+   hueco en la numeración de sus fotos o una foto sin declarar es ``manifest_mismatch``.
 7. Solo si todo lo anterior está íntegro **y anclado** y se pide ``--extract``, se escriben los
    archivos en un directorio vacío, volviendo a comprobar cada hash mientras se escriben.
 
@@ -2984,6 +2984,7 @@ class _Content:
         }
         included: set[str] = set()
         slots: set[tuple[str, object]] = set()
+        places: dict[str, set[object]] = {}
         for index, item in enumerate(items):
             pointer = f"/photos/{index}"
             if not isinstance(item, dict) or item.keys() != _PHOTO_KEYS:
@@ -2996,6 +2997,7 @@ class _Content:
             if (record_id, photo_index) in slots:
                 raise self._mismatch("foto declarada dos veces", pointer)
             slots.add((record_id, photo_index))
+            places.setdefault(record_id, set()).add(photo_index)
             if item["included"] is True:
                 if (
                     photo_index is None
@@ -3017,7 +3019,14 @@ class _Content:
                 raise self._mismatch("foto ausente sin su motivo", pointer)
         if {artifact.path for artifact in self.by_kind.get("photo", [])} != included:
             raise self._mismatch("una foto del paquete no está declarada", "/photos")
-        silent = segments - {record_id for record_id, _ in slots}
+        for record_id, found in places.items():
+            # O el tramo no tiene ninguna, o las suyas van seguidas desde la 0: un hueco sin decir
+            # sería una foto que falta callada.
+            if found != {None} and found != set(range(len(found))):
+                raise self._mismatch(
+                    f"al tramo {record_id} le falta una foto y el paquete no lo dice", "/photos"
+                )
+        silent = segments - places.keys()
         if silent:
             raise self._mismatch(
                 f"el tramo {min(silent)} no lleva fotos ni dice por qué", "/photos"

@@ -41,6 +41,7 @@ import pytest
 from tests.authz_support import Site
 from tests.export_support import ExportStack, Person, SyntheticComposer, export_body, export_stack
 from tests.integration.conftest import PostgresEndpoint
+from tests.ledger_database import insert_record, record_values, set_organization
 from vigia_platform.accreditation.export import request
 from vigia_platform.accreditation.export.state import MAX_ESTIMATED_BYTES
 from vigia_platform.loop.domain.enums import ExportState
@@ -411,10 +412,15 @@ def test_the_status_follows_the_row_and_expires_after_30_days_of_ready(stack: Ex
 
 
 def _photos(
-    stack: ExportStack, organization: uuid.UUID, plant: uuid.UUID, zone: uuid.UUID, at: datetime
+    stack: ExportStack,
+    organization: uuid.UUID,
+    plant: uuid.UUID,
+    zone: uuid.UUID,
+    at: datetime,
+    indexes: tuple[int, ...] = (0, 1),
 ) -> None:
-    """Dos fotos del hallazgo de 200 000 bytes declarados en la zona (solo las filas)."""
-    for index in range(2):
+    """Fotos del hallazgo de 200 000 bytes declarados en la zona (solo las filas)."""
+    for index in indexes:
         stack.execute(
             "INSERT INTO fleet.episode_photo (organization_id, plant_id, zone_id, photo_id,"
             " node_id, episode_id, segment_index, classified_as, family, standard_id,"
@@ -458,11 +464,71 @@ def test_m_manifiesto_sin_sitio_more_photos_than_the_manifest_holds_are_told_at_
     inside = _start(stack) + timedelta(days=1)
     _photos(stack, site.organization_id, plant, zones[0], inside)
     person, body = stack.member(site), export_body(plant, [zones[0]], start=_start(stack))
-    monkeypatch.setattr(request, "MAX_ESTIMATED_PHOTOS", 2)
+    monkeypatch.setattr(request, "MAX_MANIFEST_LINES", 2)
     assert stack.request_export(person, body).status_code == 202
-    monkeypatch.setattr(request, "MAX_ESTIMATED_PHOTOS", 1)
+    monkeypatch.setattr(request, "MAX_MANIFEST_LINES", 1)
     rejected = stack.request_export(person, body)
     assert _detail(rejected) == (400, "invalid_request", TOO_LARGE), rejected.text
+
+
+def _lines(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch, person: Person, body: dict[str, Any]
+) -> int:
+    """Las líneas que cuenta el tope: la primera cifra con la que se admite."""
+    for lines in range(10):
+        stack.tick(3600)
+        monkeypatch.setattr(request, "MAX_MANIFEST_LINES", lines)
+        response = stack.request_export(person, body)
+        if response.status_code == 202:
+            return lines
+        assert _detail(response) == (400, "invalid_request", TOO_LARGE), response.text
+    raise AssertionError("no se admite con 9 líneas")
+
+
+def test_m_huecos_y_clips_sin_contar_what_the_manifest_lists_counts_even_without_bytes(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = stack.site(plants=1, zones=1)
+    plant, zones = _first(site)
+    inside = _start(stack) + timedelta(days=1)
+    person, body = stack.member(site), export_body(plant, [zones[0]], start=_start(stack))
+    assert _lines(stack, monkeypatch, person, body) == 0
+    # La 0 y la 3: dos fotos y los dos huecos entre ellas.
+    _photos(stack, site.organization_id, plant, zones[0], inside, (0, 3))
+    assert _lines(stack, monkeypatch, person, body) == 4
+    # Un clip se lista también en la forma sin clips.
+    stack.add_evidence(site.organization_id, plant, zones[0], 1_000, inside)
+    assert _lines(stack, monkeypatch, person, body) == 5
+
+
+def test_m_tramos_sin_contar_a_segment_without_photos_takes_its_line(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = stack.site(plants=1, zones=1)
+    plant, zones = _first(site)
+    admin = stack.authz.sessions.admin
+
+    async def segments() -> list[datetime]:
+        async with admin.transaction():
+            await set_organization(admin, site.organization_id)
+            received = []
+            for record_type in ("finding_received", "detection_for_review_received", "closure"):
+                await admin.execute(
+                    "INSERT INTO ledger.record_type (record_type, schema_version, writer_unit,"
+                    " chain_level, content_schema) SELECT $1, 1, writer_unit, chain_level,"
+                    " content_schema FROM ledger.record_type WHERE record_type = 'export_produced'"
+                    " ON CONFLICT DO NOTHING",
+                    record_type,
+                )
+                values = record_values(site.organization_id, plant, record_type=record_type)
+                row = await insert_record(admin, {**values, "scope_zone_id": zones[0]})
+                received.append(row["received_at"])
+            return received
+
+    at = stack.run(segments())[0]
+    person = stack.member(site)
+    body = export_body(plant, [zones[0]], start=at - timedelta(days=1))
+    assert _lines(stack, monkeypatch, person, body) == 2
 
 
 # --- las propias ----------------------------------------------------------------------------------

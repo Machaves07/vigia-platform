@@ -218,10 +218,41 @@ y claves públicas. Cada paquete lleva su verificador, `vigia_verify.py`, como a
      `content_hash_mismatch`), enlaces entre consecutivos (`previous_hash_mismatch`,
      `record_conflict`) y con lo que cubre cada punto de control (`checkpoint_mismatch`), y las
      declaraciones del manifiesto frente al contenido (`manifest_mismatch`: conteos por estado,
-     clips, adjuntos, entradas ausentes, `verifier_version`);
+     clips, adjuntos, fotos, entradas ausentes, `verifier_version`);
   7. solo si todo está íntegro **y anclado**, `--extract` escribe en un directorio vacío,
      volviendo a comprobar cada hash; cualquier fallo de escritura es `extract_failed` y borra lo
      escrito.
+- **Versiones del manifiesto** (`manifest_version`): la 2 añade a cada adjunto `available` y
+  `unrecoverable`; la 3, la lista `photos`. `export-verifier.3` lee las tres: un paquete es
+  permanente, y los de antes se siguen verificando igual. Uno de la 1 o la 2 no puede llevar fotos.
+- **Fotos** (manifiesto 3): las de los hallazgos, difuminadas por el nodo, viajan en las dos formas
+  del paquete como artefactos de tipo `photo`, `photos/NNNNNN.jpg`, con su número en el paquete.
+  Solo van con sus bytes las que tienen una versión de difuminado aprobada y no han vencido.
+  `photos` tiene una entrada por foto, con **exactamente** `record_id` (el registro del tramo),
+  `subject_id`, `zone_id`, `photo_index`, `photo_role`, `included`, `path`, `sha256`, `size_bytes`,
+  `blur_params_version`, `absent_reason` y `absent_reason_es`. Las que no van lo dicen:
+
+  | `absent_reason` | Qué significa |
+  |---|---|
+  | `not_available` | El tramo no tiene ninguna (`photo_index` nulo, y es su única entrada) |
+  | `missing` | Falta una anterior a otra que sí consta: no se recibió, o venció y se borró |
+  | `expired` | Había vencido al componer el paquete |
+  | `not_captured` | El nodo la declaró sin imagen |
+  | `blur_not_approved` | Su difuminado no está aprobado para salir de la plataforma |
+
+  El verificador exige que cada tramo (`finding_received`, `detection_for_review_received`) tenga
+  su entrada, que las suyas vayan **seguidas desde la 0**, que cada foto sin bytes diga su motivo y
+  que no viaje ninguna sin declarar; si no, `manifest_mismatch` con el puntero `/photos`.
+- **Lo que las fotos no prueban**: la plataforma las guarda fuera de la cadena del expediente, así
+  que las ata al paquete la suma del manifiesto firmado, no la cadena. Las que falten **después** de
+  la última recibida de un tramo no se pueden saber: lo dice `photos_notice_es`.
+- **Límite conocido, en una zona unipersonal**: las horas se agregan, pero `record_id` es un UUIDv7
+  y sus primeros 48 bits son la hora a la que el registro llegó a la plataforma. Está en
+  `findings/zone-….json` desde la versión 1, y desde la 3 también en `photos`. El nombre de los
+  archivos y el manifiesto no añaden ni la hora ni el identificador de la foto.
+- **Tope al pedirlo**: 20 GB y 80 000 líneas de manifiesto (fotos, huecos, tramos sin ninguna y
+  clips), para que `manifest.json` quepa en los 64 MiB que `vol-01` le reserva. Un volumen admite
+  65 000 artefactos, sin ZIP64.
 - **Qué prueba cada cosa**: sin ancla, los pasos 5 y 6 solo prueban la coherencia interna. El
   paquete lleva cada registro sin su actor ni su alcance (su `record_hash` no se recalcula fuera)
   y solo una parte de la cadena, así que quien re-hashea el manifiesto puede cambiar el

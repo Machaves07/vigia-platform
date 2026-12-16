@@ -43,9 +43,10 @@ reciente a la más antigua y por clave, solo si **todas** sus zonas siguen en su
 ``export.create``; una fuera de él no sale, ni se cuenta. Con ellas, las zonas de su alcance que
 tienen algún clip: donde no los hay, la forma con clips no lleva nada más.
 
-El tope de 20 GB cuenta también las fotos, que viajan en las dos formas. Las fotos tienen además
-el suyo, ``MAX_ESTIMATED_PHOTOS``: el manifiesto las lista una a una y tiene que caber en lo que
-``vol-01`` le reserva. Lo que no cabe se dice al pedirlo, no después de componerlo.
+El tope de 20 GB cuenta también las fotos, que viajan en las dos formas. Hay otro para lo que el
+manifiesto lista uno a uno, ``MAX_MANIFEST_LINES``, porque tiene que caber en lo que ``vol-01`` le
+reserva: las fotos, los huecos entre ellas, los tramos que no tienen ninguna y los clips (que se
+listan en las dos formas). Lo que no cabe se dice al pedirlo, no después de componerlo.
 """
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ from vigia_platform.accreditation.events import EXPORT_REQUESTED, ExportRequeste
 from vigia_platform.accreditation.export.state import (
     DOWNLOAD_VALIDITY,
     MAX_ESTIMATED_BYTES,
-    MAX_ESTIMATED_PHOTOS,
+    MAX_MANIFEST_LINES,
     MAX_PERIOD,
     MAX_ZONES,
     ExportStatus,
@@ -128,18 +129,29 @@ _ZONES: Final = text(
     " WHERE organization_id = :organization_id AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
 )
 _ESTIMATE: Final = text(
-    "SELECT COALESCE(sum(size_bytes), 0) AS estimated FROM ledger.evidence"
+    "SELECT count(*) AS lines, COALESCE(sum(size_bytes), 0) AS estimated FROM ledger.evidence"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
     " AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
     " AND COALESCE(starts_at, verified_at) >= :period_from"
     " AND COALESCE(starts_at, verified_at) < :period_to"
 )
 _ESTIMATE_PHOTOS: Final = text(
-    "SELECT count(*) AS photos, COALESCE(sum(size_bytes), 0) AS estimated"
+    "SELECT count(*) AS segments, COALESCE(sum(s.last_index + 1), 0) AS lines,"
+    " COALESCE(sum(s.estimated), 0) AS estimated"
+    " FROM (SELECT max(photo_index) AS last_index, sum(size_bytes) AS estimated"
     " FROM fleet.episode_photo"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
     " AND zone_id = ANY(CAST(:zone_ids AS uuid[])) AND zone_mode = 'productive'"
     " AND started_at >= :period_from AND started_at < :period_to"
+    " GROUP BY record_id, episode_id, segment_index) AS s"
+)
+"""Por tramo, hasta su última foto: los huecos se declaran y también ocupan."""
+_ESTIMATE_SEGMENTS: Final = text(
+    "SELECT count(*) FROM ledger.ledger_record"
+    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
+    " AND scope_zone_id = ANY(CAST(:zone_ids AS uuid[]))"
+    " AND record_type IN ('finding_received', 'detection_for_review_received')"
+    " AND received_at >= :period_from AND received_at < :period_to"
 )
 _OWN: Final = text(
     "SELECT r.export_id, r.organization_id, r.plant_id, r.zone_ids, r.period_from, r.period_to,"
@@ -405,8 +417,8 @@ class ExportRequests:
         period_from: datetime,
         period_to: datetime,
     ) -> None:
-        """Suma los ``size_bytes`` que ya constan: los de las fotos y, si se piden, los de los
-        clips; nunca lee un objeto."""
+        """Suma los ``size_bytes`` que ya constan (los de las fotos y, si se piden, los de los
+        clips) y las líneas del manifiesto; nunca lee un objeto."""
         parameters = {
             "organization_id": context.organization_id,
             "plant_id": scope.plant_id,
@@ -416,11 +428,14 @@ class ExportRequests:
         }
         async with self._database.transaction(context) as transaction:
             photos = (await transaction.execute(_ESTIMATE_PHOTOS, parameters)).one()
-            estimated = int(photos.estimated)
-            if scope.package_form is PackageForm.WITH_CLIPS:
-                clips = await transaction.execute(_ESTIMATE, parameters)
-                estimated += int(clips.scalar_one())
-        if estimated > MAX_ESTIMATED_BYTES or int(photos.photos) > MAX_ESTIMATED_PHOTOS:
+            segments = int((await transaction.execute(_ESTIMATE_SEGMENTS, parameters)).scalar_one())
+            clips = (await transaction.execute(_ESTIMATE, parameters)).one()
+        estimated = int(photos.estimated)
+        if scope.package_form is PackageForm.WITH_CLIPS:
+            estimated += int(clips.estimated)
+        silent = max(0, segments - int(photos.segments))
+        lines = int(photos.lines) + silent + int(clips.lines)
+        if estimated > MAX_ESTIMATED_BYTES or lines > MAX_MANIFEST_LINES:
             raise ExportRequestRejected(AccreditationDetailCode.EXPORT_SCOPE_TOO_LARGE)
 
     # --- SUP-U05-22 -------------------------------------------------------------------------

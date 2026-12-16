@@ -2,7 +2,8 @@
 
 Sobre el mundo determinista de una exportación (``job_world``) con criptografía real
 (``seal_world``): cuatro hallazgos, uno con tres fotos buenas, otro con una vencida, una sin
-imagen y una con un difuminado sin aprobar, otro sin ninguna y otro sin identificador del nodo.
+imagen y una con un difuminado sin aprobar, otro con huecos entre las suyas y otro sin
+identificador del nodo.
 
 - **Composición**: solo van con sus bytes las difuminadas con una versión aprobada y sin vencer;
   cada tramo lleva las suyas o dice por qué no; ni horas ni identificadores de foto en el
@@ -48,7 +49,7 @@ from tests.unit.test_laz_unrecoverable_attachment_package import _forge
 from tests.verifier_bundle_support import compose_to_directory, seal_world
 from vigia_platform.accreditation.export.composer_port import ExportJob
 from vigia_platform.accreditation.export.contents import ExportComposer
-from vigia_platform.accreditation.export.state import MAX_ESTIMATED_PHOTOS
+from vigia_platform.accreditation.export.state import MAX_MANIFEST_LINES
 from vigia_platform.accreditation.export.stream import (
     VOLUME_MAX_ENTRIES,
     ExportStream,
@@ -131,6 +132,7 @@ def _world(*, single: bool = False) -> ExportWorld:
     missing = {"size_bytes": None, "sha256": None, "blur_params_version": None}
     photos = {
         keys[0]: [_photo(0), _photo(1), _photo(2)],
+        keys[2]: [_photo(1), _photo(4)],
         keys[1]: [
             _photo(0, expired=True),
             _photo(1, image_absent_reason="capture_failed", **missing),
@@ -172,9 +174,11 @@ def test_m_foto_callada_every_segment_has_its_photos_or_says_why(
         [None, None, None],
         # m_sin_aprobar y m_vencida: lo que no puede salir se dice, y no viaja.
         ["expired", "not_captured", "blur_not_approved"],
-        ["not_available"],
+        # m_hueco_callado: lo que falta por debajo de la última recibida se dice, una a una.
+        ["missing", None, "missing", "missing", None],
         ["not_available"],
     ]
+    assert [item["photo_index"] for item in declared[segments[2]]] == [0, 1, 2, 3, 4]
     for item in composed.manifest["photos"]:
         reason = item["absent_reason"]
         assert item["included"] is (reason is None) is (item["path"] is not None)
@@ -183,13 +187,13 @@ def test_m_foto_callada_every_segment_has_its_photos_or_says_why(
         )
     # Los bytes son los que se guardaron, con su suma, y no hay ninguno más.
     stored = [data for photo, data in next(iter(world.photos.values()))]
-    included = [item for item in composed.manifest["photos"] if item["included"]]
+    included = [item for item in declared[segments[0]] if item["included"]]
     assert [composed.artifacts[item["path"]] for item in included] == stored
     assert [item["sha256"] for item in included] == [
         hashlib.sha256(data).hexdigest() for data in stored
     ]
     assert {path for path in composed.artifacts if path.startswith("photos/")} == {
-        item["path"] for item in included
+        item["path"] for item in composed.manifest["photos"] if item["included"]
     }
     assert composed.manifest["photos_notice_es"] == PHOTOS_NOTICE_ES
     assert {PHOTOS_NOTICE_ES, *PHOTO_ABSENT_REASONS_ES.values()} <= set(FIXED_TEXTS_ES)
@@ -205,6 +209,9 @@ def test_m_hora_de_la_foto_the_manifest_gives_neither_its_time_nor_its_identifie
         for photo, _ in items:
             assert str(photo.photo_id) not in text
     assert all(not any(key.endswith("_at") for key in item) for item in composed.manifest["photos"])
+    # m_hora_en_el_nombre: el archivo se llama por su número, no por el registro, que la lleva.
+    paths = {item["path"] for item in composed.manifest["photos"] if item["included"]}
+    assert paths == {f"photos/{number:06d}.jpg" for number in range(1, len(paths) + 1)}
 
 
 def test_the_same_job_composes_the_same_archive(package: tuple[ExportWorld, Composed]) -> None:
@@ -251,17 +258,35 @@ def _first(manifest: dict[str, Any], included: bool) -> dict[str, Any]:
     return next(item for item in manifest["photos"] if item["included"] is included)
 
 
+def _nothing(manifest: dict[str, Any]) -> dict[str, Any]:
+    return next(item for item in manifest["photos"] if item["absent_reason"] == "not_available")
+
+
 def _undeclared(manifest: dict[str, Any]) -> None:
-    manifest["photos"].remove(_first(manifest, True))
+    """La última del tramo: sin hueco que la delate, solo queda su archivo."""
+    tail = [item for item in manifest["photos"] if item["included"] and item["photo_index"] == 2]
+    manifest["photos"].remove(tail[0])
 
 
 def _silent_segment(manifest: dict[str, Any]) -> None:
-    nothing = next(i for i in manifest["photos"] if i["absent_reason"] == "not_available")
-    manifest["photos"].remove(nothing)
+    manifest["photos"].remove(_nothing(manifest))
+
+
+def _silent_gap(manifest: dict[str, Any]) -> None:
+    gap = next(i for i in manifest["photos"] if i["absent_reason"] == "missing")
+    manifest["photos"].remove(gap)
+
+
+def _nothing_and_something(manifest: dict[str, Any]) -> None:
+    """Un tramo dice a la vez que no tiene ninguna y que tiene algunas."""
+    manifest["photos"].append(
+        {**_nothing(manifest), "record_id": _first(manifest, True)["record_id"]}
+    )
 
 
 def _another_segment(manifest: dict[str, Any]) -> None:
-    _first(manifest, True)["record_id"] = str(uuid.UUID(int=0xDEAD))
+    """Una entrada de más, de un tramo que el paquete no lleva."""
+    manifest["photos"].append({**_nothing(manifest), "record_id": str(uuid.UUID(int=0xDEAD))})
 
 
 def _without_reason(manifest: dict[str, Any]) -> None:
@@ -297,6 +322,8 @@ def _older_with_photos(manifest: dict[str, Any]) -> None:
     [
         _undeclared,
         _silent_segment,
+        _silent_gap,
+        _nothing_and_something,
         _another_segment,
         _without_reason,
         _absent_with_its_bytes,
@@ -330,15 +357,19 @@ def test_m_paquete_antiguo_one_without_photos_verifies_as_before(tmp_path: Path)
     assert (report.status, report.failure) == ("intact", None)
 
 
-def test_the_most_photos_a_package_admits_fit_in_its_manifest(
+def test_the_most_lines_a_package_admits_fit_in_its_manifest(
     package: tuple[ExportWorld, Composed],
 ) -> None:
-    """Con su lugar en ``photos`` y en ``artifacts``."""
+    """Una foto, con su lugar en ``photos`` y en ``artifacts``, y lo que se declara sin ninguna."""
     _, composed = package
+    silent = [
+        len(canonical_bytes_sync([i])) for i in composed.manifest["photos"] if i["absent_reason"]
+    ]
+    assert max(silent) * MAX_MANIFEST_LINES < MANIFEST_RESERVE_BYTES
     photo = next(item for item in composed.manifest["photos"] if item["included"])
     artifact = next(a for a in composed.manifest["artifacts"] if a["path"] == photo["path"])
     each = len(canonical_bytes_sync([{**photo, "photo_index": 20}, {**artifact, "volume": 99}]))
-    assert each * MAX_ESTIMATED_PHOTOS < MANIFEST_RESERVE_BYTES
+    assert each * MAX_MANIFEST_LINES < MANIFEST_RESERVE_BYTES
 
 
 def test_m_volumen_sin_tope_a_volume_never_needs_more_entries_than_a_plain_zip_holds(

@@ -175,8 +175,9 @@ ATTACHMENT_UNRECOVERABLE_ES: Final = (
 PHOTOS_NOTICE_ES: Final = (
     "Los artefactos de tipo photo son las fotos de los hallazgos, difuminadas por el nodo antes de "
     "enviarlas. La plataforma las guarda fuera de la cadena del expediente: las ata al paquete el "
-    "SHA-256 que lista este manifiesto firmado. Cada tramo lleva aquí sus fotos o el motivo por el "
-    "que no las lleva; que falte una foto no dice qué pasó."
+    "SHA-256 que lista este manifiesto firmado. Cada tramo lleva aquí sus fotos, o el motivo "
+    "por el que falta cada una hasta la última que se recibió. Si faltan fotos después de esa "
+    "última, el paquete no puede saberlo. Que falte una foto no dice qué pasó."
 )
 """Entrega 7, 7C: qué prueba una foto del paquete y qué no."""
 
@@ -184,6 +185,10 @@ PHOTO_ABSENT_REASONS_ES: Final[Mapping[str, str]] = {
     "not_available": (
         "No había ninguna foto de este tramo al componer el paquete: no se recibió, o venció y se "
         "borró."
+    ),
+    "missing": (
+        "Esta foto, anterior a otras que sí constan, no estaba al componer el paquete: no se "
+        "recibió, o venció y se borró."
     ),
     "expired": "La foto había vencido al componer el paquete.",
     "not_captured": "El nodo declaró esta foto sin imagen.",
@@ -414,7 +419,8 @@ class DeclaredAttachment:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeclaredPhoto:
     """Una foto difuminada de un tramo del hallazgo, con sus bytes en ``path``, o el motivo por el
-    que no va. Sin horas ni identificador propio: en una zona unipersonal dirían cuándo fue."""
+    que no va. Sin horas ni identificador propio: en una zona unipersonal dirían cuándo fue. El
+    ``record_id`` sí lleva la hora a la que llegó el registro, igual que en ``findings/``."""
 
     record_id: uuid.UUID
     subject_id: uuid.UUID
