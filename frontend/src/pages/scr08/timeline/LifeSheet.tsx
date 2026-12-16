@@ -489,5 +489,10 @@ export function stepsLink(timeline: FindingTimeline, timeZone: string): string |
   const day = timeline.occurred_at === null ? null : localDay(timeline.occurred_at, timeZone);
   return day === null
     ? null
-    : observationPath({ id: timeline.finding_state_id, zoneId: timeline.zone_id, day });
+    : observationPath({
+        id: timeline.finding_state_id,
+        zoneId: timeline.zone_id,
+        day,
+        ...(timeline.subject_kind === 'detection' ? { doubtful: true } : {}),
+      });
 }

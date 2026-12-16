@@ -503,6 +503,24 @@ describe('7E · responder y seguir', { timeout: 60_000 }, () => {
     expect(left(view)).toBe('2');
   });
 
+  it('m_orden_perdido: sin cola propia, tras confirmar sigue con la de detrás, no con la primera', async () => {
+    const view = await doubts({ route: at(502), state: { origin: { from: 'notices' } } });
+    await asking(view, 502);
+    await waitFor(() => {
+      expect(left(view)).toBe('3');
+    }, WAIT);
+    const read = view.calls.list.length;
+    answer(view, 'confirmed');
+    await waitFor(() => {
+      expect(part(view, 'panel')?.dataset.step).toBe('action');
+      // La lista nueva ya llegó, y no trae la respondida.
+      expect(view.calls.list.length).toBeGreaterThan(read);
+    }, WAIT);
+    await beat();
+    fireEvent.click(need(part(view, 'skip')));
+    await asking(view, 503);
+  });
+
   it('m_cola_acabada: acabadas las que traía, sigue con las demás; sin ninguna, vuelve a su lista', async () => {
     const view = await doubts({ state: queue(501), ids: [501, 502] });
     await asking(view, 501);
