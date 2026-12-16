@@ -332,6 +332,8 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
     expect(own.open).toBe(false);
     expect(own.querySelector('summary')?.textContent).toBe('Lo que hiciste tú (2 avisos)');
     expect(titles('own')).toEqual(['Zona sintética 1, hoy: 2 acciones puestas']);
+    // Ni le pide mirar lo que él mismo puso.
+    expect(small('own')).toBe('Lo hiciste tú. Lo más reciente, a las 07:00');
     expect(bell()).toBe('1');
   });
 

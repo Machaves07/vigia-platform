@@ -23,6 +23,7 @@
   "scr15_notices.waiting_one": "1 espera tu respuesta",
   "scr15_notices.waiting_other": "{count} esperan tu respuesta",
   "scr15_notices.unavailable": "No la puedes abrir: ya no está en tus zonas o todavía se está preparando",
+  "scr15_notices.yours": "Lo hiciste tú",
   "scr15_notices.month": "el paquete de {month} ya está listo",
   "scr15_notices.event.finding_received.one": "una observación nueva",
   "scr15_notices.event.finding_received.many": "observaciones",

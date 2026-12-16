@@ -145,6 +145,7 @@ function words(item: Notification, form: 'one' | 'many' | 'do'): string {
 }
 
 function plural(item: Notification): string {
+  if (item.own) return text('scr15_notices.yours');
   const key = `scr15_notices.event.${item.event_name}.do_many`;
   return hasText(key) ? text(key) : words(item, 'do');
 }
@@ -187,6 +188,7 @@ export function sentence(notice: Notice, today: string, inGroup = false): string
 /** Qué se le pide, o qué quiere decir. */
 export function meaning(notice: Notice): string {
   if (notice.item.deep_link_ref.kind === 'unavailable') return text('scr15_notices.unavailable');
+  if (notice.item.own) return text('scr15_notices.yours');
   return answered(notice) ? text('scr15_notices.answered_one') : words(notice.item, 'do');
 }
 
