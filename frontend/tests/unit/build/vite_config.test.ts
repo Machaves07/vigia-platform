@@ -110,6 +110,9 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/texts/scr01.json', null],
     ['/repo/frontend/src/texts/scr15.json', null],
     ['/repo/frontend/src/texts/common.json', null],
+    // Los de las piezas comunes llegan con la primera ruta, juntos.
+    ['/repo/frontend/src/texts/media.json', 'texts-shared'],
+    ['/repo/frontend/src/texts/components_forms.json', 'texts-shared'],
     ['/repo/frontend/src/pages/scr08/home/index.tsx', null],
   ])('textos %s → porción %s', (id, chunk) => {
     expect(screenTextsChunkName(id)).toBe(chunk);

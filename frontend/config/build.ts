@@ -78,6 +78,10 @@ export function screenChunkName(moduleId: string): string | null {
   return match?.[1] ?? null;
 }
 
+/** Los de las piezas comunes a las pantallas, en una sola porción (`src/texts/index.ts`). */
+const SHARED_TEXTS =
+  /[\\/]src[\\/]texts[\\/](?:area_filter|components_dates|components_forms|components_structure|coverage|episode_photo_panel|finding_journey|media|process_values|signal_readings)\.json$/;
+
 const SCREEN_TEXTS = /[\\/]src[\\/]texts[\\/](scr\d{2}(?:_[a-z0-9_]+)?)\.json$/;
 
 /**
@@ -86,6 +90,7 @@ const SCREEN_TEXTS = /[\\/]src[\\/]texts[\\/](scr\d{2}(?:_[a-z0-9_]+)?)\.json$/;
  * van en el paquete inicial (los pinta el armazón) y no tienen porción propia.
  */
 export function screenTextsChunkName(moduleId: string): string | null {
+  if (SHARED_TEXTS.test(moduleId)) return 'texts-shared';
   const name = SCREEN_TEXTS.exec(moduleId)?.[1];
   if (name === undefined || name === 'scr01' || name === 'scr15') return null;
   return `texts-${name}`;

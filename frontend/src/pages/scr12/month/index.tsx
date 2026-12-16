@@ -100,7 +100,8 @@ export default function Page(): ReactNode {
   );
   const nameOf = (id: string) =>
     all.find((zone) => zone.zone_id === id)?.name ?? text('common.unknown');
-  const known = standings.error === null ? standings.data : undefined;
+  // Si falla volver a leer, vale lo que ya se sabía.
+  const known = standings.data;
   const asking = standings.allowed && known === undefined && standings.error === null;
   const zones = meetingZones(all, known?.zones ?? null);
   const zoneIds = zones.map((zone) => zone.zone_id);

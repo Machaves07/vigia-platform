@@ -599,6 +599,8 @@ describe('Reunión del mes · compromisos', { timeout: 60_000 }, () => {
     });
     changeDate(within(form).getByLabelText(text('scr12_month.commit.due')), '2026-03-20');
     fireEvent.click(within(form).getByRole('button', { name: text('scr12_month.commit.add') }));
+    expect(who.getAttribute('aria-invalid')).toBe('true');
+    await new Promise((done) => setTimeout(done, 50));
     expect(view.written).toEqual([]);
     fireEvent.change(who, { target: { value: (person as HTMLOptionElement).value } });
     fireEvent.click(within(form).getByRole('button', { name: text('scr12_month.commit.add') }));
