@@ -109,6 +109,10 @@ _PORT_QUERIES: Final[dict[str, TextClause]] = {
     "ledger.communication_state": text(
         "SELECT tableoid::regclass::text || ctid::text FROM ledger.communication_state"
     ),
+    # O-90 (nuc_0054): las horas con eventos de cada sujeto de la zona.
+    "ledger.observability_subject_hour": text(
+        "SELECT tableoid::regclass::text || ctid::text FROM ledger.observability_subject_hour"
+    ),
     "shared.audit_entry": text(
         "SELECT tableoid::regclass::text || ctid::text FROM shared.audit_entry"
     ),
@@ -131,6 +135,7 @@ TABLES: Final[dict[str, Table]] = {
     "ledger.evidence": _table("ledger.evidence", "plant_id"),
     "ledger.label": _table("ledger.label", "plant_id"),
     "ledger.communication_state": _table("ledger.communication_state", "plant_id"),
+    "ledger.observability_subject_hour": _table("ledger.observability_subject_hour", "plant_id"),
     # Más las entradas que escribió la propia concesión vigente (nuc_0015).
     "shared.audit_entry": _table("shared.audit_entry", "scope_plant_id", own_concession=True),
     "shared.outbox_event": _table("shared.outbox_event", "plant_id"),
@@ -287,6 +292,14 @@ def _seed_site(env: AuthzEnvironment, site: Site) -> None:
             plant_id,
             BASE_TIME,
             uuid.uuid4(),
+        )
+        env.execute(
+            "INSERT INTO ledger.observability_subject_hour (organization_id, plant_id, zone_id,"
+            ' subject, hour) VALUES ($1, $2, $3, \'{"kind": "zone"}\', $4)',
+            organization_id,
+            plant_id,
+            zone_id,
+            BASE_TIME,
         )
     for event_plant in (*site.plants, None):
         env.execute(

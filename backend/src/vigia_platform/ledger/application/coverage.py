@@ -22,8 +22,9 @@ lo que puede influir en el periodo: por sujeto, el último inicio de tramo anter
 los del periodo con sus cierres; por capa de plataforma, la última declaración anterior y las del
 periodo. El estado compuesto y el resumen solo dependen de los eventos de sujeto ``zone``: para
 ellos se leen, por su índice parcial, los del periodo y el tramo que regía al empezar (O-83), o el
-que rige en el instante (O-79), sea cual sea la historia de los demás sujetos. Solo quien pide la
-capa del nodo de **todos** los sujetos (``all_subjects``) recorre la historia entera de la zona.
+que rige en el instante (O-79), sea cual sea la historia de los demás sujetos. Quien pide
+la capa del nodo de **todos** los sujetos (``all_subjects``) lee los del periodo y el tramo que
+regía al empezar de cada uno, que localiza con ``ledger.observability_subject_hour`` (O-90).
 Sin caché: un cierre huérfano tardío puede cambiar un periodo ya consultado y la verdad es siempre
 el expediente.
 
@@ -251,71 +252,6 @@ _COMMUNICATION_AT: Final = text(
     " ORDER BY since DESC, record_id DESC LIMIT 1"
 )
 
-# Eventos de la zona con los campos del contrato; ``starter`` marca las aperturas y los cierres
-# huérfanos (sin apertura de la zona con ese ``event_id``), que son los que inician un tramo.
-#
-# Coste lineal en la historia de la zona (VIG-91, seguimiento de VIG-64): ``ev`` proyecta de cada
-# evento solo lo que decide la elección (identificadores, fase, sujeto y ``started_at``); los
-# huérfanos salen de una antirreunión con las aperturas (por tabla hash, que se reparte en lotes si
-# no cabe en ``work_mem``: un ``NOT EXISTS`` sobre la CTE pasaba a recorrerla por fila, cuadrático,
-# en cuanto la historia dejaba de caber); y solo de los eventos elegidos se leen todos los campos,
-# por clave primaria. La historia se sigue leyendo entera: un índice sobre ``content_json`` no
-# sirve como condición de índice bajo la seguridad a nivel de fila (``->>`` no es ``LEAKPROOF``).
-#
-# ``events`` devuelve los elegidos con todos sus campos junto al primer reporte de la zona (el
-# ``started_at`` más antiguo de su historia), en la misma pasada: siempre sale al menos una fila,
-# con ``record_id`` nulo si no se eligió ningún evento.
-#
-# Solo se usa con ``all_subjects``: el último tramo anterior de **cada** sujeto no se puede acotar
-# sin conocer los sujetos. Todo lo demás lee ``_ZONE_IN_PERIOD``.
-_OBSERVABILITY_IN_PERIOD: Final = text(
-    "WITH ev AS MATERIALIZED ("
-    " SELECT r.record_id, r.received_at,"
-    " r.content_json ->> 'event_id' AS event_key,"
-    " r.content_json ->> 'opened_event_id' AS opened_key,"
-    " r.content_json ->> 'phase' AS phase,"
-    " r.content_json -> 'subject' AS subject,"
-    " CAST(r.content_json ->> 'started_at' AS timestamptz) AS started_at"
-    " FROM ledger.ledger_record AS r"
-    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
-    " AND r.record_type = 'observability_event_received'),"
-    " opened AS (SELECT DISTINCT event_key FROM ev WHERE phase = 'opened'),"
-    " marked AS (SELECT ev.*, (ev.phase = 'opened' OR o.event_key IS NULL) AS starter"
-    " FROM ev LEFT JOIN opened AS o ON o.event_key = ev.opened_key),"
-    " chosen AS ("
-    " (SELECT record_id, received_at, event_key, phase FROM marked WHERE starter"
-    " AND started_at >= CAST(:period_start AS timestamptz)"
-    " AND started_at < CAST(:period_end AS timestamptz))"
-    " UNION ALL"
-    " (SELECT DISTINCT ON (subject) record_id, received_at, event_key, phase FROM marked"
-    " WHERE starter AND started_at < CAST(:period_start AS timestamptz)"
-    " ORDER BY subject, started_at DESC, CAST(event_key AS uuid) DESC)),"
-    " picked AS ("
-    " SELECT record_id, received_at FROM chosen"
-    " UNION ALL"
-    " SELECT m.record_id, m.received_at FROM marked AS m"
-    " JOIN chosen AS c ON c.phase = 'opened' AND m.opened_key = c.event_key"
-    " WHERE NOT m.starter),"
-    " events AS (SELECT r.record_id,"
-    " CAST(r.content_json ->> 'event_id' AS uuid) AS event_id,"
-    " r.content_json -> 'subject' ->> 'kind' AS subject_kind,"
-    " CAST(r.content_json -> 'subject' ->> 'camera_id' AS uuid) AS camera_id,"
-    " CAST(r.content_json -> 'subject' ->> 'signal_id' AS uuid) AS signal_id,"
-    " r.content_json ->> 'phase' AS phase, r.content_json ->> 'state' AS state,"
-    " ARRAY(SELECT jsonb_array_elements_text(r.content_json -> 'causes')) AS causes,"
-    " CAST(r.content_json ->> 'started_at' AS timestamptz) AS started_at,"
-    " CAST(r.content_json ->> 'ended_at' AS timestamptz) AS ended_at,"
-    " CAST(r.content_json ->> 'opened_event_id' AS uuid) AS opened_event_id,"
-    " CAST(r.content_json -> 'node_time' -> 'clock' ->> 'offset_ms' AS bigint)"
-    " AS clock_offset_ms"
-    " FROM picked AS p JOIN ledger.ledger_record AS r"
-    " ON r.record_id = p.record_id AND r.received_at = p.received_at"
-    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
-    " AND r.record_type = 'observability_event_received')"
-    " SELECT f.first_report_at, e.* FROM (SELECT min(started_at) AS first_report_at FROM ev)"
-    " AS f LEFT JOIN events AS e ON true"
-)
-
 # Los tramos del sujeto ``zone``, **sin releer la historia** (O-79 en un instante, O-83 en un
 # periodo: 217 011 eventos en una zona, casi todos de ``signal_reader``).
 #
@@ -514,6 +450,144 @@ _ZONE_IN_PERIOD: Final = text(
     " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
     " AND o.record_type = 'observability_event_received'"
     " AND o.content_json ->> 'phase' = 'opened'), true) END),"
+    " events AS (SELECT r.record_id,"
+    " CAST(r.content_json ->> 'event_id' AS uuid) AS event_id,"
+    " r.content_json -> 'subject' ->> 'kind' AS subject_kind,"
+    " CAST(r.content_json -> 'subject' ->> 'camera_id' AS uuid) AS camera_id,"
+    " CAST(r.content_json -> 'subject' ->> 'signal_id' AS uuid) AS signal_id,"
+    " r.content_json ->> 'phase' AS phase, r.content_json ->> 'state' AS state,"
+    " ARRAY(SELECT jsonb_array_elements_text(r.content_json -> 'causes')) AS causes,"
+    " CAST(r.content_json ->> 'started_at' AS timestamptz) AS started_at,"
+    " CAST(r.content_json ->> 'ended_at' AS timestamptz) AS ended_at,"
+    " CAST(r.content_json ->> 'opened_event_id' AS uuid) AS opened_event_id,"
+    " CAST(r.content_json -> 'node_time' -> 'clock' ->> 'offset_ms' AS bigint)"
+    " AS clock_offset_ms"
+    " FROM picked AS r)"
+    " SELECT f.first_report_at, e.* FROM (SELECT (SELECT r.occurred_at"
+    " FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received' AND r.occurred_at IS NOT NULL"
+    " ORDER BY r.occurred_at LIMIT 1) AS first_report_at) AS f LEFT JOIN events AS e ON true"
+)
+
+# La capa del nodo de **todos** los sujetos (``all_subjects``), sin releer la historia (O-90: con un
+# año de eventos la sentencia anterior los marcaba todos y el tope de la base la cortaba).
+#
+# Lo difícil es el último tramo anterior al periodo de **cada** sujeto: el de una cámara retirada
+# sin cerrar puede tener un año. ``ledger.observability_subject_hour`` (nuc_0054) dice qué sujetos
+# ha tenido la zona y en qué horas empezó algún evento de cada uno, en columnas corrientes, que sí
+# son condición de índice bajo la seguridad a nivel de fila:
+#
+# - ``subjects`` salta de un sujeto al siguiente y ``walk`` recorre hacia atrás las horas de cada
+#   uno hasta la que tiene un iniciador, leyendo por ``occurred_at`` solo los eventos de esa hora.
+#   ``chosen`` desempata por ``event_id`` entre los iniciadores de ese instante.
+# - Los cierres del tramo elegido están en las horas ya recorridas o en el periodo. Quedan fuera
+#   los mismos cierres incoherentes que en ``_ZONE_IN_PERIOD``.
+# - Cada lectura del expediente va en orden de ``occurred_at`` y con ``OFFSET 0``: lo primero, tras
+#   ``_INDEX_ORDER``, obliga a usar el índice de esa marca aunque el plan genérico crea que la zona
+#   tiene unas pocas filas y le dé igual otro; lo segundo, a leer hora a hora: sin él, el
+#   planificador lo aplana y lee una vez toda la historia.
+# - ``inside`` son los eventos del periodo, en una pasada; ``|| '{}'`` descomprime cada contenido
+#   una vez y no una por campo. ``has_opening`` dice si la apertura que cita un cierre está en el
+#   periodo: con una ventana, porque una reunión la puede hacer cuadrática el planificador. Solo si
+#   no está se busca por su clave, para saber si el cierre es huérfano.
+_SUBJECTS_IN_PERIOD: Final = text(
+    "WITH RECURSIVE subjects AS ("
+    " (SELECT h.subject FROM ledger.observability_subject_hour AS h"
+    " WHERE h.organization_id = :organization_id AND h.zone_id = :zone_id"
+    " ORDER BY h.subject LIMIT 1)"
+    " UNION ALL"
+    " SELECT (SELECT h.subject FROM ledger.observability_subject_hour AS h"
+    " WHERE h.organization_id = :organization_id AND h.zone_id = :zone_id"
+    " AND h.subject > s.subject ORDER BY h.subject LIMIT 1)"
+    " FROM subjects AS s WHERE s.subject IS NOT NULL),"
+    " walk AS ("
+    " SELECT s.subject, CAST(:period_start AS timestamptz) AS hour,"
+    " CAST(NULL AS timestamptz) AS found_at"
+    " FROM subjects AS s WHERE s.subject IS NOT NULL"
+    " UNION ALL"
+    " SELECT w.subject, b.hour, (SELECT max(r.occurred_at) FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= b.hour AND r.occurred_at < b.hour + interval '1 hour'"
+    " AND r.occurred_at < CAST(:period_start AS timestamptz)"
+    " AND CAST(r.content_json -> 'subject' AS text) = w.subject"
+    " AND (r.content_json ->> 'phase' = 'opened' OR (SELECT o.record_id"
+    " FROM ledger.record_source_key AS k JOIN ledger.ledger_record AS o"
+    " ON o.record_id = k.record_id AND o.received_at = k.received_at"
+    " WHERE k.organization_id = :organization_id"
+    " AND k.record_type = 'observability_event_received'"
+    " AND k.source_key = r.content_json ->> 'opened_event_id'"
+    " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
+    " AND o.record_type = 'observability_event_received'"
+    " AND o.content_json ->> 'phase' = 'opened') IS NULL))"
+    " FROM walk AS w CROSS JOIN LATERAL (SELECT h.hour"
+    " FROM ledger.observability_subject_hour AS h"
+    " WHERE h.organization_id = :organization_id AND h.zone_id = :zone_id"
+    " AND h.subject = w.subject AND h.hour < w.hour"
+    " ORDER BY h.hour DESC LIMIT 1) AS b"
+    " WHERE w.found_at IS NULL),"
+    " chosen AS MATERIALIZED ("
+    " SELECT w.subject, c.record_id, c.content_json, CASE WHEN c.content_json ->> 'phase' ="
+    " 'opened' THEN c.content_json ->> 'event_id' END AS opened_key"
+    " FROM walk AS w CROSS JOIN LATERAL (SELECT r.record_id, r.content_json"
+    " FROM (SELECT r.record_id, r.content_json FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= w.found_at AND r.occurred_at <= w.found_at"
+    " ORDER BY r.occurred_at OFFSET 0) AS r"
+    " WHERE CAST(r.content_json -> 'subject' AS text) = w.subject"
+    " AND (r.content_json ->> 'phase' = 'opened' OR (SELECT o.record_id"
+    " FROM ledger.record_source_key AS k JOIN ledger.ledger_record AS o"
+    " ON o.record_id = k.record_id AND o.received_at = k.received_at"
+    " WHERE k.organization_id = :organization_id"
+    " AND k.record_type = 'observability_event_received'"
+    " AND k.source_key = r.content_json ->> 'opened_event_id'"
+    " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
+    " AND o.record_type = 'observability_event_received'"
+    " AND o.content_json ->> 'phase' = 'opened') IS NULL)"
+    " ORDER BY CAST(r.content_json ->> 'event_id' AS uuid) DESC LIMIT 1) AS c"
+    " WHERE w.found_at IS NOT NULL),"
+    " inside AS MATERIALIZED ("
+    " SELECT r.record_id, r.content_json, r.content_json ->> 'phase' AS phase,"
+    " r.content_json ->> 'opened_event_id' AS opened_key,"
+    " bool_or(r.content_json ->> 'phase' = 'opened') OVER (PARTITION BY"
+    " coalesce(r.content_json ->> 'opened_event_id', r.content_json ->> 'event_id'))"
+    " AS has_opening"
+    " FROM (SELECT r.record_id, r.content_json || '{}' AS content_json"
+    " FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= CAST(:period_start AS timestamptz)"
+    " AND r.occurred_at < CAST(:period_end AS timestamptz)"
+    " ORDER BY r.occurred_at OFFSET 0) AS r),"
+    " picked AS ("
+    " SELECT record_id, content_json FROM chosen"
+    " UNION ALL"
+    " SELECT r.record_id, r.content_json FROM chosen AS c"
+    " JOIN walk AS w ON w.subject = c.subject CROSS JOIN LATERAL ("
+    " SELECT r.record_id, r.content_json FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = :organization_id AND r.scope_zone_id = :zone_id"
+    " AND r.record_type = 'observability_event_received'"
+    " AND r.occurred_at >= w.hour AND r.occurred_at < w.hour + interval '1 hour'"
+    " AND r.occurred_at < CAST(:period_start AS timestamptz)"
+    " AND r.content_json ->> 'phase' = 'closed'"
+    " AND r.content_json ->> 'opened_event_id' = c.opened_key"
+    " ORDER BY r.occurred_at OFFSET 0) AS r"
+    " UNION ALL"
+    " SELECT i.record_id, i.content_json FROM inside AS i"
+    " WHERE CASE WHEN i.has_opening THEN true"
+    " WHEN i.opened_key = ANY (ARRAY(SELECT c.opened_key FROM chosen AS c"
+    " WHERE c.opened_key IS NOT NULL)) THEN true"
+    " ELSE (SELECT o.record_id"
+    " FROM ledger.record_source_key AS k JOIN ledger.ledger_record AS o"
+    " ON o.record_id = k.record_id AND o.received_at = k.received_at"
+    " WHERE k.organization_id = :organization_id"
+    " AND k.record_type = 'observability_event_received'"
+    " AND k.source_key = i.opened_key"
+    " AND o.organization_id = :organization_id AND o.scope_zone_id = :zone_id"
+    " AND o.record_type = 'observability_event_received'"
+    " AND o.content_json ->> 'phase' = 'opened') IS NULL END),"
     " events AS (SELECT r.record_id,"
     " CAST(r.content_json ->> 'event_id' AS uuid) AS event_id,"
     " r.content_json -> 'subject' ->> 'kind' AS subject_kind,"
@@ -817,10 +891,8 @@ class CoverageService:
         gates = tuple(
             _gate(row) for row in await self._rows(transaction, _GATES_IN_PERIOD, parameters)
         )
-        statement = _OBSERVABILITY_IN_PERIOD
-        if not all_subjects:
-            statement = _ZONE_IN_PERIOD
-            await transaction.execute(_INDEX_ORDER)
+        await transaction.execute(_INDEX_ORDER)
+        statement = _SUBJECTS_IN_PERIOD if all_subjects else _ZONE_IN_PERIOD
         observability, first_report_at = _events(
             await self._rows(transaction, statement, parameters)
         )

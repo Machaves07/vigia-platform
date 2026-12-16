@@ -9,7 +9,8 @@
   ``no_communication``: nunca se omite ni se presenta como observado (N-13). Ningún estado
   significa «despejada» ni «segura» (P2). Con ``subjects=zone``, ``node_intervals`` trae solo los
   tramos del sujeto ``zone``, los que componen el estado: ``intervals`` y ``summary`` son los
-  mismos y el coste no depende de la historia de los demás sujetos (O-83). Por defecto, todos.
+  mismos y no se leen los eventos de los demás sujetos (O-83). Por defecto, todos, con el tramo
+  que regía al empezar de cada uno, tampoco a costa de releer la historia de la zona (O-90).
 - ``/coverage/at?instant``: el compuesto de la zona en ese instante (BR-NUC-74).
 
 El periodo tiene como mucho **31 días** (PAT-NUC-REN-04): uno más largo responde
