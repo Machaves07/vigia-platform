@@ -28,7 +28,7 @@ export function Job({
   readonly concession: string | null;
   readonly plants: readonly Plant[];
 }) {
-  const [conflict, setConflict] = useState<ExportState | null>(null);
+  const [known, setKnown] = useState<ExportState | null>(null);
   const status = useScreenQuery({
     key: screenKey({
       screen: 'scr14',
@@ -109,7 +109,7 @@ export function Job({
           fetchedAt:
             status.fetchedAt ?? (initial === null ? null : Date.parse(initial.requested_at)),
           refresh: async () => {
-            setConflict(null);
+            setKnown(null);
             await status.refresh();
           },
         }}
@@ -117,13 +117,13 @@ export function Job({
       <Result query={{ ...status, status: job === null ? status.status : 'success' }}>
         {job !== null && (
           <ExportView
-            job={exportReadView(conflict === null ? job : { ...job, export_state: conflict })}
+            job={exportReadView(known === null ? job : { ...job, export_state: known })}
             organizationId={scope}
             timeZone={timeZone}
           />
         )}
       </Result>
-      <Downloads exportId={exportId} timeZone={timeZone} onConflict={setConflict} />
+      <Downloads exportId={exportId} timeZone={timeZone} onState={setKnown} />
       <section aria-label={text('scr14.hash')}>
         <h3>{text('scr14.hash')}</h3>
         <button

@@ -66,11 +66,11 @@ function DownloadLink({
 export function Downloads({
   exportId,
   timeZone,
-  onConflict,
+  onState,
 }: {
   readonly exportId: string;
   readonly timeZone: string;
-  readonly onConflict: (state: ExportState) => void;
+  readonly onState: (state: ExportState) => void;
 }) {
   const [document, setDocument] = useState<DocumentDownload | null>(null);
   const [volumes, setVolumes] = useState<VolumeDownloads | null>(null);
@@ -79,6 +79,8 @@ export function Downloads({
       const path = { export_id: exportId };
       if (input === 'document') setDocument(await exportsPort.document.write({ path }));
       else setVolumes(await exportsPort.volumes.read({ path }));
+      // El servidor solo da la descarga de una lista: lo leído antes («en curso») ya no vale.
+      onState('ready');
     },
     invalidates: { screen: 'scr14', resources: ['exports'] },
   });
@@ -87,7 +89,7 @@ export function Downloads({
     setVolumes(null);
     void mutation.run(input).catch((error: unknown) => {
       const state = conflictState(error instanceof Error ? error : null);
-      if (state !== null) onConflict(state);
+      if (state !== null) onState(state);
     });
   };
   const conflict = conflictState(mutation.error);

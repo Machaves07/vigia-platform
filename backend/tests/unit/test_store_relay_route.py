@@ -34,6 +34,7 @@ from vigia_platform.catalog.domain.documents import DOCUMENTS_MAX_BYTES
 from vigia_platform.loop.record_types import MAX_ATTACHMENT_BYTES
 from vigia_platform.shared.api.middleware.headers import content_security_policy
 from vigia_platform.shared.clock import SimulatedClock
+from vigia_platform.shared.download_name import attachment_disposition
 from vigia_platform.shared.storage_relay import (
     RELAY_PATH,
     RelayGrant,
@@ -159,10 +160,12 @@ def test_head_answers_the_headers_without_reading_the_body(relay: Relay) -> None
 
 def test_an_attachment_read_is_a_download(relay: Relay) -> None:
     version = relay.client.store(BUCKET, KEY, b"%PDF-1.7 sintetico", "application/pdf")
-    url = asyncio.run(relay.storage.presign_attachment_get(KEY, version_id=version)).url
+    url = asyncio.run(
+        relay.storage.presign_attachment_get(KEY, filename="acta.pdf", version_id=version)
+    ).url
     response = relay.request("GET", url)
     assert response.status_code == 200
-    assert response.headers["content-disposition"] == "attachment"
+    assert response.headers["content-disposition"] == attachment_disposition("acta.pdf")
     assert response.headers["content-type"] == "application/octet-stream"
 
 

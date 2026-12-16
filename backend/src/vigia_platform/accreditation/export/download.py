@@ -14,7 +14,8 @@ exportación de otra organización, inexistente o fuera del alcance responde ``n
 
 La URL la firma ``vigia-api`` con el ``s3:GetObject`` sobre ``org/*`` que U-02 ya concede
 (ningún permiso nuevo), fijada a la **versión** escrita por el flujo (``stored_objects``), con
-``Content-Disposition: attachment`` y tipo opaco (``presign_attachment_get``): el navegador la
+``Content-Disposition: attachment``, con un nombre que se entiende y su extensión (O-98), y tipo
+opaco (``presign_attachment_get``): el navegador la
 descarga y no interpreta nada (``nosniff`` no es una cabecera que S3 deje sustituir; con un tipo
 opaco no hay nada que adivinar). Vigencia: 15 minutos del mismo reloj; se emite por clic y **no
 se promete uso único** (U04-H-09).
@@ -54,10 +55,11 @@ from vigia_platform.ledger.application.audit_writer import (
     ResourceRef,
 )
 from vigia_platform.loop.application.attachments import ACCESS_GRANT_DECLARATION
-from vigia_platform.loop.domain.enums import ExportState
+from vigia_platform.loop.domain.enums import ExportState, PackageForm
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.download_name import day_range, file_name
 from vigia_platform.shared.signing.keys import format_timestamp
 from vigia_platform.shared.storage import PresignedRequest
 
@@ -79,10 +81,43 @@ EXPORT_RESOURCE_KIND: Final = "export"
 """``resource_ref.kind`` de las entradas de auditoría de una exportación."""
 
 _EXPORT_CREATE: Final = PermissionKey.EXPORT_CREATE
+_TIMEZONE: Final = text(
+    "SELECT timezone FROM identity.plant"
+    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
+)
 _PACKAGE: Final = text(
-    "SELECT archive_sha256, document_sha256, stored_objects"
+    "SELECT archive_sha256, document_sha256, stored_objects, verifier_version"
     " FROM accreditation.export_package WHERE export_id = :export_id"
 )
+
+
+_FIRST_READING_PARTS: Final = 3
+_CONTENTS: Final = {
+    PackageForm.WITHOUT_CLIPS: "fotos",
+    PackageForm.WITH_CLIPS: "fotos_y_videos",
+}
+"""Qué lleva el ZIP, en su nombre."""
+
+
+async def _name(transaction: Transaction, status: ExportStatus) -> str:
+    """``Expediente_2026-12-12_a_2026-12-15``: los días del periodo en la hora de la planta, con el
+    último incluido; sin identificadores ni horas (O-98)."""
+    row = (
+        await transaction.execute(
+            _TIMEZONE,
+            {"organization_id": status.organization_id, "plant_id": status.plant_id},
+        )
+    ).one()
+    return f"Expediente_{day_range(status.period_from, status.period_to, str(row.timezone))}"
+
+
+def _reads_parts(verifier_version: str) -> bool:
+    """¿El verificador que viaja en el paquete encuentra los volúmenes por ``_parte-N``?
+
+    El de antes (``export-verifier.1`` y ``.2``) solo junta varios si se llaman ``vol-NN.zip``: a
+    esos paquetes, que son permanentes, se les conserva ese nombre para que se puedan verificar."""
+    _, _, number = verifier_version.rpartition(".")
+    return number.isdigit() and int(number) >= _FIRST_READING_PARTS
 
 
 class ExportNotDownloadable(Exception):
@@ -101,7 +136,7 @@ class ExportDownloadSigner(Protocol):
     """Lo único que la descarga usa del almacén: firmar la lectura de **una** clave y versión."""
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = ..., *, version_id: str | None = None
+        self, key: str, ttl: timedelta = ..., *, filename: str, version_id: str | None = None
     ) -> PresignedRequest: ...
 
 
@@ -142,6 +177,7 @@ class _Package:
     archive_sha256: str
     document_sha256: str
     stored: StoredObjects
+    verifier_version: str
 
 
 @repository
@@ -169,12 +205,22 @@ class ExportDownloads:
         urls: list[VolumeUrl] = []
         async with self._database.transaction(authorized) as transaction:
             package = await _package(transaction, export_id)
+            name = await _name(transaction, status)
             volumes = package.stored.volumes
             if not volumes or any(volume.version_id is None for volume in volumes):
                 raise ExportPackageUnreadable()
             for volume in volumes:
                 presigned = await self._storage.presign_attachment_get(
-                    location.volume_key(volume.number), EXPORT_URL_TTL, version_id=volume.version_id
+                    location.volume_key(volume.number),
+                    EXPORT_URL_TTL,
+                    filename=(
+                        file_name(
+                            f"{name}_{_CONTENTS[status.package_form]}_parte-{volume.number}", "zip"
+                        )
+                        if len(volumes) == 1 or _reads_parts(package.verifier_version)
+                        else volume.name
+                    ),
+                    version_id=volume.version_id,
                 )
                 await self._grant(
                     authorized, transaction, status, volume.name, volume.sha256, presigned
@@ -206,7 +252,10 @@ class ExportDownloads:
             ):
                 raise ExportPackageUnreadable()
             presigned = await self._storage.presign_attachment_get(
-                location.document_key, EXPORT_URL_TTL, version_id=document.version_id
+                location.document_key,
+                EXPORT_URL_TTL,
+                filename=file_name(await _name(transaction, status), "pdf"),
+                version_id=document.version_id,
             )
             await self._grant(
                 authorized, transaction, status, DOCUMENT_NAME, document.sha256, presigned
@@ -277,4 +326,6 @@ async def _package(transaction: Transaction, export_id: uuid.UUID) -> _Package:
         stored = StoredObjects.from_json(json.loads(value) if isinstance(value, str) else value)
     except (KeyError, TypeError, ValueError):
         raise ExportPackageUnreadable() from None
-    return _Package(row["archive_sha256"], row["document_sha256"], stored)
+    return _Package(
+        row["archive_sha256"], row["document_sha256"], stored, str(row["verifier_version"])
+    )

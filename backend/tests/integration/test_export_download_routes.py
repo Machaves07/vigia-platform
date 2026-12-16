@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -166,13 +167,38 @@ def _document(world: World, person: Person, export_id: Any) -> httpx.Response:
     return world.stack.send(person, "POST", f"/accreditation/exports/{export_id}/download-url")
 
 
+def _dossier(world: World, ready: Any) -> str:
+    """El nombre del expediente: los días de su periodo en la planta, con el último incluido."""
+    row = world.stack.export_row(ready.export_id)
+    plant = world.stack.fetch(
+        "SELECT timezone FROM identity.plant WHERE plant_id = $1", ready.plant_id
+    )[0]
+    zone = ZoneInfo(plant["timezone"])
+    first = row["period_from"].astimezone(zone).date()
+    last = (row["period_to"] - timedelta(milliseconds=1)).astimezone(zone).date()
+    assert first < last
+    return f"Expediente_{first}_a_{last}"
+
+
+def _as(name: str) -> str:
+    return f"attachment; filename=\"{name}\"; filename*=UTF-8''{name}"
+
+
 def _fetch(url: str) -> httpx.Response:
     return httpx.get(url, timeout=60.0)
 
 
-def test_the_volume_list_gives_one_15_minute_url_per_volume_each_audited(world: World) -> None:
+@pytest.mark.parametrize("version", ["export-verifier.3", "export-verifier.2"])
+def test_the_volume_list_gives_one_15_minute_url_per_volume_each_audited(
+    world: World, version: str
+) -> None:
     ready = _ready(world)
     stack = world.stack
+    stack.execute(
+        "UPDATE accreditation.export_package SET verifier_version = $2 WHERE export_id = $1",
+        ready.export_id,
+        version,
+    )
     response = _download(world, ready.person, ready.export_id)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
@@ -188,7 +214,13 @@ def test_the_volume_list_gives_one_15_minute_url_per_volume_each_audited(world: 
         assert parse_qs(urlparse(view["url"]).query)["X-Amz-Expires"] == ["900"]
         fetched = _fetch(view["url"])
         assert fetched.status_code == 200
-        assert fetched.headers["content-disposition"] == "attachment"
+        # m_verificador_viejo: el que viaja en un paquete de antes solo junta ``vol-NN.zip``.
+        named = (
+            f"{_dossier(world, ready)}_fotos_parte-{volume.number}.zip"
+            if version == "export-verifier.3"
+            else volume.name
+        )
+        assert fetched.headers["content-disposition"] == _as(named)
         assert hashlib.sha256(fetched.content).hexdigest() == volume.sha256 == view["sha256"]
     grants = _grants(world, ready.export_id)
     assert len(grants) == len(body["volumes"])
@@ -215,7 +247,7 @@ def test_the_document_url_serves_the_portable_document_and_is_audited(world: Wor
     assert body["document_sha256"] == result.document_sha256
     assert body["expires_at"] == format_timestamp(world.stack.now() + timedelta(minutes=15))
     fetched = _fetch(body["url"])
-    assert fetched.headers["content-disposition"] == "attachment"
+    assert fetched.headers["content-disposition"] == _as(f"{_dossier(world, ready)}.pdf")
     assert hashlib.sha256(fetched.content).hexdigest() == body["document_sha256"]
     location = ExportLocation(ready.organization_id, ready.plant_id, ready.export_id)
     assert urlparse(body["url"]).path.endswith(location.document_key)

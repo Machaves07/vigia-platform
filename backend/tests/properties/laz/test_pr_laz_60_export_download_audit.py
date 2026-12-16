@@ -61,7 +61,12 @@ class RecordingSigner:
     signed: list[tuple[str, str | None]] = field(default_factory=list)
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = timedelta(minutes=15), *, version_id: str | None = None
+        self,
+        key: str,
+        ttl: timedelta = timedelta(minutes=15),
+        *,
+        filename: str,
+        version_id: str | None = None,
     ) -> PresignedRequest:
         self.signed.append((key, version_id))
         expires_at: datetime = self.clock.now() + ttl

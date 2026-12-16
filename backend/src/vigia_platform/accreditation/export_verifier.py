@@ -9,7 +9,8 @@ verifier_bundle``). U-04 **no rediseña** el verificador de U-02: reutiliza su l
 JSON, su canonicalización RFC 8785, su verificación Ed25519 y el mensaje firmado de los puntos de
 control, y le añade la lectura del paquete exportado con estas defensas, en este orden:
 
-1. **Volúmenes**: ``vol-01.zip`` … ``vol-99.zip`` seguidos, ninguno enlace simbólico. Antes de
+1. **Volúmenes**: ``vol-01.zip`` … ``vol-99.zip`` (o ``…_parte-N.zip``, como se descargan)
+   seguidos, ninguno enlace simbólico. Antes de
    que ``zipfile`` lea el directorio central se lee el registro final del ZIP: sin ZIP64 (el
    paquete nunca lo usa), en un solo disco y con **un número de entradas acotado**
    (``max_volume_entries`` por volumen y ``max_entries`` en total).
@@ -166,6 +167,8 @@ MAX_JSON_ARTIFACT_BYTES: Final = 512 * 1024 * 1024
 READ_CHUNK: Final = 1024 * 1024
 
 _VOLUME_NAME: Final = re.compile(r"vol-([0-9]{2})\.zip")
+_PART_NAME: Final = re.compile(r"(.+)_parte-([1-9][0-9]?)\.zip")
+"""Cómo se llama un volumen al descargarlo (O-98)."""
 _ENTRY_PATH: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 _MAX_PATH: Final = 255
 _DRIVE: Final = re.compile(r"[A-Za-z]:")
@@ -368,34 +371,58 @@ class _Entry:
         return self.info.header_offset
 
 
+def _volume_number(name: str) -> tuple[str, int] | None:
+    """``(serie, número)`` de un volumen por su nombre; ``None`` si no es de ninguna serie."""
+    plain = _VOLUME_NAME.fullmatch(name)
+    if plain is not None:
+        return "", int(plain[1])
+    part = _PART_NAME.fullmatch(name)
+    return None if part is None else (part[1], int(part[2]))
+
+
 def find_volumes(path: Path) -> list[Path]:
     """Los volúmenes del paquete: un directorio con ``vol-NN.zip`` o la ruta de ``vol-01.zip``.
 
-    Cualquier otro ``.zip`` se lee como paquete de un solo volumen.
+    También con el nombre con que se descargan, ``<expediente>_parte-N.zip`` (O-98): en una carpeta
+    con varios expedientes hay que indicar el archivo de la parte 1. Cualquier otro ``.zip`` se lee
+    como paquete de un solo volumen.
     """
     if path.is_symlink():
         raise _fail("symlink", "el paquete es un enlace simbólico", volume=path.name)
+    found: tuple[str, int] | None = None
     if path.is_dir():
         directory = path
-        names = sorted(child.name for child in path.iterdir() if _VOLUME_NAME.fullmatch(child.name))
     elif path.is_file():
-        if _VOLUME_NAME.fullmatch(path.name) is None:
+        found = _volume_number(path.name)
+        if found is None:
             return [path]
-        if path.name != "vol-01.zip":
-            raise _fail("package_unreadable", "indique vol-01.zip o el directorio de los volúmenes")
+        if found[1] != 1:
+            raise _fail(
+                "package_unreadable", "indique el primer volumen o el directorio de los volúmenes"
+            )
         directory = path.parent
-        names = sorted(
-            child.name for child in directory.iterdir() if _VOLUME_NAME.fullmatch(child.name)
-        )
     else:
         raise _fail("package_unreadable", "no es un directorio ni un archivo")
-    if not names:
+    series: dict[str, list[tuple[int, str]]] = {}
+    for child in directory.iterdir():
+        numbered = _volume_number(child.name)
+        if numbered is not None and (found is None or numbered[0] == found[0]):
+            series.setdefault(numbered[0], []).append((numbered[1], child.name))
+    if "" in series:  # los del paquete mandan sobre los descargados
+        series = {"": series[""]}
+    if not series:
         raise _fail("package_unreadable", "no hay ningún vol-NN.zip")
-    expected = [f"vol-{number:02d}.zip" for number in range(1, len(names) + 1)]
-    if names != expected or len(names) > MAX_VOLUMES:
+    if len(series) > 1:
         raise _fail(
-            "package_unreadable", "los volúmenes no van de vol-01.zip en adelante sin huecos"
+            "package_unreadable", "hay más de un expediente: indique el archivo de la parte 1"
         )
+    (volumes_found,) = series.values()
+    volumes_found.sort()
+    if [number for number, _ in volumes_found] != list(range(1, len(volumes_found) + 1)) or len(
+        volumes_found
+    ) > MAX_VOLUMES:
+        raise _fail("package_unreadable", "los volúmenes no van del primero en adelante sin huecos")
+    names = [name for _, name in volumes_found]
     volumes = [directory / name for name in names]
     for volume in volumes:
         if volume.is_symlink():

@@ -250,6 +250,11 @@ y claves públicas. Cada paquete lleva su verificador, `vigia_verify.py`, como a
   y sus primeros 48 bits son la hora a la que el registro llegó a la plataforma. Está en
   `findings/zone-….json` desde la versión 1, y desde la 3 también en `photos`. El nombre de los
   archivos y el manifiesto no añaden ni la hora ni el identificador de la foto.
+- **Nombre al descargarlo** (O-98): `Expediente_AAAA-MM-DD_a_AAAA-MM-DD.pdf` y, cada volumen,
+  `…_fotos_parte-N.zip` (`…_fotos_y_videos_parte-N.zip` en la forma con clips), con los días de la
+  planta y el último incluido. El verificador
+  (`export-verifier.3`) los junta con ese nombre o con `vol-NN.zip`. Un paquete de antes, en varios
+  volúmenes, se descarga como `vol-NN.zip`: el verificador que lleva dentro solo lee ese.
 - **Tope al pedirlo**: 20 GB y 80 000 líneas de manifiesto (fotos, huecos, tramos sin ninguna y
   clips), para que `manifest.json` quepa en los 64 MiB que `vol-01` le reserva. Un volumen admite
   65 000 artefactos, sin ZIP64.
