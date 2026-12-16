@@ -2471,7 +2471,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Las exportaciones que pidió la propia persona, la más reciente primero */
+    get: operations['own_exports_accreditation_exports_get'];
     put?: never;
     /** Solicita una exportación de una planta (1 a 20 zonas, hasta 366 días) */
     post: operations['request_export_accreditation_exports_post'];
@@ -5483,6 +5484,16 @@ export interface components {
       correlation_id: string;
       export_state: components['schemas']['ExportState'];
     };
+    /** ExportCursorView */
+    ExportCursorView: {
+      /** Requested At */
+      requested_at: string;
+      /**
+       * Export Id
+       * Format: uuid
+       */
+      export_id: string;
+    };
     /** ExportDocumentUrlOut */
     ExportDocumentUrlOut: {
       /**
@@ -8156,6 +8167,43 @@ export interface components {
       overdue_count: number;
       /** Highlighted Count */
       highlighted_count: number;
+    };
+    /**
+     * OwnExportView
+     * @description Una solicitud propia, con lo que enseña la lista; el resto, en su estado.
+     */
+    OwnExportView: {
+      /**
+       * Export Id
+       * Format: uuid
+       */
+      export_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Zone Ids */
+      zone_ids: string[];
+      period: components['schemas']['PeriodView'];
+      package_form: components['schemas']['PackageForm'];
+      export_state: components['schemas']['ExportState'];
+      /** Progress Percent */
+      progress_percent: number;
+      /** Requested At */
+      requested_at: string;
+      /** Completed At */
+      completed_at: string | null;
+      /** Expires At */
+      expires_at: string;
+    };
+    /** OwnExportsOut */
+    OwnExportsOut: {
+      /** Items */
+      items: components['schemas']['OwnExportView'][];
+      next_cursor: components['schemas']['ExportCursorView'] | null;
+      /** Clip Zone Ids */
+      clip_zone_ids: string[];
     };
     /**
      * PackageForm
@@ -16911,6 +16959,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['TreatmentOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  own_exports_accreditation_exports_get: {
+    parameters: {
+      query?: {
+        after_requested_at?: string | null;
+        after_export_id?: string | null;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OwnExportsOut'];
         };
       };
       /** @description Error genérico (ApiError) */

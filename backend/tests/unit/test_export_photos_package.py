@@ -1,0 +1,361 @@
+"""Las fotos de los hallazgos dentro del paquete (entrega 7, 7C).
+
+Sobre el mundo determinista de una exportación (``job_world``) con criptografía real
+(``seal_world``): cuatro hallazgos, uno con tres fotos buenas, otro con una vencida, una sin
+imagen y una con un difuminado sin aprobar, otro sin ninguna y otro sin identificador del nodo.
+
+- **Composición**: solo van con sus bytes las difuminadas con una versión aprobada y sin vencer;
+  cada tramo lleva las suyas o dice por qué no; ni horas ni identificadores de foto en el
+  manifiesto; la misma suma en cada intento.
+- **Verificador** (``verify_export``, el que viaja en el paquete): ``intact``; y, con el manifiesto
+  **firmado con la clave activa**, rechaza una foto callada, un tramo callado, una foto de otro
+  tramo y una foto cambiada. Un paquete de antes, sin fotos, se verifica igual.
+
+Cada garantía lleva el nombre de su mutación (``m_…``). Solo datos generados.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import hashlib
+import json
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+
+from tests.export_contents_support import (
+    SMALL_VOLUMES,
+    Composed,
+    compose_world,
+    fake_document_renderer,
+)
+from tests.export_stream_support import MemoryExportStore, RecordingSink
+from tests.properties.laz.strategies.export import (
+    BASE,
+    DAY,
+    ExportWorld,
+    WorldPorts,
+    _Builder,
+    job_world,
+    world_context,
+)
+from tests.properties.laz.strategies.projection import _Ids
+from tests.unit.test_laz_unrecoverable_attachment_package import _forge
+from tests.verifier_bundle_support import compose_to_directory, seal_world
+from vigia_platform.accreditation.export.composer_port import ExportJob
+from vigia_platform.accreditation.export.contents import ExportComposer
+from vigia_platform.accreditation.export.state import MAX_ESTIMATED_PHOTOS
+from vigia_platform.accreditation.export.stream import (
+    VOLUME_MAX_ENTRIES,
+    ExportStream,
+    ExportStreamSettings,
+)
+from vigia_platform.accreditation.export.volumes import MANIFEST_RESERVE_BYTES
+from vigia_platform.accreditation.export_verifier import MAX_VOLUME_ENTRIES, verify_export
+from vigia_platform.accreditation.manifest.model import (
+    FIXED_TEXTS_ES,
+    PHOTO_ABSENT_REASONS_ES,
+    PHOTOS_NOTICE_ES,
+)
+from vigia_platform.fleet.application.finding_photos import ExportPhoto, FindingPhotoKey
+from vigia_platform.fleet.domain.episode_photo import APPROVED_BLUR_VERSIONS
+from vigia_platform.ledger.canonical import canonical_bytes_sync
+from vigia_platform.loop.domain.enums import PackageForm
+from vigia_platform.loop.projection.fold import ProjectionInput
+
+ids = _Ids(uuid.UUID(int=0x7C))
+ORGANIZATION: Final = ids.next()
+ZONE: Final = ids.next()
+(APPROVED,) = APPROVED_BLUR_VERSIONS
+JOB: Final = ExportJob(
+    export_id=ids.next(),
+    organization_id=ORGANIZATION,
+    plant_id=ids.next(),
+    zone_ids=(ZONE,),
+    period_from=BASE,
+    period_to=BASE + 5 * DAY,
+    package_form=PackageForm.WITHOUT_CLIPS,
+    requested_by={"user_id": str(uuid.UUID(int=0xB0)), "display_name": "P", "role_in_use": None},
+    correlation_id=uuid.UUID(int=0xC2),
+    attempt=1,
+    generated_at=BASE + 8 * DAY,
+    checkpoint_record_ids=(ids.next(),),
+    context=world_context(ORGANIZATION),
+)
+
+
+def _photo(index: int, **changes: Any) -> tuple[ExportPhoto, bytes]:
+    data = b"\xff\xd8 foto sintetica %d " % index + bytes([index]) * 200
+    photo = ExportPhoto(
+        photo_id=ids.next(),
+        photo_index=index,
+        photo_role="peak" if index == 0 else "burst",
+        size_bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        blur_params_version=APPROVED,
+        image_absent_reason=None,
+        expired=False,
+    )
+    return dataclasses.replace(photo, **changes), data
+
+
+def _world(*, single: bool = False) -> ExportWorld:
+    base = job_world(JOB, findings_per_zone=4)
+    builder = _Builder(ids)
+    keys: list[FindingPhotoKey] = []
+    for record in base.records:
+        document = record.document()
+        if record.record_type == "finding_received" and record.scope_zone_id == ZONE:
+            key = FindingPhotoKey(ids.next(), uuid.UUID(document["episode"]["episode_id"]), 0)
+            keys.append(key)
+            if len(keys) < 4:
+                document = {**document, "finding_id": str(key.record_id)}
+        builder.add(
+            record.organization_id,
+            record.plant_id,  # type: ignore[arg-type]
+            record.scope_zone_id,  # type: ignore[arg-type]
+            ProjectionInput(
+                record_id=record.record_id,
+                organization_id=record.organization_id,
+                plant_id=record.plant_id,
+                chain_sequence=0,
+                record_type=record.record_type,
+                received_at=record.received_at,
+                document=document,
+            ),
+        )
+    missing = {"size_bytes": None, "sha256": None, "blur_params_version": None}
+    photos = {
+        keys[0]: [_photo(0), _photo(1), _photo(2)],
+        keys[1]: [
+            _photo(0, expired=True),
+            _photo(1, image_absent_reason="capture_failed", **missing),
+            _photo(2, blur_params_version="vigia-anonymized-v2"),
+        ],
+    }
+    return seal_world(
+        dataclasses.replace(
+            base,
+            records=builder.build(dict(base.markers), dict(base.blobs)),
+            occupancy={**base.occupancy, ZONE: (single, 60)},
+            photos=photos,
+        )
+    )
+
+
+@pytest.fixture(scope="module")
+def package(tmp_path_factory: pytest.TempPathFactory) -> tuple[ExportWorld, Composed]:
+    world = _world()
+    return world, compose_world(world)
+
+
+def _by_record(manifest: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = {}
+    for item in manifest["photos"]:
+        found.setdefault(item["record_id"], []).append(item)
+    return found
+
+
+def test_m_foto_callada_every_segment_has_its_photos_or_says_why(
+    package: tuple[ExportWorld, Composed],
+) -> None:
+    world, composed = package
+    findings = composed.json(f"findings/zone-{ZONE}.json")["findings"]
+    segments = [finding["records"][0]["record_id"] for finding in findings]
+    declared = _by_record(composed.manifest)
+    assert set(declared) == set(segments) and len(segments) == 4
+    assert [[item["absent_reason"] for item in declared[record]] for record in segments] == [
+        [None, None, None],
+        # m_sin_aprobar y m_vencida: lo que no puede salir se dice, y no viaja.
+        ["expired", "not_captured", "blur_not_approved"],
+        ["not_available"],
+        ["not_available"],
+    ]
+    for item in composed.manifest["photos"]:
+        reason = item["absent_reason"]
+        assert item["included"] is (reason is None) is (item["path"] is not None)
+        assert item["absent_reason_es"] == (
+            None if reason is None else PHOTO_ABSENT_REASONS_ES[reason]
+        )
+    # Los bytes son los que se guardaron, con su suma, y no hay ninguno más.
+    stored = [data for photo, data in next(iter(world.photos.values()))]
+    included = [item for item in composed.manifest["photos"] if item["included"]]
+    assert [composed.artifacts[item["path"]] for item in included] == stored
+    assert [item["sha256"] for item in included] == [
+        hashlib.sha256(data).hexdigest() for data in stored
+    ]
+    assert {path for path in composed.artifacts if path.startswith("photos/")} == {
+        item["path"] for item in included
+    }
+    assert composed.manifest["photos_notice_es"] == PHOTOS_NOTICE_ES
+    assert {PHOTOS_NOTICE_ES, *PHOTO_ABSENT_REASONS_ES.values()} <= set(FIXED_TEXTS_ES)
+
+
+def test_m_hora_de_la_foto_the_manifest_gives_neither_its_time_nor_its_identifier(
+    package: tuple[ExportWorld, Composed],
+) -> None:
+    """El identificador de la foto lleva la hora a la que se tomó (UUIDv7)."""
+    world, composed = package
+    text = json.dumps(composed.manifest)
+    for items in world.photos.values():
+        for photo, _ in items:
+            assert str(photo.photo_id) not in text
+    assert all(not any(key.endswith("_at") for key in item) for item in composed.manifest["photos"])
+
+
+def test_the_same_job_composes_the_same_archive(package: tuple[ExportWorld, Composed]) -> None:
+    world, composed = package
+    assert compose_world(world).package.archive_sha256 == composed.package.archive_sha256
+
+
+def test_m_bytes_cambiados_a_photo_that_is_not_the_declared_one_stops_the_package() -> None:
+    world = _world()
+    first = next(iter(world.photos.values()))
+    first[0] = (first[0][0], b"otra cosa")
+    with pytest.raises(ValueError, match="no coinciden"):
+        compose_world(world)
+
+
+def test_a_photo_deleted_meanwhile_stops_this_attempt() -> None:
+    """Se borró entre recoger y escribir: el intento siguiente la declara ausente."""
+    ports = WorldPorts(_world())
+    taken = ports.declared
+
+    async def declared(*args: Any, **kwargs: Any) -> Any:
+        found = await taken(*args, **kwargs)
+        ports.world.photos.clear()
+        return found
+
+    ports.declared = declared  # type: ignore[method-assign]
+    with pytest.raises(LookupError):
+        compose_world(ports.world, ports)
+    assert compose_world(ports.world).manifest["photos"]
+
+
+# --- verificador ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("single", [False, True], ids=["con_contenido", "unipersonal"])
+def test_the_verifier_accepts_the_package(single: bool, tmp_path: Path) -> None:
+    compose_to_directory(_world(single=single), tmp_path / "paquete")
+    report = verify_export(tmp_path / "paquete")
+    assert report.failure is None, report.failure
+    assert (report.status, report.anchored_by) == ("intact", ["manifest_signature"])
+
+
+def _first(manifest: dict[str, Any], included: bool) -> dict[str, Any]:
+    return next(item for item in manifest["photos"] if item["included"] is included)
+
+
+def _undeclared(manifest: dict[str, Any]) -> None:
+    manifest["photos"].remove(_first(manifest, True))
+
+
+def _silent_segment(manifest: dict[str, Any]) -> None:
+    nothing = next(i for i in manifest["photos"] if i["absent_reason"] == "not_available")
+    manifest["photos"].remove(nothing)
+
+
+def _another_segment(manifest: dict[str, Any]) -> None:
+    _first(manifest, True)["record_id"] = str(uuid.UUID(int=0xDEAD))
+
+
+def _without_reason(manifest: dict[str, Any]) -> None:
+    _first(manifest, False)["absent_reason_es"] = ""
+
+
+def _absent_with_its_bytes(manifest: dict[str, Any]) -> None:
+    _first(manifest, True).update(included=False, absent_reason="expired", absent_reason_es="x")
+
+
+def _without_blur(manifest: dict[str, Any]) -> None:
+    _first(manifest, True)["blur_params_version"] = None
+
+
+def _another_hash(manifest: dict[str, Any]) -> None:
+    _first(manifest, True)["sha256"] = "0" * 64
+
+
+def _twice(manifest: dict[str, Any]) -> None:
+    manifest["photos"].append(dict(_first(manifest, True)))
+
+
+def _no_list(manifest: dict[str, Any]) -> None:
+    del manifest["photos"]
+
+
+def _older_with_photos(manifest: dict[str, Any]) -> None:
+    manifest["manifest_version"] = 2
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _undeclared,
+        _silent_segment,
+        _another_segment,
+        _without_reason,
+        _absent_with_its_bytes,
+        _without_blur,
+        _another_hash,
+        _twice,
+        _no_list,
+        _older_with_photos,
+    ],
+)
+def test_m_verificador_ciego_a_signed_manifest_that_lies_about_its_photos_is_broken(
+    change: Callable[[dict[str, Any]], None], tmp_path: Path
+) -> None:
+    composed = compose_to_directory(_world(), tmp_path / "paquete")
+    _forge(composed, tmp_path / "paquete", change)
+    failure = verify_export(tmp_path / "paquete").failure
+    assert failure is not None and failure.reason == "manifest_mismatch"
+    assert str(failure.position.pointer).startswith("/photos")
+
+
+def test_m_paquete_antiguo_one_without_photos_verifies_as_before(tmp_path: Path) -> None:
+    composed = compose_to_directory(_world(), tmp_path / "paquete")
+
+    def older(manifest: dict[str, Any]) -> None:
+        manifest["manifest_version"] = 2
+        del manifest["photos"], manifest["photos_notice_es"]
+
+    photos = frozenset(path for path in composed.artifacts if path.startswith("photos/"))
+    _forge(composed, tmp_path / "paquete", older, photos)
+    report = verify_export(tmp_path / "paquete")
+    assert (report.status, report.failure) == ("intact", None)
+
+
+def test_the_most_photos_a_package_admits_fit_in_its_manifest(
+    package: tuple[ExportWorld, Composed],
+) -> None:
+    """Con su lugar en ``photos`` y en ``artifacts``."""
+    _, composed = package
+    photo = next(item for item in composed.manifest["photos"] if item["included"])
+    artifact = next(a for a in composed.manifest["artifacts"] if a["path"] == photo["path"])
+    each = len(canonical_bytes_sync([{**photo, "photo_index": 20}, {**artifact, "volume": 99}]))
+    assert each * MAX_ESTIMATED_PHOTOS < MANIFEST_RESERVE_BYTES
+
+
+def test_m_volumen_sin_tope_a_volume_never_needs_more_entries_than_a_plain_zip_holds(
+    package: tuple[ExportWorld, Composed],
+) -> None:
+    """El manifiesto y su firma caben siempre detrás de los artefactos de ``vol-01``."""
+    assert VOLUME_MAX_ENTRIES + 2 <= MAX_VOLUME_ENTRIES
+    world, _ = package
+    narrow = dataclasses.replace(SMALL_VOLUMES, volume_max_entries=3)
+    composer = ExportComposer(
+        stream=ExportStream(store=MemoryExportStore(), settings=narrow),
+        ports=WorldPorts(world).ports(),
+        document_renderer=fake_document_renderer,
+    )
+    produced = asyncio.run(composer.compose(JOB, RecordingSink()))
+    volumes = [artifact["volume"] for artifact in produced.manifest["artifacts"]]
+    assert max(volumes.count(volume) for volume in volumes) == 3 and len(set(volumes)) > 2
+    for entries in (0, VOLUME_MAX_ENTRIES + 1):
+        with pytest.raises(ValueError, match="ZIP64"):
+            ExportStreamSettings(volume_max_entries=entries)

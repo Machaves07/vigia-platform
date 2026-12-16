@@ -34,6 +34,7 @@ from vigia_platform.accreditation.manifest.model import (
     ATTACHMENT_UNRECOVERABLE_ES,
     DOCUMENT_ABSENT_ES,
     MANIFEST_VERSION,
+    PHOTO_ABSENT_REASONS_ES,
     REVOCATION_NOTICE_ES,
     VERIFIER_ABSENT_ES,
     WITH_CLIPS_NOTICE_ES,
@@ -46,6 +47,7 @@ from vigia_platform.accreditation.manifest.model import (
     CoverageZoneSummary,
     DeclaredAttachment,
     DeclaredClip,
+    DeclaredPhoto,
     ExportManifest,
     FindingSummary,
     GateIntervalEntry,
@@ -170,6 +172,14 @@ def _check(inputs: ManifestInputs) -> None:
         if (attachment.path is None) != (attachment.unrecoverable is not None):
             # DR-LAZ-04: un adjunto sin bytes solo con su declaración de no recuperable.
             raise ManifestInvalid("un adjunto va con sus bytes o declarado no recuperable")
+    for photo in inputs.photos:
+        if photo.zone_id not in zones:
+            raise ManifestInvalid("una foto de una zona que no se pidió")
+        if (photo.path is None) != (photo.absent_reason in PHOTO_ABSENT_REASONS_ES):
+            raise ManifestInvalid("una foto va con sus bytes o con el motivo de que falte")
+    slots = [(photo.record_id, photo.photo_index) for photo in inputs.photos]
+    if len(set(slots)) != len(slots):
+        raise ManifestInvalid("una foto aparece dos veces")
     attachment_ids = [attachment.attachment_id for attachment in inputs.attachments]
     if len(set(attachment_ids)) != len(attachment_ids):
         raise ManifestInvalid("un adjunto aparece dos veces")
@@ -236,6 +246,9 @@ def build_manifest(inputs: ManifestInputs) -> ExportManifest:
         ),
         clips=tuple(sorted(inputs.clips, key=lambda clip: str(clip.evidence_id))),
         attachments=tuple(sorted(inputs.attachments, key=lambda item: str(item.attachment_id))),
+        photos=tuple(
+            sorted(inputs.photos, key=lambda item: (str(item.record_id), item.photo_index or 0))
+        ),
         aggregated_zone_ids=aggregated,
         artifacts=tuple(inputs.artifacts),
         absent=tuple(sorted(inputs.absent, key=lambda entry: entry.kind)),
@@ -390,6 +403,25 @@ def _clip(item: DeclaredClip) -> dict[str, Any]:
     }
 
 
+def _photo(item: DeclaredPhoto) -> dict[str, Any]:
+    return {
+        "record_id": str(item.record_id),
+        "subject_id": str(item.subject_id),
+        "zone_id": str(item.zone_id),
+        "photo_index": item.photo_index,
+        "photo_role": item.photo_role,
+        "included": item.path is not None,
+        "path": item.path,
+        "sha256": item.sha256,
+        "size_bytes": item.size_bytes,
+        "blur_params_version": item.blur_params_version,
+        "absent_reason": item.absent_reason,
+        "absent_reason_es": None
+        if item.absent_reason is None
+        else PHOTO_ABSENT_REASONS_ES[item.absent_reason],
+    }
+
+
 def unrecoverable_json(item: DeclaredAttachment) -> dict[str, Any] | None:
     """La declaración ``unrecoverable`` de un adjunto en el manifiesto (DR-LAZ-04): el mismo
     hash y la misma fecha que su registro ``closure_attachment_unrecoverable``."""
@@ -494,6 +526,7 @@ def manifest_json(manifest: ExportManifest) -> dict[str, Any]:
         "standards_cited": [_standard(item) for item in manifest.standards_cited],
         "clips": [_clip(item) for item in manifest.clips],
         "attachments": [_attachment(item) for item in manifest.attachments],
+        "photos": [_photo(item) for item in manifest.photos],
         "aggregated_zone_ids": [str(zone) for zone in manifest.aggregated_zone_ids],
         "artifacts": [_artifact(item) for item in manifest.artifacts],
         "absent_entries": [_absent(item) for item in manifest.absent],
@@ -504,6 +537,7 @@ def manifest_json(manifest: ExportManifest) -> dict[str, Any]:
         "anonymization_statement_es": manifest.anonymization_statement_es,
         "evidence_flagged_notice_es": manifest.evidence_flagged_notice_es,
         "regression_notice_es": manifest.regression_notice_es,
+        "photos_notice_es": manifest.photos_notice_es,
     }
     if manifest.aggregation_notice_es is not None:
         document["aggregation_notice_es"] = manifest.aggregation_notice_es

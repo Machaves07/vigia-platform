@@ -96,6 +96,7 @@ ARTIFACT_KINDS: Final = (
     "document",
     "findings_json",
     "clip",
+    "photo",
     "attachment",
     "coverage",
     "audit",
@@ -117,6 +118,9 @@ _ZIP_FILE_MODE: Final = 0o100644 << 16
 _ZIP_UNIX: Final = 3
 _ZIP_LIMIT: Final = 0xFFFFFFFF - 1024 * 1024
 """Un volumen nunca necesita ZIP64 (``allowZip64=False``)."""
+VOLUME_MAX_ENTRIES: Final = 65_000
+"""Artefactos de un volumen: sin ZIP64 caben 65 535 entradas, y en ``vol-01`` van además el
+manifiesto y su firma. Con fotos se llega antes a este tope que al de bytes."""
 _LOCAL_HEADER: Final = 30
 _CENTRAL_HEADER: Final = 46
 _DATA_DESCRIPTOR: Final = 16
@@ -154,12 +158,15 @@ class ExportStreamSettings:
     part_size: int = PART_SIZE
     volume_max_bytes: int = VOLUME_MAX_BYTES
     manifest_reserve_bytes: int = MANIFEST_RESERVE_BYTES
+    volume_max_entries: int = VOLUME_MAX_ENTRIES
 
     def __post_init__(self) -> None:
         if type(self.part_size) is not int or self.part_size < MIN_PART_SIZE:
             raise ValueError("part_size no llega al mínimo del servicio (5 MiB)")
         if not 0 < self.manifest_reserve_bytes < self.volume_max_bytes <= _ZIP_LIMIT:
             raise ValueError("el volumen debe superar la reserva del manifiesto y no pedir ZIP64")
+        if not 0 < self.volume_max_entries <= VOLUME_MAX_ENTRIES:
+            raise ValueError("un volumen sin ZIP64 no admite más entradas")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -476,7 +483,10 @@ class ArchiveWriter:
         limit = self._settings.volume_max_bytes
         current = self._volumes[-1]
         reserve = self._settings.manifest_reserve_bytes if current.number == 1 else 0
-        if artifact.bound() <= current.room(limit) - reserve:
+        if (
+            artifact.bound() <= current.room(limit) - reserve
+            and current.entries < self._settings.volume_max_entries
+        ):
             return current
         if artifact.bound() > limit - _END_OF_DIRECTORY:
             raise ValueError("el artefacto no cabe en un volumen")

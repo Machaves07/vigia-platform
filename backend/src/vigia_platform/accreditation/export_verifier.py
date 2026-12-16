@@ -46,7 +46,10 @@ control, y le añade la lectura del paquete exportado con estas defensas, en est
    (manifiesto 2, DR-LAZ-04) con la declaración ``closure_attachment_unrecoverable`` del hallazgo
    (mismo hash y fecha); uno ausente sin declarar es ``manifest_mismatch``. También en una zona
    unipersonal: la declaración viaja siempre con su contenido y la entrada de evidencia, sin él,
-   con su lista ``attachment_refs`` (identificador y hash de cada adjunto).
+   con su lista ``attachment_refs`` (identificador y hash de cada adjunto). Desde el manifiesto 3,
+   cada tramo de un hallazgo lleva en ``photos`` sus fotos, con el hash de sus bytes y la versión
+   del difuminado, o el motivo por el que faltan: un tramo sin ninguna de las dos cosas, o una foto
+   sin declarar, es ``manifest_mismatch``.
 7. Solo si todo lo anterior está íntegro **y anclado** y se pide ``--extract``, se escriben los
    archivos en un directorio vacío, volviendo a comprobar cada hash mientras se escriben.
 
@@ -95,14 +98,33 @@ from vigia_platform.ledger.chain.package_verifier import (
 from vigia_platform.ledger.chain.pure_ed25519 import ed25519_verify
 from vigia_platform.ledger.chain.pure_rfc8785 import CanonicalizationError, canonicalize
 
-EXPORT_VERIFIER_VERSION: Final = "export-verifier.2"
+EXPORT_VERIFIER_VERSION: Final = "export-verifier.3"
 """Versión de este verificador: la que el manifiesto declara en ``verifier_version``. La 2
-(VIG-274) lee el manifiesto 2, con los adjuntos declarados no recuperables (DR-LAZ-04)."""
+(VIG-274) lee el manifiesto 2, con los adjuntos declarados no recuperables (DR-LAZ-04); la 3, el
+manifiesto 3, con las fotos de los hallazgos (entrega 7, 7C)."""
 
-EXPORT_MANIFEST_VERSION: Final = 2
-EXPORT_MANIFEST_VERSIONS: Final = (1, 2)
-"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que la 2
-sigue verificando los de la 1."""
+EXPORT_MANIFEST_VERSION: Final = 3
+EXPORT_MANIFEST_VERSIONS: Final = (1, 2, 3)
+"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que la 3
+sigue verificando los de la 1 y la 2, que no llevan fotos."""
+SEGMENT_RECORD_TYPES: Final = ("finding_received", "detection_for_review_received")
+"""Los registros de un tramo: cada uno lleva sus fotos o el motivo de que falten."""
+_PHOTO_KEYS: Final = frozenset(
+    {
+        "absent_reason",
+        "absent_reason_es",
+        "blur_params_version",
+        "included",
+        "path",
+        "photo_index",
+        "photo_role",
+        "record_id",
+        "sha256",
+        "size_bytes",
+        "subject_id",
+        "zone_id",
+    }
+)
 UNRECOVERABLE_RECORD_TYPE: Final = "closure_attachment_unrecoverable"
 _UNRECOVERABLE_KEYS: Final = frozenset(
     {"declaration_id", "detected_at", "reason_es", "record_id", "sha256"}
@@ -1292,6 +1314,7 @@ class _Content:
         if {a.path for a in self.by_kind.get("clip", [])} != included:
             raise self._mismatch("un clip del paquete no está declarado", "/clips")
         self.attachments(artifacts)
+        self.photos(artifacts)
         absent: set[object] = set()
         for index, item in enumerate(document["absent_entries"]):
             if not isinstance(item, dict) or not isinstance(item.get("kind"), str):
@@ -1355,6 +1378,63 @@ class _Content:
                     f"el adjunto {attachment_id} es no recuperable en el expediente",
                     "/attachments",
                 )
+
+    def photos(self, artifacts: Mapping[str, _Artifact]) -> None:
+        """Cada foto del paquete está declarada con su hash, y cada tramo lleva las suyas o dice por
+        qué no (manifiesto 3). Los de antes no llevan fotos, y siguen verificándose igual."""
+        document = self.manifest.document
+        if document["manifest_version"] < 3:
+            if "photos" in document or self.by_kind.get("photo"):
+                raise self._mismatch("este manifiesto no lleva fotos", "/photos")
+            return
+        items = document.get("photos")
+        if not isinstance(items, list):
+            raise self._mismatch("falta la lista de fotos", "/photos")
+        segments = {
+            record_id
+            for record_id, record in self.record_ids.items()
+            if record.get("record_type") in SEGMENT_RECORD_TYPES
+        }
+        included: set[str] = set()
+        slots: set[tuple[str, object]] = set()
+        for index, item in enumerate(items):
+            pointer = f"/photos/{index}"
+            if not isinstance(item, dict) or item.keys() != _PHOTO_KEYS:
+                raise self._mismatch("foto mal declarada", pointer)
+            record_id, photo_index = item["record_id"], item["photo_index"]
+            if record_id not in segments:
+                raise self._mismatch("foto de un tramo que no está en el paquete", pointer)
+            if photo_index is not None and not _is_count(photo_index):
+                raise self._mismatch("foto mal declarada", pointer + "/photo_index")
+            if (record_id, photo_index) in slots:
+                raise self._mismatch("foto declarada dos veces", pointer)
+            slots.add((record_id, photo_index))
+            if item["included"] is True:
+                if (
+                    photo_index is None
+                    or item["absent_reason"] is not None
+                    or not isinstance(item["blur_params_version"], str)
+                    or not item["blur_params_version"]
+                ):
+                    raise self._mismatch("foto incluida mal declarada", pointer)
+                self._declared(artifacts, item, "photo", pointer)
+                included.add(item["path"])
+            elif (
+                item["included"] is not False
+                or item["path"] is not None
+                or item["sha256"] is not None
+                or not isinstance(item["absent_reason"], str)
+                or not isinstance(item["absent_reason_es"], str)
+                or not item["absent_reason_es"]
+            ):
+                raise self._mismatch("foto ausente sin su motivo", pointer)
+        if {artifact.path for artifact in self.by_kind.get("photo", [])} != included:
+            raise self._mismatch("una foto del paquete no está declarada", "/photos")
+        silent = segments - {record_id for record_id, _ in slots}
+        if silent:
+            raise self._mismatch(
+                f"el tramo {min(silent)} no lleva fotos ni dice por qué", "/photos"
+            )
 
     def _unrecoverable(self, attachment: Mapping[str, Any], pointer: str) -> None:
         """Un adjunto sin bytes: su declaración es la del registro del expediente (mismo

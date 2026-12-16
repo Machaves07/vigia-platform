@@ -5775,11 +5775,11 @@
       "summary": "Solicita una exportación de una planta (1 a 20 zonas, hasta 366 días)"
       "operationId": "request_export_accreditation_exports_post"
       "requestBody":
+        "required": true
         "content":
           "application/json":
             "schema":
               "$ref": "#/components/schemas/ExportRequestBody"
-        "required": true
       "responses":
         "202":
           "description": "Successful Response"
@@ -5787,6 +5787,52 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ExportStatusOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+    "get":
+      "tags":
+        - "acreditación"
+      "summary": "Las exportaciones que pidió la propia persona, la más reciente primero"
+      "operationId": "own_exports_accreditation_exports_get"
+      "parameters":
+        - "name": "after_requested_at"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "format": "date-time"
+              - "type": "null"
+            "title": "After Requested At"
+        - "name": "after_export_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "format": "uuid"
+              - "type": "null"
+            "title": "After Export Id"
+        - "name": "limit"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "integer"
+            "maximum": 100
+            "minimum": 1
+            "default": 20
+            "title": "Limit"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/OwnExportsOut"
         "default":
           "description": "Error genérico (ApiError)"
           "content":
@@ -11182,6 +11228,21 @@
         - "export_state"
       "title": "ExportConflictOut"
       "description": "409: el cuerpo de error común más el estado que se muestra de la exportación."
+    "ExportCursorView":
+      "properties":
+        "requested_at":
+          "type": "string"
+          "title": "Requested At"
+        "export_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Export Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "requested_at"
+        - "export_id"
+      "title": "ExportCursorView"
     "ExportDocumentUrlOut":
       "properties":
         "export_id":
@@ -16297,6 +16358,81 @@
         - "overdue_count"
         - "highlighted_count"
       "title": "OverdueZoneOut"
+    "OwnExportView":
+      "properties":
+        "export_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Export Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "zone_ids":
+          "items":
+            "type": "string"
+            "format": "uuid"
+          "type": "array"
+          "title": "Zone Ids"
+        "period":
+          "$ref": "#/components/schemas/PeriodView"
+        "package_form":
+          "$ref": "#/components/schemas/PackageForm"
+        "export_state":
+          "$ref": "#/components/schemas/ExportState"
+        "progress_percent":
+          "type": "integer"
+          "title": "Progress Percent"
+        "requested_at":
+          "type": "string"
+          "title": "Requested At"
+        "completed_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Completed At"
+        "expires_at":
+          "type": "string"
+          "title": "Expires At"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "export_id"
+        - "plant_id"
+        - "zone_ids"
+        - "period"
+        - "package_form"
+        - "export_state"
+        - "progress_percent"
+        - "requested_at"
+        - "completed_at"
+        - "expires_at"
+      "title": "OwnExportView"
+      "description": "Una solicitud propia, con lo que enseña la lista; el resto, en su estado."
+    "OwnExportsOut":
+      "properties":
+        "items":
+          "items":
+            "$ref": "#/components/schemas/OwnExportView"
+          "type": "array"
+          "title": "Items"
+        "next_cursor":
+          "anyOf":
+            - "$ref": "#/components/schemas/ExportCursorView"
+            - "type": "null"
+        "clip_zone_ids":
+          "items":
+            "type": "string"
+            "format": "uuid"
+          "type": "array"
+          "title": "Clip Zone Ids"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "items"
+        - "next_cursor"
+        - "clip_zone_ids"
+      "title": "OwnExportsOut"
     "PackageForm":
       "type": "string"
       "enum":

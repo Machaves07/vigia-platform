@@ -37,6 +37,15 @@ bandeja al escribir. La adquisición del arrendamiento (``export.lease``) usa ot
 ``ExportRequests.status(context, export_id)``: la solicitud de la organización del contexto con
 ``export.create`` sobre cada una de sus zonas; si no, ``not_found``. ``ready`` con la descarga
 vencida se lee ``expired`` (``state.effective_state``, con el ``Clock`` inyectado).
+
+``ExportRequests.own(context, …)`` (entrega 7, 7C): las que pidió **la propia persona**, de la más
+reciente a la más antigua y por clave, solo si **todas** sus zonas siguen en su alcance con
+``export.create``; una fuera de él no sale, ni se cuenta. Con ellas, las zonas de su alcance que
+tienen algún clip: donde no los hay, la forma con clips no lleva nada más.
+
+El tope de 20 GB cuenta también las fotos, que viajan en las dos formas. Las fotos tienen además
+el suyo, ``MAX_ESTIMATED_PHOTOS``: el manifiesto las lista una a una y tiene que caber en lo que
+``vol-01`` le reserva. Lo que no cabe se dice al pedirlo, no después de componerlo.
 """
 
 from __future__ import annotations
@@ -58,18 +67,25 @@ from vigia_platform.accreditation.events import EXPORT_REQUESTED, ExportRequeste
 from vigia_platform.accreditation.export.state import (
     DOWNLOAD_VALIDITY,
     MAX_ESTIMATED_BYTES,
+    MAX_ESTIMATED_PHOTOS,
     MAX_PERIOD,
     MAX_ZONES,
     ExportStatus,
     PackageSummary,
 )
-from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound
+from vigia_platform.identity.authz.authorize import (
+    Authorizer,
+    Resource,
+    ResourceNotFound,
+    narrowed,
+)
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.audit_writer import (
     AuditOperation,
     AuditWriter,
     ResourceRef,
 )
+from vigia_platform.loop.application.inbox import session_scope
 from vigia_platform.loop.domain.enums import ExportState, PackageForm
 from vigia_platform.loop.observability.metrics import LoopMetricName, get_loop_metrics
 from vigia_platform.shared.api.errors import MAX_RETRY_AFTER_SECONDS
@@ -83,18 +99,23 @@ from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
 __all__ = [
     "EXPORTS_PER_ORGANIZATION_PER_HOUR",
     "EXPORTS_PER_USER_PER_HOUR",
+    "MAX_OWN_PAGE",
     "RATE_LOCK_PREFIX",
     "RATE_WINDOW",
+    "ExportCursor",
     "ExportRateLimited",
     "ExportRequestInvalid",
     "ExportRequestRejected",
     "ExportRequests",
     "ExportScope",
+    "OwnExports",
     "read_status",
 ]
 
 EXPORTS_PER_USER_PER_HOUR: Final = 5
 EXPORTS_PER_ORGANIZATION_PER_HOUR: Final = 20
+MAX_OWN_PAGE: Final = 100
+"""Solicitudes como mucho por página de las propias."""
 RATE_WINDOW: Final = timedelta(hours=1)
 """Ventana deslizante de los dos límites exactos (PAT-LAZ-ESC-02)."""
 RATE_LOCK_PREFIX: Final = "accreditation.export_request_rate|"
@@ -112,6 +133,37 @@ _ESTIMATE: Final = text(
     " AND zone_id = ANY(CAST(:zone_ids AS uuid[]))"
     " AND COALESCE(starts_at, verified_at) >= :period_from"
     " AND COALESCE(starts_at, verified_at) < :period_to"
+)
+_ESTIMATE_PHOTOS: Final = text(
+    "SELECT count(*) AS photos, COALESCE(sum(size_bytes), 0) AS estimated"
+    " FROM fleet.episode_photo"
+    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
+    " AND zone_id = ANY(CAST(:zone_ids AS uuid[])) AND zone_mode = 'productive'"
+    " AND started_at >= :period_from AND started_at < :period_to"
+)
+_OWN: Final = text(
+    "SELECT r.export_id, r.organization_id, r.plant_id, r.zone_ids, r.period_from, r.period_to,"
+    " r.package_form, r.state, r.progress_percent, r.current_artifact, r.attempt_count,"
+    " r.failure_code, r.requested_at, r.started_at, r.completed_at, r.expires_at, r.correlation_id"
+    " FROM accreditation.export_request AS r"
+    " WHERE r.organization_id = :organization_id AND r.user_id = :user_id"
+    " AND (CAST(:organization_wide AS boolean)"
+    " OR r.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))"
+    " OR r.zone_ids <@ CAST(:scope_zone_ids AS uuid[]))"
+    " AND (CAST(:after_requested_at AS timestamptz) IS NULL"
+    " OR (r.requested_at, r.export_id) < (CAST(:after_requested_at AS timestamptz),"
+    " CAST(:after_export_id AS uuid)))"
+    " ORDER BY r.requested_at DESC, r.export_id DESC LIMIT :limit"
+)
+_CLIP_ZONES: Final = text(
+    "SELECT z.zone_id FROM identity.zone AS z"
+    " WHERE z.organization_id = :organization_id"
+    " AND (CAST(:organization_wide AS boolean)"
+    " OR z.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))"
+    " OR z.zone_id = ANY(CAST(:scope_zone_ids AS uuid[])))"
+    " AND EXISTS (SELECT 1 FROM ledger.evidence AS e WHERE e.organization_id = z.organization_id"
+    " AND e.plant_id = z.plant_id AND e.zone_id = z.zone_id)"
+    " ORDER BY z.zone_id"
 )
 _RATE_LOCK: Final = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
 _RATE_COUNT: Final = text(
@@ -177,6 +229,22 @@ class ExportScope:
     package_form: PackageForm
 
 
+@dataclass(frozen=True, slots=True)
+class ExportCursor:
+    requested_at: datetime
+    export_id: uuid.UUID
+
+
+@dataclass(frozen=True, slots=True)
+class OwnExports:
+    """Una página de lo que pidió la persona."""
+
+    items: tuple[ExportStatus, ...]
+    next_cursor: ExportCursor | None
+    clip_zone_ids: tuple[uuid.UUID, ...]
+    """Las zonas de su alcance con algún clip en el expediente."""
+
+
 class TransactionSource(Protocol):
     """``shared.db.Database``: el único camino a la base."""
 
@@ -197,6 +265,7 @@ class ExportRequests:
         audit: AuditWriter,
         outbox: OutboxPort,
         clock: Clock,
+        provider_organization_id: uuid.UUID,
         random_bytes: Callable[[int], bytes] = os.urandom,
     ) -> None:
         self._database = database
@@ -204,6 +273,7 @@ class ExportRequests:
         self._audit = audit
         self._outbox = outbox
         self._clock = clock
+        self._provider_organization_id = provider_organization_id
         self._random_bytes = random_bytes
 
     @property
@@ -220,8 +290,7 @@ class ExportRequests:
         period_from = to_millisecond(scope.period_from)
         period_to = to_millisecond(scope.period_to)
         authorized = await self._authorize_zones(context, scope.zone_ids, scope.plant_id)
-        if scope.package_form is PackageForm.WITH_CLIPS:
-            await self._check_estimate(authorized, scope, period_from, period_to)
+        await self._check_estimate(authorized, scope, period_from, period_to)
         now = to_millisecond(self._clock.now())
         export_id = uuid7_at(now, self._random_bytes(10))
         actor = authorized.actor
@@ -336,21 +405,22 @@ class ExportRequests:
         period_from: datetime,
         period_to: datetime,
     ) -> None:
-        """Suma los ``size_bytes`` que ya constan en el expediente; nunca lee un objeto."""
+        """Suma los ``size_bytes`` que ya constan: los de las fotos y, si se piden, los de los
+        clips; nunca lee un objeto."""
+        parameters = {
+            "organization_id": context.organization_id,
+            "plant_id": scope.plant_id,
+            "zone_ids": [str(zone) for zone in scope.zone_ids],
+            "period_from": period_from,
+            "period_to": period_to,
+        }
         async with self._database.transaction(context) as transaction:
-            estimated = (
-                await transaction.execute(
-                    _ESTIMATE,
-                    {
-                        "organization_id": context.organization_id,
-                        "plant_id": scope.plant_id,
-                        "zone_ids": [str(zone) for zone in scope.zone_ids],
-                        "period_from": period_from,
-                        "period_to": period_to,
-                    },
-                )
-            ).scalar_one()
-        if int(estimated) > MAX_ESTIMATED_BYTES:
+            photos = (await transaction.execute(_ESTIMATE_PHOTOS, parameters)).one()
+            estimated = int(photos.estimated)
+            if scope.package_form is PackageForm.WITH_CLIPS:
+                clips = await transaction.execute(_ESTIMATE, parameters)
+                estimated += int(clips.scalar_one())
+        if estimated > MAX_ESTIMATED_BYTES or int(photos.photos) > MAX_ESTIMATED_PHOTOS:
             raise ExportRequestRejected(AccreditationDetailCode.EXPORT_SCOPE_TOO_LARGE)
 
     # --- SUP-U05-22 -------------------------------------------------------------------------
@@ -369,6 +439,52 @@ class ExportRequests:
                 Resource.zone(context.organization_id, found.plant_id, zone),
             )
         return found
+
+    # --- las propias --------------------------------------------------------------------------
+
+    async def own(
+        self, context: ScopeContext, *, after: ExportCursor | None = None, limit: int = 20
+    ) -> OwnExports:
+        """Las que pidió el actor del contexto, a su alcance de hoy."""
+        if type(limit) is not int or not 1 <= limit <= MAX_OWN_PAGE:
+            raise ValueError("limit debe estar entre 1 y 100")
+        reduced = narrowed(
+            context, _EXPORT_CREATE, provider_organization_id=self._provider_organization_id
+        )
+        if reduced is None:
+            raise ResourceNotFound()
+        visible = session_scope(reduced)
+        scope = {
+            "organization_id": reduced.organization_id,
+            "organization_wide": visible.organization_wide,
+            "scope_plant_ids": list(visible.plant_ids),
+            "scope_zone_ids": list(visible.zone_ids),
+        }
+        async with self._database.transaction(reduced) as transaction:
+            rows = (
+                (
+                    await transaction.execute(
+                        _OWN,
+                        {
+                            **scope,
+                            "user_id": reduced.actor.id,
+                            "after_requested_at": None if after is None else after.requested_at,
+                            "after_export_id": None if after is None else after.export_id,
+                            "limit": limit + 1,
+                        },
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            clips = (await transaction.execute(_CLIP_ZONES, scope)).all()
+        items = tuple(ExportStatus.from_row(dict(row), None) for row in rows[:limit])
+        last = items[-1] if len(rows) > limit else None
+        return OwnExports(
+            items=items,
+            next_cursor=None if last is None else ExportCursor(last.requested_at, last.export_id),
+            clip_zone_ids=tuple(uuid.UUID(str(row.zone_id)) for row in clips),
+        )
 
 
 def _check_shape(scope: ExportScope) -> None:

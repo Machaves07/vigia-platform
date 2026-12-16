@@ -28,10 +28,11 @@ Solo datos generados. Reloj simulado desde la hora de la base (retro 14); topes 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Final
 
 import pytest
@@ -76,6 +77,7 @@ from vigia_platform.accreditation.export.stream import ExportStream, ExportStrea
 from vigia_platform.accreditation.export.volumes import MANIFEST_NAME, ExportLocation
 from vigia_platform.accreditation.export.worker import ExportWorker
 from vigia_platform.accreditation.verifier_bundle import VERIFIER_VERSION
+from vigia_platform.fleet.application.finding_photos import ExportPhotos
 from vigia_platform.fleet.domain.ingest_order import IngestKind
 from vigia_platform.ledger.adapters.checkpoint_store import SqlCheckpointStore
 from vigia_platform.ledger.application.evidence_read import EvidenceService
@@ -424,6 +426,45 @@ def _all_records(world: LoopWorld, organization: Any) -> list[ProjectionInput]:
         cursor = page.next_cursor
 
 
+def _photo(
+    world: LoopWorld,
+    subject: IngestedSubject,
+    index: int,
+    received_at: datetime,
+    expires_at: datetime | None = None,
+) -> bytes:
+    """Una foto del hallazgo guardada, como la deja la ingesta; devuelve sus bytes."""
+    data = b"\xff\xd8 foto sintetica " + bytes([index]) * 50
+    organization, episode = subject.organization, subject.document["episode"]
+    world.stack.execute(
+        "INSERT INTO fleet.episode_photo (organization_id, plant_id, zone_id, photo_id, node_id,"
+        " episode_id, segment_index, classified_as, family, standard_id, standard_version,"
+        " max_confidence, started_at, ended_at, received_at, expires_at, camera_id, frame_at,"
+        " width, height, size_bytes, sha256, blur_params_version, image, canonical_sha256,"
+        " platform_record_id, zone_mode, record_id, photo_index, photo_role)"
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, 'finding', 'coexistence', $8, 1, 0.8, $9, $9, $9,"
+        " $10, $4, $9, 640, 360, $11, $12, 'vigia-anonymized-v3', $13, $12, $4, 'productive',"
+        " $14, $15, $16)",
+        organization.organization_id,
+        organization.plant_id,
+        organization.zone_id,
+        uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.UUID(episode["episode_id"]),
+        episode["segment_index"],
+        organization.site.standard_id,
+        received_at,
+        expires_at,
+        len(data),
+        hashlib.sha256(data).hexdigest(),
+        data,
+        uuid.UUID(subject.document["finding_id"]),
+        index,
+        "peak" if index == 0 else "burst",
+    )
+    return data
+
+
 def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWorld) -> None:
     a, b = world.a, world.b
     # El texto declarado del estándar que citan los hallazgos (BR-LAZ-95), vigente desde que se
@@ -510,6 +551,11 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
         context=world.event_context(a),
     )
     world.stack.tick(5)
+    at = job.generated_at
+    stored = _photo(world, confirmed, 0, at - timedelta(seconds=2))
+    _photo(world, confirmed, 1, at - timedelta(days=2), at)  # vence justo al componer
+    _photo(world, discarded, 0, at + timedelta(seconds=1))  # llegó después
+    _photo(world, foreign, 0, at - timedelta(seconds=2))  # de la otra organización
     doubles = WorldPorts(job_world(job))
     counted = InstrumentedPorts(
         organization_id=a.organization_id, plant_id=a.plant_id, wrapped=world.real_ports()
@@ -527,6 +573,7 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
         places=SqlExportPlaces(database),
         blobs=doubles,
         episodes=SqlEpisodeHistory(database),
+        photos=ExportPhotos(database),
         signer=doubles,
     )
     store = MemoryExportStore()
@@ -567,3 +614,15 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
     u03 = {k: v for k, v in counted.calls.items() if k != "linea_de_tiempo"}
     assert set(u03) <= {"single_occupancy_many", "standards_at_many", "gate_history"}
     assert u03["gate_history"] == 1 and u03["standards_at_many"] == 1
+    # Las fotos (entrega 7, 7C): la viva con sus bytes, la vencida dicha y, de los demás, ninguna.
+    by_subject: dict[str, list[tuple[Any, Any]]] = {}
+    for item in manifest["photos"]:
+        by_subject.setdefault(item["subject_id"], []).append(
+            (item["photo_index"], item["absent_reason"])
+        )
+    assert by_subject == {subject: [(None, "not_available")] for subject in expected} | {
+        str(confirmed.subject_id): [(0, None), (1, "expired")]
+    }
+    (sent,) = [item for item in manifest["photos"] if item["included"]]
+    assert archive.read(sent["path"]) == stored
+    assert sent["sha256"] == hashlib.sha256(stored).hexdigest()

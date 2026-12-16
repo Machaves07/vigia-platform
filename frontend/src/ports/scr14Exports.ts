@@ -5,6 +5,9 @@ import { defineScreenPort, isPortError } from './base';
 import { currentTransport } from './base/http';
 
 export type ExportJob = components['schemas']['ExportStatusOut'];
+/** Una de las que pidió la propia persona (entrega 7, 7C). */
+export type OwnExport = components['schemas']['OwnExportView'];
+export type IntegrityResult = components['schemas']['ResultOut'];
 export type ExportRequest = components['schemas']['ExportRequestBody'];
 export type ExportState = components['schemas']['ExportState'];
 export type Plant = components['schemas']['PlantView'];
@@ -61,6 +64,18 @@ export const exportsPort = defineScreenPort('SCR-14', {
     status: 'fixed',
     operationId: 'request_export_accreditation_exports_post',
     permission: 'export.create',
+  },
+  own: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'own_exports_accreditation_exports_get',
+    permission: 'export.create',
+  },
+  integrity: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'results_integrity_results_get',
+    permission: 'integrity.verify',
   },
   status: {
     kind: 'read',

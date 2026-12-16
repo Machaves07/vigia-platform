@@ -102,6 +102,7 @@ from vigia_platform.accreditation.monthly.task import (
 )
 from vigia_platform.accreditation.record_types import register_accreditation_record_types
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
+from vigia_platform.fleet.application.finding_photos import ExportPhotos
 from vigia_platform.fleet.application.inventory_read import FleetInventory
 from vigia_platform.ledger.adapters.checkpoint_store import SqlCheckpointStore
 from vigia_platform.ledger.application.coverage import CoverageService
@@ -202,6 +203,7 @@ def _export_composer(services: UnitServices, stream: ExportStream) -> ExportComp
             places=SqlExportPlaces(database),
             blobs=StorageBlobs(database, evidence),
             episodes=SqlEpisodeHistory(database),
+            photos=ExportPhotos(database),
             signer=services.signing,
         ),
     )
@@ -325,6 +327,7 @@ def _accreditation_state(services: UnitServices) -> Mapping[str, object]:
                 audit=services.audit,
                 outbox=services.outbox,
                 clock=services.clock,
+                provider_organization_id=services.provider_organization_id,
             ),
             # TASK-345: SUP-U05-40 y 23, firmadas por vigia-api sobre vigia-evidence.
             downloads=(

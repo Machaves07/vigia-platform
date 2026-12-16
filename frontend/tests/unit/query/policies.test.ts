@@ -29,6 +29,8 @@ const TABLE: Readonly<
     'GET /loop/findings',
     'GET /loop/review-queue',
     'GET /notifications',
+    // Entrega 7, 7C: las exportaciones propias, sin auditoría de consulta.
+    'GET /accreditation/exports',
     'GET /fleet/nodes',
     'GET /fleet/alarms',
   ],

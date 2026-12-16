@@ -573,6 +573,7 @@ def export_stack(
             audit=sessions.audit,
             outbox=outbox,
             clock=sessions.clock,
+            provider_organization_id=authz.provider_organization_id,
         )
         downloads = (
             None

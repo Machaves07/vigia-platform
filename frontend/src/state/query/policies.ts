@@ -49,6 +49,8 @@ const POLICY_KINDS = {
   // Lo pendiente, contado (A-141): el menú y el inicio del coordinador.
   'GET /loop/pending': 'live',
   'GET /notifications': 'live',
+  // Las exportaciones propias: sin auditoría de consulta, para ver avanzar la que se prepara.
+  'GET /accreditation/exports': 'live',
   'GET /fleet/nodes': 'live',
   'GET /fleet/alarms': 'live',
 

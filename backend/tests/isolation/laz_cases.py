@@ -355,6 +355,7 @@ def _accreditation(services: LazServices) -> Mapping[str, object]:
                 audit=services.audit,
                 outbox=services.outbox,
                 clock=services.clock,
+                provider_organization_id=services.authorizer._provider_organization_id,
             ),
             downloads=ExportDownloads(  # TASK-345
                 database=services.database,
@@ -832,6 +833,11 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             lambda i: Call("POST", "/accreditation/exports", json=_export_body(i.plant, i.zone)),
         ),
     ),
+    # Entrega 7, 7C: las que pidió la propia persona; nunca las de otra.
+    (
+        ("GET", "/accreditation/exports"),
+        Case(Kind.OWN, lambda i: Call("GET", "/accreditation/exports")),
+    ),
     # La solicitud existente de otra organización no es visible: igual que una inexistente.
     (
         ("GET", "/accreditation/exports/{export_id}"),
@@ -1126,7 +1132,10 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     ),
     "SUP-U05-20": frozenset({("GET", "/loop/assistant-requests/{request_id}")}),
     "SUP-U05-21": frozenset({("POST", "/accreditation/exports")}),
-    "SUP-U05-22": frozenset({("GET", "/accreditation/exports/{export_id}")}),
+    # Entrega 7, 7C: la lista de las propias es otra lectura de su estado, con su misma clave.
+    "SUP-U05-22": frozenset(
+        {("GET", "/accreditation/exports/{export_id}"), ("GET", "/accreditation/exports")}
+    ),
     "SUP-U05-23": frozenset({("POST", "/accreditation/exports/{export_id}/download-url")}),
     "SUP-U05-24": frozenset({("GET", "/accreditation/monthly-packages")}),
     "SUP-U05-25": frozenset({("GET", "/accreditation/monthly-packages/{package_id}/sample")}),
@@ -1178,7 +1187,7 @@ LAZ_PLAN_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
 }
 """Las operaciones de U-04 que **no** son de LC-LAZ §6 (no las consume el diseño de U-05): las
 añade el plan de salida a productivo. Tienen su caso de aislamiento como cualquier otra ruta y
-PR-LAZ-62 las cuenta aparte; con ellas, 54 rutas declaradas y 54 casos."""
+PR-LAZ-62 las cuenta aparte; con ellas, 55 rutas declaradas y 55 casos."""
 
 LAZ_DENIED_UNDER_CONCESSION: Final[frozenset[tuple[str, str]]] = (
     frozenset(

@@ -267,6 +267,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             # TASK-322: SUP-U05-31, el indicador de exposición; TASK-323: SUP-U05-32, la adopción.
             assert routes == [
                 ("POST", "/accreditation/exports"),
+                # Entrega 7, 7C: las que pidió la propia persona.
+                ("GET", "/accreditation/exports"),
                 ("GET", "/accreditation/exports/{export_id}"),
                 ("GET", "/accreditation/exports/{export_id}/download"),
                 ("POST", "/accreditation/exports/{export_id}/download-url"),
