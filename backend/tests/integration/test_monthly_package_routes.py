@@ -52,6 +52,7 @@ from vigia_platform.ledger.application.audit_writer import AuditWriter
 from vigia_platform.shared.api.middleware import ContextAuthorizer
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.db import Database
+from vigia_platform.shared.download_name import file_name
 from vigia_platform.shared.storage import PresignedRequest
 
 pytestmark = pytest.mark.integration
@@ -81,11 +82,18 @@ class FakeSigner:
 
     clock: Any
     calls: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = timedelta(minutes=15), *, version_id: str | None = None
+        self,
+        key: str,
+        ttl: timedelta = timedelta(minutes=15),
+        *,
+        filename: str,
+        version_id: str | None = None,
     ) -> PresignedRequest:
         self.calls.append(key)
+        self.names.append(filename)
         return PresignedRequest(
             method="GET",
             url=f"https://evidencia.prueba.test/{key}",
@@ -467,6 +475,10 @@ def test_plant_download_lists_only_the_in_scope_zone_and_audits_once(world: Worl
     body = response.json()
     assert [zone["zone_id"] for zone in body["zones"]] == [str(in_scope)]
     assert body["zones"][0]["url"]
+    # O-98: la planta baja uno por zona, y el nombre los distingue sin identificadores.
+    (zone,) = world.authz.fetch("SELECT name FROM identity.zone WHERE zone_id = $1", in_scope)
+    assert world.signer.names[-1] == file_name(f"Paquete_mensual_2026-05_{zone['name']}", "zip")
+    assert str(in_scope) not in world.signer.names[-1]
 
     grants = world.grants(in_package)
     assert len(grants) == 1, grants

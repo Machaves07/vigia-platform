@@ -220,7 +220,10 @@ class ClosureAttachmentService:
         )
         try:
             presigned = await self.reader.read_url(
-                stored.storage_key, sha256=stored.sha256, size_bytes=stored.size_bytes
+                stored.storage_key,
+                sha256=stored.sha256,
+                size_bytes=stored.size_bytes,
+                filename=stored.filename,
             )
         except AttachmentUnreadable:
             await self.audit.append(

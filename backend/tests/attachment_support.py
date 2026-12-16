@@ -202,7 +202,12 @@ class MemoryStore:
         )
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = timedelta(minutes=15), *, version_id: str | None = None
+        self,
+        key: str,
+        ttl: timedelta = timedelta(minutes=15),
+        *,
+        filename: str,
+        version_id: str | None = None,
     ) -> PresignedRequest:
         await self._enter("presign_attachment_get")
         return PresignedRequest(

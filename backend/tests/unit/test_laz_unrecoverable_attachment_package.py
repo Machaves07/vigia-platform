@@ -253,7 +253,7 @@ def test_the_declaration_is_the_same_structured_field_in_the_finding_and_the_man
 ) -> None:
     _, composed = package
     manifest = composed.manifest
-    assert manifest["manifest_version"] == MANIFEST_VERSION == 2
+    assert manifest["manifest_version"] == MANIFEST_VERSION == 3
     (record,) = _records(composed, "closure_attachment_unrecoverable")
     content = record["content"]
     lost = _attachments(manifest)[str(LOST)]

@@ -89,6 +89,7 @@ from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.download_name import file_name
 from vigia_platform.shared.signing.keys import format_timestamp
 from vigia_platform.shared.storage import PresignedRequest
 
@@ -388,7 +389,7 @@ class MonthlyPackageDownloadSigner(Protocol):
     ``accreditation.export.download.ExportDownloadSigner``)."""
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = ..., *, version_id: str | None = None
+        self, key: str, ttl: timedelta = ..., *, filename: str, version_id: str | None = None
     ) -> PresignedRequest: ...
 
 
@@ -500,7 +501,13 @@ class MonthlyPackageReads:
                 period=period,
             )
             async with self._database.transaction(authorized) as transaction:
-                presigned = await self._storage.presign_attachment_get(key, MONTHLY_PACKAGE_URL_TTL)
+                zone_name = await self._repository.zone_name(transaction, package.zone_id)
+                presigned = await self._storage.presign_attachment_get(
+                    key,
+                    MONTHLY_PACKAGE_URL_TTL,
+                    # La planta baja uno por zona: el nombre de la zona los distingue (O-98).
+                    filename=file_name(f"Paquete_mensual_{period}_{zone_name}", "zip"),
+                )
                 await self._audit.append(
                     authorized,
                     AuditOperation.MONTHLY_PACKAGE_DOWNLOAD_GRANTED,

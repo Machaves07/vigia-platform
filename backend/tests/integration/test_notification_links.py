@@ -749,6 +749,13 @@ def test_m_lo_propio_what_the_person_did_asks_them_for_nothing(links: Links) -> 
     who, unknown = _seen(links, organization, people[0], event)
     assert (unknown["own"], unknown["asks"]) == (False, True)
     assert unknown["notification_id"] in _asked(links, who)
+    # m_carga_mala: un ``record_id`` que no es un identificador tampoco tumba la lista.
+    payload = {**_payload("action_assigned", subject), "record_id": "no-es-un-registro"}
+    event = links.publish("action_assigned", payload)
+    links.deliver(event)
+    who, broken = _seen(links, organization, people[0], event)
+    assert (broken["own"], broken["asks"]) == (False, True)
+    assert broken["notification_id"] in _asked(links, who)
     # m_inmediato_propio: lo inmediato no se aparta aunque lo haya hecho él (BR-LAZ-126).
     payload = {**_payload("finding_unclosable", subject), "record_id": record_id}
     event = links.publish("finding_unclosable", payload)

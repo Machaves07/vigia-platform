@@ -148,6 +148,25 @@ describe('SCR-14 estado y descargas', { timeout: 30_000 }, () => {
     },
   );
 
+  it.each(['document', 'volumes'] as const)(
+    'm_en_curso_descargable: con %s ya dado, no sigue diciendo «En curso»',
+    async (kind) => {
+      await fixture();
+      server.use(
+        http.get(`${API}/accreditation/exports/:export_id`, () =>
+          HttpResponse.json(job('in_progress')),
+        ),
+      );
+      await openJob();
+      expect(screen.getByText(label('export_state', 'in_progress'))).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: text(`scr14.${kind}`) }));
+      expect((await screen.findByText(label('export_state', 'ready'), {}, WAIT)).textContent).toBe(
+        'Lista',
+      );
+      expect(screen.queryByText(label('export_state', 'in_progress'))).toBeNull();
+    },
+  );
+
   it('emite URLs al pulsar, presenta hashes distintos, puntos de control y caducidad de 15 minutos; axe', async () => {
     const { clock, view } = await fixture();
     await openJob();

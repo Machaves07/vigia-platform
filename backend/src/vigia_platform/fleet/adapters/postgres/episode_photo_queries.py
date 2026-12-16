@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
@@ -68,6 +68,7 @@ from vigia_platform.shared.db import Transaction
 
 __all__ = [
     "EpisodePhotoSummary",
+    "ExportPhoto",
     "FindingPhoto",
     "FindingPhotoKey",
     "PhotoLocation",
@@ -172,6 +173,27 @@ _RECORD_PHOTOS: Final = text(
     " AND p.zone_id = :zone_id AND p.zone_mode = 'productive'"
     " AND (p.expires_at IS NULL OR p.expires_at > CAST(:now AS timestamptz))"
     " ORDER BY p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_id"
+)
+_EXPORT_PHOTOS: Final = text(
+    "SELECT p.photo_id, p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_role,"
+    " p.size_bytes, p.sha256, p.blur_params_version, p.image_absent_reason,"
+    " COALESCE(p.expires_at <= CAST(:at AS timestamptz), false) AS expired"
+    " FROM fleet.episode_photo AS p"
+    " JOIN unnest(CAST(:record_ids AS uuid[]), CAST(:episode_ids AS uuid[]),"
+    " CAST(:segment_indexes AS integer[])) AS k(record_id, episode_id, segment_index)"
+    " ON p.record_id = k.record_id AND p.episode_id = k.episode_id"
+    " AND p.segment_index = k.segment_index"
+    " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
+    " AND p.zone_id = :zone_id AND p.zone_mode = 'productive'"
+    " AND p.received_at <= CAST(:at AS timestamptz)"
+    " ORDER BY p.record_id, p.episode_id, p.segment_index, p.photo_index"
+)
+"""Las fotos que un paquete compuesto en ``at`` lleva o declara: sin las que llegaron después."""
+_EXPORT_IMAGE: Final = text(
+    "SELECT p.image FROM fleet.episode_photo AS p"
+    " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
+    " AND p.zone_id = :zone_id AND p.photo_id = :photo_id AND p.zone_mode = 'productive'"
+    " AND p.image IS NOT NULL"
 )
 _FINDING_IMAGE: Final = text(
     "SELECT p.plant_id, p.zone_id, p.size_bytes, p.sha256, p.image FROM fleet.episode_photo AS p"
@@ -325,6 +347,21 @@ class FindingPhoto:
     height: int | None
     has_image: bool
     image_absent_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExportPhoto:
+    """Una foto del hallazgo para el paquete exportado: lo declarado al recibirla, sin sus bytes."""
+
+    photo_id: uuid.UUID
+    photo_index: int
+    photo_role: str
+    size_bytes: int | None
+    sha256: str | None
+    blur_params_version: str | None
+    image_absent_reason: str | None
+    expired: bool
+    """Ya había vencido en el instante del paquete."""
 
 
 def _finding_photo(values: Any) -> FindingPhoto:
@@ -536,6 +573,69 @@ class PostgresEpisodePhotoQueries:
             )
             found.setdefault(key, []).append(_finding_photo(values))
         return {key: tuple(photos) for key, photos in found.items()}
+
+    async def export_photos(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        keys: Sequence[FindingPhotoKey],
+        at: datetime,
+    ) -> Mapping[FindingPhotoKey, tuple[ExportPhoto, ...]]:
+        """Las fotos de esos tramos recibidas hasta ``at``, también las vencidas; sin bytes."""
+        rows = await self._database.read(
+            context,
+            _EXPORT_PHOTOS,
+            {
+                "organization_id": context.organization_id,
+                "plant_id": plant_id,
+                "zone_id": zone_id,
+                "record_ids": [key.record_id for key in keys],
+                "episode_ids": [key.episode_id for key in keys],
+                "segment_indexes": [key.segment_index for key in keys],
+                "at": at,
+            },
+        )
+        found: dict[FindingPhotoKey, list[ExportPhoto]] = {}
+        for row in rows:
+            key = FindingPhotoKey(
+                _plain(row.record_id), _plain(row.episode_id), int(row.segment_index)
+            )
+            found.setdefault(key, []).append(
+                ExportPhoto(
+                    photo_id=_plain(row.photo_id),
+                    photo_index=int(row.photo_index),
+                    photo_role=str(row.photo_role),
+                    size_bytes=row.size_bytes,
+                    sha256=row.sha256,
+                    blur_params_version=row.blur_params_version,
+                    image_absent_reason=row.image_absent_reason,
+                    expired=bool(row.expired),
+                )
+            )
+        return {key: tuple(photos) for key, photos in found.items()}
+
+    async def export_image(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        photo_id: uuid.UUID,
+    ) -> bytes | None:
+        """Los bytes de una foto que ``export_photos`` dio, o ``None`` si ya se borró."""
+        rows = await self._database.read(
+            context,
+            _EXPORT_IMAGE,
+            {
+                "organization_id": context.organization_id,
+                "plant_id": plant_id,
+                "zone_id": zone_id,
+                "photo_id": photo_id,
+            },
+        )
+        return bytes(rows[0].image) if rows else None
 
     async def finding_image(
         self,

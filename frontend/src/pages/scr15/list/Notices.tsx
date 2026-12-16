@@ -314,7 +314,12 @@ export function Notices({ steps }: { readonly steps: boolean }): ReactNode {
     readNotificationPages(Infinity, signal, { longest: true }),
   );
   const mutation = useScreenMutation({
-    write: (id: string) => notificationsPort.markRead.write({ path: { notification_id: id } }),
+    // Uno a uno, en orden: si alguno falla, los demás quedan sin leer y se dice. La lista se vuelve a
+    // pedir una sola vez, al final.
+    write: async (ids: readonly string[]) => {
+      for (const id of ids)
+        await notificationsPort.markRead.write({ path: { notification_id: id } });
+    },
     invalidates: { screen: 'scr15', resources: ['notifications'] },
   });
   const keep = (items: readonly Notification[]) => {
@@ -325,8 +330,7 @@ export function Notices({ steps }: { readonly steps: boolean }): ReactNode {
     setFailed(false);
     keep(items);
     try {
-      // Uno a uno, en orden: si alguno falla, los demás quedan sin leer y se dice.
-      for (const item of items) await mutation.run(item.notification_id);
+      await mutation.run(items.map((item) => item.notification_id));
     } catch {
       setFailed(true);
     } finally {
@@ -346,7 +350,7 @@ export function Notices({ steps }: { readonly steps: boolean }): ReactNode {
       // Si falla, sigue sin leer: no es motivo para no abrirlo.
       if (item.read_at === null) {
         keep([item]);
-        void mutation.run(item.notification_id).catch(() => undefined);
+        void mutation.run([item.notification_id]).catch(() => undefined);
       }
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();

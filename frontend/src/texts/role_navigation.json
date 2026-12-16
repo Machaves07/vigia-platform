@@ -6,10 +6,7 @@
   "role_navigation.unavailable": "No se pudo cargar la lista de tu alcance.",
   "role_navigation.scope_explanation": "Esta dirección no está disponible con tu rol y tu alcance, o no existe. Lo que puedes consultar está en el menú y en tu inicio.",
   "role_navigation.go_home": "Ir a tu inicio",
-  "role_navigation.loop.unclosable_review": "Revisar la declaración en la fecha comprometida",
-  "role_navigation.loop.unclosable_review_hint": "Siguiente paso: en esa fecha, revisa la declaración para renovarla o convertirla en una acción.",
   "role_navigation.loop.commitment_unknown": "La fecha y la medida constan en la declaración.",
   "role_navigation.loop.review_due_at": "Revisión comprometida",
-  "role_navigation.loop.none": "En este estado el lazo no admite registros.",
   "role_navigation.loop.closed_with_finding": "la cita el cierre firmado"
 }

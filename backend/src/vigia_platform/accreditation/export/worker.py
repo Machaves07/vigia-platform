@@ -396,7 +396,10 @@ class _Run:
             raise ValueError("done debe ir de 0 a total, y total ser positivo")
         self._artifact = artifact
         # 100 solo cuando el paquete está cerrado (``ready``).
-        self._percent = min(99, done * 100 // total)
+        percent = min(99, done * 100 // total)
+        if percent == self._percent:
+            return  # lo demás lo publica ``_keep_alive`` cada ``progress_every``
+        self._percent = percent
         try:
             await self._publish(self._worker._now())
         except LeaseLost:

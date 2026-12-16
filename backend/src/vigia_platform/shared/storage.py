@@ -67,6 +67,7 @@ from botocore import exceptions as botocore_exceptions  # type: ignore[import-un
 from botocore.config import Config  # type: ignore[import-untyped]
 
 from vigia_platform.shared.clock import Clock
+from vigia_platform.shared.download_name import attachment_disposition
 
 __all__ = [
     "ANONYMIZED_HEADER",
@@ -580,14 +581,19 @@ class S3Storage:
         key: str,
         ttl: timedelta = PRESIGN_ATTACHMENT_GET_MAX_TTL,
         *,
+        filename: str,
         version_id: str | None = None,
     ) -> PresignedRequest:
         """Firma una descarga de adjunto como archivo, sin relajar la lectura general de U-02.
 
+        ``filename`` (de ``download_name.file_name``) es con lo que se guarda. Es obligatorio: sin
+        él, el navegador la llama «object» y no se puede abrir (O-98). Va firmado.
+
         S3 solo deja sustituir algunas cabeceras de la respuesta (``response-*``): la URL fija
-        ``Content-Disposition: attachment`` y ``Content-Type: application/octet-stream``, para que
-        el navegador descargue y nunca interprete el contenido. ``X-Content-Type-Options`` no es
-        una de ellas: con un tipo opaco no hay nada que adivinar.
+        ``Content-Disposition: attachment`` con su nombre y un tipo opaco
+        (``application/octet-stream``), para que el navegador descargue y nunca interprete el
+        contenido. ``X-Content-Type-Options`` no es una de ellas: con un tipo opaco no hay nada que
+        adivinar.
         """
         _require_key(key)
         _require_version_id(version_id)
@@ -596,7 +602,7 @@ class S3Storage:
         params: dict[str, Any] = {
             "Bucket": self._settings.bucket,
             "Key": key,
-            "ResponseContentDisposition": "attachment",
+            "ResponseContentDisposition": attachment_disposition(filename),
             "ResponseContentType": "application/octet-stream",
         }
         if version_id is not None:

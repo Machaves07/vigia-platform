@@ -1,0 +1,539 @@
+/**
+ * «Expediente para una auditoría» del coordinador SST (entrega 7, 7C): pedir uno con sus fechas y sus
+ * zonas, y los que ya pidió, con su descarga. Nadie escribe identificadores: al salir y volver están.
+ *
+ * Los videos solo se ofrecen si alguna zona elegida los tiene. La integridad va en una línea, con la
+ * hora de la última comprobación, y nunca dice que todo está bien si no se sabe (`periods.ts`).
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+
+import { DateInput } from '@/components/DateFields/DateFields';
+import { NoticeStack } from '@/components/NoticeStack/NoticeStack';
+import { conjunction, fill } from '@/pages/scr13/metrics/format';
+import { ScreenState } from '@/pages/shared/ScreenState';
+import {
+  conflictState,
+  downloadHref,
+  exportFailure,
+  exportNotice,
+  exportsClock,
+  exportsPort,
+  validRequest,
+  type ExportRequest,
+  type OwnExport,
+  type Plant,
+  type VolumeDownloads,
+} from '@/ports/scr14Exports';
+import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
+import { useUiSession } from '@/state/session';
+import { text } from '@/texts';
+
+import {
+  dayAt,
+  integrityOf,
+  momentName,
+  periodName,
+  periodOf,
+  shownState,
+  sizeName,
+  zoneOf,
+  type Range,
+} from './periods';
+import styles from './dossier.module.css';
+
+const PAGE = 20;
+/** Las zonas de una solicitud, como mucho. */
+const MAX_ZONES = 20;
+const RANGES: readonly Range[] = ['month', 'quarter', 'custom'];
+
+interface Session {
+  readonly scope: string;
+  readonly concession: string | null;
+}
+
+function Chips({ legend, children }: { readonly legend: string; readonly children: ReactNode }) {
+  return (
+    <fieldset>
+      <legend>{legend}</legend>
+      <div className={styles.chips}>{children}</div>
+    </fieldset>
+  );
+}
+
+function Chip({
+  pressed,
+  onPress,
+  children,
+}: {
+  readonly pressed: boolean;
+  readonly onPress: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onPress}>
+      {children}
+    </button>
+  );
+}
+
+/** La integridad en una línea. Si no se puede saber, lo dice: el silencio parecería un «bien». */
+function IntegrityLine({
+  plants,
+  session,
+}: {
+  readonly plants: readonly Plant[];
+  readonly session: Session;
+}) {
+  const results = useScreenQuery({
+    key: screenKey({ screen: 'scr14', operation: 'GET /integrity/results', ...session }),
+    policy: policyFor('GET /integrity/results'),
+    // Se pide al abrir esta pantalla, una vez: quien va a entregar un expediente necesita saberlo.
+    enabled: true,
+    read: ({ signal }) => exportsPort.integrity.read({}, signal),
+  });
+  const now = exportsClock().now();
+  const timeZone = zoneOf(plants[0]);
+  if (results.error === null && results.data === undefined)
+    return <p className={styles.muted}>{text('scr14_dossier.integrity.checking')}</p>;
+  const found =
+    results.error !== null || results.data === undefined
+      ? ({ kind: 'unknown' } as const)
+      : integrityOf(results.data.results, plants, now);
+  const at = 'at' in found ? found.at : null;
+  return (
+    <p
+      className={styles.integrity}
+      data-integrity={found.kind}
+      role={found.kind === 'broken' ? 'alert' : 'status'}
+    >
+      <b>{text(`scr14_dossier.integrity.${found.kind}`)}</b>{' '}
+      {at !== null &&
+        fill(
+          found.kind === 'old' ? 'scr14_dossier.integrity.last' : 'scr14_dossier.integrity.checked',
+          { moment: momentName(at, timeZone, dayAt(now, timeZone)) },
+        )}
+    </p>
+  );
+}
+
+function Prepare({
+  plants,
+  clipZones,
+  onAsked,
+}: {
+  readonly plants: readonly Plant[];
+  readonly clipZones: ReadonlySet<string>;
+  readonly onAsked: () => void;
+}) {
+  const [plantId, setPlantId] = useState(plants[0]?.plant_id ?? '');
+  const plant = plants.find((item) => item.plant_id === plantId) ?? plants[0];
+  const [range, setRange] = useState<Range>('month');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  /** Ninguna elegida: todas. */
+  const [chosen, setChosen] = useState<readonly string[]>([]);
+  const [clips, setClips] = useState(false);
+  const [problem, setProblem] = useState<'dates' | 'zones' | null>(null);
+  const [asked, setAsked] = useState(false);
+  const request = useScreenMutation({
+    write: (body: ExportRequest) => exportsPort.request.write({ body }),
+    invalidates: { screen: 'scr14', resources: ['exports'] },
+  });
+  const all = plant?.zones ?? [];
+  const zones = chosen.length === 0 ? all.map((zone) => zone.zone_id) : chosen;
+  const withClips = zones.some((zone) => clipZones.has(zone));
+  const notice = exportNotice(request.error);
+  const changed = () => {
+    setProblem(null);
+    setAsked(false);
+    request.reset();
+  };
+  const submit = () => {
+    changed();
+    if (zones.length === 0 || zones.length > MAX_ZONES) {
+      setProblem('zones');
+      return;
+    }
+    const period = periodOf(range, custom, exportsClock().now(), zoneOf(plant));
+    const body = {
+      plant_id: plant?.plant_id ?? '',
+      zone_ids: [...zones],
+      period: period ?? { from: '', to: '' },
+      package_form: withClips && clips ? ('with_clips' as const) : ('without_clips' as const),
+    };
+    if (period === null || !validRequest(body)) {
+      setProblem('dates');
+      return;
+    }
+    void request
+      .run(body)
+      .then(() => {
+        setAsked(true);
+        onAsked();
+      })
+      .catch(() => undefined);
+  };
+  return (
+    <form
+      className={styles.card}
+      aria-label={text('scr14_dossier.new')}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <h2>{text('scr14_dossier.new')}</h2>
+      {plants.length > 1 && (
+        <Chips legend={text('scr14_dossier.which_plant')}>
+          {plants.map((item) => (
+            <Chip
+              key={item.plant_id}
+              pressed={item === plant}
+              onPress={() => {
+                setPlantId(item.plant_id);
+                setChosen([]);
+                changed();
+              }}
+            >
+              {item.name}
+            </Chip>
+          ))}
+        </Chips>
+      )}
+      <Chips legend={text('scr14_dossier.which_dates')}>
+        {RANGES.map((item) => (
+          <Chip
+            key={item}
+            pressed={item === range}
+            onPress={() => {
+              setRange(item);
+              changed();
+            }}
+          >
+            {text(`scr14_dossier.range.${item}`)}
+          </Chip>
+        ))}
+      </Chips>
+      {range === 'custom' && (
+        <div className={styles.dates}>
+          {(['from', 'to'] as const).map((end) => (
+            <label key={end}>
+              {text(`scr14_dossier.date_${end}`)}
+              <DateInput
+                name={end}
+                value={custom[end]}
+                onChange={(value) => {
+                  setCustom({ ...custom, [end]: value });
+                  changed();
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {problem === 'dates' && <p role="alert">{text('scr14_dossier.bad_dates')}</p>}
+      <Chips legend={text('scr14_dossier.which_zones')}>
+        <Chip
+          pressed={chosen.length === 0}
+          onPress={() => {
+            setChosen([]);
+            changed();
+          }}
+        >
+          {text('scr14_dossier.all_zones')}
+        </Chip>
+        {all.map((zone) => (
+          <Chip
+            key={zone.zone_id}
+            pressed={chosen.includes(zone.zone_id)}
+            onPress={() => {
+              setChosen(
+                chosen.includes(zone.zone_id)
+                  ? chosen.filter((id) => id !== zone.zone_id)
+                  : [...chosen, zone.zone_id],
+              );
+              changed();
+            }}
+          >
+            {zone.name}
+          </Chip>
+        ))}
+      </Chips>
+      {problem === 'zones' && <p role="alert">{text('scr14_dossier.bad_zones')}</p>}
+      {withClips && (
+        <label className={styles.clips}>
+          <input
+            type="checkbox"
+            checked={clips}
+            onChange={(event) => {
+              setClips(event.target.checked);
+              changed();
+            }}
+          />
+          {text('scr14_dossier.clips')}
+        </label>
+      )}
+      <p className={styles.muted}>{text('scr14_dossier.includes')}</p>
+      <NoticeStack
+        notices={notice === null ? [] : [notice]}
+        clock={exportsClock()}
+        onDismiss={() => {
+          request.reset();
+        }}
+        onRetry={submit}
+      />
+      {request.error !== null && notice === null && (
+        <ScreenState state={exportFailure(request.error)} />
+      )}
+      <div className={styles.actions}>
+        <button type="submit" className={styles.main} disabled={request.status === 'pending'}>
+          {text('scr14_dossier.prepare')}
+        </button>
+        <span className={styles.muted} role="status">
+          {text(asked ? 'scr14_dossier.asked' : 'scr14_dossier.will_tell')}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/** Los enlaces duran 15 minutos: se piden al pulsar y no se guardan. */
+function Download({ item, name }: { readonly item: OwnExport; readonly name: string }) {
+  const [found, setFound] = useState<VolumeDownloads | null>(null);
+  const clock = exportsClock();
+  const download = useScreenMutation({
+    write: async (id: string) => {
+      setFound(null);
+      setFound(await exportsPort.volumes.read({ path: { export_id: id } }));
+    },
+    // Si ya no se puede bajar, la lista dice en qué quedó.
+    invalidates: { screen: 'scr14', resources: ['exports'] },
+  });
+  const volumes = found?.volumes.filter(({ expires_at: at }) => clock.now() < Date.parse(at)) ?? [];
+  return (
+    <div className={styles.download}>
+      <button
+        type="button"
+        aria-label={fill('scr14_dossier.download_named', { name })}
+        disabled={download.status === 'pending'}
+        onClick={() => {
+          void download.run(item.export_id).catch(() => undefined);
+        }}
+      >
+        {text('scr14_dossier.download')}
+      </button>
+      {download.error !== null && (
+        <p role="alert">
+          {text(
+            conflictState(download.error) === null
+              ? 'scr14_dossier.download_failed'
+              : 'scr14_dossier.download_gone',
+          )}
+        </p>
+      )}
+      {volumes.length > 0 && (
+        <ul aria-label={fill('scr14_dossier.files_named', { name })}>
+          {volumes.map((volume) => (
+            <li key={volume.volume}>
+              <a href={downloadHref(volume.url)} target="_blank" rel="noopener noreferrer">
+                {volumes.length === 1
+                  ? text('scr14_dossier.file')
+                  : fill('scr14_dossier.file_of', {
+                      part: volume.volume,
+                      count: volumes.length,
+                    })}{' '}
+                ({sizeName(volume.size_bytes)})
+              </a>
+            </li>
+          ))}
+          <li className={styles.muted}>{text('scr14_dossier.link_lifetime')}</li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Prepared({
+  item,
+  plants,
+  opened,
+}: {
+  readonly item: OwnExport;
+  readonly plants: readonly Plant[];
+  /** Es la del aviso por el que se entró. */
+  readonly opened: boolean;
+}) {
+  const now = exportsClock().now();
+  const plant = plants.find(({ plant_id: id }) => id === item.plant_id);
+  const timeZone = zoneOf(plant);
+  const today = dayAt(now, timeZone);
+  const state = shownState(item, now);
+  const name = periodName(item.period, timeZone, today);
+  const zones = plant?.zones ?? [];
+  const where =
+    zones.length > 1 && zones.every(({ zone_id: id }) => item.zone_ids.includes(id))
+      ? text('scr14_dossier.all_zones')
+      : conjunction(
+          zones.filter(({ zone_id: id }) => item.zone_ids.includes(id)).map((zone) => zone.name),
+        );
+  const done = state === 'ready' || state === 'expired' ? item.completed_at : null;
+  const when = fill(done === null ? 'scr14_dossier.requested' : 'scr14_dossier.prepared', {
+    moment: momentName(done ?? item.requested_at, timeZone, today),
+  });
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (opened) row.current?.focus();
+  }, [opened]);
+  return (
+    <li ref={row} tabIndex={-1} data-export={item.export_id} data-state={state}>
+      <div>
+        <b>{name}</b>
+        <p className={styles.muted}>
+          {[...(plants.length > 1 && plant !== undefined ? [plant.name] : []), where, when]
+            .filter((part) => part !== '')
+            .join(' · ')}
+        </p>
+        {(state === 'late' || state === 'failed' || state === 'expired') && (
+          <p>{text(`scr14_dossier.hint.${state}`)}</p>
+        )}
+      </div>
+      {state === 'ready' ? (
+        <Download item={item} name={name} />
+      ) : (
+        <span className={styles.tag}>
+          {state === 'working' && item.progress_percent > 0
+            ? fill('scr14_dossier.progress', { percent: item.progress_percent })
+            : text(`scr14_dossier.state.${state}`)}
+        </span>
+      )}
+    </li>
+  );
+}
+
+const EXPORT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export function Dossier(): ReactNode {
+  const { principal } = useUiSession();
+  const session: Session = {
+    scope: principal?.organization.organization_id ?? '',
+    concession: principal?.concession_id ?? null,
+  };
+  const [search] = useSearchParams();
+  // El aviso «ya está listo» trae el suyo en la dirección (A-141).
+  const [opened] = useState(() => {
+    const id = search.get('export_id') ?? '';
+    return EXPORT_ID.test(id) ? id.toLowerCase() : null;
+  });
+  const [pages, setPages] = useState(1);
+  const hierarchy = useScreenQuery({
+    key: screenKey({ screen: 'scr14', operation: 'GET /hierarchy', ...session }),
+    policy: policyFor('GET /hierarchy'),
+    read: ({ signal }) => exportsPort.hierarchy.read({}, signal),
+  });
+  const own = useScreenQuery({
+    key: screenKey({
+      screen: 'scr14',
+      operation: 'GET /accreditation/exports',
+      ...session,
+      params: { pages },
+    }),
+    policy: policyFor('GET /accreditation/exports'),
+    read: async ({ signal }) => {
+      const items: OwnExport[] = [];
+      let last = await exportsPort.own.read({ query: { limit: PAGE } }, signal);
+      items.push(...last.items);
+      // Las pedidas, y las que hagan falta para llegar a la del aviso.
+      const wanted = (page: number) =>
+        page < pages || (opened !== null && !items.some(({ export_id: id }) => id === opened));
+      for (let page = 1; last.next_cursor !== null && wanted(page); page++) {
+        last = await exportsPort.own.read(
+          {
+            query: {
+              limit: PAGE,
+              after_requested_at: last.next_cursor.requested_at,
+              after_export_id: last.next_cursor.export_id,
+            },
+          },
+          signal,
+        );
+        items.push(...last.items);
+      }
+      return { items, more: last.next_cursor !== null, clipZones: last.clip_zone_ids };
+    },
+  });
+  const plants = hierarchy.data?.plants ?? [];
+  const verifies = principal?.effective_permissions.includes('integrity.verify') ?? false;
+  return (
+    <main className={styles.page}>
+      <header>
+        <Link to="/reports">‹ {text('coordinator.menu.reports')}</Link>
+        <h1 tabIndex={-1}>{text('scr14_dossier.title')}</h1>
+        <p className={styles.lead}>{text('scr14_dossier.lead')}</p>
+      </header>
+      {hierarchy.data === undefined ? (
+        hierarchy.error === null ? (
+          <ScreenState state="loading" />
+        ) : (
+          <ScreenState
+            state="error"
+            onRetry={() => {
+              void hierarchy.refresh();
+            }}
+          />
+        )
+      ) : (
+        <>
+          {verifies && <IntegrityLine plants={plants} session={session} />}
+          <Prepare
+            plants={plants}
+            clipZones={new Set(own.data?.clipZones ?? [])}
+            onAsked={() => {
+              setPages(1);
+            }}
+          />
+          <section className={styles.card} aria-label={text('scr14_dossier.done')}>
+            <h2>{text('scr14_dossier.done')}</h2>
+            {own.data === undefined ? (
+              <ScreenState state={own.error === null ? 'loading' : exportFailure(own.error)} />
+            ) : own.data.items.length === 0 ? (
+              <p className={styles.muted}>{text('scr14_dossier.none')}</p>
+            ) : (
+              <>
+                {own.error !== null && <p role="alert">{text('scr14_dossier.stale')}</p>}
+                <ul className={styles.list}>
+                  {own.data.items.map((item) => (
+                    <Prepared
+                      key={item.export_id}
+                      item={item}
+                      plants={plants}
+                      opened={item.export_id === opened}
+                    />
+                  ))}
+                </ul>
+                {own.data.more && (
+                  <button
+                    type="button"
+                    disabled={own.isFetching}
+                    onClick={() => {
+                      setPages(pages + 1);
+                    }}
+                  >
+                    {text('scr14_dossier.more')}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+          {verifies && (
+            <details>
+              <summary>{text('scr14_dossier.technical')}</summary>
+              <p className={styles.muted}>{text('scr14_dossier.technical_hint')}</p>
+              <Link to="/integrity">{text('scr14_dossier.technical_open')}</Link>
+            </details>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

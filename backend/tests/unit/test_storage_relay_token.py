@@ -45,6 +45,7 @@ from vigia_platform.fleet.adapters.s3.clip_storage import ClipObjectStore
 from vigia_platform.fleet.domain.clip_upload_grant import ClipContentType, ClipUploadGrant
 from vigia_platform.shared import storage_relay
 from vigia_platform.shared.clock import SimulatedClock
+from vigia_platform.shared.download_name import attachment_disposition
 from vigia_platform.shared.runtime.config import (
     RuntimeConfig,
     RuntimeConfigInvalid,
@@ -272,11 +273,13 @@ def test_read_urls_are_same_origin_with_the_token_in_the_query() -> None:
 
 def test_an_attachment_read_keeps_the_disposition_the_type_and_fifteen_minutes() -> None:
     relay = relay_storage(FakeS3(), clock())
-    signed = asyncio.run(relay.presign_attachment_get(attachment_key(), version_id="v1"))
+    signed = asyncio.run(
+        relay.presign_attachment_get(attachment_key(), filename="guarda.png", version_id="v1")
+    )
     assert signed.expires_at == START + PRESIGN_ATTACHMENT_GET_MAX_TTL
     read = relay.tokens.verify(token_of(signed.url), RelayMethod.GET)
     assert (read.disposition, read.response_content_type) == (
-        "attachment",
+        attachment_disposition("guarda.png"),
         "application/octet-stream",
     )
     with pytest.raises(ValueError, match="vigencia"):

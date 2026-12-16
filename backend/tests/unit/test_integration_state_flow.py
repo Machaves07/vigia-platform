@@ -455,7 +455,12 @@ class PlatformStorage:
             return None
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = timedelta(minutes=15), *, version_id: str | None = None
+        self,
+        key: str,
+        ttl: timedelta = timedelta(minutes=15),
+        *,
+        filename: str,
+        version_id: str | None = None,
     ) -> PresignedRequest:
         expires = datetime(2026, 11, 23, 12, 15, tzinfo=UTC)
         return PresignedRequest("GET", f"https://relevo.test/{version_id}", {}, expires)
@@ -467,7 +472,9 @@ def read_attachment(cloud: Cloud) -> PresignedRequest:
         storage=cast(ClosureObjectStorage, PlatformStorage(cloud)), circuit=StoreCircuit(clock)
     )
     digest = hashlib.sha256(ATTACHMENT).hexdigest()
-    return asyncio.run(reader.read_url(ATTACHMENT_KEY, sha256=digest, size_bytes=len(ATTACHMENT)))
+    return asyncio.run(
+        reader.read_url(ATTACHMENT_KEY, sha256=digest, size_bytes=len(ATTACHMENT), filename="foto")
+    )
 
 
 def clip_is_readable(cloud: Cloud) -> bool:

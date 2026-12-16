@@ -47,6 +47,7 @@ from vigia_platform.accreditation.export.composer_port import ExportJob, ExportP
 from vigia_platform.accreditation.export.contents import ExportComposer, ExportPorts
 from vigia_platform.accreditation.export.stream import ExportStream, ExportStreamSettings
 from vigia_platform.accreditation.export.volumes import ExportLocation
+from vigia_platform.fleet.application.finding_photos import ExportPhotos
 from vigia_platform.identity.application import admin_cli
 from vigia_platform.ledger.adapters.checkpoint_store import SqlCheckpointStore
 from vigia_platform.ledger.application.evidence_read import EvidenceService
@@ -254,6 +255,7 @@ def compose(
         places=SqlExportPlaces(database),
         blobs=StorageBlobs(database, _Objects(stack)),
         episodes=SqlEpisodeHistory(database),
+        photos=ExportPhotos(database),
         signer=doubles,
     )
     store = MemoryExportStore()

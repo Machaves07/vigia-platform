@@ -41,6 +41,8 @@ import pytest
 from tests.authz_support import Site
 from tests.export_support import ExportStack, Person, SyntheticComposer, export_body, export_stack
 from tests.integration.conftest import PostgresEndpoint
+from tests.ledger_database import insert_record, record_values, set_organization
+from vigia_platform.accreditation.export import request
 from vigia_platform.accreditation.export.state import MAX_ESTIMATED_BYTES
 from vigia_platform.loop.domain.enums import ExportState
 from vigia_platform.shared.context import Role, ScopeLevel
@@ -407,3 +409,212 @@ def test_the_status_follows_the_row_and_expires_after_30_days_of_ready(stack: Ex
     assert expired["manifest_summary"] == ready["manifest_summary"]
     assert stack.export_row(export_id)["state"] == ExportState.READY.value
     assert stack.package_row(export_id) is not None
+
+
+def _photos(
+    stack: ExportStack,
+    organization: uuid.UUID,
+    plant: uuid.UUID,
+    zone: uuid.UUID,
+    at: datetime,
+    indexes: tuple[int, ...] = (0, 1),
+) -> None:
+    """Fotos del hallazgo de 200 000 bytes declarados en la zona (solo las filas)."""
+    for index in indexes:
+        stack.execute(
+            "INSERT INTO fleet.episode_photo (organization_id, plant_id, zone_id, photo_id,"
+            " node_id, episode_id, segment_index, classified_as, family, standard_id,"
+            " standard_version, max_confidence, started_at, ended_at, received_at, camera_id,"
+            " frame_at, width, height, size_bytes, sha256, blur_params_version, image,"
+            " canonical_sha256, platform_record_id, zone_mode, record_id, photo_index, photo_role)"
+            " VALUES ($1, $2, $3, $4, $4, $5, 0, 'finding', 'coexistence', $4, 1, 0.8, $6, $6, $6,"
+            " $4, $6, 640, 360, 200000, repeat('a', 64), 'vigia-anonymized-v3', $7,"
+            " repeat('b', 64), $4, 'productive', $5, $8, $9)",
+            organization,
+            plant,
+            zone,
+            uuid.uuid4(),
+            organization,
+            at,
+            b"x",
+            index,
+            "peak" if index == 0 else "burst",
+        )
+
+
+def test_m_fotos_sin_contar_the_estimate_counts_the_photos_in_both_forms(
+    stack: ExportStack, storage_calls: list[str]
+) -> None:
+    site, person, body = _estimate_site(stack, MAX_ESTIMATED_BYTES - 399_999)
+    plant, zones = _first(site)
+    _photos(stack, site.organization_id, plant, zones[0], _start(stack) + timedelta(days=1))
+    rejected = stack.request_export(person, body)
+    assert _detail(rejected) == (400, "invalid_request", TOO_LARGE), rejected.text
+    # Sin clips, las fotos solas caben.
+    assert (
+        stack.request_export(person, {**body, "package_form": "without_clips"}).status_code == 202
+    )
+
+
+def test_m_manifiesto_sin_sitio_more_photos_than_the_manifest_holds_are_told_at_once(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = stack.site(plants=1, zones=1)
+    plant, zones = _first(site)
+    inside = _start(stack) + timedelta(days=1)
+    _photos(stack, site.organization_id, plant, zones[0], inside)
+    person, body = stack.member(site), export_body(plant, [zones[0]], start=_start(stack))
+    monkeypatch.setattr(request, "MAX_MANIFEST_LINES", 2)
+    assert stack.request_export(person, body).status_code == 202
+    monkeypatch.setattr(request, "MAX_MANIFEST_LINES", 1)
+    rejected = stack.request_export(person, body)
+    assert _detail(rejected) == (400, "invalid_request", TOO_LARGE), rejected.text
+
+
+def _lines(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch, person: Person, body: dict[str, Any]
+) -> int:
+    """Las líneas que cuenta el tope: la primera cifra con la que se admite."""
+    for lines in range(10):
+        stack.tick(3600)
+        monkeypatch.setattr(request, "MAX_MANIFEST_LINES", lines)
+        response = stack.request_export(person, body)
+        if response.status_code == 202:
+            return lines
+        assert _detail(response) == (400, "invalid_request", TOO_LARGE), response.text
+    raise AssertionError("no se admite con 9 líneas")
+
+
+def test_m_huecos_y_clips_sin_contar_what_the_manifest_lists_counts_even_without_bytes(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = stack.site(plants=1, zones=1)
+    plant, zones = _first(site)
+    inside = _start(stack) + timedelta(days=1)
+    person, body = stack.member(site), export_body(plant, [zones[0]], start=_start(stack))
+    assert _lines(stack, monkeypatch, person, body) == 0
+    # La 0 y la 3: dos fotos y los dos huecos entre ellas.
+    _photos(stack, site.organization_id, plant, zones[0], inside, (0, 3))
+    assert _lines(stack, monkeypatch, person, body) == 4
+    # Un clip se lista también en la forma sin clips.
+    stack.add_evidence(site.organization_id, plant, zones[0], 1_000, inside)
+    assert _lines(stack, monkeypatch, person, body) == 5
+
+
+def test_m_tramos_sin_contar_a_segment_without_photos_takes_its_line(
+    stack: ExportStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = stack.site(plants=1, zones=1)
+    plant, zones = _first(site)
+    admin = stack.authz.sessions.admin
+
+    async def segments() -> list[datetime]:
+        async with admin.transaction():
+            await set_organization(admin, site.organization_id)
+            received = []
+            for record_type in ("finding_received", "detection_for_review_received", "closure"):
+                await admin.execute(
+                    "INSERT INTO ledger.record_type (record_type, schema_version, writer_unit,"
+                    " chain_level, content_schema) SELECT $1, 1, writer_unit, chain_level,"
+                    " content_schema FROM ledger.record_type WHERE record_type = 'export_produced'"
+                    " ON CONFLICT DO NOTHING",
+                    record_type,
+                )
+                values = record_values(site.organization_id, plant, record_type=record_type)
+                row = await insert_record(admin, {**values, "scope_zone_id": zones[0]})
+                received.append(row["received_at"])
+            return received
+
+    at = stack.run(segments())[0]
+    person = stack.member(site)
+    body = export_body(plant, [zones[0]], start=at - timedelta(days=1))
+    assert _lines(stack, monkeypatch, person, body) == 2
+
+
+# --- las propias ----------------------------------------------------------------------------------
+
+
+def _own(stack: ExportStack, person: Person, query: str = "") -> dict[str, Any]:
+    response = stack.send(person, "GET", f"/accreditation/exports{query}")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def _ask(stack: ExportStack, person: Person, plant: uuid.UUID, *zones: uuid.UUID) -> str:
+    stack.tick(60)
+    response = stack.request_export(person, export_body(plant, list(zones), start=_start(stack)))
+    assert response.status_code == 202, response.text
+    return str(response.json()["export_id"])
+
+
+def test_m_las_de_otro_each_person_lists_only_what_they_asked_for(stack: ExportStack) -> None:
+    site = stack.site()
+    plant, zones = _first(site)
+    mine, other = stack.member(site), stack.member(site)
+    first, second = _ask(stack, mine, plant, zones[0]), _ask(stack, mine, plant, *zones[:2])
+    theirs = _ask(stack, other, plant, zones[0])
+    body = _own(stack, mine)
+    assert [item["export_id"] for item in body["items"]] == [second, first]
+    assert body["next_cursor"] is None
+    assert {item["export_state"] for item in body["items"]} == {"requested"}
+    assert body["items"][0]["zone_ids"] == [str(zone) for zone in zones[:2]]
+    assert [item["export_id"] for item in _own(stack, other)["items"]] == [theirs]
+
+
+def test_the_list_is_paged_by_key_without_losing_any(stack: ExportStack) -> None:
+    site = stack.site()
+    plant, zones = _first(site)
+    person = stack.member(site)
+    asked = [_ask(stack, person, plant, zones[0]) for _ in range(5)]
+    seen: list[str] = []
+    query = "?limit=2"
+    while True:
+        body = _own(stack, person, query)
+        seen += [item["export_id"] for item in body["items"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+        query = (
+            f"?limit=2&after_requested_at={cursor['requested_at']}"
+            f"&after_export_id={cursor['export_id']}"
+        )
+    assert seen == asked[::-1]
+    half = stack.send(person, "GET", f"/accreditation/exports?after_export_id={asked[0]}")
+    assert half.status_code == 400
+
+
+def test_m_zona_perdida_one_with_a_zone_out_of_reach_is_not_listed(stack: ExportStack) -> None:
+    """Si deja de tener una de sus zonas, la solicitud entera deja de salir."""
+    site = stack.site()
+    plant, zones = _first(site)
+    user = stack.authz.add_user(site.organization_id)
+    _kept, lost = (
+        stack.authz.assign(
+            site.organization_id, user, Role.COORDINATOR_SST, ScopeLevel.ZONE, zones[index]
+        )
+        for index in range(2)
+    )
+    person = Person(site.organization_id, user)
+    only, both = _ask(stack, person, plant, zones[0]), _ask(stack, person, plant, *zones[:2])
+    assert [item["export_id"] for item in _own(stack, person)["items"]] == [both, only]
+    stack.authz.remove_assignment(lost)
+    assert [item["export_id"] for item in _own(stack, person)["items"]] == [only]
+    assert stack.status(person, both).status_code == 404
+
+
+def test_m_clips_que_no_hay_it_says_which_of_its_zones_have_clips(stack: ExportStack) -> None:
+    site = stack.site()
+    plant, zones = _first(site)
+    stack.add_evidence(site.organization_id, plant, zones[0], 1000, _start(stack))
+    stack.add_evidence(site.organization_id, plant, zones[1], 1000, _start(stack))
+    person = stack.member(site)
+    assert _own(stack, person)["clip_zone_ids"] == sorted(str(zone) for zone in zones[:2])
+    narrow = stack.member(site, level=ScopeLevel.ZONE, scope=zones[0])
+    assert _own(stack, narrow)["clip_zone_ids"] == [str(zones[0])]
+
+
+def test_who_cannot_export_has_no_list(stack: ExportStack) -> None:
+    site = stack.site()
+    person = stack.member(site, Role.COPASST)
+    assert stack.send(person, "GET", "/accreditation/exports").status_code == 404

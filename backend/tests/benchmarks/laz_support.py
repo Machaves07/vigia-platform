@@ -55,6 +55,7 @@ from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.monthly.package import MonthlyPackageComposer
 from vigia_platform.accreditation.monthly.repository import MonthlyPackageRepository
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
+from vigia_platform.fleet.application.finding_photos import ExportPhotos
 from vigia_platform.fleet.application.inventory_read import FleetInventory
 from vigia_platform.ledger.adapters.checkpoint_store import SqlCheckpointStore
 from vigia_platform.ledger.application.coverage import CoverageService
@@ -243,6 +244,7 @@ class LazBench:
                 places=SqlExportPlaces(database),
                 blobs=StorageBlobs(database, self.storage),
                 episodes=SqlEpisodeHistory(database),
+                photos=ExportPhotos(database),
                 signer=self.signer,
             ),
         )

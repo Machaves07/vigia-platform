@@ -8,6 +8,9 @@
   ``accreditation_export_zones_span_plants`` (A-68); una zona inexistente, de otra organización o
   fuera del alcance, ``404 not_found`` (nunca ``forbidden``); por encima de 5 por hora y usuario o
   20 por hora y organización, ``429 rate_limited`` con ``Retry-After``.
+- ``GET /accreditation/exports`` (``export.create``): las que pidió **la propia persona**, a su
+  alcance, de la más reciente a la más antigua y por clave; con ellas, las zonas de su alcance que
+  tienen clips (entrega 7, 7C).
 - ``GET /accreditation/exports/{export_id}`` (``export.create`` sobre sus zonas): ``export_state``
   (``requested | in_progress | ready | failed | expired``; ``ready`` con la descarga vencida se lee
   ``expired``), ``progress_percent``, ``current_artifact``, ``attempt_count``, ``failure_code``,
@@ -34,7 +37,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -49,6 +52,8 @@ from vigia_platform.accreditation.export.download import (
     ExportPackageUnreadable,
 )
 from vigia_platform.accreditation.export.request import (
+    MAX_OWN_PAGE,
+    ExportCursor,
     ExportRateLimited,
     ExportRequestInvalid,
     ExportRequestRejected,
@@ -134,6 +139,34 @@ class ExportStatusOut(_Strict):
     correlation_id: uuid.UUID
     manifest_summary: ManifestSummaryView | None
     """Solo cuando el paquete está listo."""
+
+
+class OwnExportView(_Strict):
+    """Una solicitud propia, con lo que enseña la lista; el resto, en su estado."""
+
+    export_id: uuid.UUID
+    plant_id: uuid.UUID
+    zone_ids: tuple[uuid.UUID, ...]
+    period: PeriodView
+    package_form: PackageForm
+    export_state: ExportState
+    progress_percent: int
+    requested_at: str
+    completed_at: str | None
+    expires_at: str
+    """La descarga caduca aquí; el paquete no se borra nunca."""
+
+
+class ExportCursorView(_Strict):
+    requested_at: str
+    export_id: uuid.UUID
+
+
+class OwnExportsOut(_Strict):
+    items: tuple[OwnExportView, ...]
+    next_cursor: ExportCursorView | None
+    clip_zone_ids: tuple[uuid.UUID, ...]
+    """Las zonas del alcance con algún clip: en las demás, la forma con clips no añade nada."""
 
 
 class VolumeDownloadView(_Strict):
@@ -250,6 +283,63 @@ def export_router() -> APIRouter:
                 ApiErrorCode.RATE_LIMITED, retry_after_seconds=error.retry_after_seconds
             ) from None
         return export_status_view(status, exports.clock)
+
+    @router.get(
+        "/accreditation/exports",
+        dependencies=[
+            requires(_CREATE),
+            Depends(exact_query("after_requested_at", "after_export_id", "limit")),
+        ],
+        response_model_by_alias=True,
+        summary="Las exportaciones que pidió la propia persona, la más reciente primero",
+    )
+    async def own_exports(
+        request: Request,
+        response: Response,
+        services: Services,
+        after_requested_at: Annotated[AwareDatetime | None, Query()] = None,
+        after_export_id: Annotated[uuid.UUID | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_OWN_PAGE)] = 20,
+    ) -> OwnExportsOut:
+        no_store(response)
+        if (after_requested_at is None) != (after_export_id is None):
+            raise ApiError(ApiErrorCode.INVALID_REQUEST)
+        exports = installed(services.exports)
+        page = await exports.own(
+            request_context(request),
+            after=None
+            if after_requested_at is None or after_export_id is None
+            else ExportCursor(after_requested_at, after_export_id),
+            limit=limit,
+        )
+        now = exports.clock.now()
+        cursor = page.next_cursor
+        return OwnExportsOut(
+            items=tuple(
+                OwnExportView(
+                    export_id=item.export_id,
+                    plant_id=item.plant_id,
+                    zone_ids=item.zone_ids,
+                    period=PeriodView(
+                        from_=format_timestamp(item.period_from),
+                        to=format_timestamp(item.period_to),
+                    ),
+                    package_form=item.package_form,
+                    export_state=item.shown_state(now),
+                    progress_percent=item.progress_percent,
+                    requested_at=format_timestamp(item.requested_at),
+                    completed_at=_stamp(item.completed_at),
+                    expires_at=format_timestamp(item.expires_at),
+                )
+                for item in page.items
+            ),
+            next_cursor=None
+            if cursor is None
+            else ExportCursorView(
+                requested_at=format_timestamp(cursor.requested_at), export_id=cursor.export_id
+            ),
+            clip_zone_ids=page.clip_zone_ids,
+        )
 
     @router.get(
         "/accreditation/exports/{export_id}",
