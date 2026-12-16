@@ -37,6 +37,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Protocol
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -100,15 +101,18 @@ _CONTENTS: Final = {
 
 
 async def _name(transaction: Transaction, status: ExportStatus) -> str:
-    """``Expediente_2026-12-12_a_2026-12-15``: los días del periodo en la hora de la planta, con el
-    último incluido; sin identificadores ni horas (O-98)."""
+    """``Expediente_2026-12-12_a_2026-12-15_pedido-2026-12-16``: los días del periodo en la hora de
+    la planta, con el último incluido, y el día en que se pidió, para no mezclar en la carpeta de
+    descargas las partes de dos de las mismas fechas; sin identificadores ni horas (O-98)."""
     row = (
         await transaction.execute(
             _TIMEZONE,
             {"organization_id": status.organization_id, "plant_id": status.plant_id},
         )
     ).one()
-    return f"Expediente_{day_range(status.period_from, status.period_to, str(row.timezone))}"
+    timezone = str(row.timezone)
+    asked = status.requested_at.astimezone(ZoneInfo(timezone)).date().isoformat()
+    return f"Expediente_{day_range(status.period_from, status.period_to, timezone)}_pedido-{asked}"
 
 
 def _reads_parts(verifier_version: str) -> bool:

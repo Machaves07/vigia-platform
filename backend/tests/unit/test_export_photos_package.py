@@ -357,15 +357,17 @@ def test_m_partes_sin_leer_the_volumes_verify_with_the_names_they_download_with(
     compose_to_directory(_world(), directory)
     volumes = sorted(directory.glob("vol-*.zip"))
     assert len(volumes) >= 2
-    name = "Expediente_2026-12-12_a_2026-12-15_fotos"
+    name = "Expediente_2026-12-12_a_2026-12-15_pedido-2026-12-16_fotos"
     for number, volume in enumerate(volumes, start=1):
         volume.rename(directory / f"{name}_parte-{number}.zip")
     (directory / "otra cosa.zip").write_bytes(b"")
     assert verify_export(directory).failure is None
     assert verify_export(directory / f"{name}_parte-1.zip").failure is None
     assert _broken(directory / f"{name}_parte-2.zip") == "package_unreadable"
-    # Con otro expediente al lado no se adivina cuál: se indica el archivo de la parte 1.
-    (directory / "Expediente_2026-11_parte-1.zip").write_bytes(b"")
+    # Con otro de las mismas fechas al lado no se mezclan: se indica el archivo de la parte 1.
+    (
+        directory / "Expediente_2026-12-12_a_2026-12-15_pedido-2026-12-17_fotos_parte-1.zip"
+    ).write_bytes(b"")
     assert _broken(directory) == "package_unreadable"
     assert verify_export(directory / f"{name}_parte-1.zip").failure is None
     (directory / f"{name}_parte-2.zip").rename(directory / f"{name}_parte-9.zip")

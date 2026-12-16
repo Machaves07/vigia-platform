@@ -168,7 +168,7 @@ def _document(world: World, person: Person, export_id: Any) -> httpx.Response:
 
 
 def _dossier(world: World, ready: Any) -> str:
-    """El nombre del expediente: los días de su periodo en la planta, con el último incluido."""
+    """Los días de su periodo en la planta, con el último incluido, y el día en que se pidió."""
     row = world.stack.export_row(ready.export_id)
     plant = world.stack.fetch(
         "SELECT timezone FROM identity.plant WHERE plant_id = $1", ready.plant_id
@@ -177,7 +177,8 @@ def _dossier(world: World, ready: Any) -> str:
     first = row["period_from"].astimezone(zone).date()
     last = (row["period_to"] - timedelta(milliseconds=1)).astimezone(zone).date()
     assert first < last
-    return f"Expediente_{first}_a_{last}"
+    asked = row["requested_at"].astimezone(zone).date()
+    return f"Expediente_{first}_a_{last}_pedido-{asked}"
 
 
 def _as(name: str) -> str:

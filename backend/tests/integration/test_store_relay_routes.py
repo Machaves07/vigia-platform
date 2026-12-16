@@ -172,7 +172,7 @@ def test_a_closure_attachment_round_trips_through_the_relay(
         verified.storage_key,
         verified.sha256,
         verified.size_bytes,
-        "Guarda del foso.JPEG",
+        "Foto de prueba.JPEG",
     )
     reader = sealed_context(
         flow.place.organization_id,
@@ -185,7 +185,7 @@ def test_a_closure_attachment_round_trips_through_the_relay(
     assert response.content == body
     # Su nombre, saneado, con la extensión del tipo verificado (O-98).
     assert response.headers["content-disposition"] == (
-        "attachment; filename=\"Guarda del foso.jpg\"; filename*=UTF-8''Guarda%20del%20foso.jpg"
+        "attachment; filename=\"Foto de prueba.jpg\"; filename*=UTF-8''Foto%20de%20prueba.jpg"
     )
     assert response.headers["content-type"] == "application/octet-stream"
 

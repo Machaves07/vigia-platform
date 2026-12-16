@@ -20,7 +20,7 @@ from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests.store_relay_support import FakeS3, attachment_key, relay_storage
@@ -45,7 +45,7 @@ HEADER = re.compile(r"attachment; filename=\"([A-Za-z0-9._() -]+)\"; filename\*=
     ("stem", "extension", "expected"),
     [
         ("Expediente_2026-12-12_a_2026-12-15", "pdf", "Expediente_2026-12-12_a_2026-12-15.pdf"),
-        ("guarda del foso.JPG", "jpg", "guarda del foso.jpg"),
+        ("foto de prueba.JPG", "jpg", "foto de prueba.jpg"),
         ("foto.jpg.jpg", "jpg", "foto.jpg"),
         ("acta.final", "pdf", "acta.final.pdf"),
         ("informe.exe", "pdf", "informe.exe.pdf"),
@@ -54,6 +54,9 @@ HEADER = re.compile(r"attachment; filename=\"([A-Za-z0-9._() -]+)\"; filename\*=
         ("linea\r\nSet-Cookie: x=1", "png", "linea Set-Cookie_ x=1.png"),
         ("foto‮gpj.exe", "png", "fotogpj.exe.png"),
         ("con", "pdf", "archivo_con.pdf"),
+        # Los dos que ``file_name`` daba y la cabecera rechazaba: no se habrían podido bajar nunca.
+        ("a\u00ad\u0301", "pdf", "á.pdf"),
+        ("con." + "x" * 110, "pdf", "archivo_con." + "x" * 88 + ".pdf"),
         ("  ...  ", "pdf", "archivo.pdf"),
         ("", "zip", "archivo.zip"),
     ],
@@ -64,8 +67,36 @@ def test_m_nombre_inyectable_the_name_can_be_written_anywhere(
     assert file_name(stem, extension) == expected
 
 
-@given(st.text(max_size=300), st.sampled_from(["pdf", "zip", "jpg", "png"]))
-def test_any_name_gives_a_header_that_cannot_be_broken(stem: str, extension: str) -> None:
+# Por su código: invisibles, tildes sueltas y los que al componerse son otro («;», «`», un espacio).
+_INVISIBLE = [chr(code) for code in (0xAD, 0x200B, 0x202E, 0x301, 0x338, 0x37E, 0x1FEF, 0x2000)]
+_PIECES = [
+    "a",
+    "<",
+    "con",
+    "CON",
+    "nul",
+    "com1",
+    ".",
+    "..",
+    "-",
+    "_",
+    " ",
+    "/",
+    '"',
+    ".pdf",
+    ".zip",
+]
+_HOSTILE = st.lists(
+    st.one_of(st.text(max_size=6), st.sampled_from([*_INVISIBLE, *_PIECES, "x" * 99])),
+    max_size=12,
+).map("".join)
+
+
+@settings(max_examples=600)
+@given(st.one_of(st.text(max_size=300), _HOSTILE), st.sampled_from(["pdf", "zip", "jpg", "png"]))
+def test_m_nombre_que_no_baja_every_name_is_accepted_by_the_header(
+    stem: str, extension: str
+) -> None:
     name = file_name(stem, extension)
     assert name.endswith(f".{extension}") and len(name) <= MAX_STEM_CHARS + 20
     assert file_name(name, extension) == name  # limpiar otra vez no cambia nada
@@ -81,9 +112,9 @@ def test_m_nombre_sin_limpiar_an_unclean_name_is_a_bug_not_a_header(name: str) -
 
 
 def test_the_header_keeps_the_accents_and_offers_a_plain_name() -> None:
-    assert attachment_disposition("Señal de la máquina.pdf") == (
-        'attachment; filename="Senal de la maquina.pdf";'
-        " filename*=UTF-8''Se%C3%B1al%20de%20la%20m%C3%A1quina.pdf"
+    assert attachment_disposition("Revisión de mañana.pdf") == (
+        'attachment; filename="Revision de manana.pdf";'
+        " filename*=UTF-8''Revisi%C3%B3n%20de%20ma%C3%B1ana.pdf"
     )
     with pytest.raises(ValueError, match="extensión"):
         file_name("a", "p/f")
@@ -144,7 +175,7 @@ def test_the_longest_name_fits_in_the_token() -> None:
     ("uploaded", "expected"),
     [
         ("factura.exe", "factura.exe.pdf"),
-        ("Guarda.PDF", "Guarda.pdf"),
+        ("Foto.PDF", "Foto.pdf"),
         ("plano.jpeg", "plano.pdf"),
         ("../x", "x.pdf"),
     ],

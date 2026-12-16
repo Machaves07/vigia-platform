@@ -47,30 +47,35 @@ _PLAIN: Final = re.compile(r"[^A-Za-z0-9._() -]")
 
 def _writable(value: str) -> str:
     """``value`` sin lo que no puede ir en un nombre de archivo."""
-    normalized = unicodedata.normalize("NFC", value)
     kept = "".join(
         " " if char.isspace() else char
-        for char in normalized
+        for char in value
         # C*: control, formato (dirección del texto, ancho cero), sustitutos y sin asignar.
         if char.isspace() or not unicodedata.category(char).startswith("C")
     )
-    return " ".join(_FORBIDDEN.sub("_", kept).split())
+    # Se compone **después** de quitar los invisibles: uno entre la letra y su tilde las separaba.
+    return " ".join(_FORBIDDEN.sub("_", unicodedata.normalize("NFC", kept)).split())
 
 
 def file_name(stem: str, extension: str) -> str:
-    """``stem.extension``, limpio; ``extension`` es la del objeto, no la que diga ``stem``."""
+    """``stem.extension``, limpio; ``extension`` es la del objeto, no la que diga ``stem``.
+
+    Lo que devuelve lo admite siempre ``attachment_disposition``: cada paso se repite hasta que no
+    queda nada que cambiar, también el recorte después de anteponer ``archivo_``."""
     if _EXTENSION.fullmatch(extension) is None:
         raise ValueError("la extensión es de letras minúsculas y cifras")
-    clean, before = _writable(stem), None
-    while clean != before:  # «foto.jpg.jpg» o «foto.jpg-.jpg»: hasta que no quede nada que quitar
+    clean, before = stem, None
+    while clean != before:  # «foto.jpg.jpg», «foto.jpg-.jpg», «con.» y cien letras…
         before = clean
+        clean = _writable(clean)
         if clean.lower().endswith(f".{extension}"):
             clean = clean[: -len(extension) - 1]
-        clean = clean.strip(" .-_")[:MAX_STEM_CHARS].strip(" .-_")
-    if not clean or not any(char.isalnum() for char in clean):
-        clean = FALLBACK_STEM
-    if _RESERVED.fullmatch(clean) is not None:
-        clean = f"{FALLBACK_STEM}_{clean}"
+        clean = clean.strip(" .-_")
+        if not any(char.isalnum() for char in clean):
+            clean = FALLBACK_STEM
+        if _RESERVED.fullmatch(clean) is not None:
+            clean = f"{FALLBACK_STEM}_{clean}"
+        clean = clean[:MAX_STEM_CHARS].strip(" .-_")
     return f"{clean}.{extension}"
 
 
