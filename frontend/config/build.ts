@@ -24,14 +24,15 @@ export const DEV_API_TARGET = 'http://localhost:8000';
 export type ApiMode = 'mock' | 'real';
 
 const METRICS_DAY_MODULE =
-  /[\\/]src[\\/](?:pages[\\/]scr13[\\/]metrics[\\/](review[\\/])?|pages[\\/]shared[\\/](?:PendingTasks\.tsx|pendingWork\.ts)$|ports[\\/]scr13Measured\.ts$)/;
+  /[\\/]src[\\/](?:pages[\\/]scr13[\\/]metrics[\\/](review[\\/])?|pages[\\/]shared[\\/](?:PendingTasks\.tsx|pendingWork\.ts)$)/;
 
 /** Lo que el Día comparte con las vistas mensuales y el minuto a minuto. */
 const METRICS_SHARED_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]shared[\\/]/;
 
-/** Lo que comparte con «Pendientes» e «Historial» de SCR-08 (A-141), que dicen las cosas como él. */
+/** Lo que comparte con «Pendientes» e «Historial» de SCR-08 (A-141), que dicen las cosas como él, y
+ * con la reunión del mes de SCR-12 (R-16), que lee lo mismo que «Mes» (el puerto y los periodos). */
 const METRICS_WORDS_MODULE =
-  /[\\/]src[\\/]pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|JustRegistered|location|marks|Notices|useToldOnce|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)$/;
+  /[\\/]src[\\/](?:pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|gaps|JustRegistered|location|marks|Notices|periods|useToldOnce|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)|ports[\\/]scr13Measured\.ts)$/;
 
 /** «Pendientes» e «Historial», y lo que comparten con el resto de SCR-08. */
 const LISTS_MODULE = /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations)[\\/]/;
@@ -58,7 +59,7 @@ const SHELL_SCREEN_MODULE =
  * La entrada de Métricas (`scr13/metrics`, A-139) va en su propia porción: dibuja sus gráficos sin
  * Recharts, que solo usan las vistas mensuales y el minuto a minuto, y así no lo descarga. La
  * observación (`metrics/review`) llega aparte, con la clasificación y las fotos, al abrir la primera.
- * El puerto de la pantalla y «Lo que te toca», que solo usa ella, van con la entrada, y lo que comparte con las otras vistas, en
+ * «Lo que te toca», que solo usa ella, va con la entrada, y lo que comparte con las otras vistas, en
  * `metrics-shared`: sueltos, Rolldown los mete en el archivo de entrada, los dos se importan uno a
  * otro y el navegador no puede cargar ninguno (`size.mjs` lo comprueba).
  *

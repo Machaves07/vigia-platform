@@ -57,5 +57,7 @@ export const descriptor: ScreenDescriptor = {
   backend_unit: 'U-04',
   home_for_roles: ['line_manager'],
   home_group: 'entry',
+  // La reunión del mes dice las cifras y las listas como Métricas y «Pendientes» (R-16).
+  texts_from: ['SCR-08', 'SCR-13'],
   device_classes: ['desktop'],
 };

@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import Reports from '@/pages/scr12/reports';
+import { descriptor } from '@/pages/scr12/descriptor';
 import Month from '@/pages/scr12/month';
 import { meetingZones, monthAt, monthsOf, shiftMonth } from '@/pages/scr12/month/months';
 import Metrics from '@/pages/scr13/metrics';
@@ -17,7 +18,7 @@ import type { PendingWork } from '@/ports/scr08Pending';
 import type { SealedMonth } from '@/ports/scr12Monthly';
 import type { MeasuredSummaryZone } from '@/ports/scr13Measured';
 import type { ZoneStanding } from '@/ports/zoneStanding';
-import { text } from '@/texts';
+import { screenTextFiles, text } from '@/texts';
 
 import { apiError, exampleFor } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -414,7 +415,9 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     const view = await open();
     await view.shown('zones_table');
     expect(view.asked.summary.filter((each) => each.startsWith('2026-03'))).toHaveLength(1);
-    fireEvent.click(await screen.findByRole('button', { name: text('components_status.refresh.button') }, WAIT));
+    fireEvent.click(
+      await screen.findByRole('button', { name: text('components_status.refresh.button') }, WAIT),
+    );
     await waitFor(() => {
       expect(view.asked.summary.filter((each) => each.startsWith('2026-03'))).toHaveLength(2);
     }, WAIT);
@@ -630,6 +633,14 @@ describe('los meses y las zonas de la reunión', () => {
     expect(shiftMonth('2026-01', -1)).toBe('2025-12');
     expect(shiftMonth('2026-12', 1)).toBe('2027-01');
     expect(shiftMonth('2026-03', -14)).toBe('2025-01');
+  });
+
+  it('m_textos_de_otras: su ruta trae los textos de las cifras y de las listas que enseña', () => {
+    // Abierta directamente, sin pasar por el inicio, sin ellos no se pintaría.
+    expect(descriptor.texts_from).toEqual(expect.arrayContaining(['SCR-08', 'SCR-13']));
+    const files = screenTextFiles(['SCR-12', ...(descriptor.texts_from ?? [])]);
+    for (const file of ['scr13_day', 'scr13_period', 'scr08_lists', 'scr12_month'])
+      expect(files).toContain(`./${file}.json`);
   });
 
   it('cada mes sale una vez, y el terminado solo sin informe y con datos', () => {
