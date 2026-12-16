@@ -29,6 +29,7 @@
   "scr03_zones.real_hint": "Qué pasos tiene y cuáles le faltan",
   "scr03_zones.real_missing_one": "Falta {count} paso obligatorio de {total}",
   "scr03_zones.real_missing_other": "Faltan {count} pasos obligatorios de {total}",
+  "scr03_zones.real_to_check": "El acta, por comprobar",
   "scr03_zones.real_complete": "Tiene los {total} pasos obligatorios",
   "scr03_zones.real_no_agreement": "Sin acuerdo firmado",
   "scr03_zones.trial": "Ensayo",

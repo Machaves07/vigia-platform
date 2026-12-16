@@ -61,14 +61,17 @@ export function TopTask({
   pending,
   waiting,
   zones,
+  nameOf,
   sealed,
 }: {
   readonly pending: ReturnType<typeof usePendingWork>;
   readonly waiting: Waiting | undefined;
   readonly zones: readonly MeetingZone[];
+  readonly nameOf: (id: string) => string;
   readonly sealed: boolean;
 }): ReactNode {
-  const { work } = pending;
+  // Si falla volver a leer, valen las de antes: la página ya dice de cuándo son.
+  const work = pending.data;
   if (waiting === undefined || work === undefined)
     return pending.error === null ? (
       <ScreenState state="loading" />
@@ -78,17 +81,31 @@ export function TopTask({
       </p>
     );
   const count = waiting.without_action;
+  const outside = waiting.without_action_elsewhere;
+  const outsideZones = work.zones.filter(
+    (zone) => zone.without_action > 0 && !zones.some((own) => own.zone_id === zone.zone_id),
+  );
+  // Con una lectura incompleta un cero no es «no hay»: no se sabe.
+  const none = waiting.partial ? 'scr12_month.partial' : 'scr12_month.first.none';
+  const title =
+    count > 0
+      ? counted('scr12_month.first', count)
+      : outside > 0
+        ? counted('scr12_month.first.outside', outside)
+        : text(none);
   const inZone = (id: string) =>
     work.zones.find((zone) => zone.zone_id === id)?.without_action ?? 0;
   const each = zones.length > 1 ? zones.filter((zone) => inZone(zone.zone_id) > 0) : [];
   return (
     <section className={shared.card} aria-labelledby="scr12-month-first" data-part="first">
-      <h2 id="scr12-month-first" className={count > 0 ? styles.first : undefined}>
-        {count === 0 ? text('scr12_month.first.none') : counted('scr12_month.first', count)}
+      <h2 id="scr12-month-first" className={count + outside > 0 ? styles.first : undefined}>
+        {title}
       </h2>
-      {count > 0 && <p>{text('scr12_month.first.why')}</p>}
+      {count + outside > 0 && <p>{text('scr12_month.first.why')}</p>}
       {sealed && <p className={styles.muted}>{text('scr12_month.first.today')}</p>}
-      {work.partitions.length > 0 && <p data-part="partial">{text('scr12_month.partial')}</p>}
+      {waiting.partial && count + outside > 0 && (
+        <p data-part="partial">{text('scr12_month.partial')}</p>
+      )}
       {count > 0 && (
         <ul className={styles.inline}>
           <li className={styles.noPrint}>
@@ -102,6 +119,23 @@ export function TopTask({
             </li>
           ))}
         </ul>
+      )}
+      {outside > 0 && (
+        <div data-part="outside">
+          {count > 0 && <p>{counted('scr12_month.first.more_outside', outside)}</p>}
+          <ul className={styles.inline}>
+            {outsideZones.map((zone) => (
+              <li key={zone.zone_id}>
+                <Link to={`/pending?t=without_action&z=${zone.zone_id}`}>
+                  {fill('scr12_month.first.zone', {
+                    zone: nameOf(zone.zone_id),
+                    count: zone.without_action,
+                  })}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {waiting.elsewhere > 0 && (
         <p className={styles.muted} data-part="elsewhere">
@@ -235,12 +269,11 @@ export function Happened({
     zones.find((zone) => zone.zone_id === id)?.name ?? text('common.unknown');
   const found = exposure.data === undefined ? undefined : measuredOf(exposure.data, ids);
   const inMonth = `/metrics?v=mes&d=${month.kind === 'current' ? today : `${month.period}-01`}`;
-  const corrected =
-    closed.data === undefined || closed.data.partial
-      ? null
-      : closed.data.zones
-          .filter((zone) => ids.includes(zone.zone_id))
-          .reduce((total, zone) => total + zone.closed, 0);
+  /** Con una lectura incompleta el número es un mínimo, y un cero no se sabe. */
+  const atLeast = (value: number | undefined, partial: boolean) =>
+    value === undefined || (partial && value === 0) ? null : value;
+  const partly = waiting?.partial ?? false;
+  const noted = (partial: boolean, note: string) => (partial ? text('scr12_month.partial') : note);
   const controlled = found === undefined ? 0 : controlledIn(found);
   const doubtful = waiting?.doubtful ?? 0;
   return (
@@ -256,24 +289,26 @@ export function Happened({
           },
           {
             id: 'closed',
-            value: corrected,
-            to: '/history?t=closed',
-            note: text('scr12_month.figure.in_month'),
+            value: atLeast(closed.data?.total, closed.data?.partial ?? false),
+            to: `/history?t=closed&m=${month.period}`,
+            note: noted(closed.data?.partial ?? false, text('scr12_month.figure.in_month')),
           },
           {
             id: 'overdue',
-            value: waiting?.overdue ?? null,
+            value: atLeast(waiting?.overdue, partly),
             to: pendingPath('overdue', zones),
-            note: text('scr12_month.figure.today'),
+            note: noted(partly, text('scr12_month.figure.today')),
           },
           {
             id: 'to_review',
-            value: waiting?.to_review ?? null,
+            value: atLeast(waiting?.to_review, partly),
             to: pendingPath('to_review', zones),
-            note:
+            note: noted(
+              partly,
               doubtful > 0
                 ? counted('scr12_month.figure.doubtful', doubtful)
                 : text('scr12_month.figure.today'),
+            ),
           },
         ]}
       />
@@ -337,13 +372,16 @@ export function Happened({
 export function Corrected({
   closed,
   zones,
+  period,
 }: {
   readonly closed: ReturnType<typeof useClosedInMonth>;
   readonly zones: readonly MeetingZone[];
+  readonly period: string;
 }): ReactNode {
   const zoneOf = (id: string) => zones.find((zone) => zone.zone_id === id);
-  const items = closed.data?.items.filter((item) => zoneOf(item.zone_id) !== undefined) ?? [];
-  const more = items.length > SHOWN || closed.data?.complete === false;
+  const items = closed.data?.items ?? [];
+  const partial = closed.data?.partial ?? false;
+  const total = Math.max(closed.data?.total ?? 0, items.length);
   return (
     <section className={shared.card} aria-labelledby="scr12-month-corrected" data-part="corrected">
       <h2 id="scr12-month-corrected">{text('scr12_month.corrected')}</h2>
@@ -354,7 +392,9 @@ export function Corrected({
           <p role="status">{text('scr12_month.corrected.unknown')}</p>
         )
       ) : items.length === 0 ? (
-        <p className={styles.muted}>{text('scr12_month.corrected.none')}</p>
+        <p className={styles.muted}>
+          {text(partial ? 'scr12_month.partial' : 'scr12_month.corrected.none')}
+        </p>
       ) : (
         <ul className={styles.list}>
           {items.slice(0, SHOWN).map((item) => {
@@ -378,9 +418,13 @@ export function Corrected({
           })}
         </ul>
       )}
-      {more && (
-        <p>
-          <Link to="/history?t=closed">{text('scr12_month.corrected.more')}</Link>
+      {partial && items.length > 0 && <p>{text('scr12_month.partial')}</p>}
+      {total > SHOWN && (
+        <p data-part="cut">
+          {fill('scr12_month.cut', { shown: SHOWN, total })}{' '}
+          <Link className={styles.noPrint} to={`/history?t=closed&m=${period}`}>
+            {text('scr12_month.corrected.more')}
+          </Link>
         </p>
       )}
     </section>
@@ -398,6 +442,7 @@ export function OpenActions({
   readonly now: number;
 }): ReactNode {
   const items = actions.data?.items ?? [];
+  const partial = actions.data?.partial ?? false;
   return (
     <section className={shared.card} aria-labelledby="scr12-month-open" data-part="open_actions">
       <h2 id="scr12-month-open">{text('scr12_month.open')}</h2>
@@ -408,7 +453,9 @@ export function OpenActions({
           <p role="status">{text('scr12_month.open.unknown')}</p>
         )
       ) : items.length === 0 ? (
-        <p className={styles.muted}>{text('scr12_month.open.none')}</p>
+        <p className={styles.muted}>
+          {text(partial ? 'scr12_month.partial' : 'scr12_month.open.none')}
+        </p>
       ) : (
         <ul className={styles.list}>
           {items.slice(0, SHOWN).map((item) => {
@@ -436,9 +483,16 @@ export function OpenActions({
           })}
         </ul>
       )}
-      {(items.length > SHOWN || actions.data?.complete === false) && (
-        <p>
-          <Link to="/pending">{text('scr12_month.open.more')}</Link>
+      {partial && items.length > 0 && <p>{text('scr12_month.partial')}</p>}
+      {items.length > SHOWN && (
+        <p data-part="cut">
+          {fill(actions.data?.more === true ? 'scr12_month.cut_of_more' : 'scr12_month.cut', {
+            shown: SHOWN,
+            total: items.length,
+          })}{' '}
+          <Link className={styles.noPrint} to="/pending">
+            {text('scr12_month.open.more')}
+          </Link>
         </p>
       )}
     </section>
@@ -517,7 +571,7 @@ export function Sealed({
       </p>
       <p data-part="not_listed">
         {text('scr12_month.sealed.not_listed')}{' '}
-        <Link className={styles.noPrint} to="/history?t=closed">
+        <Link className={styles.noPrint} to={`/history?t=closed&m=${month}`}>
           {text('scr12_month.sealed.history')}
         </Link>
       </p>

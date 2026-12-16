@@ -11,7 +11,7 @@ export type CommitmentUpdate = components['schemas']['CommitmentUpdateBody'];
 /** Un mes sellado de una zona, con las cifras que quedaron en su informe (R-16). */
 export type SealedMonth = components['schemas']['SealedMonthOut'];
 /** Una persona que puede responder por un compromiso: la misma lista que al asignar una acción. */
-export type Responsible = components['schemas']['AssigneeOut'];
+export type Responsible = components['schemas']['ResponsiblesOut']['items'][number];
 export type SampleItem = components['schemas']['SampleItemOut'];
 export type SampleResult = components['schemas']['SampleResultBody'];
 

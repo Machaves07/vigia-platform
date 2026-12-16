@@ -9137,6 +9137,13 @@ export interface components {
       /** Passes Per Cell */
       passes_per_cell: number;
     };
+    /** ResponsiblesOut */
+    ResponsiblesOut: {
+      /** Items */
+      items: components['schemas']['AssigneeOut'][];
+      /** Truncated */
+      truncated: boolean;
+    };
     /** ResultOut */
     ResultOut: {
       chain: components['schemas']['ChainOut'];
@@ -17539,7 +17546,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['AssigneeOut'][];
+          'application/json': components['schemas']['ResponsiblesOut'];
         };
       };
       /** @description Error genérico (ApiError) */

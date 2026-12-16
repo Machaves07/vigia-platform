@@ -3,7 +3,7 @@
  * en el mes en curso no se anotan: se dice, y se lleva a los que siguen abiertos. El responsable se
  * elige entre las personas que ya se ven al asignar una acción; no se escribe ningún identificador.
  */
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { DateInput } from '@/components/DateFields/DateFields';
@@ -71,9 +71,10 @@ function ZoneCommitments({
   const people = useResponsibles(context, row.package_id);
   const who = (item: Commitment) => {
     if (people.data === undefined) return text('scr12_month.commit.who_unknown');
-    const person = people.data.find((each) => each.user_id === item.responsible_user_id);
+    const { items, truncated } = people.data;
+    const person = items.find((each) => each.user_id === item.responsible_user_id);
     return person === undefined
-      ? text('scr12_month.commit.who_gone')
+      ? text(truncated ? 'scr12_month.commit.who_unknown' : 'scr12_month.commit.who_gone')
       : personName(person.display_name);
   };
   if (query.data === undefined)
@@ -85,6 +86,11 @@ function ZoneCommitments({
   return (
     <div data-part="zone_commitments" data-zone={row.zone_id}>
       {name !== null && <h3>{name}</h3>}
+      {query.error !== null && (
+        <p role="status" data-part="commitments_stale">
+          {text('scr12_month.commit.stale')}
+        </p>
+      )}
       {query.data.length === 0 ? (
         <p className={styles.muted}>
           {fill('scr12_month.commit.none', { month: monthName(row.period) })}
@@ -128,11 +134,13 @@ function NewCommitment({
   context,
   rows,
   nameOf,
+  onDraft,
   onSaved,
 }: {
   readonly context: MonthlyContext;
   readonly rows: readonly SealedMonth[];
   readonly nameOf: (id: string) => string;
+  readonly onDraft: (writing: boolean) => void;
   readonly onSaved: () => void;
 }): ReactNode {
   const id = useId();
@@ -141,6 +149,13 @@ function NewCommitment({
   const [responsible, setResponsible] = useState('');
   const [due, setDue] = useState('');
   const check = useFormCheck();
+  const writing = value.trim() !== '';
+  useEffect(() => {
+    onDraft(writing);
+    return () => {
+      onDraft(false);
+    };
+  }, [onDraft, writing]);
   const people = useResponsibles(context, packageId);
   const mutation = useScreenMutation({
     write: (commitment: CommitmentInput) =>
@@ -228,13 +243,18 @@ function NewCommitment({
               : 'scr12_month.commit.people_unknown',
           )}
         </option>
-        {people.data?.map((person) => (
+        {people.data?.items.map((person) => (
           <option key={person.user_id} value={person.user_id}>
             {caption(person)}
           </option>
         ))}
       </select>
       {check.error('responsible_user_id')}
+      {people.data?.truncated === true && (
+        <p data-part="people_cut">
+          {fill('scr12_month.commit.people_cut', { count: people.data.items.length })}
+        </p>
+      )}
       <label htmlFor={`${id}-due`}>{text('scr12_month.commit.due')}</label>
       <DateInput
         id={`${id}-due`}
@@ -263,12 +283,14 @@ export function Commitments({
   rows,
   nameOf,
   month,
+  onDraft,
   onSaved,
 }: {
   readonly context: MonthlyContext;
   readonly rows: readonly SealedMonth[];
   readonly nameOf: (id: string) => string;
   readonly month: string;
+  readonly onDraft: (writing: boolean) => void;
   readonly onSaved: () => void;
 }): ReactNode {
   return (
@@ -286,7 +308,13 @@ export function Commitments({
         />
       ))}
       {context.canCommit && context.canChoose && rows.length > 0 && (
-        <NewCommitment context={context} rows={rows} nameOf={nameOf} onSaved={onSaved} />
+        <NewCommitment
+          context={context}
+          rows={rows}
+          nameOf={nameOf}
+          onDraft={onDraft}
+          onSaved={onSaved}
+        />
       )}
     </section>
   );

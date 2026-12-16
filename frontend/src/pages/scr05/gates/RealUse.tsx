@@ -54,10 +54,14 @@ function standingText(zone: ZoneStanding, day: (instant: string) => string): str
 
 /** Lo que se dice arriba: cómo funciona hoy y cuántos obligatorios faltan. */
 function headline(zone: ZoneStanding, day: (instant: string) => string) {
-  const { total, missing } = mandatoryOf(zone);
+  const { total, missing, toCheck } = mandatoryOf(zone);
   const said = standingText(zone, day);
   const rest =
-    missing === 0 ? fill('scr05_real.complete', { total }) : counted('scr05_real.missing', missing);
+    missing > 0
+      ? toCheck > 0
+        ? fill('scr05_real.missing_and_check', { missing, check: toCheck })
+        : counted('scr05_real.missing', missing)
+      : fill(toCheck > 0 ? 'scr05_real.complete_to_check' : 'scr05_real.complete', { total });
   return { said, rest: isTrial(zone) ? `${rest} ${text('scr05_real.trial_rest')}` : rest };
 }
 
@@ -66,7 +70,6 @@ const TONE = {
   missing: 'warn',
   repeat: 'warn',
   recommended: 'plain',
-  registered: 'plain',
   to_check: 'warn',
 } as const;
 
@@ -237,7 +240,7 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
                 : fill('scr05_real.step.scope.registered', {
                     day: day(found.mounting_decided_at),
                   })}
-              {state === 'to_check' && ` ${text('scr05_real.step.scope.check')}`}
+              {` ${text('scr05_real.step.scope.check')}`}
             </b>
           </p>
           <ScopeText

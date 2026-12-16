@@ -10,36 +10,40 @@ export type { ZoneStanding } from '@/ports/zoneStanding';
 
 export interface Step {
   readonly id: 'camera' | 'scope' | 'test' | 'agreement';
-  readonly state: 'done' | 'missing' | 'repeat' | 'recommended' | 'registered' | 'to_check';
+  readonly state: 'done' | 'missing' | 'repeat' | 'recommended' | 'to_check';
 }
 
 /**
- * Del acta solo se sabe que existe y qué dice: no que sea cierta. Por eso nunca está «hecha»: está
- * registrada y, mientras falte cualquier otro obligatorio, por comprobar (`to_check`).
+ * Del acta solo se sabe que existe y qué dice: no que sea cierta. El servidor no distingue una
+ * sintética, así que nunca está «hecha»: está registrada y por comprobar, falte o no algo más.
  */
 export function stepsOf(zone: ZoneStanding): readonly Step[] {
   const tested = zone.site_test_closed_at !== null;
   // Un equipo que dejó de enviar datos no es una cámara lista, esté o no aprobado su uso.
   const camera = zone.node_assigned && zone.reporting && zone.catalog_version !== null;
   const test = !tested ? 'missing' : zone.site_test_repeat ? 'repeat' : 'done';
-  const checked = camera && test === 'done';
   return [
     { id: 'camera', state: camera ? 'done' : 'missing' },
-    { id: 'scope', state: !zone.scope_record ? 'missing' : checked ? 'registered' : 'to_check' },
+    { id: 'scope', state: zone.scope_record ? 'to_check' : 'missing' },
     { id: 'test', state: test },
     { id: 'agreement', state: zone.agreement_approved_at === null ? 'recommended' : 'done' },
   ];
 }
 
-/** Los obligatorios y cuántos faltan. El acuerdo no cuenta (A-144). */
+/**
+ * Los obligatorios: cuántos faltan por hacer y cuántos hay que comprobar. El acuerdo no cuenta
+ * (A-144).
+ */
 export function mandatoryOf(zone: ZoneStanding): {
   readonly total: number;
   readonly missing: number;
+  readonly toCheck: number;
 } {
   const own = stepsOf(zone).filter(({ id }) => id !== 'agreement');
   return {
     total: own.length,
-    missing: own.filter(({ state }) => state !== 'done' && state !== 'registered').length,
+    missing: own.filter(({ state }) => state === 'missing' || state === 'repeat').length,
+    toCheck: own.filter(({ state }) => state === 'to_check').length,
   };
 }
 

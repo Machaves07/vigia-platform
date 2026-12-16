@@ -40,7 +40,7 @@ export function useMonthExposure(period: string, enabled: boolean) {
 }
 
 /** Las que se cerraron en el mes: cuántas por zona y cuáles. */
-export function useClosedInMonth(period: string, enabled: boolean) {
+export function useClosedInMonth(period: string, zoneIds: readonly string[], enabled: boolean) {
   const { principal } = useUiSession();
   return useScreenQuery({
     key: screenKey({
@@ -48,11 +48,11 @@ export function useClosedInMonth(period: string, enabled: boolean) {
       operation: CLOSED,
       scope: scopeOf(principal),
       concession: principal?.concession_id ?? null,
-      params: { closed_in: period },
+      params: { closed_in: period, zones: [...zoneIds].sort().join(',') },
     }),
     policy: policyFor(CLOSED),
     enabled: enabled && (principal?.effective_permissions.includes('findings.read') ?? false),
-    read: ({ signal }) => readClosedIn(period, signal),
+    read: ({ signal }) => readClosedIn(period, zoneIds, signal),
   });
 }
 
@@ -85,7 +85,10 @@ export function useOpenActions(zoneIds: readonly string[]) {
         at === null ? Number.MAX_SAFE_INTEGER : Date.parse(at);
       return {
         items: [...page.items].sort((a, b) => due(a) - due(b)),
-        complete: page.next_cursor === null && page.partitions.length === 0,
+        /** Hay más de las que se trajeron. */
+        more: page.next_cursor !== null,
+        /** Alguna planta no se pudo leer. */
+        partial: page.partitions.length > 0,
       };
     },
   });

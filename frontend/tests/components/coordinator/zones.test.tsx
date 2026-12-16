@@ -511,7 +511,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
     policy(['coordinator_sst', 'plant_manager', 'copasst']);
     const view = await open({ route: gates, standings: [zoneOf(SECOND, DONE)] });
     expect((await view.shown('real_headline')).textContent).toBe(
-      'Está en uso desde el 1 de marzo.Los 3 pasos obligatorios tienen su registro.',
+      'Está en uso desde el 1 de marzo.Los 3 pasos obligatorios tienen su registro. Queda por comprobar el acta.',
     );
     expect(view.part('agreement')?.textContent).toBe('Sin acuerdo firmado.');
     await waitFor(() => {
@@ -551,21 +551,24 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       'Cámara 1: La entrada',
       'Cámara 2: El fondo',
     ]);
-    // No cuenta como cumplida: faltan ella y la prueba.
-    expect(view.part('real_headline')?.textContent).toContain('faltan 2 pasos obligatorios');
-    expect(mandatoryOf(trial).missing).toBe(2);
+    // Ni cumplida ni como si no hubiera acta: falta la prueba y el acta se comprueba.
+    expect(view.part('real_headline')?.textContent).toContain('1 por hacer y 1 por comprobar');
+    expect(mandatoryOf(trial)).toEqual({ total: 3, missing: 1, toCheck: 1 });
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
-  it('si no se pudo leer lo que dice el acta, lo dice; con todo lo demás hecho ya cuenta', async () => {
+  it('m_acta_dada_por_buena: con todo lo demás hecho sigue por comprobar, con su texto o diciendo que no se leyó', async () => {
     server.use(http.get(`${API}/zones/:zone/transparency`, () => apiError('internal_error', 500)));
     policy(null);
     const view = await open({ route: gates, standings: [zoneOf(SECOND, DONE)] });
     expect((await view.shown('scope_unread')).textContent).toBe(
       text('scr05_real.step.scope.unread'),
     );
-    expect(view.part('scope_registered')?.textContent).toBe('Registrada el 1 de febrero.');
-    expect(steps(view.container)[1]).toEqual(['scope', 'registered']);
+    expect(view.part('scope_registered')?.textContent).toBe(
+      'Registrada el 1 de febrero. Compruébala antes del productivo real.',
+    );
+    expect(steps(view.container)[1]).toEqual(['scope', 'to_check']);
+    expect(view.part('real_headline')?.textContent).toContain('Queda por comprobar el acta.');
   });
 
   it('m_prueba_vieja: una prueba hecha que hay que repetir no cuenta como hecha', async () => {
@@ -576,7 +579,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       standings: [zoneOf(SECOND, { ...DONE, site_test_repeat: true })],
     });
     expect((await view.shown('real_headline')).textContent).toContain(
-      'Para usarla en serio faltan 2 pasos obligatorios.',
+      'Para usarla en serio: 1 por hacer y 1 por comprobar.',
     );
     const test = view.container.querySelector('[data-step="test"]');
     expect(test?.textContent).toContain('Por repetir');
@@ -611,7 +614,9 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       policy(null);
       const view = await open({ route: gates, standings: [zoneOf(SECOND, { ...DONE, ...lack })] });
       const headline = await view.shown('real_headline');
-      expect(headline.textContent).toBe(`${said}Para usarla en serio faltan 2 pasos obligatorios.`);
+      expect(headline.textContent).toBe(
+        `${said}Para usarla en serio: 1 por hacer y 1 por comprobar.`,
+      );
       expect(steps(view.container)[0]).toEqual(['camera', 'missing']);
       expect(view.part('silent')?.textContent).toBe(
         lack === SILENT ? 'No recibo datos de su equipo desde el 19 de febrero.' : undefined,
@@ -627,7 +632,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       standings: [zoneOf(SECOND, { ...DONE, ...UNUSED, not_in_use: 'usage_not_approved' })],
     });
     expect((await view.shown('real_headline')).textContent).toBe(
-      'Su uso todavía no está aprobado.Los 3 pasos obligatorios tienen su registro.',
+      'Su uso todavía no está aprobado.Los 3 pasos obligatorios tienen su registro. Queda por comprobar el acta.',
     );
     expect(view.container.textContent).not.toMatch(/ya se puede|puedes activar/i);
   });
@@ -877,8 +882,8 @@ describe('la vista en vivo', { timeout: 40_000 }, () => {
 
 describe('los pasos, de los registros', () => {
   it('el acuerdo no cuenta entre los que faltan', () => {
-    expect(mandatoryOf(zoneOf(SECOND))).toEqual({ total: 3, missing: 2 });
-    expect(mandatoryOf(zoneOf(SECOND, DONE))).toEqual({ total: 3, missing: 0 });
+    expect(mandatoryOf(zoneOf(SECOND))).toEqual({ total: 3, missing: 2, toCheck: 0 });
+    expect(mandatoryOf(zoneOf(SECOND, DONE))).toEqual({ total: 3, missing: 0, toCheck: 1 });
     expect(isTrial(zoneOf(SECOND))).toBe(true);
     expect(isTrial(zoneOf(SECOND, DONE))).toBe(false);
     expect(isTrial(zoneOf(SECOND, { in_use: false, not_in_use: 'usage_not_approved' }))).toBe(

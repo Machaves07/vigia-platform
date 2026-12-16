@@ -217,6 +217,13 @@ class SealedMonthOut(_Strict):
     """Los compromisos de ese mes que siguen abiertos hoy."""
 
 
+class ResponsiblesOut(_Strict):
+    items: tuple[AssigneeOut, ...]
+    """Por ``display_name`` y ``user_id``."""
+    truncated: bool
+    """Hay más personas de las que caben en la lista."""
+
+
 class SampleItemOut(_Strict):
     sample_item_id: uuid.UUID
     classification_id: uuid.UUID
@@ -789,11 +796,13 @@ def monthly_router() -> APIRouter:
     )
     async def list_responsibles(
         package_id: uuid.UUID, request: Request, response: Response, services: Services
-    ) -> tuple[AssigneeOut, ...]:
+    ) -> ResponsiblesOut:
         no_store(response)
-        found = await installed(services.commitments).responsibles(
+        found, truncated = await installed(services.commitments).responsibles(
             request_context(request), package_id
         )
-        return tuple(assignee_view(person) for person in found)
+        return ResponsiblesOut(
+            items=tuple(assignee_view(person) for person in found), truncated=truncated
+        )
 
     return router

@@ -11,6 +11,7 @@
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { useEffect, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 
 import { conjunction, counted, fill } from '@/pages/scr13/metrics/format';
@@ -62,12 +63,17 @@ function OtherReports({
   );
 }
 
-/** ¿Se está imprimiendo? Entonces lo plegado también sale. */
+/**
+ * ¿Se está imprimiendo? Entonces lo plegado también sale. El navegador compone el papel en cuanto
+ * acaba `beforeprint`: sin `flushSync`, React pintaría después y las franjas no saldrían.
+ */
 function usePrinting(): boolean {
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
     const open = () => {
-      setPrinting(true);
+      flushSync(() => {
+        setPrinting(true);
+      });
     };
     const close = () => {
       setPrinting(false);
@@ -81,6 +87,13 @@ function usePrinting(): boolean {
   }, []);
   return printing;
 }
+
+/** Con datos previos, un fallo al volver a leer no quita la pantalla. */
+const kept = (query: {
+  readonly data: unknown;
+  readonly status: string;
+  readonly error: Error | null;
+}) => (query.data === undefined ? query : { status: 'success', error: null });
 
 export default function Page(): ReactNode {
   const context = useMonthlyContext();
@@ -132,12 +145,26 @@ export default function Page(): ReactNode {
   const rows = sealed.filter((row) => row.period === month?.period);
   const live = month !== undefined && month.kind !== 'sealed' && !asking && zones.length > 0;
   const exposure = useMonthExposure(month?.period ?? current, live);
-  const closed = useClosedInMonth(month?.period ?? current, live);
+  const closed = useClosedInMonth(month?.period ?? current, zoneIds, live);
   const actions = useOpenActions(asking ? [] : zoneIds);
   const reads = [reviews, pending, actions, ...(live ? [exposure, closed] : [])];
   // De cuándo son las cifras: de la lectura más vieja, no de la hora de ahora, que sigue corriendo.
   const readAt = Math.min(now, ...reads.flatMap(({ fetchedAt: at }) => (at === null ? [] : [at])));
-  const waiting = pending.work === undefined ? undefined : waitingIn(pending.work, zoneIds);
+  const waiting = pending.data === undefined ? undefined : waitingIn(pending.data, zoneIds);
+  // Si falla volver a leer, se queda lo que había y se dice de cuándo es.
+  const stale = [hierarchy, standings, ...reads].some(
+    ({ data, error }) => data !== undefined && error !== null,
+  );
+  // Una vez abierta no vuelve a «cargando»: se perdería lo que se esté escribiendo.
+  const loading = asking || (before.data === undefined && before.isFetching);
+  const [opened, setOpened] = useState(false);
+  if (!opened && !loading && month !== undefined && zones.length > 0) setOpened(true);
+  const [draft, setDraft] = useState(false);
+  const [next, setNext] = useState<string | null>(null);
+  const goTo = (period: string) => {
+    setNext(null);
+    setParams({ m: period });
+  };
   const nameOfMonth = (each: Month) =>
     each.kind === 'current'
       ? fill('scr12_month.option.current', { month: capital(monthName(each.period)) })
@@ -150,7 +177,8 @@ export default function Page(): ReactNode {
         <select
           value={shown.period}
           onChange={(event) => {
-            setParams({ m: event.target.value });
+            if (draft) setNext(event.target.value);
+            else goTo(event.target.value);
           }}
         >
           {months.map((each) => (
@@ -182,7 +210,7 @@ export default function Page(): ReactNode {
   );
 
   let body: ReactNode = null;
-  if (asking || before.isFetching) body = <ScreenState state="loading" />;
+  if (loading && !opened) body = <ScreenState state="loading" />;
   else if (zones.length === 0 || month === undefined)
     body = (
       <p className={shared.card} data-part="no_zones">
@@ -193,10 +221,42 @@ export default function Page(): ReactNode {
     body = (
       <>
         {bar(month)}
+        {next !== null && (
+          <div className={shared.alerts} role="alert" data-part="unsaved">
+            <p>{fill('scr12_month.unsaved', { month: monthName(next) })}</p>
+            <p className={styles.answers}>
+              <button
+                type="button"
+                onClick={() => {
+                  setNext(null);
+                }}
+              >
+                {text('scr12_month.unsaved.stay')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  goTo(next);
+                }}
+              >
+                {text('scr12_month.unsaved.leave')}
+              </button>
+            </p>
+          </div>
+        )}
+        {stale && (
+          <p className={shared.alerts} role="status" data-part="stale">
+            {fill('scr12_month.stale', {
+              day: formatInTimeZone(readAt, timeZone, 'dd/MM/yyyy'),
+              time: formatInTimeZone(readAt, timeZone, 'HH:mm'),
+            })}
+          </p>
+        )}
         <TopTask
           pending={pending}
           waiting={waiting}
           zones={zones}
+          nameOf={nameOf}
           sealed={month.kind === 'sealed'}
         />
         {month.kind === 'sealed' ? (
@@ -212,7 +272,7 @@ export default function Page(): ReactNode {
               exposure={exposure}
               closed={closed}
             />
-            <Corrected closed={closed} zones={zones} />
+            <Corrected closed={closed} zones={zones} period={month.period} />
           </>
         )}
         <OpenActions actions={actions} zones={zones} now={now} />
@@ -223,6 +283,7 @@ export default function Page(): ReactNode {
             rows={rows}
             nameOf={nameOf}
             month={month.period}
+            onDraft={setDraft}
             onSaved={() => {
               void reviews.refresh();
             }}
@@ -248,8 +309,8 @@ export default function Page(): ReactNode {
           {text('scr12_month.back')}
         </Link>
       </header>
-      <MonthlyResult query={hierarchy}>
-        <MonthlyResult query={reviews}>
+      <MonthlyResult query={kept(hierarchy)}>
+        <MonthlyResult query={kept(reviews)}>
           {body}
           <OtherReports rows={others} nameOf={nameOf} />
           <div className={styles.noPrint}>

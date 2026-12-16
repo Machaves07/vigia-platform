@@ -73,16 +73,26 @@ export async function readClosed(
 }
 
 /** Las que se cerraron en un mes (`aaaa-mm`, en la hora de su planta): cuántas por zona y cuáles. */
-export async function readClosedIn(period: string, signal: AbortSignal) {
+export async function readClosedIn(
+  period: string,
+  zoneIds: readonly string[],
+  signal: AbortSignal,
+) {
   const [summary, list] = await Promise.all([
     historyPort.summary.read({ query: { closed_in: period } }, signal),
-    historyPort.closed.read({ query: { closed_in: period, limit: 200 } }, signal),
+    historyPort.closed.read(
+      { query: { closed_in: period, zone_id: [...zoneIds], limit: 200 } },
+      signal,
+    ),
   ]);
   return {
-    zones: summary.closed_in_month,
-    partial: summary.partitions.length > 0,
+    /** Cuántas, contadas por el servidor: la lista puede ir cortada. */
+    total: summary.closed_in_month
+      .filter((zone) => zoneIds.includes(zone.zone_id))
+      .reduce((total, zone) => total + zone.closed, 0),
+    /** Alguna planta no se pudo contar: el número es un mínimo. */
+    partial: summary.partitions.length > 0 || list.partitions.length > 0,
     items: list.items,
-    complete: list.next_cursor === null,
   };
 }
 

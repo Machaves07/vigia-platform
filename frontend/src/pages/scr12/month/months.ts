@@ -76,8 +76,12 @@ export interface Waiting {
   readonly to_review: number;
   readonly doubtful: number;
   readonly overdue: number;
-  /** Lo que espera algo en zonas que no entran en la reunión. */
+  /** Confirmados sin acción en zonas que no entran: van aparte, pero en lo primero. */
+  readonly without_action_elsewhere: number;
+  /** Lo demás que espera algo en esas zonas. */
   readonly elsewhere: number;
+  /** Alguna planta no se pudo contar: todo es un mínimo, y un cero no se sabe. */
+  readonly partial: boolean;
 }
 
 /** Lo que espera algo en esas zonas: son los recuentos de «Pendientes», repartidos por zona. */
@@ -88,12 +92,16 @@ export function waitingIn(work: PendingWork, zoneIds: readonly string[]): Waitin
     (zone) =>
       zone.to_review + zone.doubtful + zone.without_action + zone.in_progress + zone.overdue,
   );
+  const without_action = sum(zones, (zone) => zone.without_action);
+  const outside = work.without_action - without_action;
   return {
-    without_action: sum(zones, (zone) => zone.without_action),
+    without_action,
+    without_action_elsewhere: outside,
     to_review: sum(zones, (zone) => zone.to_review),
     doubtful: sum(zones, (zone) => zone.doubtful),
     overdue: sum(zones, (zone) => zone.overdue),
-    elsewhere: work.total - here,
+    elsewhere: work.total - here - outside,
+    partial: work.partitions.length > 0,
   };
 }
 

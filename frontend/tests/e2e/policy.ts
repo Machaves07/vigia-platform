@@ -175,6 +175,7 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
     z: UUID,
+    m: /^\d{4}-(?:0[1-9]|1[0-2])$/,
     p: /^\d{1,2}$/,
     d: DAY,
     dz: UUID,

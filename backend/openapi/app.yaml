@@ -6199,10 +6199,7 @@
           "content":
             "application/json":
               "schema":
-                "type": "array"
-                "items":
-                  "$ref": "#/components/schemas/AssigneeOut"
-                "title": "Response List Responsibles Accreditation Monthly Packages  Package Id  Responsibles Get"
+                "$ref": "#/components/schemas/ResponsiblesOut"
         "default":
           "description": "Error genérico (ApiError)"
           "content":
@@ -18065,6 +18062,22 @@
       "required":
         - "passes_per_cell"
       "title": "RerunBody"
+    "ResponsiblesOut":
+      "properties":
+        "items":
+          "items":
+            "$ref": "#/components/schemas/AssigneeOut"
+          "type": "array"
+          "title": "Items"
+        "truncated":
+          "type": "boolean"
+          "title": "Truncated"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "items"
+        - "truncated"
+      "title": "ResponsiblesOut"
     "ResultOut":
       "properties":
         "chain":

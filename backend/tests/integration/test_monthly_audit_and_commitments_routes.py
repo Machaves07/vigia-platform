@@ -30,6 +30,7 @@ from typing import Any, Final
 
 import pytest
 
+import vigia_platform.accreditation.monthly.commitments as commitments_module
 from tests.integration.conftest import PostgresEndpoint
 from tests.loop_classification_support import BLOCKED_REASON, BLOCKED_REJECTION
 from tests.monthly_review_support import (
@@ -861,6 +862,22 @@ def test_the_list_filters_by_zone_and_period_and_hides_the_rest(stack: MonthlyRe
 # --- R-16: entre quiénes se elige al responsable -------------------------------------------------
 
 
+def test_the_responsibles_say_when_the_list_is_cut(
+    stack: MonthlyReviewStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed = _seed(stack)
+    coordinator = _coordinator(stack, seed)
+    path = f"/accreditation/monthly-packages/{seed.package_id}/responsibles"
+    whole = stack.send(coordinator, "GET", path).json()["items"]
+    stack.user(seed.organization, Role.LINE_MANAGER, ScopeLevel.ZONE, seed.zone_id)
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", len(whole))
+    cut = stack.send(coordinator, "GET", path).json()
+    assert (len(cut["items"]), cut["truncated"]) == (len(whole), True)
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", len(whole) + 1)
+    exact = stack.send(coordinator, "GET", path).json()
+    assert (len(exact["items"]), exact["truncated"]) == (len(whole) + 1, False)
+
+
 def test_the_responsibles_are_those_who_take_actions_and_every_one_is_accepted(
     stack: MonthlyReviewStack,
 ) -> None:
@@ -876,7 +893,8 @@ def test_the_responsibles_are_those_who_take_actions_and_every_one_is_accepted(
     stack.actions.deactivate(inactive)
     response = stack.send(coordinator, "GET", path)
     assert response.status_code == 200, response.text
-    people = {person["user_id"]: person for person in response.json()}
+    assert response.json()["truncated"] is False
+    people = {person["user_id"]: person for person in response.json()["items"]}
     assert str(line) in people
     assert not {str(elsewhere), str(inactive)} & set(people)
     assert people[str(line)]["roles"] == ["line_manager"]

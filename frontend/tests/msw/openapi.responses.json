@@ -3281,10 +3281,7 @@
       "responses": {
         "200": {
           "application/json": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AssigneeOut"
-            }
+            "$ref": "#/components/schemas/ResponsiblesOut"
           }
         },
         "default": {
@@ -17869,6 +17866,25 @@
       "type": "object",
       "required": [
         "passes_per_cell"
+      ]
+    },
+    "ResponsiblesOut": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/AssigneeOut"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "items",
+        "truncated"
       ]
     },
     "ResultOut": {

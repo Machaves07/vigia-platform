@@ -125,11 +125,12 @@ function Row({
 
 function realHint(standing: ZoneStanding | undefined): string {
   if (standing === undefined) return text('scr03_zones.real_hint');
-  const { total, missing } = mandatoryOf(standing);
-  const said =
+  const { total, missing, toCheck } = mandatoryOf(standing);
+  const done =
     missing === 0
       ? fill('scr03_zones.real_complete', { total })
       : counted('scr03_zones.real_missing', missing, { total });
+  const said = toCheck > 0 ? `${done} · ${text('scr03_zones.real_to_check')}` : done;
   return standing.agreement_approved_at === null
     ? `${said} · ${text('scr03_zones.real_no_agreement')}`
     : said;

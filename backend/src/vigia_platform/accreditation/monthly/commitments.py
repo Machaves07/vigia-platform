@@ -696,8 +696,9 @@ class CommitmentService:
 
     async def responsibles(
         self, context: ScopeContext, package_id: uuid.UUID
-    ) -> tuple[Assignee, ...]:
-        """Entre quienes se elige al responsable de un compromiso del paquete ``package_id``."""
+    ) -> tuple[tuple[Assignee, ...], bool]:
+        """Entre quienes se elige al responsable de un compromiso del paquete ``package_id``, y si
+        hay más de las que caben (``MAX_ASSIGNEES_PAGE``)."""
         if not isinstance(context, ScopeContext) or type(package_id) is not uuid.UUID:
             raise ResourceNotFound()
         rows = await self._database.read(
@@ -724,17 +725,18 @@ class CommitmentService:
                 "roles": [role.value for role in ASSIGNEE_ROLES],
                 "user_id": None,
                 "after": None,
-                "limit": MAX_ASSIGNEES_PAGE,
+                "limit": MAX_ASSIGNEES_PAGE + 1,
             },
         )
-        return tuple(
+        people = tuple(
             Assignee(
                 user_id=_uuid(row.user_id),
                 display_name=str(row.display_name),
                 roles=tuple(Role(role) for role in row.roles),
             )
-            for row in found
+            for row in found[:MAX_ASSIGNEES_PAGE]
         )
+        return people, len(found) > MAX_ASSIGNEES_PAGE
 
     # --- alcance ---------------------------------------------------------------------------------
 
