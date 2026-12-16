@@ -80,6 +80,7 @@ from vigia_platform.ledger.adapters.http.records import INTEGRITY_RECORD_TYPES
 from vigia_platform.ledger.adapters.integrity_store import SqlIntegrityResults, SqlIntegrityStore
 from vigia_platform.ledger.application.coverage import CoverageService
 from vigia_platform.ledger.application.evidence_read import EvidenceService
+from vigia_platform.ledger.application.evidence_sample import EvidenceSampler
 from vigia_platform.ledger.application.integrity_requests import (
     INTEGRITY_VERIFICATION_REQUESTED,
     IntegrityOnDemandConsumer,
@@ -96,7 +97,7 @@ from vigia_platform.ledger.chain.checkpoints import (
     verify_checkpoint,
 )
 from vigia_platform.ledger.chain.package_verifier import verify_package
-from vigia_platform.ledger.chain.verify import IntegrityService
+from vigia_platform.ledger.chain.verify import IntegrityService, VerificationMode
 from vigia_platform.ledger.evidence import EvidenceVerifier
 from vigia_platform.ledger.free_text import FreeTextPolicyRegistry
 from vigia_platform.ledger.record_types.u02 import U02_RECORD_TYPES
@@ -185,6 +186,13 @@ class StubEvidenceStorage:
             headers={},
             expires_at=datetime(2026, 9, 29, 10, 35, tzinfo=UTC),
         )
+
+
+class UnmarkedClipStorage(StubEvidenceStorage):
+    """El mismo depósito con ``get_object``: ``CLIP`` no es un MP4 con la marca."""
+
+    async def get_object(self, key: str, *, version_id: str | None = None) -> bytes:
+        return CLIP
 
 
 @dataclass
@@ -1224,6 +1232,69 @@ def test_on_demand_verification_runs_in_the_worker_once_per_request(routes: Rout
     assert routes.call("GET", "/integrity/results", cookie=plant_coordinator).json() == {
         "results": []
     }
+
+
+def test_results_list_only_the_chains_among_the_other_verifications(routes: Routes) -> None:
+    """``m_resultados_sin_filtro`` (O-95): la muestra de evidencias se audita con la misma operación
+    que las cadenas; sin el filtro por ``chain_kind``, la ruta respondía 500."""
+    site = routes.env.add_site(plants=1, zones_per_plant=1)
+    ((plant_id, zone_id),) = site.zones()
+    evidence_id = _evidence(routes, site, plant_id, zone_id)
+    context = unit_context(site.organization_id, ActorUnit.U02, kind=ActorKind.SYSTEM)
+    for chain in (CheckpointChain.plant(plant_id), CheckpointChain.audit()):
+        routes.run(routes.verifier.verify(context, chain, VerificationMode.FULL))
+    sessions = routes.env.authz.sessions
+    sampler = EvidenceSampler(
+        database=sessions.database,
+        audit=sessions.audit,
+        outbox=sessions.outbox,
+        storage=UnmarkedClipStorage(),
+        clock=routes.env.clock,
+    )
+    outcome = routes.run(sampler.sample_day(context, T0.date()))
+    assert set(outcome.broken) == {evidence_id}
+
+    # En la auditoría conviven las dos cadenas, la semilla de la muestra y el clip sin marca.
+    audited = [
+        json.loads(bytes(entry["filters"]))
+        for entry in routes.audit_entries(site.organization_id, "integrity_verification")
+    ]
+    assert [(e.get("chain_kind"), e.get("task"), e.get("check")) for e in audited] == [
+        ("ledger", None, None),
+        ("audit", None, None),
+        (None, "evidence_sample", None),
+        (None, "evidence_sample", "container_marker"),
+    ]
+
+    coordinator = routes.person(site.organization_id, Role.COORDINATOR_SST)
+    listed = routes.call("GET", "/integrity/results", cookie=coordinator)
+    assert listed.status_code == 200, listed.text
+    results = listed.json()["results"]
+    assert {(r["chain"]["kind"], r["chain"]["plant_id"], r["result"]) for r in results} == {
+        ("ledger", str(plant_id), "intact"),
+        ("audit", None, "intact"),
+    }
+    assert len(results) == 2
+
+
+def test_a_malformed_chain_result_still_fails(routes: Routes) -> None:
+    """``m_lectura_relajada``: el filtro aparta lo que no es de una cadena, no lo mal formado."""
+    site = routes.env.add_site(plants=1, zones_per_plant=1)
+    context = unit_context(site.organization_id, ActorUnit.U02, kind=ActorKind.SYSTEM)
+    sessions = routes.env.authz.sessions
+
+    async def append() -> None:
+        async with sessions.database.transaction(context) as transaction:
+            await sessions.audit.append(
+                context,
+                "integrity_verification",
+                filters={"chain_kind": "audit", "plant_id": None, "result": "intact"},
+                transaction=transaction,
+            )
+
+    routes.run(append())
+    with pytest.raises(ValueError, match="claves esperadas"):
+        routes.run(SqlIntegrityResults(database=sessions.database).last_results(context))
 
 
 @pytest.mark.parametrize(
