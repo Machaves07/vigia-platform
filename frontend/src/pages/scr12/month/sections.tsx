@@ -10,11 +10,11 @@ import { gapsOf } from '@/pages/scr13/metrics/gaps';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { validTimeZone } from '@/pages/shared/timeZone';
-import {
+import type {
+  MeasuredSummaryZone,
   useClosedInMonth,
   useMonthExposure,
   useOpenActions,
-  type MeasuredSummaryZone,
 } from '@/pages/shared/useMonth';
 import type { usePendingWork } from '@/pages/shared/usePendingWork';
 import shared from '@/pages/shared/zone.module.css';
@@ -91,7 +91,7 @@ export function TopTask({
       {work.partitions.length > 0 && <p data-part="partial">{text('scr12_month.partial')}</p>}
       {count > 0 && (
         <ul className={styles.inline}>
-          <li>
+          <li className={styles.noPrint}>
             <Link to={pendingPath('without_action', zones)}>{text('scr12_month.first.open')}</Link>
           </li>
           {each.map((zone) => (
@@ -106,7 +106,9 @@ export function TopTask({
       {waiting.elsewhere > 0 && (
         <p className={styles.muted} data-part="elsewhere">
           {counted('scr12_month.elsewhere', waiting.elsewhere)}{' '}
-          <Link to="/pending">{text('scr12_month.elsewhere.open')}</Link>
+          <Link className={styles.noPrint} to="/pending">
+            {text('scr12_month.elsewhere.open')}
+          </Link>
         </p>
       )}
     </section>
@@ -217,15 +219,17 @@ export function Happened({
   waiting,
   today,
   printing,
+  exposure,
+  closed,
 }: {
   readonly month: Month;
   readonly zones: readonly MeetingZone[];
   readonly waiting: Waiting | undefined;
   readonly today: string;
   readonly printing: boolean;
+  readonly exposure: ReturnType<typeof useMonthExposure>;
+  readonly closed: ReturnType<typeof useClosedInMonth>;
 }): ReactNode {
-  const exposure = useMonthExposure(month.period, true);
-  const closed = useClosedInMonth(month.period);
   const ids = zones.map((zone) => zone.zone_id);
   const nameOf = (id: string) =>
     zones.find((zone) => zone.zone_id === id)?.name ?? text('common.unknown');
@@ -331,13 +335,12 @@ export function Happened({
 
 /** Lo que se cerró en el mes, con lo que se hizo y el cargo de quien respondió. */
 export function Corrected({
-  period,
+  closed,
   zones,
 }: {
-  readonly period: string;
+  readonly closed: ReturnType<typeof useClosedInMonth>;
   readonly zones: readonly MeetingZone[];
 }): ReactNode {
-  const closed = useClosedInMonth(period);
   const zoneOf = (id: string) => zones.find((zone) => zone.zone_id === id);
   const items = closed.data?.items.filter((item) => zoneOf(item.zone_id) !== undefined) ?? [];
   const more = items.length > SHOWN || closed.data?.complete === false;
@@ -386,13 +389,14 @@ export function Corrected({
 
 /** Las acciones abiertas hoy, con su vencimiento; las vencidas, arriba. */
 export function OpenActions({
+  actions,
   zones,
   now,
 }: {
+  readonly actions: ReturnType<typeof useOpenActions>;
   readonly zones: readonly MeetingZone[];
   readonly now: number;
 }): ReactNode {
-  const actions = useOpenActions(zones.map((zone) => zone.zone_id));
   const items = actions.data?.items ?? [];
   return (
     <section className={shared.card} aria-labelledby="scr12-month-open" data-part="open_actions">
@@ -507,11 +511,15 @@ export function Sealed({
         ))}
       <p data-part="not_kept">
         {text('scr12_month.sealed.not_kept')}{' '}
-        <Link to={`/metrics?v=mes&d=${month}-01`}>{text('scr12_month.sealed.see_month')}</Link>
+        <Link className={styles.noPrint} to={`/metrics?v=mes&d=${month}-01`}>
+          {text('scr12_month.sealed.see_month')}
+        </Link>
       </p>
       <p data-part="not_listed">
         {text('scr12_month.sealed.not_listed')}{' '}
-        <Link to="/history?t=closed">{text('scr12_month.sealed.history')}</Link>
+        <Link className={styles.noPrint} to="/history?t=closed">
+          {text('scr12_month.sealed.history')}
+        </Link>
       </p>
       <p className={styles.muted}>{text('scr12_month.sealed.basis')}</p>
     </section>

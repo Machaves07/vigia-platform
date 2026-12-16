@@ -125,6 +125,12 @@
   vertical-align: top;
 }
 
+.table th,
+.table td {
+  /* En un teléfono se desplaza la tabla; partir las palabras no se lee. */
+  overflow-wrap: normal;
+}
+
 .table thead th {
   color: var(--color-text-muted);
   font-weight: 600;
@@ -192,17 +198,24 @@
 }
 
 /* El PDF es la impresión: sin menú (`AppShell`), botones ni formularios, y sin cortar una fila. */
+@page reunion {
+  margin: 14mm;
+}
+
 @media print {
   .page .noPrint {
     display: none;
   }
 
   .page {
+    page: reunion;
     gap: var(--space-3);
     font-size: 10.5pt;
   }
 
   .page a {
+    display: inline;
+    min-height: 0;
     color: inherit;
     text-decoration: none;
   }
@@ -221,10 +234,8 @@
     grid-template-columns: repeat(4, 1fr);
   }
 
-  .inline a,
-  .list a {
-    display: inline;
-    min-height: 0;
+  .figures a {
+    display: grid;
   }
 
   .box {

@@ -18,7 +18,7 @@ import coordinator from '@/pages/shared/coordinator.module.css';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
-import { useMonthExposure } from '@/pages/shared/useMonth';
+import { useClosedInMonth, useMonthExposure, useOpenActions } from '@/pages/shared/useMonth';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import shared from '@/pages/shared/zone.module.css';
@@ -129,6 +129,13 @@ export default function Page(): ReactNode {
   );
   const month: Month | undefined = monthAt(params.get('m'), months);
   const rows = sealed.filter((row) => row.period === month?.period);
+  const live = month !== undefined && month.kind !== 'sealed' && !asking && zones.length > 0;
+  const exposure = useMonthExposure(month?.period ?? current, live);
+  const closed = useClosedInMonth(month?.period ?? current, live);
+  const actions = useOpenActions(asking ? [] : zoneIds);
+  const reads = [reviews, pending, actions, ...(live ? [exposure, closed] : [])];
+  // De cuándo son las cifras: de la lectura más vieja, no de la hora de ahora, que sigue corriendo.
+  const readAt = Math.min(now, ...reads.flatMap(({ fetchedAt: at }) => (at === null ? [] : [at])));
   const waiting = pending.work === undefined ? undefined : waitingIn(pending.work, zoneIds);
   const nameOfMonth = (each: Month) =>
     each.kind === 'current'
@@ -155,8 +162,8 @@ export default function Page(): ReactNode {
       <p data-part="basis">
         <b>{nameOfMonth(shown)}.</b>{' '}
         {fill(`scr12_month.basis.${shown.kind}`, {
-          day: formatInTimeZone(now, timeZone, 'dd/MM/yyyy'),
-          time: formatInTimeZone(now, timeZone, 'HH:mm'),
+          day: formatInTimeZone(readAt, timeZone, 'dd/MM/yyyy'),
+          time: formatInTimeZone(readAt, timeZone, 'HH:mm'),
           next: monthOnly(shiftMonth(shown.period, 1)),
         })}
       </p>
@@ -201,11 +208,13 @@ export default function Page(): ReactNode {
               waiting={waiting}
               today={today}
               printing={printing}
+              exposure={exposure}
+              closed={closed}
             />
-            <Corrected period={month.period} zones={zones} />
+            <Corrected closed={closed} zones={zones} />
           </>
         )}
-        <OpenActions zones={zones} now={now} />
+        <OpenActions actions={actions} zones={zones} now={now} />
         {month.kind === 'sealed' ? (
           <Commitments
             key={month.period}
@@ -243,7 +252,15 @@ export default function Page(): ReactNode {
           {body}
           <OtherReports rows={others} nameOf={nameOf} />
           <div className={styles.noPrint}>
-            <MonthlyRefresh query={reviews} />
+            <MonthlyRefresh
+              query={{
+                fetchedAt: reviews.fetchedAt === null ? null : readAt,
+                isFetching: reads.some(({ isFetching }) => isFetching),
+                refresh: async () => {
+                  await Promise.all(reads.map(({ refresh }) => refresh()));
+                },
+              }}
+            />
           </div>
         </MonthlyResult>
       </MonthlyResult>

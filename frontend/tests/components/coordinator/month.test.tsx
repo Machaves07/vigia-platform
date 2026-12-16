@@ -410,6 +410,19 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     expect(corrected.textContent).toContain('cerrado el lunes 9 de marzo');
   });
 
+  it('actualizar vuelve a pedir todas las cifras, no solo los meses', async () => {
+    const view = await open();
+    await view.shown('zones_table');
+    expect(view.asked.summary.filter((each) => each.startsWith('2026-03'))).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: text('components_status.refresh.button') }, WAIT));
+    await waitFor(() => {
+      expect(view.asked.summary.filter((each) => each.startsWith('2026-03'))).toHaveLength(2);
+    }, WAIT);
+    await waitFor(() => {
+      expect(view.asked.closed).toEqual(['2026-03', '2026-03']);
+    }, WAIT);
+  });
+
   it('una zona aprobada que dejó de enviar datos entra: no se calla', async () => {
     const silent = zoneOf(THIRD, { in_use: false, not_in_use: 'silent', reporting: false });
     const view = await open({ standings: [...STANDINGS.slice(0, 2), silent] });

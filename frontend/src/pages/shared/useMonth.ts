@@ -40,7 +40,7 @@ export function useMonthExposure(period: string, enabled: boolean) {
 }
 
 /** Las que se cerraron en el mes: cuántas por zona y cuáles. */
-export function useClosedInMonth(period: string) {
+export function useClosedInMonth(period: string, enabled: boolean) {
   const { principal } = useUiSession();
   return useScreenQuery({
     key: screenKey({
@@ -51,7 +51,7 @@ export function useClosedInMonth(period: string) {
       params: { closed_in: period },
     }),
     policy: policyFor(CLOSED),
-    enabled: principal?.effective_permissions.includes('findings.read') ?? false,
+    enabled: enabled && (principal?.effective_permissions.includes('findings.read') ?? false),
     read: ({ signal }) => readClosedIn(period, signal),
   });
 }
