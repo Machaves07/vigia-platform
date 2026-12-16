@@ -418,7 +418,7 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     if (surface === null) throw new Error('sin gráfico');
     expect(surface.getAttribute('data-opens')).toBe('false');
     surface.getBoundingClientRect = () => new DOMRect(0, 0, 0, 10);
-    const wide = Number.parseFloat((surface).style.width);
+    const wide = Number.parseFloat(surface.style.width);
     fireEvent.click(surface, { clientX: (60 / 1440) * wide, clientY: 0 });
     expect(view.container.textContent).toContain(text('scr13_day.chart.not_opens'));
     expect(part(view.container, 'say')?.querySelector('small')?.textContent).toBe(
