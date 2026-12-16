@@ -72,6 +72,7 @@ export const COORDINATOR_MENU: readonly CoordinatorEntry[] = [
     slot: 'SCR-12:reports',
     slots: [
       'SCR-12:reports',
+      'SCR-12:month',
       'SCR-12:entry',
       'SCR-12:package',
       'SCR-13:weekly',

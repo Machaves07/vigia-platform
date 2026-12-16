@@ -8,6 +8,10 @@ export type MonthlyPackage = components['schemas']['MonthlyPackageOut'];
 export type Commitment = components['schemas']['CommitmentOut'];
 export type CommitmentInput = components['schemas']['CommitmentIn'];
 export type CommitmentUpdate = components['schemas']['CommitmentUpdateBody'];
+/** Un mes sellado de una zona, con las cifras que quedaron en su informe (R-16). */
+export type SealedMonth = components['schemas']['SealedMonthOut'];
+/** Una persona que puede responder por un compromiso: la misma lista que al asignar una acción. */
+export type Responsible = components['schemas']['AssigneeOut'];
 export type SampleItem = components['schemas']['SampleItemOut'];
 export type SampleResult = components['schemas']['SampleResultBody'];
 
@@ -17,6 +21,18 @@ export const monthlyPort = defineScreenPort('SCR-12', {
     status: 'fixed',
     permission: 'review_package.read',
     operationId: 'get_monthly_package_accreditation_monthly_packages_get',
+  },
+  reviews: {
+    kind: 'read',
+    status: 'fixed',
+    permission: 'review_package.read',
+    operationId: 'list_monthly_reviews_accreditation_monthly_reviews_get',
+  },
+  responsibles: {
+    kind: 'read',
+    status: 'fixed',
+    permission: 'commitments.write',
+    operationId: 'list_responsibles_accreditation_monthly_packages__package_id__responsibles_get',
   },
   sample: {
     kind: 'read',

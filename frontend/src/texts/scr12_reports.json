@@ -1,6 +1,11 @@
 {
-  "scr12_reports.week": "La semana en Métricas",
-  "scr12_reports.week_hint": "La exposición de cada día y por franja horaria",
-  "scr12_reports.program": "Indicadores del programa",
-  "scr12_reports.program_hint": "Por organización, planta, área o zona, con las señales"
+  "scr12_reports.lead": "Lo que preparas para otros.",
+  "scr12_reports.entries": "Para preparar",
+  "scr12_reports.month": "Reunión del mes",
+  "scr12_reports.month_hint": "Qué pasó, qué se corrigió y qué sigue pendiente, en una página",
+  "scr12_reports.audit": "Expediente para una auditoría",
+  "scr12_reports.audit_hint": "Todo lo registrado entre dos fechas",
+  "scr12_reports.check": "Para comprobar",
+  "scr12_reports.integrity": "Integridad",
+  "scr12_reports.integrity_hint": "Comprobar que nada del expediente fue alterado"
 }

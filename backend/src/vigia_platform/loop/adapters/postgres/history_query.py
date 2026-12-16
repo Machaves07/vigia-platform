@@ -119,6 +119,12 @@ partition_health AS MATERIALIZED (
       ON c.organization_id = :organization_id AND c.plant_id = p.plant_id
 ),
 """
+_CLOSED_IN: Final = """(f.lifecycle_state = 'closed' AND f.closed_at IS NOT NULL
+           AND to_char(f.closed_at AT TIME ZONE pl.timezone, 'YYYY-MM')
+               = CAST(:closed_in AS text))"""
+"""Se cerró en el mes ``:closed_in`` (``AAAA-MM``), en la hora de su planta. La misma condición en
+la lista y en el resumen: cuentan lo mismo."""
+
 _TEMPLATE: Final = """@SCOPE@page AS (
     SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.subject_id,
            f.current_action_id, f.closed_at, f.family, f.tier, f.lifecycle_state,
@@ -130,11 +136,14 @@ _TEMPLATE: Final = """@SCOPE@page AS (
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
      AND f.zone_id = z.zone_id
+    JOIN identity.plant pl
+      ON pl.organization_id = f.organization_id AND pl.plant_id = f.plant_id
     WHERE f.organization_id = :organization_id
       AND f.lifecycle_state IN (@STATES@)
       AND f.zone_gate_status_at_event = 'approved'
       AND NOT EXISTS (SELECT 1 FROM partition_health h
                       WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
+      AND (CAST(:closed_in AS text) IS NULL OR @CLOSED_IN@)
       AND (CAST(:lifecycle_states AS text[]) IS NULL
            OR f.lifecycle_state = ANY(CAST(:lifecycle_states AS text[])))
       AND (CAST(:family AS text) IS NULL OR f.family = CAST(:family AS text))
@@ -170,7 +179,7 @@ SELECT
 
 _SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
     SELECT f.plant_id, f.zone_id, f.lifecycle_state, f.subject_kind, f.subject_id,
-           f.single_occupancy_zone,
+           f.single_occupancy_zone, @CLOSED_IN@ AS closed_in_month,
            (CASE WHEN f.single_occupancy_zone
                  THEN date_bin(make_interval(mins => f.aggregation_window_minutes),
                                f.occurred_at_exact, TIMESTAMPTZ 'epoch')
@@ -251,6 +260,9 @@ SELECT
        FROM (SELECT f.zone_id, f.lifecycle_state, count(*) AS total
                FROM finished f WHERE CAST(:before AS date) IS NULL
               GROUP BY f.zone_id, f.lifecycle_state) t) AS totals,
+    (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.zone_id), '[]'::jsonb)
+       FROM (SELECT f.zone_id, count(*) AS total FROM finished f WHERE f.closed_in_month
+              GROUP BY f.zone_id) t) AS closed_in_month,
     (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.day DESC, d.zone_id), '[]'::jsonb)
        FROM days d) AS days,
     (SELECT CASE WHEN count(*) > @DAYS@
@@ -267,6 +279,7 @@ def closed_findings_statement() -> str:
         _TEMPLATE.replace("@SCOPE@", _SCOPE)
         .replace("@STATES@", _STATES_SQL)
         .replace("@MARGIN@", _MARGIN_SQL)
+        .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@EXPOSURE@", EXPOSURE_SQL)
         .replace("@ACTION@", ACTION_SQL)
     )
@@ -279,6 +292,7 @@ def closed_summary_statement() -> str:
         .replace("@STATES@", _STATES_SQL)
         .replace("@OTHER_STATES@", _OTHER_STATES_SQL)
         .replace("@DAYS@", str(CONTROLLED_DAYS))
+        .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@COVERS@", covers_sql("n.minute", "e"))
         .replace("@OTHER_COVERS@", covers_sql("m.minute", "o"))
     )
@@ -302,6 +316,8 @@ class SummaryRows:
     """La fila única del resumen, ya decodificada."""
 
     totals: tuple[dict[str, Any], ...]
+    closed_in_month: tuple[dict[str, Any], ...]
+    """Por zona, las que se cerraron en el mes pedido; vacía sin mes."""
     days: tuple[dict[str, Any], ...]
     next_before: date | None
     partitions: tuple[dict[str, Any], ...]
@@ -329,6 +345,7 @@ class ClosedFindingsQuery:
         filters: InboxFilters,
         after: InboxCursor | None,
         limit: int,
+        closed_in: str | None = None,
     ) -> ClosedRows:
         states = (
             None
@@ -351,6 +368,7 @@ class ClosedFindingsQuery:
                 "after_bucket": None if after is None else after.occurred_at_bucket,
                 "after_id": None if after is None else after.finding_state_id,
                 "limit": limit,
+                "closed_in": closed_in,
             },
         )
         row = result.one()
@@ -367,6 +385,7 @@ class ClosedFindingsQuery:
         organization_id: uuid.UUID,
         scope: SessionScope,
         before: date | None,
+        closed_in: str | None = None,
     ) -> SummaryRows:
         result = await transaction.execute(
             _SUMMARY_STATEMENT,
@@ -377,11 +396,13 @@ class ClosedFindingsQuery:
                 "scope_zone_ids": _array(scope.zone_ids),
                 "zone_ids": None,
                 "before": before,
+                "closed_in": closed_in,
             },
         )
         row = result.one()
         return SummaryRows(
             totals=tuple(dict(entry) for entry in _loaded(row.totals)),
+            closed_in_month=tuple(dict(entry) for entry in _loaded(row.closed_in_month)),
             days=tuple(dict(entry) for entry in _loaded(row.days)),
             next_before=row.next_before,
             partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),

@@ -5584,6 +5584,15 @@
             "minimum": 1
             "default": 50
             "title": "Limit"
+        - "name": "closed_in"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              - "type": "null"
+            "title": "Closed In"
       "responses":
         "200":
           "description": "Successful Response"
@@ -5613,6 +5622,15 @@
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
               - "type": "null"
             "title": "Before"
+        - "name": "closed_in"
+          "in": "query"
+          "required": false
+          "schema":
+            "anyOf":
+              - "type": "string"
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              - "type": "null"
+            "title": "Closed In"
       "responses":
         "200":
           "description": "Successful Response"
@@ -6133,6 +6151,58 @@
                 "items":
                   "$ref": "#/components/schemas/CommitmentOut"
                 "title": "Response List Commitments Accreditation Commitments Get"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/accreditation/monthly-reviews":
+    "get":
+      "tags":
+        - "acreditación"
+      "summary": "Meses sellados de las zonas de la sesión, con sus cifras selladas"
+      "operationId": "list_monthly_reviews_accreditation_monthly_reviews_get"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "items":
+                  "$ref": "#/components/schemas/SealedMonthOut"
+                "type": "array"
+                "title": "Response List Monthly Reviews Accreditation Monthly Reviews Get"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/accreditation/monthly-packages/{package_id}/responsibles":
+    "get":
+      "tags":
+        - "acreditación"
+      "summary": "Personas que pueden responder por un compromiso del paquete"
+      "operationId": "list_responsibles_accreditation_monthly_packages__package_id__responsibles_get"
+      "parameters":
+        - "name": "package_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Package Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "type": "array"
+                "items":
+                  "$ref": "#/components/schemas/AssigneeOut"
+                "title": "Response List Responsibles Accreditation Monthly Packages  Package Id  Responsibles Get"
         "default":
           "description": "Error genérico (ApiError)"
           "content":
@@ -8743,6 +8813,11 @@
             "$ref": "#/components/schemas/ZoneTotalsOut"
           "type": "array"
           "title": "Zones"
+        "closed_in_month":
+          "items":
+            "$ref": "#/components/schemas/ZoneClosedOut"
+          "type": "array"
+          "title": "Closed In Month"
         "controlled_days":
           "items":
             "$ref": "#/components/schemas/ControlledDayOut"
@@ -8763,6 +8838,7 @@
       "type": "object"
       "required":
         - "zones"
+        - "closed_in_month"
         - "controlled_days"
         - "next_before"
         - "partitions"
@@ -16451,6 +16527,11 @@
         "due_soon":
           "type": "integer"
           "title": "Due Soon"
+        "zones":
+          "items":
+            "$ref": "#/components/schemas/PendingZoneOut"
+          "type": "array"
+          "title": "Zones"
         "first_to_review":
           "anyOf":
             - "$ref": "#/components/schemas/PendingFindingOut"
@@ -16474,10 +16555,42 @@
         - "in_progress"
         - "overdue"
         - "due_soon"
+        - "zones"
         - "first_to_review"
         - "first_without_action"
         - "partitions"
       "title": "PendingWorkOut"
+    "PendingZoneOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "to_review":
+          "type": "integer"
+          "title": "To Review"
+        "doubtful":
+          "type": "integer"
+          "title": "Doubtful"
+        "without_action":
+          "type": "integer"
+          "title": "Without Action"
+        "in_progress":
+          "type": "integer"
+          "title": "In Progress"
+        "overdue":
+          "type": "integer"
+          "title": "Overdue"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "to_review"
+        - "doubtful"
+        - "without_action"
+        - "in_progress"
+        - "overdue"
+      "title": "PendingZoneOut"
     "PeriodBody":
       "properties":
         "from":
@@ -18445,6 +18558,42 @@
         - "plant_policy_loaded_at_signing"
         - "gates"
       "title": "ScopeRecordOut"
+    "SealedMonthOut":
+      "properties":
+        "package_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Package Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "period":
+          "type": "string"
+          "title": "Period"
+        "generated_at":
+          "type": "string"
+          "title": "Generated At"
+        "findings_summary":
+          "$ref": "#/components/schemas/FindingsSummaryOut"
+        "open_commitments":
+          "type": "integer"
+          "title": "Open Commitments"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "package_id"
+        - "plant_id"
+        - "zone_id"
+        - "period"
+        - "generated_at"
+        - "findings_summary"
+        - "open_commitments"
+      "title": "SealedMonthOut"
     "SecondFactorRequest":
       "properties":
         "code":
@@ -20996,6 +21145,21 @@
         - "code"
         - "name"
       "title": "ZoneBody"
+    "ZoneClosedOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "closed":
+          "type": "integer"
+          "title": "Closed"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "closed"
+      "title": "ZoneClosedOut"
     "ZoneContextOut":
       "properties":
         "zone_id":

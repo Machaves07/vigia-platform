@@ -89,6 +89,9 @@ const POLICY_KINDS = {
   'GET /provider/concessions': 'reference',
   'GET /notifications/preferences': 'reference',
   'GET /accreditation/commitments': 'reference',
+  // La reunión del mes (R-16): los meses sellados y entre quiénes se elige al responsable.
+  'GET /accreditation/monthly-reviews': 'reference',
+  'GET /accreditation/monthly-packages/{package_id}/responsibles': 'reference',
   'GET /accreditation/exposure': 'reference',
   'GET /accreditation/adoption': 'reference',
   'GET /accreditation/metrics': 'reference',

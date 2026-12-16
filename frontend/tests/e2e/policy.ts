@@ -101,6 +101,7 @@ export const DECLARED_ROUTES: readonly string[] = [
   '/plants/:plant_id/gates',
   '/plants/:plant_id/policy',
   '/reports',
+  '/reports/month',
   '/provider/concessions',
   '/review-queue',
   '/transparency',
@@ -170,6 +171,7 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     obs: UUID,
   },
   '/zones': { z: UUID },
+  '/reports/month': { m: /^\d{4}-(?:0[1-9]|1[0-2])$/ },
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
     z: UUID,

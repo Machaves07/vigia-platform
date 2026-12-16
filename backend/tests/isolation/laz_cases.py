@@ -893,6 +893,18 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
             ),
         ),
     ),
+    # R-16: los meses sellados son los del alcance de la sesión, sin identificador.
+    (
+        ("GET", "/accreditation/monthly-reviews"),
+        Case(Kind.OWN, lambda i: Call("GET", "/accreditation/monthly-reviews")),
+    ),
+    (
+        ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call("GET", f"/accreditation/monthly-packages/{i.package}/responsibles"),
+        ),
+    ),
     (
         ("GET", "/accreditation/monthly-packages/{package_id}/sample"),
         Case(
@@ -1128,10 +1140,19 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
     "SUP-U05-21": frozenset({("POST", "/accreditation/exports")}),
     "SUP-U05-22": frozenset({("GET", "/accreditation/exports/{export_id}")}),
     "SUP-U05-23": frozenset({("POST", "/accreditation/exports/{export_id}/download-url")}),
-    "SUP-U05-24": frozenset({("GET", "/accreditation/monthly-packages")}),
+    # R-16: la lista de meses sellados es otra lectura del mismo paquete, y elegir al responsable
+    # de un compromiso, el segundo verbo de registrarlo.
+    "SUP-U05-24": frozenset(
+        {("GET", "/accreditation/monthly-packages"), ("GET", "/accreditation/monthly-reviews")}
+    ),
     "SUP-U05-25": frozenset({("GET", "/accreditation/monthly-packages/{package_id}/sample")}),
     "SUP-U05-26": frozenset({("POST", "/accreditation/sample-items/{sample_item_id}/result")}),
-    "SUP-U05-27": frozenset({("POST", "/accreditation/monthly-packages/{package_id}/commitments")}),
+    "SUP-U05-27": frozenset(
+        {
+            ("POST", "/accreditation/monthly-packages/{package_id}/commitments"),
+            ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"),
+        }
+    ),
     "SUP-U05-28": frozenset({("PATCH", "/accreditation/commitments/{commitment_id}")}),
     "SUP-U05-29": frozenset({("GET", "/accreditation/commitments")}),
     # A-139: la exposición medida del día, y su resumen de la semana o el mes (entrega 3), son

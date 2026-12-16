@@ -5,17 +5,15 @@
  * - Ninguna frase dice que una zona está segura (P2): sin exposición, que no la midió en los
  *   minutos con dato; sin datos, que no sabe qué pasó.
  * - Si faltan días o minutos con dato, aconseja comparar con otro periodo por el porcentaje y no
- *   por el total (``PARTIAL``): un total con huecos no se compara con otro completo.
+ *   por el total (`gapsOf`): un total con huecos no se compara con otro completo.
  */
 import type { MeasuredNode, MeasuredSummaryZone } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 
 import { counted, duration, fill, percent, rich } from './format';
+import { gapsOf } from './gaps';
 import type { Speech } from './phrases';
 import { periodThis, periodWhen, type Period } from './periods';
-
-/** Por debajo de esta parte de minutos con dato, el total no se compara con otro periodo. */
-const PARTIAL = 0.9;
 
 export interface ZonePeriod {
   readonly zone: MeasuredSummaryZone;
@@ -26,13 +24,12 @@ const capital = (value: string) => value.charAt(0).toLocaleUpperCase('es-CO') + 
 
 /** ¿Faltan días o minutos con dato? Entonces se compara solo por porcentaje, y se dice. */
 function gapsAdvice(zone: MeasuredSummaryZone, period: Period): string | null {
-  const missing = zone.days_expected - zone.days_with_data;
+  const gaps = gapsOf(zone);
+  if (gaps === null) return null;
   const values = { this: periodThis(period) };
-  if (missing > 0) return counted('scr13_period.say.gaps', missing, values);
-  const { minutes_expected: expected, minutes_received: received } = zone.totals;
-  if (expected > 0 && received < expected * PARTIAL)
-    return fill('scr13_period.say.partial', values);
-  return null;
+  return gaps.days > 0
+    ? counted('scr13_period.say.gaps', gaps.days, values)
+    : fill('scr13_period.say.partial', values);
 }
 
 function joined(parts: readonly (string | null)[]): string | null {

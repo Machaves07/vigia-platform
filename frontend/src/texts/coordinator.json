@@ -64,16 +64,5 @@
   "coordinator.now.blind_rest": "No sé qué pasa ahí.",
   "coordinator.now.why": "Causa:",
   "coordinator.now.checked": "Comprobado a las",
-  "coordinator.pending.lead": "Lo que espera algo de ti, de todos los días. Lo terminado pasa al Historial.",
-  "coordinator.reports.lead": "Lo que preparas para otros.",
-  "coordinator.reports.meeting": "Reunión del mes",
-  "coordinator.reports.monthly": "Paquete mensual",
-  "coordinator.reports.monthly_hint": "Las cifras, la muestra y los compromisos del mes",
-  "coordinator.reports.weekly": "Resumen de la semana",
-  "coordinator.reports.weekly_hint": "Lo vencido y las cifras de los últimos días",
-  "coordinator.reports.audit": "Auditoría",
-  "coordinator.reports.exports": "Expediente",
-  "coordinator.reports.exports_hint": "Lo que pasó, lo que se decidió y lo que se hizo, entre dos fechas",
-  "coordinator.reports.integrity": "Integridad",
-  "coordinator.reports.integrity_hint": "Comprobar que nada del expediente fue alterado"
+  "coordinator.pending.lead": "Lo que espera algo de ti, de todos los días. Lo terminado pasa al Historial."
 }

@@ -278,6 +278,10 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 ("POST", "/accreditation/monthly-packages/{package_id}/commitments"),
                 ("PATCH", "/accreditation/commitments/{commitment_id}"),
                 ("GET", "/accreditation/commitments"),
+                # R-16: los meses sellados y entre quiénes se elige al responsable (otras lecturas
+                # de SUP-U05-24 y SUP-U05-27).
+                ("GET", "/accreditation/monthly-reviews"),
+                ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"),
                 ("GET", "/accreditation/exposure"),
                 ("GET", "/accreditation/adoption"),
                 ("GET", "/accreditation/metrics"),

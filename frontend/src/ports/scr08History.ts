@@ -72,6 +72,20 @@ export async function readClosed(
   return { items, next_cursor: cursor };
 }
 
+/** Las que se cerraron en un mes (`aaaa-mm`, en la hora de su planta): cuántas por zona y cuáles. */
+export async function readClosedIn(period: string, signal: AbortSignal) {
+  const [summary, list] = await Promise.all([
+    historyPort.summary.read({ query: { closed_in: period } }, signal),
+    historyPort.closed.read({ query: { closed_in: period, limit: 200 } }, signal),
+  ]);
+  return {
+    zones: summary.closed_in_month,
+    partial: summary.partitions.length > 0,
+    items: list.items,
+    complete: list.next_cursor === null,
+  };
+}
+
 /**
  * Cuántas hay de cada estado por zona y las de riesgo controlado de los días más recientes (A-141).
  * Con `before`, solo los días anteriores a ese: los totales vienen una vez, en la primera.

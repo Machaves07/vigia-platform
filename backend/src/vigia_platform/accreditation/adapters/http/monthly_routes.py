@@ -39,6 +39,14 @@ Y las cuatro escrituras y lecturas de la revisión mensual (TASK-347; SUP-U05-26
 - ``GET /accreditation/commitments`` (SUP-U05-29, ``review_package.read`` sobre la zona):
   ``zone_id`` y ``period`` (``AAAA-MM``) → los compromisos de los paquetes de ese mes, completos.
 
+Y dos lecturas de la reunión del mes (R-16):
+
+- ``GET /accreditation/monthly-reviews`` (``review_package.read``, sin parámetros): los meses
+  sellados de las zonas de la sesión, del más nuevo al más antiguo, con las cifras **selladas** tal
+  como quedaron y cuántos compromisos siguen abiertos. No se recalcula nada.
+- ``GET /accreditation/monthly-packages/{package_id}/responsibles`` (``commitments.write``
+  y ``actions.manage`` sobre la zona): entre quiénes se elige al responsable de un compromiso.
+
 Fuera de alcance o inexistente, siempre ``404 not_found`` (nunca ``forbidden``).
 
 ``Cache-Control: no-store`` en todas; las marcas, ISO 8601 UTC con milisegundos y ``Z``.
@@ -76,6 +84,7 @@ from vigia_platform.accreditation.monthly.repository import (
     MonthlyPackageRepository,
     MonthlyPackageRow,
     SampleItemRow,
+    SealedMonthRow,
     object_key,
 )
 from vigia_platform.accreditation.record_types import MAX_COMMITMENTS
@@ -83,6 +92,7 @@ from vigia_platform.identity.authz.authorize import Authorizer, Resource, Resour
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import exact_query, no_store
 from vigia_platform.ledger.application.audit_writer import AuditOperation, AuditWriter, ResourceRef
+from vigia_platform.loop.adapters.http.assignees_routes import AssigneeOut, assignee_view
 from vigia_platform.loop.detail_codes import HTTP_STATUS_BY_DETAIL_CODE, LoopDetailCode
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
@@ -98,6 +108,8 @@ __all__ = [
     "MONTHLY_PACKAGE_RESOURCE_KIND",
     "MONTHLY_PACKAGE_URL_TTL",
     "PACKAGE_COMMITMENTS_PATH",
+    "RESPONSIBLES_PATH",
+    "REVIEWS_PATH",
     "SAMPLE_RESULT_PATH",
     "MonthlyPackageDownloadSigner",
     "MonthlyPackageReads",
@@ -108,6 +120,8 @@ SAMPLE_RESULT_PATH: Final = "/accreditation/sample-items/{sample_item_id}/result
 PACKAGE_COMMITMENTS_PATH: Final = "/accreditation/monthly-packages/{package_id}/commitments"
 COMMITMENT_PATH: Final = "/accreditation/commitments/{commitment_id}"
 COMMITMENTS_PATH: Final = "/accreditation/commitments"
+REVIEWS_PATH: Final = "/accreditation/monthly-reviews"
+RESPONSIBLES_PATH: Final = "/accreditation/monthly-packages/{package_id}/responsibles"
 
 _PERIOD_PATTERN: Final = r"^[0-9]{4}-(0[1-9]|1[0-2])$"
 _READ: Final = PermissionKey.REVIEW_PACKAGE_READ.value
@@ -188,6 +202,19 @@ class MonthlyPackageOut(_Strict):
     commitments_from_previous_period: tuple[CommitmentStatusOut, ...]
     audit_sample_id: uuid.UUID | None
     record_id: uuid.UUID | None
+
+
+class SealedMonthOut(_Strict):
+    package_id: uuid.UUID
+    plant_id: uuid.UUID
+    zone_id: uuid.UUID
+    period: str
+    generated_at: str
+    """Cuándo se selló."""
+    findings_summary: FindingsSummaryOut
+    """Las cifras que quedaron selladas."""
+    open_commitments: int
+    """Los compromisos de ese mes que siguen abiertos hoy."""
 
 
 class SampleItemOut(_Strict):
@@ -436,6 +463,22 @@ class MonthlyPackageReads:
         if row is None or row.state != "sealed":
             raise MonthlyPackageNotAvailable()
         return row
+
+    async def sealed_months(self, context: ScopeContext) -> tuple[SealedMonthRow, ...]:
+        """Los meses sellados de las zonas que la sesión puede leer; sin ninguna, ``not_found``."""
+        reduced = narrowed(
+            context,
+            PermissionKey.REVIEW_PACKAGE_READ,
+            provider_organization_id=self._authorizer.provider_organization_id,
+        )
+        if reduced is None:
+            await self._authorizer.deny(
+                context,
+                PermissionKey.REVIEW_PACKAGE_READ,
+                Resource.organization(context.organization_id),
+            )
+        async with self._database.transaction(reduced) as transaction:
+            return await self._repository.sealed_months(transaction)
 
     async def sample(
         self, context: ScopeContext, package_id: uuid.UUID
@@ -713,5 +756,44 @@ def monthly_router() -> APIRouter:
             request_context(request), zone_id=zone_id, period=period
         )
         return tuple(_commitment_view(row) for row in rows)
+
+    # --- R-16: la reunión del mes --------------------------------------------------------------
+
+    @router.get(
+        REVIEWS_PATH,
+        dependencies=[requires(_READ), Depends(exact_query())],
+        summary="Meses sellados de las zonas de la sesión, con sus cifras selladas",
+    )
+    async def list_monthly_reviews(
+        request: Request, response: Response, services: Services
+    ) -> tuple[SealedMonthOut, ...]:
+        no_store(response)
+        rows = await installed(services.monthly_packages).sealed_months(request_context(request))
+        return tuple(
+            SealedMonthOut(
+                package_id=row.package_id,
+                plant_id=row.plant_id,
+                zone_id=row.zone_id,
+                period=row.period,
+                generated_at=format_timestamp(row.generated_at),
+                findings_summary=FindingsSummaryOut(**row.findings_summary),
+                open_commitments=row.open_commitments,
+            )
+            for row in rows
+        )
+
+    @router.get(
+        RESPONSIBLES_PATH,
+        dependencies=[requires(_WRITE), Depends(exact_query())],
+        summary="Personas que pueden responder por un compromiso del paquete",
+    )
+    async def list_responsibles(
+        package_id: uuid.UUID, request: Request, response: Response, services: Services
+    ) -> tuple[AssigneeOut, ...]:
+        no_store(response)
+        found = await installed(services.commitments).responsibles(
+            request_context(request), package_id
+        )
+        return tuple(assignee_view(person) for person in found)
 
     return router

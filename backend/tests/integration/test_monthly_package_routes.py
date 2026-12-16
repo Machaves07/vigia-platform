@@ -41,7 +41,10 @@ from tests.authz_support import AuthzEnvironment, Site, authz_environment
 from tests.integration.conftest import PostgresEndpoint
 from tests.ledger_database import set_organization
 from tests.outbox_support import app_database
-from vigia_platform.accreditation.adapters.http.monthly_routes import MonthlyPackageReads
+from vigia_platform.accreditation.adapters.http.monthly_routes import (
+    REVIEWS_PATH,
+    MonthlyPackageReads,
+)
 from vigia_platform.accreditation.adapters.http.services import (
     ACCREDITATION_STATE_KEY,
     AccreditationHttp,
@@ -160,6 +163,7 @@ class World:
         period: str,
         state: str = "sealed",
         audit_sample_id: uuid.UUID | None = None,
+        findings: Any = _EMPTY_FINDINGS,
     ) -> uuid.UUID:
         package_id = uuid.uuid4()
         admin = self.authz.sessions.admin
@@ -181,7 +185,7 @@ class World:
                     period_to_date(period),
                     state,
                     self.now(),
-                    json.dumps(_EMPTY_FINDINGS),
+                    json.dumps(findings),
                     audit_sample_id,
                     uuid.uuid4() if state == "sealed" else None,
                     uuid.uuid4() if state == "sealed" else None,
@@ -392,6 +396,60 @@ def test_sealed_period_answers_200_with_the_summary(world: World) -> None:
     assert body["findings_summary"] == _EMPTY_FINDINGS
     assert body["recurrence_summary"] == []
     assert body["commitments_from_previous_period"] == []
+
+
+# --- R-16: los meses sellados ---------------------------------------------------------------------
+
+
+def test_the_sealed_months_are_those_of_the_session_with_their_sealed_figures(
+    world: World,
+) -> None:
+    site = world.site()
+    ((plant_id, zones),) = site.plants.items()
+    other = world.site()
+    ((other_plant, other_zones),) = other.plants.items()
+
+    def seed(zone_id: uuid.UUID, period: str, state: str = "sealed", **more: Any) -> uuid.UUID:
+        return world.seed_package(
+            organization_id=site.organization_id,
+            plant_id=plant_id,
+            zone_id=zone_id,
+            period=period,
+            state=state,
+            **more,
+        )
+
+    figures = {**_EMPTY_FINDINGS, "confirmed": 7, "closed": 4, "overdue": 2}
+    newest = seed(zones[0], "2026-05", findings=figures)
+    oldest = seed(zones[0], "2026-04")
+    sibling = seed(zones[1], "2026-05")
+    seed(zones[0], "2026-06", "generating")
+    world.seed_package(
+        organization_id=other.organization_id,
+        plant_id=other_plant,
+        zone_id=other_zones[0],
+        period="2026-05",
+    )
+
+    def months(cookie: SessionCookie) -> list[dict[str, Any]]:
+        response = world.send(cookie, "GET", REVIEWS_PATH)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        return list(response.json())
+
+    wide = months(world.member(site.organization_id, level=ScopeLevel.PLANT, scope=plant_id))
+    assert {month["package_id"] for month in wide} == {str(newest), str(oldest), str(sibling)}
+    assert [month["period"] for month in wide] == ["2026-05", "2026-05", "2026-04"]
+    narrow = months(world.member(site.organization_id, level=ScopeLevel.ZONE, scope=zones[0]))
+    assert [month["package_id"] for month in narrow] == [str(newest), str(oldest)]
+    # Lo sellado, tal cual: no se vuelve a contar.
+    assert narrow[0]["findings_summary"] == figures
+    assert narrow[0]["open_commitments"] == 0
+    # Sin la clave (administrador), como si no existiera.
+    admin = world.member(
+        site.organization_id, role=Role.ADMINISTRATOR, level=ScopeLevel.ORGANIZATION
+    )
+    assert world.send(admin, "GET", REVIEWS_PATH).status_code == 404
 
 
 # --- 3: la muestra ------------------------------------------------------------------------------
