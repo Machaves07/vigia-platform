@@ -66,6 +66,7 @@ function routes(world: World, role: Role): readonly string[] {
         '/zones',
         '/history',
         '/reports',
+        '/reports/month',
         '/findings',
         '/findings/labels',
         '/review-queue',

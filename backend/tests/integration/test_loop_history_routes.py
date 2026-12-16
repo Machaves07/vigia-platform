@@ -797,6 +797,7 @@ def test_the_statement_uses_the_partial_closed_index(stack: HistoryStack) -> Non
                     "after_bucket": None,
                     "after_id": None,
                     "limit": 51,
+                    "closed_in": None,
                 },
             )
             return result.scalar_one()
@@ -973,6 +974,48 @@ def test_the_summary_counts_what_the_list_shows_by_zone_and_state(stack: History
     assert [zone["zone_id"] for zone in _summary(stack, narrow)["zones"]] == [str(sibling)]
     outsider = stack.inbox.member(stack.inbox.world.organization())
     assert _summary(stack, outsider)["zones"] == []
+
+
+def test_the_closed_ones_of_a_month_are_those_signed_in_it_at_the_hour_of_the_plant(
+    stack: HistoryStack,
+) -> None:
+    """R-16: manda cuándo se cerró, no cuándo ocurrió; la lista del mes son las que se cuentan."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+    sibling = organization.site.other_zone_id
+
+    def closed(at: datetime, zone: uuid.UUID, state: str = "closed") -> None:
+        stack.inbox.row(finding, zone_id=zone, **(_columns(state) | {"closed_at": at}))
+
+    edge = datetime(2026, 11, 1, 5, tzinfo=UTC)  # medianoche del 1 de noviembre en la planta
+    closed(edge - timedelta(minutes=1), organization.zone_id)
+    closed(edge, organization.zone_id)
+    closed(edge + timedelta(days=12), organization.zone_id)
+    closed(edge + timedelta(days=30) - timedelta(minutes=1), sibling)
+    closed(edge + timedelta(days=30), sibling)
+    # Reabierta, o descartada, ya no es una cerrada de ese mes.
+    closed(edge + timedelta(days=2), organization.zone_id, "open")
+    closed(edge + timedelta(days=2), organization.zone_id, "discarded")
+
+    def month(period: str) -> dict[str, int]:
+        found = _summary(stack, who, closed_in=period)["closed_in_month"]
+        listed = _body(stack.get(who, {"closed_in": period}))["items"]
+        counted = {zone["zone_id"]: zone["closed"] for zone in found}
+        assert sum(counted.values()) == len(listed)
+        assert all(
+            sum(item["zone_id"] == zone for item in listed) == n for zone, n in counted.items()
+        )
+        return counted
+
+    assert month("2026-10") == {str(organization.zone_id): 1}
+    assert month("2026-11") == {str(organization.zone_id): 2, str(sibling): 1}
+    assert month("2026-12") == {str(sibling): 1}
+    assert month("2027-01") == {}
+    assert _summary(stack, who)["closed_in_month"] == []
+    for bad in ("2026-13", "2026-1", "noviembre"):
+        assert stack.get(who, {"closed_in": bad}).status_code == 400
+        assert stack._get(who, CLOSED_SUMMARY_PATH, {"closed_in": bad}).status_code == 400
 
 
 def test_the_controlled_ones_come_by_day_of_the_plant_and_page_by_day(

@@ -15231,6 +15231,9 @@ const schema109 = {
     to: { anyOf: [{ type: 'string', maxLength: 40 }, { type: 'null' }] },
     cursor: { anyOf: [{ type: 'string', maxLength: 128 }, { type: 'null' }] },
     limit: { type: 'integer', maximum: 200, minimum: 1 },
+    closed_in: {
+      anyOf: [{ type: 'string', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, { type: 'null' }],
+    },
   },
   additionalProperties: false,
 };
@@ -15349,16 +15352,7 @@ function validate194(
   }
   if (data && typeof data == 'object' && !Array.isArray(data)) {
     for (const key0 in data) {
-      if (!(
-        key0 === 'zone_id' ||
-        key0 === 'family' ||
-        key0 === 'tier' ||
-        key0 === 'lifecycle_state' ||
-        key0 === 'from' ||
-        key0 === 'to' ||
-        key0 === 'cursor' ||
-        key0 === 'limit'
-      )) {
+      if (!func27.call(schema109.properties, key0)) {
         const err0 = {
           instancePath,
           schemaPath: '#/additionalProperties',
@@ -15947,17 +15941,94 @@ function validate194(
         }
       }
     }
+    if (data.closed_in !== undefined) {
+      let data10 = data.closed_in;
+      const _errs49 = errors;
+      let valid12 = false;
+      const _errs50 = errors;
+      if (typeof data10 === 'string') {
+        if (!pattern4.test(data10)) {
+          const err29 = {
+            instancePath: instancePath + '/closed_in',
+            schemaPath: '#/properties/closed_in/anyOf/0/pattern',
+            keyword: 'pattern',
+            params: { pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' },
+          };
+          if (vErrors === null) {
+            vErrors = [err29];
+          } else {
+            vErrors.push(err29);
+          }
+          errors++;
+        }
+      } else {
+        const err30 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf/0/type',
+          keyword: 'type',
+          params: { type: 'string' },
+        };
+        if (vErrors === null) {
+          vErrors = [err30];
+        } else {
+          vErrors.push(err30);
+        }
+        errors++;
+      }
+      var _valid7 = _errs50 === errors;
+      valid12 = valid12 || _valid7;
+      const _errs52 = errors;
+      if (data10 !== null) {
+        const err31 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf/1/type',
+          keyword: 'type',
+          params: { type: 'null' },
+        };
+        if (vErrors === null) {
+          vErrors = [err31];
+        } else {
+          vErrors.push(err31);
+        }
+        errors++;
+      }
+      var _valid7 = _errs52 === errors;
+      valid12 = valid12 || _valid7;
+      if (!valid12) {
+        const err32 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf',
+          keyword: 'anyOf',
+          params: {},
+        };
+        if (vErrors === null) {
+          vErrors = [err32];
+        } else {
+          vErrors.push(err32);
+        }
+        errors++;
+      } else {
+        errors = _errs49;
+        if (vErrors !== null) {
+          if (_errs49) {
+            vErrors.length = _errs49;
+          } else {
+            vErrors = null;
+          }
+        }
+      }
+    }
   } else {
-    const err29 = {
+    const err33 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err29];
+      vErrors = [err33];
     } else {
-      vErrors.push(err29);
+      vErrors.push(err33);
     }
     errors++;
   }
@@ -23513,7 +23584,7 @@ const schema153 = {
   minLength: 36,
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 };
-const pattern13 = new RegExp(
+const pattern14 = new RegExp(
   '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   'u',
 );
@@ -23560,7 +23631,7 @@ function validate262(
       }
       errors++;
     }
-    if (!pattern13.test(data)) {
+    if (!pattern14.test(data)) {
       const err2 = {
         instancePath,
         schemaPath: '#/pattern',
@@ -23596,7 +23667,7 @@ function validate262(
 validate262.evaluated = { dynamicProps: false, dynamicItems: false };
 
 const schema154 = { type: 'string', maxLength: 32, minLength: 2, pattern: '^[A-Z0-9-]{2,32}$' };
-const pattern14 = new RegExp('^[A-Z0-9-]{2,32}$', 'u');
+const pattern15 = new RegExp('^[A-Z0-9-]{2,32}$', 'u');
 
 function validate264(
   data,
@@ -23640,7 +23711,7 @@ function validate264(
       }
       errors++;
     }
-    if (!pattern14.test(data)) {
+    if (!pattern15.test(data)) {
       const err2 = {
         instancePath,
         schemaPath: '#/pattern',
@@ -23730,7 +23801,7 @@ const schema156 = {
   type: 'object',
   required: ['reader', 'channel'],
 };
-const pattern15 = new RegExp('^[a-z][a-z0-9_.-]{0,31}$', 'u');
+const pattern16 = new RegExp('^[a-z][a-z0-9_.-]{0,31}$', 'u');
 
 function validate268(
   data,
@@ -23821,7 +23892,7 @@ function validate268(
           }
           errors++;
         }
-        if (!pattern15.test(data0)) {
+        if (!pattern16.test(data0)) {
           const err5 = {
             instancePath: instancePath + '/reader',
             schemaPath: '#/properties/reader/pattern',
@@ -33966,6 +34037,9 @@ const schema230 = {
     before: {
       anyOf: [{ type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }, { type: 'null' }],
     },
+    closed_in: {
+      anyOf: [{ type: 'string', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, { type: 'null' }],
+    },
   },
   additionalProperties: false,
 };
@@ -33985,7 +34059,7 @@ function validate394(
   }
   if (data && typeof data == 'object' && !Array.isArray(data)) {
     for (const key0 in data) {
-      if (!(key0 === 'before')) {
+      if (!(key0 === 'before' || key0 === 'closed_in')) {
         const err0 = {
           instancePath,
           schemaPath: '#/additionalProperties',
@@ -34077,17 +34151,94 @@ function validate394(
         }
       }
     }
+    if (data.closed_in !== undefined) {
+      let data1 = data.closed_in;
+      const _errs9 = errors;
+      let valid2 = false;
+      const _errs10 = errors;
+      if (typeof data1 === 'string') {
+        if (!pattern4.test(data1)) {
+          const err5 = {
+            instancePath: instancePath + '/closed_in',
+            schemaPath: '#/properties/closed_in/anyOf/0/pattern',
+            keyword: 'pattern',
+            params: { pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' },
+          };
+          if (vErrors === null) {
+            vErrors = [err5];
+          } else {
+            vErrors.push(err5);
+          }
+          errors++;
+        }
+      } else {
+        const err6 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf/0/type',
+          keyword: 'type',
+          params: { type: 'string' },
+        };
+        if (vErrors === null) {
+          vErrors = [err6];
+        } else {
+          vErrors.push(err6);
+        }
+        errors++;
+      }
+      var _valid1 = _errs10 === errors;
+      valid2 = valid2 || _valid1;
+      const _errs12 = errors;
+      if (data1 !== null) {
+        const err7 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf/1/type',
+          keyword: 'type',
+          params: { type: 'null' },
+        };
+        if (vErrors === null) {
+          vErrors = [err7];
+        } else {
+          vErrors.push(err7);
+        }
+        errors++;
+      }
+      var _valid1 = _errs12 === errors;
+      valid2 = valid2 || _valid1;
+      if (!valid2) {
+        const err8 = {
+          instancePath: instancePath + '/closed_in',
+          schemaPath: '#/properties/closed_in/anyOf',
+          keyword: 'anyOf',
+          params: {},
+        };
+        if (vErrors === null) {
+          vErrors = [err8];
+        } else {
+          vErrors.push(err8);
+        }
+        errors++;
+      } else {
+        errors = _errs9;
+        if (vErrors !== null) {
+          if (_errs9) {
+            vErrors.length = _errs9;
+          } else {
+            vErrors = null;
+          }
+        }
+      }
+    }
   } else {
-    const err5 = {
+    const err9 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err5];
+      vErrors = [err9];
     } else {
-      vErrors.push(err5);
+      vErrors.push(err9);
     }
     errors++;
   }

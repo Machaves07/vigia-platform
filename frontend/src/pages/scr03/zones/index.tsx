@@ -125,11 +125,12 @@ function Row({
 
 function realHint(standing: ZoneStanding | undefined): string {
   if (standing === undefined) return text('scr03_zones.real_hint');
-  const { total, missing } = mandatoryOf(standing);
-  const said =
+  const { total, missing, toCheck } = mandatoryOf(standing);
+  const done =
     missing === 0
       ? fill('scr03_zones.real_complete', { total })
       : counted('scr03_zones.real_missing', missing, { total });
+  const said = toCheck > 0 ? `${done} · ${text('scr03_zones.real_to_check')}` : done;
   return standing.agreement_approved_at === null
     ? `${said} · ${text('scr03_zones.real_no_agreement')}`
     : said;
@@ -198,20 +199,26 @@ export default function Page(): ReactNode {
   };
   const dayIn = (each: Zone, instant: string) =>
     dayOf(instant, plantOf(each)?.timezone ?? 'UTC', standings.now);
+  const when = (each: Zone | undefined, instant: string) => {
+    const zoneTime = each === undefined ? undefined : plantOf(each)?.timezone;
+    const timeZone = validTimeZone(zoneTime) ? zoneTime : 'UTC';
+    return fill('scr03_zones.when', {
+      day: dayOf(instant, timeZone, standings.now),
+      time: formatInTimeZone(instant, timeZone, 'HH:mm'),
+    });
+  };
+  /** De cuándo es lo que se ve, si no se pudo volver a leer. */
+  const readWhen = when(zones[0], new Date(standings.data?.readAt ?? standings.now).toISOString());
   /**
    * Más de una hora sin datos cuando se leyó: también lo dice el botón de la que no está elegida. No
    * se mide contra la hora de ahora, que sigue corriendo con la pantalla abierta.
    */
   const quiet = (each: Zone) => {
     const heard = byZone.get(each.zone_id)?.last_heartbeat_at;
-    const zoneTime = plantOf(each)?.timezone ?? 'UTC';
     const readAt = standings.data?.readAt;
     return heard == null || readAt === undefined || !(readAt - Date.parse(heard) > QUIET_MS)
       ? undefined
-      : fill('scr03_zones.quiet', {
-          day: dayIn(each, heard),
-          time: formatInTimeZone(heard, validTimeZone(zoneTime) ? zoneTime : 'UTC', 'HH:mm'),
-        });
+      : fill('scr03_zones.quiet', { when: when(each, heard) });
   };
   /** La que se usa: si calla, desde cuándo; si no, dónde queda. */
   const about = (each: Zone) =>
@@ -265,7 +272,12 @@ export default function Page(): ReactNode {
         <ScreenState state="empty" message={text('scr03_zones.none')} />
       ) : (
         <>
-          {standings.error !== null && zones.length > 1 && (
+          {standings.error !== null && standings.data !== undefined && (
+            <p className={coordinator.note} role="status" data-part="old_reading">
+              {fill('scr03_zones.old_reading', { when: readWhen })}
+            </p>
+          )}
+          {standings.error !== null && standings.data === undefined && zones.length > 1 && (
             <p className={coordinator.note} role="status" data-part="unknown_use">
               {text('scr03_zones.unknown')}
             </p>

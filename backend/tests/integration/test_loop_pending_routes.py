@@ -142,6 +142,51 @@ def test_each_group_counts_the_rows_the_inbox_shows(stack: InboxStack) -> None:
     assert found["partitions"] == []
 
 
+def test_the_zones_add_up_each_group_and_each_one_is_its_own_inbox(stack: InboxStack) -> None:
+    """R-16: la reunión del mes habla de unas zonas; sus recuentos son los de «Pendientes»."""
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    # La del acuerdo revocado se enseña aunque su zona no sea productiva (P9): cuenta en la suya.
+    sibling = stack.zone_in(stack.world.a, stack.world.a.plant_id)
+    for state, amount in (("received", 2), ("open", 3), ("overdue", 1), ("unclosable", 1)):
+        for _ in range(amount):
+            stack.row(
+                finding,
+                zone_id=sibling,
+                zone_agreement_revoked=True,
+                zone_agreement_revoked_at=stack.now(),
+                **_columns(state),
+            )
+    # Sin acuerdo revocado y en una zona que no es productiva, no se enseña ni se cuenta.
+    stack.row(finding, zone_id=sibling, **_columns("open"))
+    try:
+        found = body(stack, who)
+        inboxes = {
+            (group, zone["zone_id"]): stack.ids(
+                who,
+                {"lifecycle_state": states, "zone_id": zone["zone_id"], "pending": "true"},
+            )
+            for group, states in GROUPS.items()
+            for zone in found["zones"]
+        }
+    finally:
+        stack.execute("DELETE FROM loop.finding_state WHERE zone_id = $1", sibling)
+    zones = {zone["zone_id"]: zone for zone in found["zones"]}
+    assert len(zones) == len(found["zones"]) == 2
+    for group in GROUPS:
+        assert sum(zone[group] for zone in zones.values()) == found[group], group
+    for (group, zone_id), listed in inboxes.items():
+        assert zones[zone_id][group] == len(listed), (group, zone_id)
+    assert zones[str(sibling)] == {
+        "zone_id": str(sibling),
+        "to_review": 2,
+        "doubtful": 0,
+        "without_action": 3,
+        "in_progress": 1,
+        "overdue": 1,
+    }
+
+
 def test_the_inbox_says_which_rows_the_count_includes(stack: InboxStack) -> None:
     """``pending`` de cada fila: la consola enseña esas, y son las que cuenta el total."""
     who = stack.member(stack.world.a)

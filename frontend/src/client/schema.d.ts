@@ -2669,6 +2669,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/accreditation/monthly-reviews': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Meses sellados de las zonas de la sesión, con sus cifras selladas */
+    get: operations['list_monthly_reviews_accreditation_monthly_reviews_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/accreditation/monthly-packages/{package_id}/responsibles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Personas que pueden responder por un compromiso del paquete */
+    get: operations['list_responsibles_accreditation_monthly_packages__package_id__responsibles_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/accreditation/exposure': {
     parameters: {
       query?: never;
@@ -4109,6 +4143,8 @@ export interface components {
     ClosedSummaryOut: {
       /** Zones */
       zones: components['schemas']['ZoneTotalsOut'][];
+      /** Closed In Month */
+      closed_in_month: components['schemas']['ZoneClosedOut'][];
       /** Controlled Days */
       controlled_days: components['schemas']['ControlledDayOut'][];
       /** Next Before */
@@ -8356,10 +8392,30 @@ export interface components {
       overdue: number;
       /** Due Soon */
       due_soon: number;
+      /** Zones */
+      zones: components['schemas']['PendingZoneOut'][];
       first_to_review: components['schemas']['PendingFindingOut'] | null;
       first_without_action: components['schemas']['PendingFindingOut'] | null;
       /** Partitions */
       partitions: components['schemas']['PartitionOut'][];
+    };
+    /** PendingZoneOut */
+    PendingZoneOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** To Review */
+      to_review: number;
+      /** Doubtful */
+      doubtful: number;
+      /** Without Action */
+      without_action: number;
+      /** In Progress */
+      in_progress: number;
+      /** Overdue */
+      overdue: number;
     };
     /**
      * PeriodBody
@@ -9129,6 +9185,13 @@ export interface components {
       /** Passes Per Cell */
       passes_per_cell: number;
     };
+    /** ResponsiblesOut */
+    ResponsiblesOut: {
+      /** Items */
+      items: components['schemas']['AssigneeOut'][];
+      /** Truncated */
+      truncated: boolean;
+    };
     /** ResultOut */
     ResultOut: {
       chain: components['schemas']['ChainOut'];
@@ -9458,6 +9521,31 @@ export interface components {
       /** Plant Policy Loaded At Signing */
       plant_policy_loaded_at_signing: boolean;
       gates: components['schemas']['GateStateOut'];
+    };
+    /** SealedMonthOut */
+    SealedMonthOut: {
+      /**
+       * Package Id
+       * Format: uuid
+       */
+      package_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Period */
+      period: string;
+      /** Generated At */
+      generated_at: string;
+      findings_summary: components['schemas']['FindingsSummaryOut'];
+      /** Open Commitments */
+      open_commitments: number;
     };
     /** SecondFactorRequest */
     SecondFactorRequest: {
@@ -10772,6 +10860,16 @@ export interface components {
       name: string;
       /** Area Id */
       area_id?: string | null;
+    };
+    /** ZoneClosedOut */
+    ZoneClosedOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Closed */
+      closed: number;
     };
     /**
      * ZoneContextOut
@@ -16852,6 +16950,7 @@ export interface operations {
         to?: string | null;
         cursor?: string | null;
         limit?: number;
+        closed_in?: string | null;
       };
       header?: never;
       path?: never;
@@ -16883,6 +16982,7 @@ export interface operations {
     parameters: {
       query?: {
         before?: string | null;
+        closed_in?: string | null;
       };
       header?: never;
       path?: never;
@@ -17468,6 +17568,66 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CommitmentOut'][];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  list_monthly_reviews_accreditation_monthly_reviews_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SealedMonthOut'][];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  list_responsibles_accreditation_monthly_packages__package_id__responsibles_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        package_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponsiblesOut'];
         };
       };
       /** @description Error genérico (ApiError) */

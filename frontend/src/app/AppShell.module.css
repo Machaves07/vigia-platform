@@ -524,3 +524,17 @@
 .copied {
   color: var(--color-text-muted);
 }
+
+/* Al imprimir una pantalla sale su contenido, no el menú ni la cabecera. */
+@media print {
+  .header,
+  .nav,
+  .tabbar,
+  .notices {
+    display: none;
+  }
+
+  .content {
+    padding: 0;
+  }
+}

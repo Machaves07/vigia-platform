@@ -82,8 +82,9 @@ const DONE: Partial<ZoneStanding> = {
 interface Options {
   readonly route?: string;
   readonly standings?: readonly ZoneStanding[] | 'fails' | 'never';
-  /** Cuántas lecturas contesta; las demás se quedan esperando. */
+  /** Cuántas lecturas contesta; las demás se quedan esperando, o fallan. */
   readonly answers?: number;
+  readonly afterwards?: 'fails';
   readonly waiting?: { readonly items: number; readonly more?: boolean };
   readonly permissions?: readonly string[];
   readonly role?: 'coordinator_sst' | 'plant_manager';
@@ -105,6 +106,7 @@ async function open({
   route = '/zones',
   standings = STANDINGS,
   answers = Number.MAX_SAFE_INTEGER,
+  afterwards,
   waiting = { items: 0 },
   permissions = COORDINATOR,
   role = 'coordinator_sst',
@@ -121,7 +123,9 @@ async function open({
     http.get(`${API}/zones/standing`, () => {
       asked.standing += 1;
       if (standings === 'never' || asked.standing > answers)
-        return new Promise<never>(() => undefined);
+        return afterwards === 'fails'
+          ? apiError('internal_error', 500)
+          : new Promise<never>(() => undefined);
       return standings === 'fails'
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings });
@@ -289,6 +293,22 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
       expect(view.asked.standing).toBe(2);
     }, WAIT);
     expect(group.querySelector(`[data-zone="${SECOND}"] small`)).toBeNull();
+  });
+
+  it('m_relectura_fallida: si falla volver a leer, sigue lo de antes y dice de cuándo es', async () => {
+    const view = await open({ route: `/zones?z=${SECOND}`, answers: 1, afterwards: 'fails' });
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    expect(view.part('old_reading')).toBeNull();
+    act(() => {
+      view.clock.advance(2 * 3_600_000);
+    });
+    fireEvent.click(group.querySelector(`[data-zone="${THIRD}"]`) ?? group);
+    expect((await view.shown('old_reading')).textContent).toBe(
+      'No pude volver a comprobar las zonas. Esto es del 11 de marzo, 10:00.',
+    );
+    expect(view.part('unknown_use')).toBeNull();
+    expect(view.part('rest')).not.toBeNull();
+    expect(names(group)).toEqual([SECOND, THIRD]);
   });
 
   it('m_corte_callado: al cambiar de zona vuelve a leer, y un corte de verdad se dice', async () => {
@@ -491,12 +511,64 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
     policy(['coordinator_sst', 'plant_manager', 'copasst']);
     const view = await open({ route: gates, standings: [zoneOf(SECOND, DONE)] });
     expect((await view.shown('real_headline')).textContent).toBe(
-      'Está en uso desde el 1 de marzo.Los 3 pasos obligatorios tienen su registro.',
+      'Está en uso desde el 1 de marzo.Los 3 pasos obligatorios tienen su registro. Queda por comprobar el acta.',
     );
     expect(view.part('agreement')?.textContent).toBe('Sin acuerdo firmado.');
     await waitFor(() => {
       expect(view.part('signers')?.textContent).toMatch(/^Lo firman: .+ y copasst\.$/i);
     }, WAIT);
+  });
+
+  it('m_acta_hecha: un acta que existe está registrada, dice lo que dice y en un ensayo se comprueba', async () => {
+    transparency({
+      declared_scope: {
+        scope_text_es: 'Acta sintética: no acredita el montaje.',
+        cameras: [
+          {
+            camera_id: '0190a1b2-0000-7000-8000-0000000000c1',
+            framing_description_es: 'La entrada',
+          },
+          { camera_id: '0190a1b2-0000-7000-8000-0000000000c2', framing_description_es: 'El fondo' },
+        ],
+        minimum_coverage: null,
+      },
+    });
+    policy(null);
+    const trial = zoneOf(SECOND, { scope_record: true });
+    const view = await open({ route: gates, standings: [trial] });
+    const said = await view.shown('scope_text');
+    const step = view.container.querySelector('[data-step="scope"]');
+    expect(step?.getAttribute('data-state')).toBe('to_check');
+    expect(step?.textContent).not.toContain('Hecho');
+    expect(step?.querySelector('[aria-hidden]')?.textContent).toBe('2');
+    expect(view.part('scope_registered')?.textContent).toBe(
+      'Registrada el 1 de febrero. Compruébala antes del productivo real.',
+    );
+    expect(said.querySelector('blockquote')?.textContent).toBe(
+      'Acta sintética: no acredita el montaje.',
+    );
+    expect([...said.querySelectorAll('li')].map((each) => each.textContent)).toEqual([
+      'Cámara 1: La entrada',
+      'Cámara 2: El fondo',
+    ]);
+    // Ni cumplida ni como si no hubiera acta: falta la prueba y el acta se comprueba.
+    expect(view.part('real_headline')?.textContent).toContain('1 por hacer y 1 por comprobar');
+    expect(mandatoryOf(trial)).toEqual({ total: 3, missing: 1, toCheck: 1 });
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('m_acta_dada_por_buena: con todo lo demás hecho sigue por comprobar, con su texto o diciendo que no se leyó', async () => {
+    server.use(http.get(`${API}/zones/:zone/transparency`, () => apiError('internal_error', 500)));
+    policy(null);
+    const view = await open({ route: gates, standings: [zoneOf(SECOND, DONE)] });
+    expect((await view.shown('scope_unread')).textContent).toBe(
+      text('scr05_real.step.scope.unread'),
+    );
+    expect(view.part('scope_registered')?.textContent).toBe(
+      'Registrada el 1 de febrero. Comprueba que describe lo que ve la cámara.',
+    );
+    expect(steps(view.container)[1]).toEqual(['scope', 'to_check']);
+    expect(view.part('real_headline')?.textContent).toContain('Queda por comprobar el acta.');
   });
 
   it('m_prueba_vieja: una prueba hecha que hay que repetir no cuenta como hecha', async () => {
@@ -507,7 +579,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       standings: [zoneOf(SECOND, { ...DONE, site_test_repeat: true })],
     });
     expect((await view.shown('real_headline')).textContent).toContain(
-      'Para usarla en serio falta 1 paso obligatorio.',
+      'Para usarla en serio: 1 por hacer y 1 por comprobar.',
     );
     const test = view.container.querySelector('[data-step="test"]');
     expect(test?.textContent).toContain('Por repetir');
@@ -542,7 +614,9 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       policy(null);
       const view = await open({ route: gates, standings: [zoneOf(SECOND, { ...DONE, ...lack })] });
       const headline = await view.shown('real_headline');
-      expect(headline.textContent).toBe(`${said}Para usarla en serio falta 1 paso obligatorio.`);
+      expect(headline.textContent).toBe(
+        `${said}Para usarla en serio: 1 por hacer y 1 por comprobar.`,
+      );
       expect(steps(view.container)[0]).toEqual(['camera', 'missing']);
       expect(view.part('silent')?.textContent).toBe(
         lack === SILENT ? 'No recibo datos de su equipo desde el 19 de febrero.' : undefined,
@@ -558,7 +632,7 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
       standings: [zoneOf(SECOND, { ...DONE, ...UNUSED, not_in_use: 'usage_not_approved' })],
     });
     expect((await view.shown('real_headline')).textContent).toBe(
-      'Su uso todavía no está aprobado.Los 3 pasos obligatorios tienen su registro.',
+      'Su uso todavía no está aprobado.Los 3 pasos obligatorios tienen su registro. Queda por comprobar el acta.',
     );
     expect(view.container.textContent).not.toMatch(/ya se puede|puedes activar/i);
   });
@@ -662,7 +736,7 @@ describe('«Qué mido aquí»', { timeout: 40_000 }, () => {
               catalog: undefined,
               zone_id: SECOND,
               issued_at: '2026-03-05T03:00:00.000Z',
-              reason_es: 'Motivo sintético del cambio.',
+              reason_es: 'TASK-000: motivo sintético del cambio.',
               changed_fields: ['thresholds', 'episode'],
             },
             { ...version(1), catalog: undefined, zone_id: SECOND, reason_es: 'Las primeras.' },
@@ -714,7 +788,7 @@ describe('«Qué mido aquí»', { timeout: 40_000 }, () => {
     const [first, second] = situations(view.container);
     expect(first?.querySelector('h2')?.textContent).toBe('1. Situación conocida');
     expect(first?.querySelector('[data-part="when"]')?.textContent).toBe(
-      'La máquina tiene energía y hay alguien dentro de la zona, todo a la vez y sin interrupción durante 1 segundo o más.',
+      'Hay alguien dentro de la zona mientras la máquina tiene energía. Todo a la vez y sin interrupción durante 1 segundo o más.',
     );
     expect(first?.querySelector('[data-part="after"]')?.textContent).toBe(
       text('scr04_measure.after.controlled_risk'),
@@ -726,9 +800,13 @@ describe('«Qué mido aquí»', { timeout: 40_000 }, () => {
     );
     // Los cambios, sin la primera versión: no fue un cambio.
     const changes = [...view.container.querySelectorAll('[data-part="change"]')];
-    expect(changes.map((each) => each.textContent)).toEqual([
-      '4 de marzo. Motivo sintético del cambio. Cambió: la confianza que pido a una detección y cómo junto lo que pasa seguido.',
+    expect(changes.map((each) => each.querySelector('p')?.textContent)).toEqual([
+      '4 de marzo. Cambió: la confianza que pido a una detección y cómo junto lo que pasa seguido.',
     ]);
+    // m_motivo_a_la_vista: el motivo firmado sigue, plegado.
+    const reason = changes[0]?.querySelector('details');
+    expect(reason).toHaveProperty('open', false);
+    expect(reason?.textContent).toBe('Motivo firmadoTASK-000: motivo sintético del cambio.');
     // Ningún término técnico a la vista, ni pedido antes de desplegarlo.
     expect(view.container.querySelector('main')?.textContent).not.toMatch(
       /umbral|estándar|S-1|0190a1b2/i,
@@ -804,8 +882,8 @@ describe('la vista en vivo', { timeout: 40_000 }, () => {
 
 describe('los pasos, de los registros', () => {
   it('el acuerdo no cuenta entre los que faltan', () => {
-    expect(mandatoryOf(zoneOf(SECOND))).toEqual({ total: 3, missing: 2 });
-    expect(mandatoryOf(zoneOf(SECOND, DONE))).toEqual({ total: 3, missing: 0 });
+    expect(mandatoryOf(zoneOf(SECOND))).toEqual({ total: 3, missing: 2, toCheck: 0 });
+    expect(mandatoryOf(zoneOf(SECOND, DONE))).toEqual({ total: 3, missing: 0, toCheck: 1 });
     expect(isTrial(zoneOf(SECOND))).toBe(true);
     expect(isTrial(zoneOf(SECOND, DONE))).toBe(false);
     expect(isTrial(zoneOf(SECOND, { in_use: false, not_in_use: 'usage_not_approved' }))).toBe(

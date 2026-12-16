@@ -81,6 +81,7 @@ CLOSED_SUMMARY_PATH: Final = "/loop/closed-findings/summary"
 _READ: Final = PermissionKey.FINDINGS_READ.value
 _TIMESTAMP_CHARS: Final = 40
 _DAY_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+_MONTH_PATTERN: Final = r"^[0-9]{4}-(0[1-9]|1[0-2])$"
 
 Services = Annotated[LoopHttp, Depends(loop_http)]
 
@@ -166,6 +167,12 @@ class ZoneTotalsOut(_Strict):
     controlled_risk: int
 
 
+class ZoneClosedOut(_Strict):
+    zone_id: uuid.UUID
+    closed: int
+    """Las que se cerraron en el mes pedido y siguen cerradas."""
+
+
 class ControlledDayOut(_Strict):
     day: date
     """El día de la planta."""
@@ -179,6 +186,8 @@ class ControlledDayOut(_Strict):
 class ClosedSummaryOut(_Strict):
     zones: tuple[ZoneTotalsOut, ...]
     """Solo las zonas que tienen alguna. Con ``before`` va vacía: los totales son de la primera."""
+    closed_in_month: tuple[ZoneClosedOut, ...]
+    """Con ``closed_in``, las que se cerraron ese mes, por zona; vacía sin él."""
     controlled_days: tuple[ControlledDayOut, ...]
     next_before: date | None
     """Pásalo como ``before`` para los días anteriores; ``null`` si no hay más."""
@@ -196,6 +205,10 @@ def closed_summary_view(summary: ClosedSummary) -> ClosedSummaryOut:
                 controlled_risk=zone.controlled_risk,
             )
             for zone in summary.zones
+        ),
+        closed_in_month=tuple(
+            ZoneClosedOut(zone_id=zone.zone_id, closed=zone.closed)
+            for zone in summary.closed_in_month
         ),
         controlled_days=tuple(
             ControlledDayOut(
@@ -244,6 +257,7 @@ def closed_findings_router() -> APIRouter:
                     "to",
                     "cursor",
                     "limit",
+                    "closed_in",
                     repeatable=("zone_id", "lifecycle_state"),
                 )
             ),
@@ -262,6 +276,7 @@ def closed_findings_router() -> APIRouter:
         to: Annotated[str | None, Query(max_length=_TIMESTAMP_CHARS)] = None,
         cursor: Annotated[str | None, Query(max_length=MAX_CURSOR_CHARS)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_HISTORY_PAGE)] = DEFAULT_HISTORY_PAGE,
+        closed_in: Annotated[str | None, Query(pattern=_MONTH_PATTERN)] = None,
     ) -> ClosedFindingsPageOut:
         no_store(response)
         filters = InboxFilters(
@@ -278,6 +293,7 @@ def closed_findings_router() -> APIRouter:
                 filters=filters,
                 after=None if cursor is None else decode_inbox_cursor(cursor),
                 limit=limit,
+                closed_in=closed_in,
             )
         except HistoryRequestInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
@@ -285,7 +301,7 @@ def closed_findings_router() -> APIRouter:
 
     @router.get(
         CLOSED_SUMMARY_PATH,
-        dependencies=[requires(_READ), Depends(exact_query("before"))],
+        dependencies=[requires(_READ), Depends(exact_query("before", "closed_in"))],
         summary="Resumen del histórico: totales por zona y riesgo controlado por día",
     )
     async def summarize_closed_findings(
@@ -293,6 +309,7 @@ def closed_findings_router() -> APIRouter:
         response: Response,
         services: Services,
         before: Annotated[str | None, Query(pattern=_DAY_PATTERN)] = None,
+        closed_in: Annotated[str | None, Query(pattern=_MONTH_PATTERN)] = None,
     ) -> ClosedSummaryOut:
         no_store(response)
         try:
@@ -300,7 +317,9 @@ def closed_findings_router() -> APIRouter:
         except ValueError:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None
         return closed_summary_view(
-            await installed(services.history).summary(request_context(request), before=day)
+            await installed(services.history).summary(
+                request_context(request), before=day, closed_in=closed_in
+            )
         )
 
     return router

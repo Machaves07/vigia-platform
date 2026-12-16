@@ -10,7 +10,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { counted } from '@/pages/scr13/metrics/format';
+import { counted, fill } from '@/pages/scr13/metrics/format';
 import { stateName } from '@/pages/scr13/metrics/marks';
 import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
@@ -41,6 +41,12 @@ const TABS = ['closed', 'excluded', 'controlled'] as const;
 type Tab = (typeof TABS)[number];
 /** El estado del servidor de cada lista. */
 const STATES = { closed: 'closed', excluded: 'discarded' } as const;
+
+const MONTH_YEAR = new Intl.DateTimeFormat('es-CO', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 
 type Context = ReturnType<typeof useFindingsContext>;
 
@@ -89,8 +95,10 @@ function Finished({
 }): ReactNode {
   const { plants, scope, concession, permissions } = context;
   const { pages } = list.place;
+  const month = tab === 'closed' ? list.place.month : null;
   const filters = {
     lifecycle_state: [STATES[tab]],
+    ...(month === null ? {} : { closed_in: month }),
     ...(zoneId === null ? {} : { zone_id: [zoneId] }),
   };
   const query = useKept(
@@ -113,7 +121,28 @@ function Finished({
   );
   return (
     <Result query={query}>
-      {rows.length === 0 && <ScreenState state="empty" message={text(`scr08_lists.none.${tab}`)} />}
+      {month !== null && (
+        <p data-part="month">
+          {fill('scr08_lists.history.month', {
+            month: MONTH_YEAR.format(Date.parse(`${month}-15T12:00:00Z`)),
+          })}{' '}
+          <button
+            type="button"
+            className={styles.plainLink}
+            onClick={() => {
+              list.go({ month: null, pages: 1 });
+            }}
+          >
+            {text('scr08_lists.history.every_month')}
+          </button>
+        </p>
+      )}
+      {rows.length === 0 && (
+        <ScreenState
+          state="empty"
+          message={text(month === null ? `scr08_lists.none.${tab}` : 'scr08_lists.none.month')}
+        />
+      )}
       {byDay(rows).map(({ day, rows: own }) => (
         <section key={day} className={styles.group} data-part="rows" data-rows={day}>
           <h2>
@@ -212,7 +241,7 @@ export default function Page(): ReactNode {
           }))}
           value={tab}
           onPick={(next) => {
-            go({ tab: next, pages: 1, open: null });
+            go({ tab: next, pages: 1, open: null, month: null });
           }}
         />
         {summary.data !== undefined && summary.data.partitions.length > 0 && (
@@ -232,7 +261,7 @@ export default function Page(): ReactNode {
             )
           ) : (
             <Finished
-              key={`${tab}:${zoneId ?? ''}`}
+              key={`${tab}:${zoneId ?? ''}:${place.month ?? ''}`}
               context={context}
               tab={tab}
               zoneId={zoneId}

@@ -30,6 +30,7 @@ from typing import Any, Final
 
 import pytest
 
+import vigia_platform.accreditation.monthly.commitments as commitments_module
 from tests.integration.conftest import PostgresEndpoint
 from tests.loop_classification_support import BLOCKED_REASON, BLOCKED_REJECTION
 from tests.monthly_review_support import (
@@ -856,6 +857,71 @@ def test_the_list_filters_by_zone_and_period_and_hides_the_rest(stack: MonthlyRe
         params={"zone_id": str(zone_id), "period": "2031-13"},
     )
     assert bad.status_code == 400, bad.text
+
+
+# --- R-16: entre quiénes se elige al responsable -------------------------------------------------
+
+
+def test_the_responsibles_say_when_the_list_is_cut(
+    stack: MonthlyReviewStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed = _seed(stack)
+    coordinator = _coordinator(stack, seed)
+    path = f"/accreditation/monthly-packages/{seed.package_id}/responsibles"
+    # Las pruebas de este módulo comparten organización: ya hay cerca de 200 personas.
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", 10_000)
+    whole = stack.send(coordinator, "GET", path).json()["items"]
+    stack.user(seed.organization, Role.LINE_MANAGER, ScopeLevel.ZONE, seed.zone_id)
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", len(whole))
+    cut = stack.send(coordinator, "GET", path).json()
+    assert (len(cut["items"]), cut["truncated"]) == (len(whole), True)
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", len(whole) + 1)
+    exact = stack.send(coordinator, "GET", path).json()
+    assert (len(exact["items"]), exact["truncated"]) == (len(whole) + 1, False)
+
+
+def test_the_responsibles_are_those_who_take_actions_and_every_one_is_accepted(
+    stack: MonthlyReviewStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(commitments_module, "MAX_ASSIGNEES_PAGE", 10_000)
+    seed = _seed(stack)
+    organization = seed.organization
+    path = f"/accreditation/monthly-packages/{seed.package_id}/responsibles"
+    coordinator = _coordinator(stack, seed)
+    line = stack.user(organization, Role.LINE_MANAGER, ScopeLevel.ZONE, seed.zone_id)
+    elsewhere = stack.user(
+        organization, Role.LINE_MANAGER, ScopeLevel.ZONE, stack.zone_in(organization)
+    )
+    inactive = stack.user(organization, Role.LINE_MANAGER, ScopeLevel.ZONE, seed.zone_id)
+    stack.actions.deactivate(inactive)
+    response = stack.send(coordinator, "GET", path)
+    assert response.status_code == 200, response.text
+    assert response.json()["truncated"] is False
+    people = {person["user_id"]: person for person in response.json()["items"]}
+    assert str(line) in people
+    assert not {str(elsewhere), str(inactive)} & set(people)
+    assert people[str(line)]["roles"] == ["line_manager"]
+    assert set(people[str(line)]) == {"user_id", "display_name", "roles"}
+    # A todas las acepta el registro.
+    ids = [uuid.UUID(person) for person in people][:20]
+    ok = stack.record_commitments(
+        coordinator, seed.package_id, [stack.commitment(person) for person in ids]
+    )
+    assert ok.status_code == 201, ok.text
+    # El mando registra compromisos, pero hoy no ve esta lista y sigue sin verla.
+    manager = stack.line_manager(organization, seed.zone_id)
+    assert stack.send(manager, "GET", path).status_code == 404
+    outsider = stack.member(stack.actions.world.b, Role.COORDINATOR_SST, ScopeLevel.ORGANIZATION)
+    assert stack.send(outsider, "GET", path).status_code == 404
+    missing = f"/accreditation/monthly-packages/{uuid.uuid4()}/responsibles"
+    assert stack.send(coordinator, "GET", missing).status_code == 404
+    # El mes sellado dice cuántos siguen abiertos.
+    (month,) = [
+        month
+        for month in stack.send(coordinator, "GET", "/accreditation/monthly-reviews").json()
+        if month["package_id"] == str(seed.package_id)
+    ]
+    assert month["open_commitments"] == len(ids)
 
 
 # --- orden de candados: auditoría frente a compromisos en la misma planta ----------------------
