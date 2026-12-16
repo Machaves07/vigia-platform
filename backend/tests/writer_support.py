@@ -250,6 +250,7 @@ def unit_context(
     display_name: str = "Coordinación SST sintética",
     role: Role | None = Role.COORDINATOR_SST,
     concession_id: uuid.UUID | None = None,
+    actor_id: uuid.UUID | None = None,
 ) -> ScopeContext:
     """Contexto de ``organization_id`` con un actor de la unidad ``unit``."""
     origin = {
@@ -263,7 +264,7 @@ def unit_context(
         concession_id = concession_id or uuid.uuid4()
     actor = Actor(
         kind=kind,
-        id=uuid.uuid4(),
+        id=actor_id or uuid.uuid4(),
         display_name_snapshot=display_name,
         unit=unit,
         role_in_use=role if kind in (ActorKind.USER, ActorKind.PROVIDER_USER) else None,

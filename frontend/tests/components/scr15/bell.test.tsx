@@ -177,9 +177,9 @@ describe('SCR-15 campana', { timeout: 60_000 }, () => {
       permissions: [],
       listResponse: () => HttpResponse.json({ items: [notification()], next_after: CURSOR }),
     });
-    await expect(readNotificationPages(3, new AbortController().signal, true)).rejects.toThrow(
-      'Cursor de notificaciones repetido.',
-    );
+    await expect(
+      readNotificationPages(3, new AbortController().signal, { unread: true }),
+    ).rejects.toThrow('Cursor de notificaciones repetido.');
     expect(calls.reads).toHaveLength(2);
   });
 

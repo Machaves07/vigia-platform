@@ -8,7 +8,7 @@ organización (la RLS lo asegura además), del más reciente al más antiguo, **
 declara el estado de su entrega por correo (``degraded_app_only`` se ve, BR-LAZ-130). Filtra por
 ``status`` (``unread``/``read``) y por periodo (``since``/``until`` sobre ``created_at``); lo
 archivado (``archived_at``) queda fuera por defecto y entra con ``include_archived``; ``asks`` deja
-solo lo que le pide algo al coordinador SST (A-141). Nada se
+solo lo que le pide algo al coordinador SST (A-141), y cada aviso dice si es de esos. Nada se
 borra por ninguna de estas vías (NFR-LAZ-09, nota de 2026-09-20).
 
 **A qué lleva cada aviso** (A-141): el de una observación se resuelve **al leerlo**, por su evento
@@ -16,6 +16,13 @@ de origen, contra la proyección de hoy (``notifications.observations``): una se
 Vale también para los avisos de antes, que guardaron el identificador del episodio, del hallazgo del
 nodo o de la zona; no se reescriben. Solo salen las que la persona puede abrir (``findings.read``
 sobre su zona, en su organización); las demás van sin enlace (``UNAVAILABLE``) y sin decir por qué.
+
+**Lo que hizo la propia persona** (entrega 7, 7A) no le pide nada: la carga del evento nombra su
+registro del expediente (``record_id``) y el registro guarda quién lo firmó. Si el evento no nombra
+ninguno, o no se puede leer, no es suyo: antes de más que escondido. Lo inmediato nunca lo es
+(BR-LAZ-126).
+
+**Dónde y cuándo ocurrió**: ``notifications.facts``, también al leer.
 
 ``mark_read``: ``UPDATE`` condicional a ``read_at IS NULL`` (idempotente: marcar dos veces no es
 un error). Sin fila propia con ese ``notification_id`` en la organización, ``not_found`` (nunca
@@ -40,7 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, column, or_, select, table, tuple_, update
+from sqlalchemy import and_, cast, column, exists, not_, or_, select, table, tuple_, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import Executable
 
@@ -58,13 +65,14 @@ from vigia_platform.notifications.adapters.postgres.tables import (
     NOTIFICATION_DELIVERY,
 )
 from vigia_platform.notifications.catalog import ASKS_COORDINATOR, OBSERVATION_EVENTS
+from vigia_platform.notifications.facts import Fact, Place, fact_of, find_places
 from vigia_platform.notifications.observations import (
     Observation,
     find_observations,
     observation_ref,
 )
 from vigia_platform.shared.clock import Clock
-from vigia_platform.shared.context import ScopeContext, repository
+from vigia_platform.shared.context import ActorKind, ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
 
@@ -132,6 +140,11 @@ class NotificationItem:
     archived_at: datetime | None
     email_status: str | None
     """Estado de la entrega por correo, o ``None`` si el aviso no tiene correo."""
+    asks: bool
+    """Le pide algo al coordinador SST: lo mismo que filtra ``asks``."""
+    own: bool
+    """Lo hizo la persona que lo lee (nunca lo inmediato)."""
+    fact: Fact
     observation: Observation | None = None
     """La observación del aviso, si la persona puede abrirla hoy."""
 
@@ -155,6 +168,15 @@ _EVENT: Final = table(
     schema="shared",
 ).alias("source_event")
 """El evento de origen (de solo anexar): su carga dice de qué observación es el aviso."""
+_RECORD: Final = table(
+    "ledger_record",
+    column("organization_id", UUID(as_uuid=True)),
+    column("record_id", UUID(as_uuid=True)),
+    column("actor_kind"),
+    column("actor_id", UUID(as_uuid=True)),
+    schema="ledger",
+).alias("source_record")
+"""El registro que escribió el evento, con quien lo firmó."""
 
 
 @repository
@@ -201,11 +223,24 @@ class NotificationReader:
         asks: bool = False,
     ) -> NotificationPage:
         """Una página de los avisos del actor, del más reciente al más antiguo. Con ``asks``, solo
-        los que le piden algo al coordinador SST (A-141): ``ASKS_COORDINATOR`` y lo inmediato."""
+        los que le piden algo al coordinador SST (A-141): ``ASKS_COORDINATOR`` que no hizo él, y
+        lo inmediato."""
         if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
             raise ValueError("limit debe estar entre 1 y 200")
         await self._own_scope(context)
         n = NOTIFICATION
+        immediate = n.c.urgency == NotificationUrgency.IMMEDIATE.value
+        own = and_(
+            not_(immediate),
+            exists().where(
+                _RECORD.c.organization_id == n.c.organization_id,
+                _RECORD.c.record_id
+                == cast(_EVENT.c.payload["record_id"].astext, UUID(as_uuid=True)),
+                _RECORD.c.actor_kind == ActorKind.USER.value,
+                _RECORD.c.actor_id == context.actor.id,
+            ),
+        )
+        asking = or_(immediate, and_(n.c.event_name.in_(sorted(ASKS_COORDINATOR)), not_(own)))
         conditions = [
             n.c.organization_id == context.organization_id,
             n.c.recipient_user_id == context.actor.id,
@@ -213,12 +248,7 @@ class NotificationReader:
         if not include_archived:
             conditions.append(n.c.archived_at.is_(None))
         if asks:
-            conditions.append(
-                or_(
-                    n.c.event_name.in_(sorted(ASKS_COORDINATOR)),
-                    n.c.urgency == NotificationUrgency.IMMEDIATE.value,
-                )
-            )
+            conditions.append(asking)
         if status is NotificationStatusFilter.UNREAD:
             conditions.append(n.c.read_at.is_(None))
         elif status is NotificationStatusFilter.READ:
@@ -248,6 +278,9 @@ class NotificationReader:
                 n.c.created_at,
                 n.c.read_at,
                 n.c.archived_at,
+                n.c.zone_id,
+                asking.label("asks"),
+                own.label("own"),
                 _EMAIL.c.status.label("email_status"),
                 _EVENT.c.payload.label("source_payload"),
             )
@@ -274,7 +307,11 @@ class NotificationReader:
         )
         rows = await self._database.read(context, statement)
         observations = await self._observations(context, rows[:limit])
-        items = tuple(_item(row, observations.get(row.notification_id)) for row in rows[:limit])
+        places = await self._places(context, rows[:limit])
+        items = tuple(
+            _item(row, observations.get(row.notification_id), places.get(row.zone_id))
+            for row in rows[:limit]
+        )
         more = len(rows) > limit
         return NotificationPage(items, items[-1].cursor if more and items else None)
 
@@ -310,6 +347,31 @@ class NotificationReader:
             for row, observation in zip(asked, found, strict=True)
             if observation is not None
         }
+
+    async def _places(
+        self, context: ScopeContext, rows: Sequence[Any]
+    ) -> Mapping[uuid.UUID, Place]:
+        """Las zonas de los avisos de la página que siguen en el alcance, en una lectura."""
+        reduced = narrowed(
+            context,
+            PermissionKey.NOTIFICATIONS_READ,
+            provider_organization_id=self._provider_organization_id,
+        )
+        if reduced is None:
+            return {}
+
+        async def read(statement: Any, parameters: Mapping[str, Any]) -> Sequence[Any]:
+            return await self._database.read(reduced, statement, parameters)
+
+        zone_ids = [row.zone_id for row in rows if row.zone_id is not None]
+        try:
+            return await find_places(
+                read, context.organization_id, zone_ids, session_scope(reduced)
+            )
+        except Exception:
+            # Como con las observaciones: el aviso vale sin el nombre de su zona.
+            _log.exception("no se pudieron leer las zonas de los avisos")
+            return {}
 
     async def mark_read(self, context: ScopeContext, notification_id: uuid.UUID) -> None:
         """Marca leído el aviso propio; idempotente. Sin fila propia, ``not_found`` (PR-LAZ-61)."""
@@ -371,8 +433,9 @@ def _link(row: Any, observation: Observation | None) -> tuple[str, uuid.UUID]:
     return "finding", observation.finding_state_id
 
 
-def _item(row: Any, observation: Observation | None) -> NotificationItem:
+def _item(row: Any, observation: Observation | None, place: Place | None) -> NotificationItem:
     kind, link_id = _link(row, observation)
+    fact = fact_of(row.event_name, row.source_payload or {}, row.created_at, place, observation)
     return NotificationItem(
         notification_id=uuid.UUID(str(row.notification_id)),
         event_name=row.event_name,
@@ -385,5 +448,8 @@ def _item(row: Any, observation: Observation | None) -> NotificationItem:
         read_at=row.read_at,
         archived_at=row.archived_at,
         email_status=row.email_status,
+        asks=bool(row.asks),
+        own=bool(row.own),
+        fact=fact,
         observation=observation,
     )

@@ -139,7 +139,7 @@ describe('textos por ruta (VIG-364)', () => {
 
   it('los textos del armazón no son diferidos: SCR-01 solo difiere su administración', () => {
     expect(screenTextFiles(['SCR-01'])).toEqual(['./scr01_admin.json', './scr01_hierarchy.json']);
-    expect(screenTextFiles(['SCR-15'])).toEqual([]);
+    expect(screenTextFiles(['SCR-15'])).toEqual(['./scr15_notices.json']);
   });
 
   it('todos los archivos de pantalla salvo scr01.json y scr15.json se cargan con su ruta', () => {

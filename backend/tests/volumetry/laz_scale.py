@@ -610,9 +610,15 @@ def _percentile(values: Sequence[float], fraction: float) -> float:
 
 class _Pagination:
     def __init__(
-        self, env: AuthzEnvironment, organization_id: uuid.UUID, member: uuid.UUID, page: int
+        self,
+        env: AuthzEnvironment,
+        organization_id: uuid.UUID,
+        member: uuid.UUID,
+        page: int,
+        stored: Mapping[uuid.UUID, dt.datetime],
     ) -> None:
         self._env = env
+        self._stored = stored
         self._organization = organization_id
         self._member = member
         self._page = page
@@ -654,7 +660,7 @@ class _Pagination:
         async def walk() -> _Traversal:
             ids: list[uuid.UUID] = []
             latencies: list[float] = []
-            previous: tuple[str, str] | None = None
+            previous: tuple[dt.datetime, uuid.UUID] | None = None
             after: str | None = None
             pages = 0
             waits = 0
@@ -685,11 +691,14 @@ class _Pagination:
                     body = response.json()
                     pages += 1
                     for item in body["items"]:
-                        key = (item["created_at"], item["notification_id"])
+                        # Con la marca guardada: la que se enseña puede ser la de una ventana
+                        # (BR-LAZ-06; esta zona no tiene catálogo), y no da el orden.
+                        notification_id = uuid.UUID(item["notification_id"])
+                        key = (self._stored[notification_id], notification_id)
                         if previous is not None and not key < previous:
                             raise AssertionError(f"orden no decreciente: {previous} → {key}")
                         previous = key
-                        ids.append(uuid.UUID(item["notification_id"]))
+                        ids.append(notification_id)
                     after = body["next_after"]
                     if after is None or (max_pages is not None and pages >= max_pages):
                         break
@@ -884,15 +893,16 @@ def run_laz(
             now = env.now()
             total_before = count()
             expected_archived = count("read_at <= $2", now - ARCHIVE_AFTER_READ)
-            all_ids = {
-                uuid.UUID(str(item["notification_id"]))
+            stored = {
+                uuid.UUID(str(item["notification_id"])): item["created_at"]
                 for item in env.fetch(
-                    "SELECT notification_id FROM notifications.notification"
+                    "SELECT notification_id, created_at FROM notifications.notification"
                     " WHERE recipient_user_id = $1",
                     member,
                 )
             }
-        pagination = _Pagination(env, organization, member, profile.page_size)
+            all_ids = set(stored)
+        pagination = _Pagination(env, organization, member, profile.page_size, stored)
         try:
             # Antes del archivado ningún aviso está archivado: el listado por defecto los recorre
             # todos (y usa el índice parcial ``notification_recipient_list``).

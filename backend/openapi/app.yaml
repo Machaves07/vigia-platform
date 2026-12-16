@@ -15783,6 +15783,63 @@
         - "text"
         - "pending_legal_text"
       "title": "NoticeView"
+    "NotificationFactOut":
+      "properties":
+        "zone_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Zone Id"
+        "zone_label":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Zone Label"
+        "timezone":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Timezone"
+        "day":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Day"
+        "at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "At"
+        "window_minutes":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Window Minutes"
+        "situation_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Situation Es"
+        "period":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Period"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "zone_label"
+        - "timezone"
+        - "day"
+        - "at"
+        - "window_minutes"
+        - "situation_es"
+        - "period"
+      "title": "NotificationFactOut"
+      "description": "Dónde y cuándo ocurrió lo que cuenta el aviso; lo que no se sabe o no se puede ver, nada."
     "NotificationObservationOut":
       "properties":
         "finding_state_id":
@@ -15851,6 +15908,14 @@
             - "type": "string"
             - "type": "null"
           "title": "Email Status"
+        "asks":
+          "type": "boolean"
+          "title": "Asks"
+        "own":
+          "type": "boolean"
+          "title": "Own"
+        "fact":
+          "$ref": "#/components/schemas/NotificationFactOut"
         "observation":
           "anyOf":
             - "$ref": "#/components/schemas/NotificationObservationOut"
@@ -15868,6 +15933,9 @@
         - "read_at"
         - "archived_at"
         - "email_status"
+        - "asks"
+        - "own"
+        - "fact"
       "title": "NotificationOut"
     "NotificationPageOut":
       "properties":
