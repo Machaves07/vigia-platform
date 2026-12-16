@@ -24,7 +24,7 @@ import {
   type ZoneStanding,
 } from '@/pages/shared/zoneStanding';
 import { conjunction, counted, fill } from '@/pages/scr13/metrics/format';
-import { gatesPort, type Confirmation } from '@/ports/scr05Gates';
+import { gatesPort, type Confirmation, type Transparency } from '@/ports/scr05Gates';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { labelInline } from '@/texts/labels';
@@ -61,7 +61,46 @@ function headline(zone: ZoneStanding, day: (instant: string) => string) {
   return { said, rest: isTrial(zone) ? `${rest} ${text('scr05_real.trial_rest')}` : rest };
 }
 
-const TONE = { done: 'ok', missing: 'warn', repeat: 'warn', recommended: 'plain' } as const;
+const TONE = {
+  done: 'ok',
+  missing: 'warn',
+  repeat: 'warn',
+  recommended: 'plain',
+  registered: 'plain',
+  to_check: 'warn',
+} as const;
+
+/** Lo que dice el acta, tal como se firmó: su texto y qué encuadra cada cámara. */
+function ScopeText({
+  scope,
+  failed,
+}: {
+  readonly scope: Transparency['declared_scope'] | undefined;
+  readonly failed: boolean;
+}): ReactNode {
+  if (scope === undefined)
+    return failed ? <p data-part="scope_unread">{text('scr05_real.step.scope.unread')}</p> : null;
+  const framings = scope.cameras
+    .map(({ framing_description_es: said }) => said)
+    .filter((said): said is string => typeof said === 'string' && said !== '');
+  return (
+    <div data-part="scope_text">
+      <p>{text('scr05_real.step.scope.says')}</p>
+      <blockquote className={styles.aside}>
+        {scope.scope_text_es ?? text('scr05_real.step.scope.no_text')}
+      </blockquote>
+      {framings.length > 0 && (
+        <ul className={styles.plain}>
+          {framings.map((said, index) => (
+            <li key={index}>
+              {fill('scr05_real.step.scope.camera', { number: index + 1, framing: said })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function StepRow({
   step,
@@ -187,6 +226,25 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
         <p data-part="silent">
           {fill('scr05_real.step.camera.silent', { day: day(found.last_heartbeat_at) })}
         </p>
+      );
+    if (id === 'scope' && found.scope_record)
+      return (
+        <>
+          <p data-part="scope_registered">
+            <b>
+              {found.mounting_decided_at === null
+                ? text('scr05_real.step.scope.registered_undated')
+                : fill('scr05_real.step.scope.registered', {
+                    day: day(found.mounting_decided_at),
+                  })}
+              {state === 'to_check' && ` ${text('scr05_real.step.scope.check')}`}
+            </b>
+          </p>
+          <ScopeText
+            scope={transparency.data?.declared_scope}
+            failed={transparency.error !== null || !context.can('transparency.read')}
+          />
+        </>
       );
     if (id === 'test' && found.site_test_closed_at !== null)
       return (

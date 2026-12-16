@@ -10,17 +10,23 @@ export type { ZoneStanding } from '@/ports/zoneStanding';
 
 export interface Step {
   readonly id: 'camera' | 'scope' | 'test' | 'agreement';
-  readonly state: 'done' | 'missing' | 'repeat' | 'recommended';
+  readonly state: 'done' | 'missing' | 'repeat' | 'recommended' | 'registered' | 'to_check';
 }
 
+/**
+ * Del acta solo se sabe que existe y qué dice: no que sea cierta. Por eso nunca está «hecha»: está
+ * registrada y, mientras falte cualquier otro obligatorio, por comprobar (`to_check`).
+ */
 export function stepsOf(zone: ZoneStanding): readonly Step[] {
   const tested = zone.site_test_closed_at !== null;
   // Un equipo que dejó de enviar datos no es una cámara lista, esté o no aprobado su uso.
   const camera = zone.node_assigned && zone.reporting && zone.catalog_version !== null;
+  const test = !tested ? 'missing' : zone.site_test_repeat ? 'repeat' : 'done';
+  const checked = camera && test === 'done';
   return [
     { id: 'camera', state: camera ? 'done' : 'missing' },
-    { id: 'scope', state: zone.scope_record ? 'done' : 'missing' },
-    { id: 'test', state: !tested ? 'missing' : zone.site_test_repeat ? 'repeat' : 'done' },
+    { id: 'scope', state: !zone.scope_record ? 'missing' : checked ? 'registered' : 'to_check' },
+    { id: 'test', state: test },
     { id: 'agreement', state: zone.agreement_approved_at === null ? 'recommended' : 'done' },
   ];
 }
@@ -31,7 +37,10 @@ export function mandatoryOf(zone: ZoneStanding): {
   readonly missing: number;
 } {
   const own = stepsOf(zone).filter(({ id }) => id !== 'agreement');
-  return { total: own.length, missing: own.filter(({ state }) => state !== 'done').length };
+  return {
+    total: own.length,
+    missing: own.filter(({ state }) => state !== 'done' && state !== 'registered').length,
+  };
 }
 
 /** Está en uso, pero sin todos sus registros: lo que se guarda sirve para probar. */
