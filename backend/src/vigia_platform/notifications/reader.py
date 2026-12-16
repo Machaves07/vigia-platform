@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, cast, column, exists, not_, or_, select, table, tuple_, update
+from sqlalchemy import and_, case, cast, column, exists, not_, or_, select, table, tuple_, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import Executable
 
@@ -159,6 +159,7 @@ class NotificationPage:
     next_cursor: NotificationCursor | None
 
 
+_UUID_SHAPE: Final = "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
 _EMAIL: Final = NOTIFICATION_DELIVERY.alias("email_delivery")
 _EVENT: Final = table(
     "outbox_event",
@@ -230,12 +231,17 @@ class NotificationReader:
         await self._own_scope(context)
         n = NOTIFICATION
         immediate = n.c.urgency == NotificationUrgency.IMMEDIATE.value
+        # Una carga con otra cosa en ``record_id`` no nombra ningún registro: no tumba la lista.
+        record_text = _EVENT.c.payload["record_id"].astext
+        named_record = case(
+            (record_text.regexp_match(_UUID_SHAPE), cast(record_text, UUID(as_uuid=True))),
+            else_=None,
+        )
         own = and_(
             not_(immediate),
             exists().where(
                 _RECORD.c.organization_id == n.c.organization_id,
-                _RECORD.c.record_id
-                == cast(_EVENT.c.payload["record_id"].astext, UUID(as_uuid=True)),
+                _RECORD.c.record_id == named_record,
                 _RECORD.c.actor_kind == ActorKind.USER.value,
                 _RECORD.c.actor_id == context.actor.id,
             ),

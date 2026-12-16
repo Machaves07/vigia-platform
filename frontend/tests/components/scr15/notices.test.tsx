@@ -306,6 +306,39 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
     expect(small('asks', 1)).toBe('Dime si pasó de verdad. Leído');
   });
 
+  it('m_inmediato_detras: lo inmediato sin leer va el primero de todos; leído, con lo leído', async () => {
+    const overdue = (n: number, changes: Changes = {}) =>
+      notice(n, {
+        event_name: 'finding_overdue',
+        urgency: 'immediate',
+        fact: { day: '2026-02-12', at: null },
+        ...changes,
+      });
+    await setup({
+      ...COORDINATOR,
+      items: [notice(1), overdue(2), overdue(3, { read_at: INSTANT })],
+    });
+    await ready();
+    expect(titles('asks')).toEqual([
+      'Zona sintética 1, el 12 de febrero: venció una acción',
+      'Zona sintética 1, hoy 07:00: una observación nueva',
+      'Zona sintética 1, el 12 de febrero: venció una acción',
+    ]);
+    expect(small('asks', 2)).toContain(text('scr15_notices.read'));
+  });
+
+  it('una aprobación retirada no dice cuál: puede ser la del montaje o la del uso', async () => {
+    await setup({
+      ...COORDINATOR,
+      items: [notice(1, { event_name: 'gate_state_changed', urgency: 'immediate' })],
+    });
+    await ready();
+    expect(titles('asks')).toEqual([
+      'Zona sintética 1, hoy 07:00: se retiró una aprobación de la zona',
+    ]);
+    expect(part('asks').textContent).not.toContain('acuerdo');
+  });
+
   it('m_pide_lo_respondido: si ya tiene respuesta, lo dice en vez de pedirla', async () => {
     const answered = (n: number) => {
       const base = notice(n);
@@ -351,6 +384,9 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
       expect(part('know').querySelectorAll('[data-group][data-read="true"]')).toHaveLength(1);
     }, WAIT);
     expect(bell()).toBe('1');
+    // m_invalida_por_aviso: la lista se pide al entrar y una sola vez más, al acabar.
+    await settle();
+    expect(calls.reads.filter((url) => !url.searchParams.has('status'))).toHaveLength(2);
     view.unmount();
     await setup({
       ...COORDINATOR,

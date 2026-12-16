@@ -100,7 +100,10 @@ function rowsOf(notices: readonly Notice[], kept: ReadonlySet<string>): readonly
   const waits = ({ notices: own }: Row) =>
     own.some((notice) => isUnread(notice) || kept.has(notice.item.notification_id));
   const rows = [...groups].map(([key, own]): Row => ({ key, notices: own }));
-  return [...rows.filter(waits), ...rows.filter((row) => !waits(row))];
+  // Y de lo que falta, lo inmediato.
+  const rank = (row: Row) =>
+    !waits(row) ? 2 : row.notices[0].item.urgency === 'immediate' ? 0 : 1;
+  return rows.sort((a, b) => rank(a) - rank(b));
 }
 
 export function sections(
