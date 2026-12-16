@@ -119,6 +119,7 @@ Mientras U-02 se cierra sin cuenta de AWS (adenda A-47), no hay ninguna etiqueta
 
 ### Corregido
 
+- **Vite 8.3.7** (era 8.3.5): corrige una ejecución remota de código en el servidor de desarrollo expuesto a la red (crítica, GHSA-p4f5-76q4-ffq7). Solo afecta al desarrollo: la consola se sirve ya construida.
 - **Foto de la evidencia** (O-84): el visor reconoce el JPEG o PNG por sus bytes, porque el servidor entrega todo adjunto como `application/octet-stream`.
 - **Bandeja e inicio con la regresión pendiente** (O-80, BR-GOB-53): el aviso ya no tapa los hallazgos de una zona productiva ni los saca de los recuentos.
 - El detalle de un hallazgo ya no relee la historia de observabilidad de la zona para dar su cobertura: con 217 000 eventos tardaba de 9 a 10 s, la consola cortaba y no salía el formulario de clasificar (O-79). Además, si la cobertura no llega en 4 s, el detalle sale con `coverage_unavailable`. El `occurred_at` de un evento de observabilidad es su `started_at`.
