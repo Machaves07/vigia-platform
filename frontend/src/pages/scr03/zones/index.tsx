@@ -166,6 +166,8 @@ export default function Page(): ReactNode {
   );
   const inUse = zones.filter((zone) => !rest.includes(zone));
   const seeing = inUse.filter((zone) => !blind.includes(zone));
+  /** Alguna tuvo el uso y se retiró: «todavía» no sería cierto. */
+  const retired = standings.data?.zones.some((each) => each.usage_status === 'revoked') ?? false;
   const approved = standings.data?.zones.some((each) => each.usage_status === 'approved') ?? true;
   const known = (id: string | null) => zones.find((zone) => zone.zone_id === id);
   const chosen =
@@ -196,11 +198,15 @@ export default function Page(): ReactNode {
   };
   const dayIn = (each: Zone, instant: string) =>
     dayOf(instant, plantOf(each)?.timezone ?? 'UTC', standings.now);
-  /** Más de una hora sin datos: también lo dice el botón de la que no está elegida. */
+  /**
+   * Más de una hora sin datos cuando se leyó: también lo dice el botón de la que no está elegida. No
+   * se mide contra la hora de ahora, que sigue corriendo con la pantalla abierta.
+   */
   const quiet = (each: Zone) => {
     const heard = byZone.get(each.zone_id)?.last_heartbeat_at;
     const zoneTime = plantOf(each)?.timezone ?? 'UTC';
-    return heard == null || !(standings.now - Date.parse(heard) > QUIET_MS)
+    const readAt = standings.data?.readAt;
+    return heard == null || readAt === undefined || !(readAt - Date.parse(heard) > QUIET_MS)
       ? undefined
       : fill('scr03_zones.quiet', {
           day: dayIn(each, heard),
@@ -229,6 +235,7 @@ export default function Page(): ReactNode {
             onClick={() => {
               remembered.owner = owner;
               remembered.zoneId = each.zone_id;
+              standings.refreshIfOld();
               setParams({ z: each.zone_id }, { replace: true });
             }}
           >
@@ -283,7 +290,7 @@ export default function Page(): ReactNode {
           )}
           {inUse.length === 0 && !approved && (
             <p className={coordinator.note} data-part="none_in_use">
-              {text('scr03_zones.none_in_use')}
+              {text(retired ? 'scr03_zones.none_in_use_now' : 'scr03_zones.none_in_use')}
             </p>
           )}
           {inUse.length > 0 && choices(inUse, text('scr03_zones.choose'), about)}
