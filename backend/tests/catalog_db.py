@@ -43,8 +43,10 @@ CATALOG_TABLES = (
     "commissioning_record",
     "walk_test_regression",
     "exposure_sample",
+    "usage_approval_without_agreement",
 )
-"""Las 18 tablas de ``catalog`` de ``gob_0017`` y ``exposure_sample`` de ``gob_0027``."""
+"""Las 18 tablas de ``catalog`` de ``gob_0017``, ``exposure_sample`` de ``gob_0027`` y
+``usage_approval_without_agreement`` de ``laz_0054`` (A-144)."""
 
 APPEND_ONLY_TABLES = (
     "zone_catalog_version",
@@ -60,6 +62,7 @@ APPEND_ONLY_TABLES = (
     "occlusion_test",
     "commissioning_record",
     "exposure_sample",
+    "usage_approval_without_agreement",
 )
 """Tablas ⛓ de ``catalog``."""
 
@@ -86,6 +89,8 @@ class PlantScope:
     agreement_id: uuid.UUID = dataclasses.field(default_factory=uuid.uuid4)
     pass_id: uuid.UUID = dataclasses.field(default_factory=uuid.uuid4)
     """Pase de la sesión con la muestra de exposición sembrada (una por pase, gob_0027)."""
+    commissioning_record_id: uuid.UUID = dataclasses.field(default_factory=uuid.uuid4)
+    """El acta sembrada, que cita la aprobación del uso sin acuerdo (laz_0054)."""
 
 
 Builder = Callable[[PlantScope], tuple[str, list[Any]]]
@@ -459,7 +464,7 @@ def _commissioning_record_with_session(scope: PlantScope) -> tuple[str, list[Any
         f" INSERT INTO catalog.commissioning_record ({_RECORD_COLUMNS})"
         " SELECT $9, $2, $3, $4, session_id, 1, '[]', 0, 0, 0, '{}', '{}', '[]', '[]', 0, '[]',"
         " '[]', $7, $10 FROM session",
-        [*session_args, uuid.uuid4(), uuid.uuid4()],
+        [*session_args, scope.commissioning_record_id, uuid.uuid4()],
     )
 
 
@@ -490,6 +495,25 @@ def _walk_test_regression(scope: PlantScope) -> tuple[str, list[Any]]:
     )
 
 
+def _usage_approval_without_agreement(scope: PlantScope) -> tuple[str, list[Any]]:
+    return (
+        "INSERT INTO catalog.usage_approval_without_agreement (approval_id, organization_id,"
+        " plant_id, zone_id, reason_es, commissioning_record_id, approved_by, approved_at,"
+        " ledger_record_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        [
+            uuid.uuid4(),
+            scope.organization_id,
+            scope.plant_id,
+            scope.zone_id,
+            REASON,
+            scope.commissioning_record_id,
+            scope.user_id,
+            BASE_TIME,
+            uuid.uuid4(),
+        ],
+    )
+
+
 ROW_BUILDERS: dict[str, Builder] = {
     "zone_catalog_version": lambda scope: _zone_catalog_version(
         scope, 2 + secrets.randbelow(2**30)
@@ -512,6 +536,7 @@ ROW_BUILDERS: dict[str, Builder] = {
     "commissioning_record": _commissioning_record,
     "walk_test_regression": _walk_test_regression,
     "exposure_sample": _exposure_sample,
+    "usage_approval_without_agreement": _usage_approval_without_agreement,
 }
 """Una fila nueva por tabla, que solo escribe en esa tabla. Las de una fila por zona o por planta
 (``zone_gate_state``, ``walk_test_regression``, ``plant_signatory_policy``) chocan por clave si

@@ -1,0 +1,3 @@
+{# Plantilla de interim_control_review_due (A-143): solo hechos de la carga, nunca una cadena. #}
+{% block title %}Toca revisar un control temporal{% endblock %}
+{% block body %}Llegó la fecha de revisar un control temporal en una zona de tu alcance{% if review_due_date %}, prevista para el {{ review_due_date }} (UTC){% endif %}. Comprueba en el sitio que sigue funcionando. La acción sigue abierta y su fecha no cambia. Abre AngeLIA con tu sesión para ver el detalle.{% endblock %}

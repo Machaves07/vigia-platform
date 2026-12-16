@@ -70,6 +70,7 @@ from vigia_platform.loop.adapters.http.configuration_routes import configuration
 from vigia_platform.loop.adapters.http.finding_photo_routes import finding_photo_router
 from vigia_platform.loop.adapters.http.findings_routes import findings_router
 from vigia_platform.loop.adapters.http.history_routes import closed_findings_router
+from vigia_platform.loop.adapters.http.interim_control_routes import interim_control_router
 from vigia_platform.loop.adapters.http.overdue_routes import overdue_router
 from vigia_platform.loop.adapters.http.pending_routes import pending_router
 from vigia_platform.loop.adapters.http.review_routes import review_queue_router
@@ -80,6 +81,8 @@ from vigia_platform.loop.adapters.http.treatment_routes import treatment_router
 from vigia_platform.loop.adapters.http.unclosable_routes import unclosable_router
 from vigia_platform.loop.adapters.http.vocabulary_routes import vocabulary_router
 from vigia_platform.loop.application.attachments import ClosureAttachmentService
+from vigia_platform.loop.application.interim_control import SCHEDULE as INTERIM_CONTROL_SCHEDULE
+from vigia_platform.loop.application.interim_control import TASK_NAME as INTERIM_CONTROL_REVIEW_DUE
 from vigia_platform.loop.application.unclosable import SCHEDULE as UNCLOSABLE_SCHEDULE
 from vigia_platform.loop.application.unclosable import TASK_NAME as UNCLOSABLE_REVIEW_DUE
 from vigia_platform.loop.events import LOOP_EVENT_TYPES, LOOP_INTERNAL_EVENT_TYPES
@@ -237,6 +240,9 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
                 # TASK-619: el tratamiento por estándar de la zona.
                 ("GET", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
                 ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
+                # A-143: el control temporal de la acción y las soluciones en curso de la zona.
+                ("POST", "/loop/actions/{action_id}/interim-controls"),
+                ("GET", "/loop/zones/{zone_id}/solutions"),
             ]
             assert state[LOOP_STATE_KEY].assignees is not None
             assert state[LOOP_STATE_KEY].overdue is not None
@@ -257,6 +263,8 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             assert state[LOOP_STATE_KEY].history is not None
             assert state[LOOP_STATE_KEY].pending is not None
             assert state[LOOP_STATE_KEY].treatment is not None
+            assert state[LOOP_STATE_KEY].interim_controls is not None
+            assert state[LOOP_STATE_KEY].solutions is not None
             assert set(state) == {ATTACHMENTS_STATE_KEY, LOOP_STATE_KEY}
             assert isinstance(state[ATTACHMENTS_STATE_KEY], ClosureAttachmentService)
             assert isinstance(state[LOOP_STATE_KEY], LoopHttp)
@@ -337,6 +345,12 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
             Schedule.every(3600),
             TaskIteration.PER_ORGANIZATION,
         ),
+        (
+            INTERIM_CONTROL_REVIEW_DUE,
+            ActorUnit.U04,
+            INTERIM_CONTROL_SCHEDULE,
+            TaskIteration.PER_ORGANIZATION,
+        ),
         (METRICS_MATERIALIZE, ActorUnit.U04, METRICS_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         (MONTHLY_PACKAGE, ActorUnit.U04, MONTHLY_PACKAGE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         ("review_reminders", ActorUnit.U04, Schedule.every(3600), TaskIteration.PER_ORGANIZATION),
@@ -385,13 +399,14 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
         pending_router,  # A-141
         finding_photo_router,  # TASK-589
         treatment_router,  # TASK-619
+        interim_control_router,  # A-143
     ) == registration.ROUTERS
     assert (notifications_router,) == notifications_registration.ROUTERS
     # email_delivery_events_poll (TASK-325), email_grouping y digest_weekly (TASK-348).
     assert len(notifications_registration.TASK_REGISTRARS) == 3
     # TASK-306, TASK-309, TASK-313 y TASK-312: verify_loop_projection, review_reminders,
-    # evaluate_deadlines y unclosable_review_due.
-    assert len(registration.TASK_REGISTRARS) == 4
+    # evaluate_deadlines y unclosable_review_due; e interim_control_review_due (A-143).
+    assert len(registration.TASK_REGISTRARS) == 5
     # notification_engine, EMAIL_SENDERS (sin Consumer propio) y email_delivery_events.
     assert len(notifications_registration.CONSUMER_REGISTRARS) == 3
     assert len(registration.CONSUMER_REGISTRARS) == 3
@@ -411,6 +426,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
         "review_reminders": (Schedule.every(3600), TaskIteration.PER_ORGANIZATION),
         "evaluate_deadlines": (Schedule.every(3600), TaskIteration.PER_ORGANIZATION),
         UNCLOSABLE_REVIEW_DUE: (UNCLOSABLE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
+        INTERIM_CONTROL_REVIEW_DUE: (INTERIM_CONTROL_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         MONTHLY_PACKAGE: (MONTHLY_PACKAGE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         ADOPTION_CHECK: (ADOPTION_CHECK_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         EMAIL_DELIVERY_EVENTS_POLL: (POLL_SCHEDULE, TaskIteration.GLOBAL),
@@ -438,13 +454,14 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
 def test_the_manifests_match_the_types_and_events_of_the_code() -> None:
     # 25 eventos de §11.3 más los trabajos internos export_requested (TASK-317),
     # assistant_requested (TASK-316) y email_delivery_events_poll (TASK-325).
-    # 17 de §5.1, closure_attachment_unrecoverable (VIG-274) y los dos de TASK-619.
-    assert len(registration.U04_RECORD_TYPES) == 20 and len(registration.U04_EVENT_TYPES) == 28
+    # 17 de §5.1, closure_attachment_unrecoverable (VIG-274) y los dos de TASK-619;
+    # e interim_control_recorded con su aviso (A-143).
+    assert len(registration.U04_RECORD_TYPES) == 21 and len(registration.U04_EVENT_TYPES) == 29
     # Trece tipos del lazo; ``vocabulary_list_changed`` también en su versión 2 (TASK-350) y
     # ``late_segment_attached`` en la 2 (TASK-619). 13 del lazo de §5.1,
     # closure_attachment_unrecoverable (VIG-274), standard_treatment_set y
     # controlled_risk_classification (TASK-619).
-    assert len({definition.record_type for definition in LOOP_RECORD_TYPES}) == 16
+    assert len({definition.record_type for definition in LOOP_RECORD_TYPES}) == 17
     assert [
         (definition.record_type, definition.schema_version)
         for definition in LOOP_RECORD_TYPES
@@ -456,8 +473,8 @@ def test_the_manifests_match_the_types_and_events_of_the_code() -> None:
         (definition.record_type, definition.schema_version)
         for definition in ACCREDITATION_RECORD_TYPES
         if definition.schema_version != 1
-    ] == [("commitments_recorded", 2)]
-    assert len(LOOP_EVENT_TYPES) == 21 and len(ACCREDITATION_EVENT_TYPES) == 4
+    ] == [("monthly_package_produced", 2), ("commitments_recorded", 2)]
+    assert len(LOOP_EVENT_TYPES) == 22 and len(ACCREDITATION_EVENT_TYPES) == 4
     assert [event.event_name for event in ACCREDITATION_INTERNAL_EVENT_TYPES] == [
         "export_requested"
     ]

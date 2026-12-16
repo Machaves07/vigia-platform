@@ -21,8 +21,8 @@
    (``lifecycle.transition``, ``Close``):
 
    - desde ``action_assigned`` u ``overdue``, sin ninguna entrada de evidencia de la acción
-     vigente, ``closure_evidence_missing`` (F04); sin licencia, ``signer_license_missing`` (F04);
-     con las dos, T09;
+     vigente, o solo con la de un control temporal (A-143), ``closure_evidence_missing`` (F04);
+     sin licencia, ``signer_license_missing`` (F04); con las dos, T09;
    - desde ``received``, ``in_review``, ``open`` o ``discarded``,
      ``closure_requires_assigned_action`` (F02, F03);
    - desde cualquier otro estado (``closed``, ``unclosable``, ``suspended_by_reclassification``),
@@ -107,10 +107,15 @@ _NOTE_FIELD: Final = FreeTextField(CLOSURE, "/verification_note", 1, VERIFICATIO
 _LICENSE_FIELD: Final = FreeTextField(CLOSURE, "/signer/professional_license", 1, LICENSE_MAX_CHARS)
 
 _ENTRIES_OF_ACTION: Final = text(
-    "SELECT evidence_entry_id FROM loop.action_evidence_entry"
-    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
-    " AND action_id = :action_id ORDER BY added_at, evidence_entry_id"
+    "SELECT e.evidence_entry_id, EXISTS (SELECT 1 FROM loop.interim_control c"
+    " WHERE c.organization_id = e.organization_id AND c.plant_id = e.plant_id"
+    " AND c.action_id = e.action_id AND c.evidence_entry_id = e.evidence_entry_id) AS of_control"
+    " FROM loop.action_evidence_entry e"
+    " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
+    " AND e.action_id = :action_id ORDER BY e.added_at, e.evidence_entry_id"
 )
+"""Las entradas de la acción; ``of_control``, la foto o el documento de un control temporal (A-143):
+prueba qué protege mientras tanto, no la solución, y con ella sola no se cierra."""
 _ATTACHMENT_DIGESTS: Final = text(
     "SELECT sha256 FROM loop.closure_attachment"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
@@ -278,8 +283,9 @@ class ClosureService:
                     "action_id": action_id,
                 },
             )
-            entry_ids = tuple(uuid.UUID(str(row.evidence_entry_id)) for row in rows.all())
-            entry_count = len(entry_ids)
+            entries = rows.all()
+            entry_ids = tuple(uuid.UUID(str(row.evidence_entry_id)) for row in entries)
+            entry_count = sum(not row.of_control for row in entries)
         accepted = transition(current.snapshot, Close(entry_count, license_ is not None))
         if isinstance(accepted, Rejected):
             raise _rejected(accepted)

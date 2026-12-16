@@ -13,6 +13,7 @@ se reescriben.
 
 from __future__ import annotations
 
+import enum
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES, pres
 from vigia_platform.notifications.catalog import OBSERVATION_EVENTS
 from vigia_platform.notifications.observations import Observation, ReadRows
 
-__all__ = ["ARRIVALS", "Fact", "Place", "fact_of", "find_places"]
+__all__ = ["ARRIVALS", "Fact", "GateChange", "Place", "fact_of", "find_places"]
 
 ARRIVALS: Final = frozenset(
     {"finding_received", "detection_for_review_received", "late_segment_attached"}
@@ -49,6 +50,13 @@ _PLACES: Final = text(
     " OR z.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))"
     " OR z.zone_id = ANY(CAST(:scope_zone_ids AS uuid[])))"
 )
+
+
+class GateChange(enum.StrEnum):
+    """Los dos cambios de una aprobación que se avisan con urgencia, y no se pueden confundir."""
+
+    REVOKED = "revoked"
+    WITHOUT_AGREEMENT = "without_agreement"
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +85,8 @@ class Fact:
     situation_es: str | None
     period: str | None
     """El mes del paquete, ``AAAA-MM``."""
+    gate_change: GateChange | None
+    """Qué tiene de particular el cambio de una aprobación de la zona (A-144)."""
     received_at: datetime
     """Cuándo llegó el aviso, tan exacto como se puede decir."""
 
@@ -126,6 +136,18 @@ def _last_day(payload: Mapping[str, object], timezone: str) -> date | None:
     return None if moment.tzinfo is None else moment.astimezone(ZoneInfo(timezone)).date()
 
 
+def _gate_change(event_name: str, payload: Mapping[str, object]) -> GateChange | None:
+    """Retirada, o uso aprobado sin acuerdo firmado; ``None`` si no es ninguna de las dos."""
+    if event_name == "gate_state_changed":
+        if payload.get("status") == "revoked":
+            return GateChange.REVOKED
+        without = payload.get("usage_basis") == "without_agreement"
+        return GateChange.WITHOUT_AGREEMENT if without else None
+    if event_name == "zone_activated" and payload.get("agreement_id") is None:
+        return None if payload.get("approval_id") is None else GateChange.WITHOUT_AGREEMENT
+    return None
+
+
 def fact_of(
     event_name: str,
     payload: Mapping[str, object],
@@ -166,5 +188,6 @@ def fact_of(
         window_minutes=None if at is None else window,
         situation_es=None if observation is None else observation.situation_es,
         period=period if isinstance(period, str) else None,
+        gate_change=_gate_change(event_name, payload),
         received_at=received_at,
     )

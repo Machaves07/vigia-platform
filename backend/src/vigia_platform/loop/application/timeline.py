@@ -141,6 +141,7 @@ _AUTHOR: Final[Mapping[str, str]] = {
     "reopening": "reopened_by",
     "unclosable_state_declared": "signer",
     "unclosable_review": "reviewer",
+    "interim_control_recorded": "verified_by",
 }
 """La instantánea del usuario de la plataforma que decidió, por tipo (P8). Los demás tipos los
 escribe el nodo o la plataforma: su hito no tiene ``actor``."""
@@ -196,6 +197,14 @@ class MilestoneDetails:
     """El tratamiento aplicado por el sistema (``controlled_risk``, TASK-619)."""
     treatment_version: int | None = None
     """La versión del tratamiento del estándar que se aplicó (TASK-619)."""
+    protection: str | None = None
+    """Qué protege mientras llega la solución definitiva (A-143)."""
+    protection_detail: str | None = None
+    missing: str | None = None
+    """Qué falta para la solución definitiva (A-143)."""
+    missing_detail: str | None = None
+    is_review: bool | None = None
+    """``True`` si este control revisa a otro anterior (A-143)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -559,6 +568,15 @@ def _details(item: TimelineSource, shown: _Shown) -> MilestoneDetails:
                 outcome=_text(doc, "outcome"),
                 review_note=_text(doc, "review_note"),
                 review_due_at=shown.optional(doc.get("new_review_due_at")),
+            )
+        case "interim_control_recorded":
+            return MilestoneDetails(
+                protection=_text(doc, "protection"),
+                protection_detail=_text(doc, "protection_detail"),
+                missing=_text(doc, "missing"),
+                missing_detail=_text(doc, "missing_detail"),
+                review_due_at=shown.optional(doc.get("review_due_at")),
+                is_review=doc.get("previous_control_id") is not None,
             )
     return MilestoneDetails()
 

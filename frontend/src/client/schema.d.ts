@@ -872,6 +872,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/zones/{zone_id}/gates/usage/approval-without-agreement': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Aprueba el uso de la zona sin acuerdo firmado, con motivo; avisa a la planta */
+    post: operations['approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/plants/{plant_id}/policy': {
     parameters: {
       query?: never;
@@ -2319,7 +2336,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Declara SIN ALTERNATIVA SEGURA DISPONIBLE con los cinco campos y la política */
+    /** Retirada (A-143): ya no se declara; la acción lleva un control temporal */
     post: operations['declare_loop_findings__finding_state_id__unclosable_post'];
     delete?: never;
     options?: never;
@@ -2474,6 +2491,40 @@ export interface paths {
     get: operations['standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_get'];
     /** Cambia el tratamiento de un estándar de la zona con motivo (hallazgos nuevos) */
     put: operations['change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/loop/actions/{action_id}/interim-controls': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Registra el control temporal de una acción, o su revisión */
+    post: operations['record_interim_control_loop_actions__action_id__interim_controls_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/loop/zones/{zone_id}/solutions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Las soluciones en curso de una zona: qué protege hoy y cuándo vence */
+    get: operations['read_solutions_loop_zones__zone_id__solutions_get'];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -4487,6 +4538,10 @@ export interface components {
       unclosable_review_default_months?: number | null;
       /** Unclosable Review Max Months */
       unclosable_review_max_months?: number | null;
+      /** Interim Control Review Default Days */
+      interim_control_review_default_days?: number | null;
+      /** Interim Control Review Max Days */
+      interim_control_review_max_days?: number | null;
       /** Monthly Package Generation Day */
       monthly_package_generation_day?: number | null;
       /** Sample Percent */
@@ -4536,6 +4591,10 @@ export interface components {
       unclosable_review_default_months: number;
       /** Unclosable Review Max Months */
       unclosable_review_max_months: number;
+      /** Interim Control Review Default Days */
+      interim_control_review_default_days: number;
+      /** Interim Control Review Max Days */
+      interim_control_review_max_days: number;
       /** Monthly Package Generation Day */
       monthly_package_generation_day: number;
       /** Sample Percent */
@@ -4957,6 +5016,12 @@ export interface components {
        */
       id: string;
     };
+    /**
+     * DefinitiveSolutionMissing
+     * @description ``definitive_solution_missing``: qué falta para la solución definitiva (A-143).
+     * @enum {string}
+     */
+    DefinitiveSolutionMissing: 'machine_stop' | 'purchase' | 'design' | 'permit' | 'other';
     /** DetailNoticeOut */
     DetailNoticeOut: {
       code: components['schemas']['FindingDetailNotice'];
@@ -6028,6 +6093,14 @@ export interface components {
       unclosable: number;
       /** Reopened */
       reopened: number;
+      /** Open At End */
+      open_at_end?: number | null;
+      /** Open With Interim Control */
+      open_with_interim_control?: number | null;
+      /** Overdue At End */
+      overdue_at_end?: number | null;
+      /** Overdue With Interim Control */
+      overdue_with_interim_control?: number | null;
     };
     /**
      * FleetAlarmKind
@@ -6136,6 +6209,12 @@ export interface components {
       /** Effective Until */
       effective_until: string | null;
     };
+    /**
+     * GateChange
+     * @description Los dos cambios de una aprobación que se avisan con urgencia, y no se pueden confundir.
+     * @enum {string}
+     */
+    GateChange: 'revoked' | 'without_agreement';
     /**
      * GateKind
      * @description Las dos compuertas de una zona.
@@ -6516,6 +6595,68 @@ export interface components {
       results: components['schemas']['ResultOut'][];
     };
     /**
+     * InterimControlBody
+     * @description Qué protege mientras tanto, qué falta y cuándo se revisa.
+     */
+    InterimControlBody: {
+      /** Works On Site */
+      works_on_site: boolean;
+      protection: components['schemas']['InterimProtection'];
+      /** Protection Detail */
+      protection_detail?: string | null;
+      missing: components['schemas']['DefinitiveSolutionMissing'];
+      /** Missing Detail */
+      missing_detail?: string | null;
+      /** Review Days */
+      review_days?: number | null;
+      /** Evidence Entry Id */
+      evidence_entry_id?: string | null;
+      /** Previous Control Id */
+      previous_control_id?: string | null;
+    };
+    /** InterimControlOut */
+    InterimControlOut: {
+      /**
+       * Finding State Id
+       * Format: uuid
+       */
+      finding_state_id: string;
+      /**
+       * Action Id
+       * Format: uuid
+       */
+      action_id: string;
+      /**
+       * Control Id
+       * Format: uuid
+       */
+      control_id: string;
+      /** Previous Control Id */
+      previous_control_id: string | null;
+      /**
+       * Record Id
+       * Format: uuid
+       */
+      record_id: string;
+      lifecycle_state: components['schemas']['FindingLifecycleState'];
+      /** Due At */
+      due_at: string | null;
+      /** Review Due At */
+      review_due_at: string;
+      /** Verified At */
+      verified_at: string;
+      /** Time Aggregated */
+      time_aggregated: boolean;
+    };
+    /**
+     * InterimProtection
+     * @description ``interim_protection``: qué protege a las personas mientras llega la solución definitiva
+     *     (A-143). ``other`` lleva su texto corto.
+     * @enum {string}
+     */
+    InterimProtection:
+      'restricted_access' | 'work_only_when_stopped' | 'provisional_guard' | 'other';
+    /**
      * IntervalOut
      * @description ``CoverageInterval`` (domain-entities §3.8).
      */
@@ -6747,6 +6888,8 @@ export interface components {
       assignee_role: string | null;
       /** Has Evidence */
       has_evidence: boolean;
+      /** Control Review Due At */
+      control_review_due_at: string | null;
     };
     /**
      * LiveStatus
@@ -7406,6 +7549,12 @@ export interface components {
       excluded_unclosable_count: number;
       /** Over 30 Days Count */
       over_30_days_count?: number | null;
+      /** With Interim Control Count */
+      with_interim_control_count?: number | null;
+      /** Open Count */
+      open_count?: number | null;
+      /** Open With Interim Control Count */
+      open_with_interim_control_count?: number | null;
       /** Not Computable Reason Es */
       not_computable_reason_es?: string | null;
       detail_code?: components['schemas']['AccreditationDetailCode'] | null;
@@ -7446,6 +7595,7 @@ export interface components {
       | 'unclosable_state_declared'
       | 'unclosable_review'
       | 'controlled_risk_classification'
+      | 'interim_control_recorded'
       | 'other';
     /**
      * MinimumCoverage
@@ -7935,6 +8085,7 @@ export interface components {
       situation_es: string | null;
       /** Period */
       period: string | null;
+      gate_change: components['schemas']['GateChange'] | null;
     };
     /**
      * NotificationObservationOut
@@ -8181,6 +8332,8 @@ export interface components {
       /** Zones */
       zones: components['schemas']['OverdueZoneOut'][];
       partition_notice: components['schemas']['InboxPartitionNotice'] | null;
+      /** Late Reviews */
+      late_reviews: number;
       /** Next Cursor */
       next_cursor: string | null;
     };
@@ -8195,6 +8348,8 @@ export interface components {
       overdue_count: number;
       /** Highlighted Count */
       highlighted_count: number;
+      /** With Control Count */
+      with_control_count: number;
     };
     /**
      * OwnExportView
@@ -8356,6 +8511,8 @@ export interface components {
       overdue: number;
       /** Due Soon */
       due_soon: number;
+      /** Late Reviews */
+      late_reviews: number;
       first_to_review: components['schemas']['PendingFindingOut'] | null;
       first_without_action: components['schemas']['PendingFindingOut'] | null;
       /** Partitions */
@@ -9816,6 +9973,68 @@ export interface components {
       /** Reason Es */
       reason_es: string;
     };
+    /** SolutionControlOut */
+    SolutionControlOut: {
+      /**
+       * Control Id
+       * Format: uuid
+       */
+      control_id: string;
+      protection: components['schemas']['InterimProtection'];
+      /** Protection Detail */
+      protection_detail: string | null;
+      missing: components['schemas']['DefinitiveSolutionMissing'];
+      /** Missing Detail */
+      missing_detail: string | null;
+      /**
+       * Verified Day
+       * Format: date
+       */
+      verified_day: string;
+      /**
+       * Review Day
+       * Format: date
+       */
+      review_day: string;
+      /** Review Late */
+      review_late: boolean;
+    };
+    /** SolutionOut */
+    SolutionOut: {
+      /**
+       * Finding State Id
+       * Format: uuid
+       */
+      finding_state_id: string;
+      /** Subject Kind */
+      subject_kind: string;
+      lifecycle_state: components['schemas']['FindingLifecycleState'];
+      /** Occurred At */
+      occurred_at: string;
+      /** Time Aggregated */
+      time_aggregated: boolean;
+      /**
+       * Action Id
+       * Format: uuid
+       */
+      action_id: string;
+      /** Action Type */
+      action_type: string;
+      /** Summary */
+      summary: string;
+      /** Assignee Display Name */
+      assignee_display_name: string | null;
+      /**
+       * Due Day
+       * Format: date
+       */
+      due_day: string;
+      /** Overdue */
+      overdue: boolean;
+      control: components['schemas']['SolutionControlOut'] | null;
+      /** Replaced Action Control */
+      replaced_action_control: boolean;
+    };
     /** StandardBody */
     StandardBody: {
       family: components['schemas']['PredicateFamily'];
@@ -10201,6 +10420,16 @@ export interface components {
       treatment?: string | null;
       /** Treatment Version */
       treatment_version?: number | null;
+      /** Protection */
+      protection?: string | null;
+      /** Protection Detail */
+      protection_detail?: string | null;
+      /** Missing */
+      missing?: string | null;
+      /** Missing Detail */
+      missing_detail?: string | null;
+      /** Is Review */
+      is_review?: boolean | null;
     };
     /** TimelineMilestoneOut */
     TimelineMilestoneOut: {
@@ -10475,6 +10704,12 @@ export interface components {
       expires_at: string;
     };
     /**
+     * UsageBasis
+     * @description Qué respalda la compuerta de uso aprobada (A-144, punto 3).
+     * @enum {string}
+     */
+    UsageBasis: 'agreement' | 'without_agreement' | 'unrecorded';
+    /**
      * UsageGate
      * @description Compuerta de uso de la zona (acuerdo a tres firmas, P9).
      */
@@ -10492,6 +10727,9 @@ export interface components {
       agreement_id: string | null;
       /** Decided By */
       decided_by: string | null;
+      basis: components['schemas']['UsageBasis'] | null;
+      /** Without Agreement Reason Es */
+      without_agreement_reason_es: string | null;
     };
     /** UseAgreementBody */
     UseAgreementBody: {
@@ -10756,6 +10994,44 @@ export interface components {
       /** Reason Es */
       reason_es: string;
     };
+    /** WithoutAgreementBody */
+    WithoutAgreementBody: {
+      /** Reason Es */
+      reason_es: string;
+    };
+    /** WithoutAgreementOut */
+    WithoutAgreementOut: {
+      /**
+       * Approval Id
+       * Format: uuid
+       */
+      approval_id: string;
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /** Reason Es */
+      reason_es: string;
+      /**
+       * Commissioning Record Id
+       * Format: uuid
+       */
+      commissioning_record_id: string;
+      /**
+       * Approved By
+       * Format: uuid
+       */
+      approved_by: string;
+      /** Approved At */
+      approved_at: string;
+      /**
+       * Ledger Record Id
+       * Format: uuid
+       */
+      ledger_record_id: string;
+      gates: components['schemas']['GateStateOut'];
+    };
     /** ZoneAreaBody */
     ZoneAreaBody: {
       /**
@@ -10880,6 +11156,23 @@ export interface components {
        */
       aggregation_window_minutes: number;
     };
+    /** ZoneSolutionsOut */
+    ZoneSolutionsOut: {
+      /**
+       * Zone Id
+       * Format: uuid
+       */
+      zone_id: string;
+      /**
+       * Plant Id
+       * Format: uuid
+       */
+      plant_id: string;
+      /** Items */
+      items: components['schemas']['SolutionOut'][];
+      /** Truncated */
+      truncated: boolean;
+    };
     /** ZoneStandingOut */
     ZoneStandingOut: {
       /**
@@ -10901,6 +11194,7 @@ export interface components {
       usage_status: components['schemas']['GateStatus'];
       /** Usage Decided At */
       usage_decided_at: string | null;
+      usage_basis: components['schemas']['UsageBasis'] | null;
       /** Node Assigned */
       node_assigned: boolean;
       /** Last Heartbeat At */
@@ -12945,6 +13239,41 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['GateStateOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WithoutAgreementBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WithoutAgreementOut'];
         };
       };
       /** @description Error genérico (ApiError) */
@@ -17059,6 +17388,72 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['TreatmentOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  record_interim_control_loop_actions__action_id__interim_controls_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InterimControlBody'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InterimControlOut'];
+        };
+      };
+      /** @description Error genérico (ApiError) */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  read_solutions_loop_zones__zone_id__solutions_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ZoneSolutionsOut'];
         };
       };
       /** @description Error genérico (ApiError) */

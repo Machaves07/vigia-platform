@@ -91,7 +91,7 @@ def _fact_combinations(variables: set[str]) -> list[dict[str, object]]:
     for present in itertools.product((True, False), repeat=len(names)):
         facts: dict[str, object] = dict.fromkeys(FACT_NAMES)
         for name, on in zip(names, present, strict=True):
-            if name in {"revoked", "manager_weekly"}:
+            if name in {"revoked", "manager_weekly", "without_agreement"}:
                 facts[name] = on
             elif name.endswith("_date"):
                 facts[name] = SAMPLE_DATE if on else None
@@ -139,7 +139,7 @@ def test_every_template_renders_valid_text_with_every_combination_of_facts(key: 
 
 def test_there_are_templates_and_the_version_covers_them() -> None:
     keys = template_keys()
-    assert len(keys) == 44
+    assert len(keys) == 45
     assert re.fullmatch(r"[0-9a-f]{64}", templates_version())
 
 

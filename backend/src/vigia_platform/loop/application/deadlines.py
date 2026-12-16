@@ -609,6 +609,8 @@ class OverdueZone:
     zone_id: uuid.UUID
     overdue_count: int
     highlighted_count: int
+    with_control_count: int
+    """De ``overdue_count``, las que tienen un control temporal: vencen igual (A-143)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -620,6 +622,8 @@ class OverduePage:
     """Las zonas con al menos una acción vencida en el filtro (todas las páginas)."""
     partition_notice: InboxPartitionNotice | None
     """La proyección de la planta en reconstrucción o divergente (BR-LAZ-156)."""
+    late_reviews: int
+    """Controles temporales con la revisión atrasada en las zonas del filtro, venzan o no."""
     next_cursor: OverdueCursor | None
 
 
@@ -656,7 +660,10 @@ _ITEMS: Final = text(
 _BY_ZONE: Final = text(
     "SELECT f.zone_id, count(*) AS overdue_count,"
     " count(*) FILTER (WHERE COALESCE(f.overdue_since, f.due_at) <= :highlight_due)"
-    " AS highlighted_count"
+    " AS highlighted_count,"
+    " count(*) FILTER (WHERE EXISTS (SELECT 1 FROM loop.interim_control AS c"
+    " WHERE c.organization_id = f.organization_id AND c.plant_id = f.plant_id"
+    " AND c.action_id = f.current_action_id)) AS with_control_count"
     " FROM loop.finding_state AS f"
     " WHERE f.organization_id = :organization_id AND f.plant_id = :plant_id"
     " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
@@ -668,6 +675,16 @@ _BY_ZONE: Final = text(
     " GROUP BY f.zone_id ORDER BY f.zone_id"
 )
 """El recuento por zona con el mismo filtro que ``_ITEMS`` (todas las páginas)."""
+_LATE_REVIEWS: Final = text(
+    "SELECT count(*) AS total FROM loop.interim_control AS c JOIN loop.finding_state AS f"
+    " ON f.organization_id = c.organization_id AND f.plant_id = c.plant_id"
+    " AND f.subject_id = c.subject_id AND f.current_action_id = c.action_id"
+    " WHERE c.organization_id = :organization_id AND c.plant_id = :plant_id"
+    " AND (CAST(:zone_ids AS uuid[]) IS NULL OR c.zone_id = ANY(CAST(:zone_ids AS uuid[])))"
+    " AND c.review_due_at <= :now AND f.lifecycle_state IN ('action_assigned', 'overdue')"
+    " AND NOT EXISTS (SELECT 1 FROM loop.interim_control AS n"
+    " WHERE n.organization_id = c.organization_id AND n.previous_control_id = c.control_id)"
+)
 _PARTITION: Final = text(
     "SELECT state FROM loop.loop_projection_checkpoint"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
@@ -775,6 +792,17 @@ class OverdueService:
                     _BY_ZONE, {**parameters, "highlight_due": now - threshold * _ONE_DAY}
                 )
             ).all()
+            late = (
+                await transaction.execute(
+                    _LATE_REVIEWS,
+                    {
+                        "organization_id": organization_id,
+                        "plant_id": plant_id,
+                        "zone_ids": parameters["zone_ids"],
+                        "now": now,
+                    },
+                )
+            ).scalar_one()
             partition = (
                 await transaction.execute(
                     _PARTITION, {"organization_id": organization_id, "plant_id": plant_id}
@@ -791,12 +819,14 @@ class OverdueService:
                     zone_id=_uuid(row.zone_id),
                     overdue_count=int(row.overdue_count),
                     highlighted_count=int(row.highlighted_count),
+                    with_control_count=int(row.with_control_count),
                 )
                 for row in zones
             ),
             partition_notice=None
             if partition is None
             else _PARTITION_NOTICES[str(partition.state)],
+            late_reviews=int(late),
             next_cursor=items[-1].cursor if more and items else None,
         )
 

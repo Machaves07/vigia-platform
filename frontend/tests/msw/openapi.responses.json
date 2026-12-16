@@ -925,6 +925,23 @@
       }
     },
     {
+      "operationId": "approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post",
+      "method": "post",
+      "path": "/zones/{zone_id}/gates/usage/approval-without-agreement",
+      "responses": {
+        "201": {
+          "application/json": {
+            "$ref": "#/components/schemas/WithoutAgreementOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "sign_policy_plants__plant_id__policy_post",
       "method": "post",
       "path": "/plants/{plant_id}/policy",
@@ -3042,6 +3059,40 @@
         "200": {
           "application/json": {
             "$ref": "#/components/schemas/TreatmentOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "record_interim_control_loop_actions__action_id__interim_controls_post",
+      "method": "post",
+      "path": "/loop/actions/{action_id}/interim-controls",
+      "responses": {
+        "201": {
+          "application/json": {
+            "$ref": "#/components/schemas/InterimControlOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "read_solutions_loop_zones__zone_id__solutions_get",
+      "method": "get",
+      "path": "/loop/zones/{zone_id}/solutions",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZoneSolutionsOut"
           }
         },
         "default": {
@@ -7062,6 +7113,30 @@
             }
           ]
         },
+        "interim_control_review_default_days": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "interim_control_review_max_days": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "monthly_package_generation_day": {
           "anyOf": [
             {
@@ -7250,6 +7325,12 @@
         "unclosable_review_max_months": {
           "type": "integer"
         },
+        "interim_control_review_default_days": {
+          "type": "integer"
+        },
+        "interim_control_review_max_days": {
+          "type": "integer"
+        },
         "monthly_package_generation_day": {
           "type": "integer"
         },
@@ -7313,6 +7394,8 @@
         "manager_highlight_overdue_days",
         "unclosable_review_default_months",
         "unclosable_review_max_months",
+        "interim_control_review_default_days",
+        "interim_control_review_max_days",
         "monthly_package_generation_day",
         "sample_percent",
         "sample_min",
@@ -8141,6 +8224,16 @@
       "required": [
         "kind",
         "id"
+      ]
+    },
+    "DefinitiveSolutionMissing": {
+      "type": "string",
+      "enum": [
+        "machine_stop",
+        "purchase",
+        "design",
+        "permit",
+        "other"
       ]
     },
     "DetailNoticeOut": {
@@ -10427,6 +10520,46 @@
         },
         "reopened": {
           "type": "integer"
+        },
+        "open_at_end": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_with_interim_control": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overdue_at_end": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overdue_with_interim_control": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -10666,6 +10799,13 @@
         "status",
         "effective_from",
         "effective_until"
+      ]
+    },
+    "GateChange": {
+      "type": "string",
+      "enum": [
+        "revoked",
+        "without_agreement"
       ]
     },
     "GateKind": {
@@ -11494,6 +11634,158 @@
         "results"
       ]
     },
+    "InterimControlBody": {
+      "properties": {
+        "works_on_site": {
+          "type": "boolean"
+        },
+        "protection": {
+          "$ref": "#/components/schemas/InterimProtection"
+        },
+        "protection_detail": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 5
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing": {
+          "$ref": "#/components/schemas/DefinitiveSolutionMissing"
+        },
+        "missing_detail": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 5
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_entry_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_control_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "works_on_site",
+        "protection",
+        "missing"
+      ]
+    },
+    "InterimControlOut": {
+      "properties": {
+        "finding_state_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "action_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "control_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "previous_control_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "lifecycle_state": {
+          "$ref": "#/components/schemas/FindingLifecycleState"
+        },
+        "due_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_due_at": {
+          "type": "string"
+        },
+        "verified_at": {
+          "type": "string"
+        },
+        "time_aggregated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_state_id",
+        "action_id",
+        "control_id",
+        "previous_control_id",
+        "record_id",
+        "lifecycle_state",
+        "due_at",
+        "review_due_at",
+        "verified_at",
+        "time_aggregated"
+      ]
+    },
+    "InterimProtection": {
+      "type": "string",
+      "enum": [
+        "restricted_access",
+        "work_only_when_stopped",
+        "provisional_guard",
+        "other"
+      ]
+    },
     "IntervalOut": {
       "properties": {
         "starts_at": {
@@ -12072,6 +12364,16 @@
         },
         "has_evidence": {
           "type": "boolean"
+        },
+        "control_review_due_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -12079,7 +12381,8 @@
       "required": [
         "summary",
         "assignee_role",
-        "has_evidence"
+        "has_evidence",
+        "control_review_due_at"
       ]
     },
     "LiveStatus": {
@@ -13719,6 +14022,39 @@
             }
           ]
         },
+        "with_interim_control_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_with_interim_control_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "not_computable_reason_es": {
           "anyOf": [
             {
@@ -13800,6 +14136,7 @@
         "unclosable_state_declared",
         "unclosable_review",
         "controlled_risk_classification",
+        "interim_control_recorded",
         "other"
       ]
     },
@@ -15127,6 +15464,16 @@
               "type": "null"
             }
           ]
+        },
+        "gate_change": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/GateChange"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -15139,7 +15486,8 @@
         "at",
         "window_minutes",
         "situation_es",
-        "period"
+        "period",
+        "gate_change"
       ]
     },
     "NotificationObservationOut": {
@@ -15661,6 +16009,9 @@
             }
           ]
         },
+        "late_reviews": {
+          "type": "integer"
+        },
         "next_cursor": {
           "anyOf": [
             {
@@ -15680,6 +16031,7 @@
         "items",
         "zones",
         "partition_notice",
+        "late_reviews",
         "next_cursor"
       ]
     },
@@ -15694,6 +16046,9 @@
         },
         "highlighted_count": {
           "type": "integer"
+        },
+        "with_control_count": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -15701,7 +16056,8 @@
       "required": [
         "zone_id",
         "overdue_count",
-        "highlighted_count"
+        "highlighted_count",
+        "with_control_count"
       ]
     },
     "OwnExportView": {
@@ -16022,6 +16378,9 @@
         "due_soon": {
           "type": "integer"
         },
+        "late_reviews": {
+          "type": "integer"
+        },
         "first_to_review": {
           "anyOf": [
             {
@@ -16059,6 +16418,7 @@
         "in_progress",
         "overdue",
         "due_soon",
+        "late_reviews",
         "first_to_review",
         "first_without_action",
         "partitions"
@@ -19519,6 +19879,140 @@
         "reason_es"
       ]
     },
+    "SolutionControlOut": {
+      "properties": {
+        "control_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "protection": {
+          "$ref": "#/components/schemas/InterimProtection"
+        },
+        "protection_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing": {
+          "$ref": "#/components/schemas/DefinitiveSolutionMissing"
+        },
+        "missing_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verified_day": {
+          "type": "string",
+          "format": "date"
+        },
+        "review_day": {
+          "type": "string",
+          "format": "date"
+        },
+        "review_late": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "control_id",
+        "protection",
+        "protection_detail",
+        "missing",
+        "missing_detail",
+        "verified_day",
+        "review_day",
+        "review_late"
+      ]
+    },
+    "SolutionOut": {
+      "properties": {
+        "finding_state_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "subject_kind": {
+          "type": "string"
+        },
+        "lifecycle_state": {
+          "$ref": "#/components/schemas/FindingLifecycleState"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "time_aggregated": {
+          "type": "boolean"
+        },
+        "action_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "action_type": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "assignee_display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "due_day": {
+          "type": "string",
+          "format": "date"
+        },
+        "overdue": {
+          "type": "boolean"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SolutionControlOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replaced_action_control": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "finding_state_id",
+        "subject_kind",
+        "lifecycle_state",
+        "occurred_at",
+        "time_aggregated",
+        "action_id",
+        "action_type",
+        "summary",
+        "assignee_display_name",
+        "due_day",
+        "overdue",
+        "control",
+        "replaced_action_control"
+      ]
+    },
     "StandardBody": {
       "properties": {
         "family": {
@@ -20518,6 +21012,56 @@
               "type": "null"
             }
           ]
+        },
+        "protection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "protection_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "is_review": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -21278,6 +21822,14 @@
         "expires_at"
       ]
     },
+    "UsageBasis": {
+      "type": "string",
+      "enum": [
+        "agreement",
+        "without_agreement",
+        "unrecorded"
+      ]
+    },
     "UsageGate": {
       "properties": {
         "status": {
@@ -21346,6 +21898,26 @@
               "type": "null"
             }
           ]
+        },
+        "basis": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UsageBasis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "without_agreement_reason_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -21354,7 +21926,9 @@
         "status",
         "decided_at",
         "agreement_id",
-        "decided_by"
+        "decided_by",
+        "basis",
+        "without_agreement_reason_es"
       ]
     },
     "UseAgreementBody": {
@@ -21980,6 +22554,64 @@
         "reason_es"
       ]
     },
+    "WithoutAgreementBody": {
+      "properties": {
+        "reason_es": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "reason_es"
+      ]
+    },
+    "WithoutAgreementOut": {
+      "properties": {
+        "approval_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason_es": {
+          "type": "string"
+        },
+        "commissioning_record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "approved_by": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "approved_at": {
+          "type": "string"
+        },
+        "ledger_record_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "gates": {
+          "$ref": "#/components/schemas/GateStateOut"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "approval_id",
+        "zone_id",
+        "reason_es",
+        "commissioning_record_id",
+        "approved_by",
+        "approved_at",
+        "ledger_record_id",
+        "gates"
+      ]
+    },
     "ZoneAreaBody": {
       "properties": {
         "area_id": {
@@ -22253,6 +22885,35 @@
         "episode"
       ]
     },
+    "ZoneSolutionsOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/SolutionOut"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "plant_id",
+        "items",
+        "truncated"
+      ]
+    },
     "ZoneStandingOut": {
       "properties": {
         "plant_id": {
@@ -22296,6 +22957,16 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "usage_basis": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UsageBasis"
             },
             {
               "type": "null"
@@ -22366,6 +23037,7 @@
         "mounting_decided_at",
         "usage_status",
         "usage_decided_at",
+        "usage_basis",
         "node_assigned",
         "last_heartbeat_at",
         "reporting",

@@ -83,10 +83,22 @@ export function gateState(mode: Mode, zoneId = ZONE): GateState {
       mode === 'pending' ? { ...pending, record_id: null } : { ...approved, record_id: DOCUMENT },
     usage:
       mode === 'productive'
-        ? { ...approved, agreement_id: AGREEMENT }
+        ? {
+            ...approved,
+            agreement_id: AGREEMENT,
+            basis: 'agreement',
+            without_agreement_reason_es: null,
+          }
         : mode === 'usage_revoked'
-          ? { status: 'revoked', decided_at: INSTANT, decided_by: SELF, agreement_id: AGREEMENT }
-          : { ...pending, agreement_id: null },
+          ? {
+              status: 'revoked',
+              decided_at: INSTANT,
+              decided_by: SELF,
+              agreement_id: AGREEMENT,
+              basis: null,
+              without_agreement_reason_es: null,
+            }
+          : { ...pending, agreement_id: null, basis: null, without_agreement_reason_es: null },
     resulting_mode:
       mode === 'pending' ? 'no_capture' : mode === 'productive' ? 'productive' : 'commissioning',
     issued_at: mode === 'pending' ? null : INSTANT,

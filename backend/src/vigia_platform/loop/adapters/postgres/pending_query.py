@@ -58,7 +58,7 @@ partition_health AS MATERIALIZED (
 shown AS MATERIALIZED (
     SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.lifecycle_state, f.due_at,
            f.single_occupancy_zone, f.aggregation_window_minutes,
-           f.occurred_at_exact, f.occurred_at_bucket
+           f.occurred_at_exact, f.occurred_at_bucket, f.current_action_id
     FROM loop.finding_state f
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
@@ -83,6 +83,14 @@ SELECT
     (SELECT count(*) FROM shown s
       WHERE s.lifecycle_state = 'action_assigned'
         AND s.due_at <= CAST(:due_before AS timestamptz)) AS due_soon,
+    (SELECT count(*) FROM shown s JOIN loop.interim_control c
+        ON c.organization_id = :organization_id AND c.plant_id = s.plant_id
+       AND c.action_id = s.current_action_id
+      WHERE s.lifecycle_state IN ('action_assigned', 'overdue')
+        AND c.review_due_at <= CAST(:now AS timestamptz)
+        AND NOT EXISTS (SELECT 1 FROM loop.interim_control n
+                        WHERE n.organization_id = c.organization_id
+                          AND n.previous_control_id = c.control_id)) AS late_reviews,
     (SELECT COALESCE(jsonb_object_agg(r.lifecycle_state, to_jsonb(r)), '{}'::jsonb)
        FROM first_rows r) AS first,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('plant_id', h.plant_id, 'state', h.state)
@@ -105,6 +113,7 @@ class PendingRows:
 
     counts: dict[str, int]
     due_soon: int
+    late_reviews: int
     first: dict[str, dict[str, Any]]
     """Por estado (``received`` y ``open``), la fila más antigua."""
     partitions: tuple[dict[str, Any], ...]
@@ -125,6 +134,7 @@ class PendingQuery:
         organization_id: uuid.UUID,
         scope: SessionScope,
         due_before: datetime,
+        now: datetime,
     ) -> PendingRows:
         result = await transaction.execute(
             _STATEMENT,
@@ -134,12 +144,14 @@ class PendingQuery:
                 "scope_plant_ids": list(scope.plant_ids),
                 "scope_zone_ids": list(scope.zone_ids),
                 "due_before": due_before,
+                "now": now,
             },
         )
         row = result.one()
         return PendingRows(
             counts={str(state): int(total) for state, total in _loaded(row.counts).items()},
             due_soon=int(row.due_soon),
+            late_reviews=int(row.late_reviews),
             first={str(state): dict(found) for state, found in _loaded(row.first).items()},
             partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),
         )

@@ -1740,6 +1740,39 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorBody"
+  "/zones/{zone_id}/gates/usage/approval-without-agreement":
+    "post":
+      "tags":
+        - "compuertas"
+      "summary": "Aprueba el uso de la zona sin acuerdo firmado, con motivo; avisa a la planta"
+      "operationId": "approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/WithoutAgreementBody"
+      "responses":
+        "201":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/WithoutAgreementOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
   "/plants/{plant_id}/policy":
     "post":
       "tags":
@@ -5370,7 +5403,7 @@
     "post":
       "tags":
         - "lazo"
-      "summary": "Declara SIN ALTERNATIVA SEGURA DISPONIBLE con los cinco campos y la política"
+      "summary": "Retirada (A-143): ya no se declara; la acción lleva un control temporal"
       "operationId": "declare_loop_findings__finding_state_id__unclosable_post"
       "parameters":
         - "name": "finding_state_id"
@@ -5781,6 +5814,66 @@
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/TreatmentOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/actions/{action_id}/interim-controls":
+    "post":
+      "tags":
+        - "lazo"
+      "summary": "Registra el control temporal de una acción, o su revisión"
+      "operationId": "record_interim_control_loop_actions__action_id__interim_controls_post"
+      "parameters":
+        - "name": "action_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Action Id"
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/InterimControlBody"
+      "responses":
+        "201":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/InterimControlOut"
+        "default":
+          "description": "Error genérico (ApiError)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorBody"
+  "/loop/zones/{zone_id}/solutions":
+    "get":
+      "tags":
+        - "lazo"
+      "summary": "Las soluciones en curso de una zona: qué protege hoy y cuándo vence"
+      "operationId": "read_solutions_loop_zones__zone_id__solutions_get"
+      "parameters":
+        - "name": "zone_id"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+            "title": "Zone Id"
+      "responses":
+        "200":
+          "description": "Successful Response"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ZoneSolutionsOut"
         "default":
           "description": "Error genérico (ApiError)"
           "content":
@@ -9458,6 +9551,20 @@
               "minimum": 1.0
             - "type": "null"
           "title": "Unclosable Review Max Months"
+        "interim_control_review_default_days":
+          "anyOf":
+            - "type": "integer"
+              "maximum": 30.0
+              "minimum": 1.0
+            - "type": "null"
+          "title": "Interim Control Review Default Days"
+        "interim_control_review_max_days":
+          "anyOf":
+            - "type": "integer"
+              "maximum": 30.0
+              "minimum": 1.0
+            - "type": "null"
+          "title": "Interim Control Review Max Days"
         "monthly_package_generation_day":
           "anyOf":
             - "type": "integer"
@@ -9580,6 +9687,12 @@
         "unclosable_review_max_months":
           "type": "integer"
           "title": "Unclosable Review Max Months"
+        "interim_control_review_default_days":
+          "type": "integer"
+          "title": "Interim Control Review Default Days"
+        "interim_control_review_max_days":
+          "type": "integer"
+          "title": "Interim Control Review Max Days"
         "monthly_package_generation_day":
           "type": "integer"
           "title": "Monthly Package Generation Day"
@@ -9640,6 +9753,8 @@
         - "manager_highlight_overdue_days"
         - "unclosable_review_default_months"
         - "unclosable_review_max_months"
+        - "interim_control_review_default_days"
+        - "interim_control_review_max_days"
         - "monthly_package_generation_day"
         - "sample_percent"
         - "sample_min"
@@ -10328,6 +10443,16 @@
         - "kind"
         - "id"
       "title": "DeepLinkOut"
+    "DefinitiveSolutionMissing":
+      "type": "string"
+      "enum":
+        - "machine_stop"
+        - "purchase"
+        - "design"
+        - "permit"
+        - "other"
+      "title": "DefinitiveSolutionMissing"
+      "description": "``definitive_solution_missing``: qué falta para la solución definitiva (A-143)."
     "DetailNoticeOut":
       "properties":
         "code":
@@ -12209,6 +12334,26 @@
         "reopened":
           "type": "integer"
           "title": "Reopened"
+        "open_at_end":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Open At End"
+        "open_with_interim_control":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Open With Interim Control"
+        "overdue_at_end":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Overdue At End"
+        "overdue_with_interim_control":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Overdue With Interim Control"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -12399,6 +12544,13 @@
         - "effective_from"
         - "effective_until"
       "title": "GateAtEventOut"
+    "GateChange":
+      "type": "string"
+      "enum":
+        - "revoked"
+        - "without_agreement"
+      "title": "GateChange"
+      "description": "Los dos cambios de una aprobación que se avisan con urgencia, y no se pueden confundir."
     "GateKind":
       "type": "string"
       "enum":
@@ -13076,6 +13228,117 @@
       "required":
         - "results"
       "title": "IntegrityResultsOut"
+    "InterimControlBody":
+      "properties":
+        "works_on_site":
+          "type": "boolean"
+          "title": "Works On Site"
+        "protection":
+          "$ref": "#/components/schemas/InterimProtection"
+        "protection_detail":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 200
+              "minLength": 5
+            - "type": "null"
+          "title": "Protection Detail"
+        "missing":
+          "$ref": "#/components/schemas/DefinitiveSolutionMissing"
+        "missing_detail":
+          "anyOf":
+            - "type": "string"
+              "maxLength": 200
+              "minLength": 5
+            - "type": "null"
+          "title": "Missing Detail"
+        "review_days":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Review Days"
+        "evidence_entry_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Evidence Entry Id"
+        "previous_control_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Previous Control Id"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "works_on_site"
+        - "protection"
+        - "missing"
+      "title": "InterimControlBody"
+      "description": "Qué protege mientras tanto, qué falta y cuándo se revisa."
+    "InterimControlOut":
+      "properties":
+        "finding_state_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Finding State Id"
+        "action_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Action Id"
+        "control_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Control Id"
+        "previous_control_id":
+          "anyOf":
+            - "type": "string"
+              "format": "uuid"
+            - "type": "null"
+          "title": "Previous Control Id"
+        "record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Record Id"
+        "lifecycle_state":
+          "$ref": "#/components/schemas/FindingLifecycleState"
+        "due_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Due At"
+        "review_due_at":
+          "type": "string"
+          "title": "Review Due At"
+        "verified_at":
+          "type": "string"
+          "title": "Verified At"
+        "time_aggregated":
+          "type": "boolean"
+          "title": "Time Aggregated"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "finding_state_id"
+        - "action_id"
+        - "control_id"
+        - "previous_control_id"
+        - "record_id"
+        - "lifecycle_state"
+        - "due_at"
+        - "review_due_at"
+        - "verified_at"
+        - "time_aggregated"
+      "title": "InterimControlOut"
+    "InterimProtection":
+      "type": "string"
+      "enum":
+        - "restricted_access"
+        - "work_only_when_stopped"
+        - "provisional_guard"
+        - "other"
+      "title": "InterimProtection"
+      "description": "``interim_protection``: qué protege a las personas mientras llega la solución definitiva\n(A-143). ``other`` lleva su texto corto."
     "IntervalOut":
       "properties":
         "starts_at":
@@ -13516,12 +13779,18 @@
         "has_evidence":
           "type": "boolean"
           "title": "Has Evidence"
+        "control_review_due_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Control Review Due At"
       "additionalProperties": false
       "type": "object"
       "required":
         - "summary"
         - "assignee_role"
         - "has_evidence"
+        - "control_review_due_at"
       "title": "ListedActionOut"
       "description": "La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto."
     "LiveStatus":
@@ -14848,6 +15117,24 @@
               "minimum": 0.0
             - "type": "null"
           "title": "Over 30 Days Count"
+        "with_interim_control_count":
+          "anyOf":
+            - "type": "integer"
+              "minimum": 0.0
+            - "type": "null"
+          "title": "With Interim Control Count"
+        "open_count":
+          "anyOf":
+            - "type": "integer"
+              "minimum": 0.0
+            - "type": "null"
+          "title": "Open Count"
+        "open_with_interim_control_count":
+          "anyOf":
+            - "type": "integer"
+              "minimum": 0.0
+            - "type": "null"
+          "title": "Open With Interim Control Count"
         "not_computable_reason_es":
           "anyOf":
             - "type": "string"
@@ -14908,6 +15195,7 @@
         - "unclosable_state_declared"
         - "unclosable_review"
         - "controlled_risk_classification"
+        - "interim_control_recorded"
         - "other"
       "title": "MilestoneKind"
       "description": "``milestone_kind``: los hitos de la ficha de vida del hallazgo (TASK-585), un tipo de\nregistro del sujeto cada uno, y ``other`` para un tipo que no está en la lista (nunca se\noculta)."
@@ -15917,6 +16205,10 @@
             - "type": "string"
             - "type": "null"
           "title": "Period"
+        "gate_change":
+          "anyOf":
+            - "$ref": "#/components/schemas/GateChange"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -15928,6 +16220,7 @@
         - "window_minutes"
         - "situation_es"
         - "period"
+        - "gate_change"
       "title": "NotificationFactOut"
       "description": "Dónde y cuándo ocurrió lo que cuenta el aviso; lo que no se sabe o no se puede ver, nada."
     "NotificationObservationOut":
@@ -16353,6 +16646,9 @@
           "anyOf":
             - "$ref": "#/components/schemas/InboxPartitionNotice"
             - "type": "null"
+        "late_reviews":
+          "type": "integer"
+          "title": "Late Reviews"
         "next_cursor":
           "anyOf":
             - "type": "string"
@@ -16366,6 +16662,7 @@
         - "items"
         - "zones"
         - "partition_notice"
+        - "late_reviews"
         - "next_cursor"
       "title": "OverduePageOut"
     "OverdueZoneOut":
@@ -16380,12 +16677,16 @@
         "highlighted_count":
           "type": "integer"
           "title": "Highlighted Count"
+        "with_control_count":
+          "type": "integer"
+          "title": "With Control Count"
       "additionalProperties": false
       "type": "object"
       "required":
         - "zone_id"
         - "overdue_count"
         - "highlighted_count"
+        - "with_control_count"
       "title": "OverdueZoneOut"
     "OwnExportView":
       "properties":
@@ -16655,6 +16956,9 @@
         "due_soon":
           "type": "integer"
           "title": "Due Soon"
+        "late_reviews":
+          "type": "integer"
+          "title": "Late Reviews"
         "first_to_review":
           "anyOf":
             - "$ref": "#/components/schemas/PendingFindingOut"
@@ -16678,6 +16982,7 @@
         - "in_progress"
         - "overdue"
         - "due_soon"
+        - "late_reviews"
         - "first_to_review"
         - "first_without_action"
         - "partitions"
@@ -19344,6 +19649,112 @@
         - "single_occupancy"
         - "reason_es"
       "title": "SingleOccupancyBody"
+    "SolutionControlOut":
+      "properties":
+        "control_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Control Id"
+        "protection":
+          "$ref": "#/components/schemas/InterimProtection"
+        "protection_detail":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Protection Detail"
+        "missing":
+          "$ref": "#/components/schemas/DefinitiveSolutionMissing"
+        "missing_detail":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Missing Detail"
+        "verified_day":
+          "type": "string"
+          "format": "date"
+          "title": "Verified Day"
+        "review_day":
+          "type": "string"
+          "format": "date"
+          "title": "Review Day"
+        "review_late":
+          "type": "boolean"
+          "title": "Review Late"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "control_id"
+        - "protection"
+        - "protection_detail"
+        - "missing"
+        - "missing_detail"
+        - "verified_day"
+        - "review_day"
+        - "review_late"
+      "title": "SolutionControlOut"
+    "SolutionOut":
+      "properties":
+        "finding_state_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Finding State Id"
+        "subject_kind":
+          "type": "string"
+          "title": "Subject Kind"
+        "lifecycle_state":
+          "$ref": "#/components/schemas/FindingLifecycleState"
+        "occurred_at":
+          "type": "string"
+          "title": "Occurred At"
+        "time_aggregated":
+          "type": "boolean"
+          "title": "Time Aggregated"
+        "action_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Action Id"
+        "action_type":
+          "type": "string"
+          "title": "Action Type"
+        "summary":
+          "type": "string"
+          "title": "Summary"
+        "assignee_display_name":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Assignee Display Name"
+        "due_day":
+          "type": "string"
+          "format": "date"
+          "title": "Due Day"
+        "overdue":
+          "type": "boolean"
+          "title": "Overdue"
+        "control":
+          "anyOf":
+            - "$ref": "#/components/schemas/SolutionControlOut"
+            - "type": "null"
+        "replaced_action_control":
+          "type": "boolean"
+          "title": "Replaced Action Control"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "finding_state_id"
+        - "subject_kind"
+        - "lifecycle_state"
+        - "occurred_at"
+        - "time_aggregated"
+        - "action_id"
+        - "action_type"
+        - "summary"
+        - "assignee_display_name"
+        - "due_day"
+        - "overdue"
+        - "control"
+        - "replaced_action_control"
+      "title": "SolutionOut"
     "StandardBody":
       "properties":
         "family":
@@ -20066,6 +20477,31 @@
             - "type": "integer"
             - "type": "null"
           "title": "Treatment Version"
+        "protection":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Protection"
+        "protection_detail":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Protection Detail"
+        "missing":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Missing"
+        "missing_detail":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Missing Detail"
+        "is_review":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Is Review"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -20623,6 +21059,14 @@
         - "required_headers"
         - "expires_at"
       "title": "UploadRequest"
+    "UsageBasis":
+      "type": "string"
+      "enum":
+        - "agreement"
+        - "without_agreement"
+        - "unrecorded"
+      "title": "UsageBasis"
+      "description": "Qué respalda la compuerta de uso aprobada (A-144, punto 3)."
     "UsageGate":
       "properties":
         "status":
@@ -20662,6 +21106,15 @@
               "format": "uuid"
             - "type": "null"
           "title": "Decided By"
+        "basis":
+          "anyOf":
+            - "$ref": "#/components/schemas/UsageBasis"
+            - "type": "null"
+        "without_agreement_reason_es":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Without Agreement Reason Es"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -20669,6 +21122,8 @@
         - "decided_at"
         - "agreement_id"
         - "decided_by"
+        - "basis"
+        - "without_agreement_reason_es"
       "title": "UsageGateOut"
     "UseAgreementBody":
       "properties":
@@ -21165,6 +21620,59 @@
       "required":
         - "reason_es"
       "title": "WindowsBody"
+    "WithoutAgreementBody":
+      "properties":
+        "reason_es":
+          "type": "string"
+          "maxLength": 2000
+          "title": "Reason Es"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "reason_es"
+      "title": "WithoutAgreementBody"
+    "WithoutAgreementOut":
+      "properties":
+        "approval_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Approval Id"
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "reason_es":
+          "type": "string"
+          "title": "Reason Es"
+        "commissioning_record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Commissioning Record Id"
+        "approved_by":
+          "type": "string"
+          "format": "uuid"
+          "title": "Approved By"
+        "approved_at":
+          "type": "string"
+          "title": "Approved At"
+        "ledger_record_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Ledger Record Id"
+        "gates":
+          "$ref": "#/components/schemas/GateStateOut"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "approval_id"
+        - "zone_id"
+        - "reason_es"
+        - "commissioning_record_id"
+        - "approved_by"
+        - "approved_at"
+        - "ledger_record_id"
+        - "gates"
+      "title": "WithoutAgreementOut"
     "ZoneAreaBody":
       "properties":
         "area_id":
@@ -21393,6 +21901,32 @@
         - "episode"
       "title": "ZoneParametersBody"
       "description": "Los parámetros de la versión 1 de la zona (solo con la zona aún sin catálogo)."
+    "ZoneSolutionsOut":
+      "properties":
+        "zone_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Zone Id"
+        "plant_id":
+          "type": "string"
+          "format": "uuid"
+          "title": "Plant Id"
+        "items":
+          "items":
+            "$ref": "#/components/schemas/SolutionOut"
+          "type": "array"
+          "title": "Items"
+        "truncated":
+          "type": "boolean"
+          "title": "Truncated"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "zone_id"
+        - "plant_id"
+        - "items"
+        - "truncated"
+      "title": "ZoneSolutionsOut"
     "ZoneStandingOut":
       "properties":
         "plant_id":
@@ -21424,6 +21958,10 @@
             - "type": "string"
             - "type": "null"
           "title": "Usage Decided At"
+        "usage_basis":
+          "anyOf":
+            - "$ref": "#/components/schemas/UsageBasis"
+            - "type": "null"
         "node_assigned":
           "type": "boolean"
           "title": "Node Assigned"
@@ -21467,6 +22005,7 @@
         - "mounting_decided_at"
         - "usage_status"
         - "usage_decided_at"
+        - "usage_basis"
         - "node_assigned"
         - "last_heartbeat_at"
         - "reporting"

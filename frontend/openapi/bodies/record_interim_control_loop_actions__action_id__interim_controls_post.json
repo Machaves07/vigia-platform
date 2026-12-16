@@ -1,0 +1,45 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "record_interim_control_loop_actions__action_id__interim_controls_post",
+  "method": "post",
+  "path": "/loop/actions/{action_id}/interim-controls",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InterimControlBody",
+    "$defs": {
+      "DefinitiveSolutionMissing": {
+        "type": "string",
+        "enum": ["machine_stop", "purchase", "design", "permit", "other"]
+      },
+      "InterimControlBody": {
+        "properties": {
+          "works_on_site": { "type": "boolean" },
+          "protection": { "$ref": "#/$defs/InterimProtection" },
+          "protection_detail": {
+            "anyOf": [{ "type": "string", "maxLength": 200, "minLength": 5 }, { "type": "null" }]
+          },
+          "missing": { "$ref": "#/$defs/DefinitiveSolutionMissing" },
+          "missing_detail": {
+            "anyOf": [{ "type": "string", "maxLength": 200, "minLength": 5 }, { "type": "null" }]
+          },
+          "review_days": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+          "evidence_entry_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+          },
+          "previous_control_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["works_on_site", "protection", "missing"]
+      },
+      "InterimProtection": {
+        "type": "string",
+        "enum": ["restricted_access", "work_only_when_stopped", "provisional_guard", "other"]
+      }
+    }
+  },
+  "query": null
+}

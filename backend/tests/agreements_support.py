@@ -39,6 +39,9 @@ from vigia_platform.catalog.adapters.postgres.catalog_repository import Postgres
 from vigia_platform.catalog.adapters.postgres.plant_policy_repository import (
     PostgresPlantPolicyRepository,
 )
+from vigia_platform.catalog.adapters.postgres.usage_approval_repository import (
+    PostgresUsageApprovalRepository,
+)
 from vigia_platform.catalog.application.agreements import (
     AgreementApproval,
     AgreementRequest,
@@ -48,6 +51,9 @@ from vigia_platform.catalog.application.agreements import (
 from vigia_platform.catalog.application.gates import GateService
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
+from vigia_platform.catalog.application.usage_without_agreement import (
+    UsageWithoutAgreementService,
+)
 from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.domain.agreements import UseAgreement
 from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedger
@@ -96,12 +102,20 @@ class AgreementsWorld:
     agreements: AgreementService = field(init=False)
     signatory_policies: SignatoryPolicyService = field(init=False)
     transparency: TransparencyService = field(init=False)
+    usage_without: UsageWithoutAgreementService = field(init=False)
     client: httpx.AsyncClient = field(init=False)
 
     def __post_init__(self) -> None:
         self.agreements = self.build_agreements()
         self.signatory_policies = self.build_signatory_policies()
         self.transparency = self.build_transparency()
+        self.usage_without = UsageWithoutAgreementService(
+            repository=PostgresUsageApprovalRepository(),
+            agreements=self.repository,
+            gates=self.g.gates,
+            writer=self.g.writer,
+            clock=self.g.authz.sessions.clock,
+        )
 
     # --- Servicios -----------------------------------------------------------------------------
 
@@ -118,7 +132,6 @@ class AgreementsWorld:
         return AgreementService(
             repository=repository or self.repository,
             gates=gates or g.gates,
-            policies=PostgresPlantPolicyRepository(g.database),
             documents=g.documents,
             identity=g.hierarchy,
             database=g.database,
@@ -178,6 +191,7 @@ class AgreementsWorld:
                         signatory_policies=self.signatory_policies,
                         agreements=self.agreements,
                         transparency=self.transparency,
+                        usage_without_agreement=self.usage_without,
                         zone_standing=self.build_zone_standing(),
                     )
                 },

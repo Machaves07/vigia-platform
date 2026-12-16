@@ -81,6 +81,37 @@ def test_close_without_evidence_rejects_with_closure_evidence_missing(
     assert stack.untouched(finding) == before
 
 
+def test_m_cerrar_con_la_foto_del_control_is_still_without_evidence(
+    stack: ActionsStack, coordinator: Who, assignee: uuid.UUID
+) -> None:
+    """A-143: la foto de un control temporal prueba qué protege hoy, no la solución definitiva."""
+    finding, action_id = stack.assigned(coordinator, assignee)
+    photo = stack.add_evidence(coordinator, action_id, stack.evidence_body()).json()
+    control = stack.post(
+        coordinator,
+        f"/loop/actions/{action_id}/interim-controls",
+        {
+            "works_on_site": True,
+            "protection": "restricted_access",
+            "missing": "purchase",
+            "evidence_entry_id": photo["evidence_entry_id"],
+        },
+    )
+    assert control.status_code == 201, control.text
+    before = stack.untouched(finding)
+    response = stack.close(coordinator, finding, stack.closure_body())
+    assert _error(response) == (400, "invalid_request", "loop_closure_evidence_missing")
+    assert stack.untouched(finding) == before
+    # Con la evidencia de la solución sí se cierra, y el cierre cita las dos.
+    done = stack.add_evidence(coordinator, action_id, stack.evidence_body()).json()
+    closed = stack.close(coordinator, finding, stack.closure_body())
+    assert closed.status_code == 201, closed.text
+    assert closed.json()["evidence_entry_ids"] == [
+        photo["evidence_entry_id"],
+        done["evidence_entry_id"],
+    ]
+
+
 def test_close_without_license_rejects_with_signer_license_missing(
     stack: ActionsStack, coordinator: Who, assignee: uuid.UUID
 ) -> None:

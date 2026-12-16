@@ -14,7 +14,9 @@ viva queda sin contar:
 - ``in_progress``: con acción, en pausa por un cambio de respuesta o sin alternativa segura;
 - ``overdue``: pasó su plazo.
 
-``due_soon`` es la parte de ``in_progress`` cuyo plazo vence en los próximos siete días. Una planta
+``due_soon`` es la parte de ``in_progress`` cuyo plazo vence en los próximos siete días.
+``late_reviews`` son las que tienen un control temporal cuya revisión ya llegó (A-143): están
+**dentro** de ``in_progress`` o de ``overdue``, nunca se suman aparte. Una planta
 con la proyección en reconstrucción o divergente no se cuenta y se declara en ``partitions``: los
 números son entonces un mínimo, y la consola lo dice.
 """
@@ -91,6 +93,7 @@ class PendingWork:
     in_progress: int
     overdue: int
     due_soon: int
+    late_reviews: int
     first_to_review: PendingFinding | None
     first_without_action: PendingFinding | None
     partitions: tuple[PartitionDeclaration, ...]
@@ -147,12 +150,14 @@ class PendingService:
             await self._authorizer.deny(
                 context, _READ, Resource.organization(context.organization_id)
             )
+        now = self._clock.now()
         async with self._database.transaction(reduced) as transaction:
             rows = await self._query.read(
                 transaction,
                 organization_id=context.organization_id,
                 scope=session_scope(reduced),
-                due_before=self._clock.now() + DUE_SOON,
+                due_before=now + DUE_SOON,
+                now=now,
             )
         totals = {
             group: sum(rows.counts.get(state.value, 0) for state in states)
@@ -161,6 +166,7 @@ class PendingService:
         return PendingWork(
             **totals,
             due_soon=rows.due_soon,
+            late_reviews=rows.late_reviews,
             first_to_review=_finding(rows.first.get(_S.RECEIVED.value)),
             first_without_action=_finding(rows.first.get(_S.OPEN.value)),
             partitions=tuple(

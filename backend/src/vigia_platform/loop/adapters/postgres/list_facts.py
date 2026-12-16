@@ -103,7 +103,18 @@ _ACTION: Final = """(
         'has_evidence', EXISTS (
             SELECT 1 FROM loop.action_evidence_entry v
             WHERE v.organization_id = a.organization_id AND v.plant_id = a.plant_id
-              AND v.action_id = a.action_id))
+              AND v.action_id = a.action_id AND NOT EXISTS (
+                  SELECT 1 FROM loop.interim_control w
+                  WHERE w.organization_id = v.organization_id AND w.plant_id = v.plant_id
+                    AND w.action_id = v.action_id
+                    AND w.evidence_entry_id = v.evidence_entry_id)),
+        'control_review_due_at', (
+            SELECT c.review_due_at FROM loop.interim_control c
+            WHERE c.organization_id = a.organization_id AND c.plant_id = a.plant_id
+              AND c.action_id = a.action_id AND NOT EXISTS (
+                  SELECT 1 FROM loop.interim_control n
+                  WHERE n.organization_id = c.organization_id
+                    AND n.previous_control_id = c.control_id)))
     FROM loop.corrective_action a
     WHERE a.organization_id = :organization_id AND a.action_id = p.current_action_id
 )"""

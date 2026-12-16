@@ -573,6 +573,41 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("POST", "/loop/actions/{action_id}/interim-controls"): (
+        "SUP-U05-07",
+        Difference(
+            design="§6.4 no da ningún control temporal de la acción",
+            code="POST /loop/actions/{action_id}/interim-controls, actions.manage, zona",
+            reason=(
+                "A-143 (dueño, 2026-12-16): en lugar de declarar «sin alternativa segura», la "
+                "acción sigue abierta con su fecha y dice qué protege mientras tanto"
+            ),
+            note=(
+                "**Control temporal** (SCR-09): U-04 sirve "
+                "`POST /loop/actions/{action_id}/interim-controls` (`actions.manage`, zona de la "
+                "acción): no cambia el estado ni la fecha; se revisa en 15 días, 30 como máximo, "
+                "y cada revisión cita al control anterior. Sin un control que funcione, "
+                "`loop_interim_control_not_working`."
+            ),
+        ),
+    ),
+    ("GET", "/loop/zones/{zone_id}/solutions"): (
+        "SUP-U05-01",
+        Difference(
+            design="§6.1 solo da la bandeja del alcance",
+            code="GET /loop/zones/{zone_id}/solutions, findings.read, zona",
+            reason=(
+                "A-143: las soluciones en curso de una zona, con qué protege hoy y cuándo vence, "
+                "primero lo vencido; misma proyección que la bandeja"
+            ),
+            note=(
+                "**Soluciones en curso** (SCR-08): U-04 sirve "
+                "`GET /loop/zones/{zone_id}/solutions` (`findings.read`, zona): lo que tiene una "
+                "acción sin cerrar. `control` es el de la acción vigente; una acción con control "
+                "también vence."
+            ),
+        ),
+    ),
     ("GET", "/accreditation/measured-exposure/summary"): (
         "SUP-U05-30",
         Difference(
@@ -854,7 +889,12 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
         if scope == "propias":
             assert not SCOPE_PARAMETERS & set(parameters)
             assert _KINDS[(method, path)] is Kind.OWN
-        elif "{finding_state_id}" in path:
+        elif path == "/loop/zones/{zone_id}/solutions":
+            # A-143: la zona va en la ruta.
+            assert scope == "zona"
+            assert SCOPE_PARAMETERS & set(parameters) == {"zone_id"}
+            assert _KINDS[(method, path)] is Kind.RESOURCE
+        elif "{finding_state_id}" in path or "{action_id}" in path:
             # VIG-363: la zona del sujeto, que la ruta nombra por su identificador.
             assert scope == "zona"
             assert not SCOPE_PARAMETERS & set(parameters)
@@ -952,6 +992,11 @@ DETAIL_CODE_ADDITIONS: Final[Mapping[str, str]] = {
     "antes era invalid_request sin código y la consola lo mostraba como un problema del texto",
     "loop_evidence_entries_limit_reached": "O-65: la acción ya tiene sus 20 entradas de "
     "evidencia (DE §2.5); antes era invalid_request sin código",
+    "loop_unclosable_no_longer_accepted": "A-143: ya no se declara «sin alternativa segura»",
+    "loop_interim_control_not_working": "A-143: sin un control que funcione no hay nada que "
+    "registrar",
+    "loop_interim_control_review_out_of_range": "A-143: el control temporal se revisa en 30 días "
+    "como máximo",
 }
 """``detail_code`` que el diseño no nombra (añadidos, 400 ``invalid_request``; ninguno sustituye a
 otro)."""
@@ -1106,21 +1151,6 @@ UNDOCUMENTED_STATUSES: Final[Mapping[str, tuple[frozenset[str], Difference]]] = 
             ),
         ),
     ),
-    "SUP-U05-12": (
-        frozenset({"loop_transition_not_allowed"}),
-        Difference(
-            design="201, 404, 422, 503",
-            code="también 409 conflict con loop_transition_not_allowed",
-            reason=(
-                "declarar incerrable es una transición de la máquina de estados (TASK-313); "
-                "desde un estado que no la admite es la fila 409 de §6.2"
-            ),
-            note=(
-                "`SUP-U05-12` también responde 409 `conflict` con `loop_transition_not_allowed` "
-                "cuando el hallazgo no puede declararse incerrable en su estado."
-            ),
-        ),
-    ),
     "SUP-U05-13": (
         frozenset({"loop_transition_not_allowed"}),
         Difference(
@@ -1203,6 +1233,22 @@ UNDOCUMENTED_STATUSES: Final[Mapping[str, tuple[frozenset[str], Difference]]] = 
 STATUSES_WITHOUT_DETAIL_CODE: Final[Mapping[str, tuple[frozenset[int], Difference]]] = {
     # operación: (estados de su columna, leídos con A-68, que ningún ``detail_code`` declarado
     # produce, diferencia): los produce un ``code`` de U-02 sin ``detail_code``
+    "SUP-U05-12": (
+        frozenset({503}),
+        Difference(
+            design="503 con la política de planta sin respuesta",
+            code="nunca: la operación se retiró y no consulta la política",
+            reason=(
+                "A-143 (dueño, 2026-12-16): ya no se declara «sin alternativa segura»; la acción "
+                "lleva un control temporal (unclosable_routes, interim_control_routes)"
+            ),
+            note=(
+                "`SUP-U05-12` está **retirada**: con alcance responde siempre 400 con "
+                "`loop_unclosable_no_longer_accepted` y no escribe nada. Las declaraciones de "
+                "antes se siguen leyendo y revisando (`SUP-U05-13`)."
+            ),
+        ),
+    ),
     "SUP-U05-09": (
         frozenset({503}),
         Difference(

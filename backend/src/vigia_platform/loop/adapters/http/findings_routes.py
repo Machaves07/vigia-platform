@@ -167,6 +167,8 @@ class ListedActionOut(_Strict):
     esta lista no deja auditoría de consulta (BR-LAZ-09)."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
+    control_review_due_at: str | None
+    """Cuándo se revisa su control temporal; ``null`` si no tiene. La acción vence igual."""
 
 
 class InboxItemOut(_Strict):
@@ -259,6 +261,11 @@ def listed_action_out(action: ListedAction | None) -> ListedActionOut | None:
         summary=action.summary,
         assignee_role=action.assignee_role,
         has_evidence=action.has_evidence,
+        control_review_due_at=(
+            None
+            if action.control_review_due_at is None
+            else format_timestamp(action.control_review_due_at)
+        ),
     )
 
 

@@ -88,6 +88,7 @@ const ICONS: Readonly<Record<MilestoneKind, string>> = {
   reopening: '↺',
   unclosable_state_declared: '⛔',
   unclosable_review: '⟳',
+  interim_control_recorded: '⛨',
   controlled_risk_classification: '◇',
   other: '•',
 };

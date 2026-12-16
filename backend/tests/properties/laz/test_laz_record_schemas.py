@@ -160,9 +160,17 @@ DESIGN_TABLE: Final[dict[str, tuple[str, str, frozenset[str], frozenset[str]]]] 
         frozenset(),
         frozenset(),
     ),
+    # A-143: el control temporal de una acción, sin evento propio.
+    "interim_control_recorded": (
+        "plant",
+        "/control_id",
+        frozenset({"/protection_detail", "/missing_detail"}),
+        frozenset(),
+    ),
 }
 """La tabla consolidada de §5.1, copiada a mano del diseño (no derivada del código), más la fila
-de ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04) y las dos de TASK-619."""
+de ``closure_attachment_unrecoverable`` (VIG-274, DR-LAZ-04), las dos de TASK-619 y
+la de A-143."""
 
 DESIGN_EVENTS: Final = frozenset(
     {
@@ -195,6 +203,9 @@ DESIGN_EVENTS: Final = frozenset(
 )
 """Los nombres de §11.3 cuya unidad publicadora es U-04 (nota R14 de §7: veinticinco)."""
 
+LATER_EVENTS: Final = frozenset({"interim_control_review_due"})
+"""Posteriores a §11.3: la revisión de un control temporal (A-143)."""
+
 INTERNAL_EVENTS: Final = frozenset(
     {"export_requested", "assistant_requested", "email_delivery_events_poll"}
 )
@@ -217,8 +228,9 @@ def _compiled(name: str) -> CompiledType:
 
 
 def test_the_seventeen_types_are_exactly_those_of_the_design() -> None:
-    # Los 17 de §5.1, ``closure_attachment_unrecoverable`` (VIG-274) y los dos de TASK-619.
-    assert len(DESIGN_TABLE) == 20
+    # Los 17 de §5.1, ``closure_attachment_unrecoverable`` (VIG-274), los dos de TASK-619 y
+    # ``interim_control_recorded`` (A-143).
+    assert len(DESIGN_TABLE) == 21
     assert set(REGISTRY.record_types()) == set(DESIGN_TABLE) == U04_RECORD_TYPES
 
 
@@ -240,13 +252,42 @@ def test_each_type_matches_its_row_of_the_table(name: str) -> None:
     assert not free_text & frozenset(SNAPSHOT[name])
 
 
-def test_only_commitments_recorded_vocabulary_and_late_segment_have_a_second_version() -> None:
+def test_only_the_listed_types_have_a_second_version() -> None:
     # ``late_segment_attached`` v2 (TASK-619): ``episode_state_at_arrival`` con controlled_risk.
     assert {
         compiled.record_type: compiled.schema_version
         for compiled in REGISTRY.latest()
         if compiled.schema_version != 1
-    } == {"commitments_recorded": 2, "vocabulary_list_changed": 2, "late_segment_attached": 2}
+    } == {
+        "commitments_recorded": 2,
+        "vocabulary_list_changed": 2,
+        "late_segment_attached": 2,
+        # A-143: lo que seguía abierto al cierre del mes.
+        "monthly_package_produced": 2,
+    }
+
+
+def test_monthly_package_v2_only_adds_what_was_open_at_the_end_of_the_month() -> None:
+    """A-143: cuatro cifras opcionales en ``findings_summary``; nada más cambia."""
+    v1 = REGISTRY.get("monthly_package_produced", schema_version=1).definition
+    v2 = REGISTRY.get("monthly_package_produced", schema_version=2).definition
+    for attribute in (
+        "writer_unit",
+        "chain_level",
+        "source_key_path",
+        "outbox_events",
+        "free_text_paths",
+    ):
+        assert getattr(v2, attribute) == getattr(v1, attribute)
+    added = set(accreditation_types.FindingsSummaryV2.model_fields) - set(
+        accreditation_types.FindingsSummary.model_fields
+    )
+    assert added == {
+        "open_at_end",
+        "open_with_interim_control",
+        "overdue_at_end",
+        "overdue_with_interim_control",
+    }
 
 
 def test_vocabulary_list_changed_v2_adds_only_the_declared_names() -> None:
@@ -378,7 +419,7 @@ def test_the_snapshot_paths_are_only_user_snapshots_titles_files_and_terms() -> 
 
 
 def test_the_privacy_metaproperty_of_u02_holds_on_the_seventeen() -> None:
-    assert len(REGISTRY.latest()) == 20
+    assert len(REGISTRY.latest()) == 21
     assert privacy_violations(REGISTRY.latest()) == []
 
 
@@ -544,7 +585,7 @@ def test_the_twenty_five_events_are_exactly_those_of_11_3() -> None:
     # notificaciones escucha.
     names = set(EVENTS.event_names())
     assert len(DESIGN_EVENTS) == 25
-    assert names == DESIGN_EVENTS | INTERNAL_EVENTS == U04_EVENT_TYPES
+    assert names == DESIGN_EVENTS | LATER_EVENTS | INTERNAL_EVENTS == U04_EVENT_TYPES
     assert "user_invited" not in names  # U04-H-13: lo envía U-02
     for compiled in EVENTS.compiled_types():
         assert compiled.definition.publisher_unit is ActorUnit.U04
@@ -555,7 +596,7 @@ def test_every_type_publishes_only_registered_u04_events() -> None:
     assert published <= set(EVENTS.event_names())
 
 
-@pytest.mark.parametrize("name", sorted(DESIGN_EVENTS | INTERNAL_EVENTS))
+@pytest.mark.parametrize("name", sorted(DESIGN_EVENTS | LATER_EVENTS | INTERNAL_EVENTS))
 @settings(max_examples=5)
 @given(data=st.data())
 def test_a_payload_at_its_limit_fits_in_64_kb_and_validates(name: str, data: st.DataObject) -> None:

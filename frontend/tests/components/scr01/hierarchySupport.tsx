@@ -78,6 +78,8 @@ export function configuration(plantId = PLANT): LoopConfiguration {
     ...integers,
     plant_id: plantId,
     timezone: 'America/Bogota',
+    interim_control_review_default_days: 15,
+    interim_control_review_max_days: 30,
     business_calendar: { working_weekdays: [1, 2, 3, 4, 5], non_working_dates: ['2026-03-23'] },
     version: 1,
     changed_at: INSTANT,

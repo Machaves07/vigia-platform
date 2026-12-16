@@ -66,6 +66,8 @@ class PendingWorkOut(_Strict):
     overdue: int
     due_soon: int
     """De ``in_progress``, las que vencen en los próximos siete días."""
+    late_reviews: int
+    """De ``in_progress`` y ``overdue``, las que tienen pendiente revisar su control temporal."""
     first_to_review: PendingFindingOut | None
     first_without_action: PendingFindingOut | None
     partitions: tuple[PartitionOut, ...]
@@ -93,6 +95,7 @@ def pending_view(work: PendingWork) -> PendingWorkOut:
         in_progress=work.in_progress,
         overdue=work.overdue,
         due_soon=work.due_soon,
+        late_reviews=work.late_reviews,
         first_to_review=_finding_view(work.first_to_review),
         first_without_action=_finding_view(work.first_without_action),
         partitions=tuple(

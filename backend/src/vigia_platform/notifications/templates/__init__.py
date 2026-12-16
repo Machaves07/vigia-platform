@@ -73,7 +73,7 @@ _DATES: Final = {
 """Marcas de la carga que una plantilla cita como fecha UTC ``AAAA-MM-DD``. ``review_due_at`` es el
 inicio del día que eligió la persona, no un fin: no se le resta nada."""
 _COUNT_MAX: Final = 1_000_000
-_FLAGS: Final = ("revoked", "manager_weekly")
+_FLAGS: Final = ("revoked", "manager_weekly", "without_agreement")
 FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", *_DATES.values(), *_FLAGS})
 """Las únicas variables que una plantilla puede usar."""
 
@@ -157,7 +157,7 @@ def _last_day(due_at: object, timezone: str | None) -> str | None:
 def facts_for(
     event_name: str, payload: Mapping[str, object], *, timezone: str | None = None
 ) -> dict[str, object]:
-    """Los hechos que la plantilla puede citar: números y fechas de la carga, y dos marcas.
+    """Los hechos que la plantilla puede citar: números y fechas de la carga, y tres marcas.
 
     Un valor que falta o no tiene la forma esperada queda en ``None`` y la plantilla lo omite;
     ninguna cadena de la carga llega a la plantilla. ``timezone``: la de la planta del evento, para
@@ -169,6 +169,7 @@ def facts_for(
     facts["due_date"] = _last_day(payload.get(_DUE), timezone)
     facts[_FLAGS[0]] = event_name == "gate_state_changed" and payload.get("status") == "revoked"
     facts[_FLAGS[1]] = payload.get("escalation_level") == "manager_weekly"
+    facts[_FLAGS[2]] = payload.get("usage_basis") == "without_agreement"
     return facts
 
 

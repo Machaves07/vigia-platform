@@ -189,6 +189,7 @@
     "unclosable_state_declared": "declaración SIN ALTERNATIVA SEGURA DISPONIBLE",
     "unclosable_review": "revisión de la declaración",
     "controlled_risk_classification": "riesgo controlado por el tratamiento del estándar",
+    "interim_control_recorded": "control temporal",
     "other": "otro registro del expediente"
   },
   "export_state": {
@@ -297,7 +298,10 @@
     "loop_attachment_declaration_missing": "Falta la declaración de que el adjunto no contiene ninguna persona identificable.",
     "loop_attachment_metadata_not_allowed": "La imagen trae coordenadas de posición en sus metadatos: vuelve a subirla sin ellas.",
     "loop_performed_at_in_future": "La fecha de ejecución no puede ser posterior a ahora.",
-    "loop_evidence_entries_limit_reached": "La acción ya tiene el máximo de evidencias que admite (20)."
+    "loop_evidence_entries_limit_reached": "La acción ya tiene el máximo de evidencias que admite (20).",
+    "loop_unclosable_no_longer_accepted": "Ya no se declara que algo no se puede cerrar. Agrega un control temporal a la acción.",
+    "loop_interim_control_not_working": "Sin un control que funcione no hay nada que registrar. Si el riesgo es grave, para la máquina o restringe el acceso.",
+    "loop_interim_control_review_out_of_range": "La revisión del control temporal debe ser en 30 días como máximo."
   },
   "accreditation_detail_code": {
     "accreditation_export_scope_too_large": "La exportación excede el tope de periodo, de zonas o de tamaño; divídela por zona o por mes.",
@@ -313,5 +317,18 @@
   },
   "notifications_detail_code": {
     "notifications_notification_preference_not_owned": "Solo se pueden cambiar las preferencias propias."
+  },
+  "interim_protection": {
+    "restricted_access": "Acceso restringido",
+    "work_only_when_stopped": "Intervenir solo con la máquina detenida",
+    "provisional_guard": "Guarda provisional",
+    "other": "Otro"
+  },
+  "definitive_solution_missing": {
+    "machine_stop": "Parada de la máquina",
+    "purchase": "Compra",
+    "design": "Diseño",
+    "permit": "Permiso",
+    "other": "Otro"
   }
 }

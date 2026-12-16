@@ -96,3 +96,34 @@ def test_the_monthly_package_tells_its_month() -> None:
     payload = {"period": "2026-02"}
     assert fact_of("monthly_package_available", payload, CREATED, PLANT, None).period == "2026-02"
     assert fact_of("monthly_package_available", {"period": 2}, CREATED, PLANT, None).period is None
+
+
+@pytest.mark.parametrize(
+    ("event_name", "payload", "expected"),
+    [
+        ("gate_state_changed", {"status": "revoked"}, "revoked"),
+        # Retirar un uso que se aprobó sin acuerdo es una retirada, no otra aprobación.
+        (
+            "gate_state_changed",
+            {"status": "revoked", "usage_basis": "without_agreement"},
+            "revoked",
+        ),
+        (
+            "gate_state_changed",
+            {"status": "approved", "usage_basis": "without_agreement"},
+            "without_agreement",
+        ),
+        ("gate_state_changed", {"status": "approved", "usage_basis": None}, None),
+        ("gate_state_changed", {"status": "approved"}, None),
+        ("zone_activated", {"agreement_id": None, "approval_id": "a"}, "without_agreement"),
+        ("zone_activated", {"agreement_id": "a", "approval_id": None}, None),
+        # Los avisos de antes de A-144 siempre traían el acuerdo.
+        ("zone_activated", {"agreement_id": "a"}, None),
+        ("finding_received", {"status": "revoked"}, None),
+    ],
+)
+def test_m_retirada_confundida_the_notice_tells_a_withdrawal_from_a_usage_without_agreement(
+    event_name: str, payload: dict[str, object], expected: str | None
+) -> None:
+    moment = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+    assert fact_of(event_name, payload, moment, None, None).gate_change == expected

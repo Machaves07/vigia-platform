@@ -70,6 +70,7 @@ LOOP_ACTIVITY_BY_RECORD_TYPE: Final[Mapping[str, LoopActivityKind]] = MappingPro
         "closure": _K.FINDING_CLOSED,
         "unclosable_state_declared": _K.FINDING_CLOSED,
         "unclosable_review": _K.FINDING_CLOSED,
+        "interim_control_recorded": _K.ACTION_MANAGED,
     }
 )
 """Las escrituras del lazo que son actividad de una zona, con su clase (BR-LAZ-134)."""

@@ -223,8 +223,27 @@ y claves públicas. Cada paquete lleva su verificador, `vigia_verify.py`, como a
      volviendo a comprobar cada hash; cualquier fallo de escritura es `extract_failed` y borra lo
      escrito.
 - **Versiones del manifiesto** (`manifest_version`): la 2 añade a cada adjunto `available` y
-  `unrecoverable`; la 3, la lista `photos`. `export-verifier.3` lee las tres: un paquete es
-  permanente, y los de antes se siguen verificando igual. Uno de la 1 o la 2 no puede llevar fotos.
+  `unrecoverable`; la 3, la lista `photos`; la 4, qué respalda el uso de cada zona y qué casos
+  abiertos tienen un control temporal. `export-verifier.4` lee las cuatro: un paquete es permanente,
+  y los de antes se siguen verificando igual. Uno de la 1 o la 2 no puede llevar fotos.
+- **Qué respalda el uso** (manifiesto 4): cada intervalo de `zones[].gate_intervals` lleva
+  `usage_basis`, nulo salvo en los de uso aprobado:
+
+  | `usage_basis` | Qué significa |
+  |---|---|
+  | `agreement` | Hay un acuerdo de uso firmado: `record_id` es uno de `agreements` |
+  | `without_agreement` | Se aprobó sin acuerdo firmado: `record_id` es uno de `approvals_without_agreement`, con quién, cuándo y por qué |
+  | `unrecorded` | El paquete no tiene ni acuerdo ni aprobación que lo respalde |
+
+  Con alguno de los dos últimos, el manifiesto lo avisa en `without_agreement_notice_es`. El
+  verificador comprueba cada valor con lo que viaja en el paquete: lo que no consta no puede
+  presentarse como aprobado ni como acuerdo. Si no cuadra, `manifest_mismatch`.
+- **Control temporal** (manifiesto 4): cada hallazgo lleva `interim_control`, cierto solo si su
+  acción **vigente** sigue abierta y tiene un registro `interim_control_recorded`. Los recuentos
+  `open_with_interim_control_count` y `overdue_with_interim_control_count` son una parte de los
+  abiertos y de los vencidos: un control no cierra el caso ni lo quita de los vencidos, y
+  `interim_control_notice_es` lo dice. En una zona unipersonal los registros viajan sin contenido:
+  el verificador solo comprueba que el caso siga abierto.
 - **Fotos** (manifiesto 3): las de los hallazgos, difuminadas por el nodo, viajan en las dos formas
   del paquete como artefactos de tipo `photo`, `photos/NNNNNN.jpg`, con su número en el paquete.
   Solo van con sus bytes las que tienen una versión de difuminado aprobada y no han vencido.

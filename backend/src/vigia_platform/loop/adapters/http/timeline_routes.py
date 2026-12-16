@@ -103,6 +103,13 @@ class TimelineDetailsOut(_Strict):
     treatment: str | None = None
     """En ``controlled_risk_classification``: el tratamiento aplicado (TASK-619)."""
     treatment_version: int | None = None
+    protection: str | None = None
+    """En ``interim_control_recorded``: qué protege mientras tanto, y qué falta (A-143)."""
+    protection_detail: str | None = None
+    missing: str | None = None
+    missing_detail: str | None = None
+    is_review: bool | None = None
+    """``true`` si revisa un control anterior."""
     """En ``controlled_risk_classification``: la versión del tratamiento aplicada (TASK-619)."""
 
 

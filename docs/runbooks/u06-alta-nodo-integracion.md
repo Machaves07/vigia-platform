@@ -304,6 +304,17 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
   abiertas y `GET /fleet/alarms`): volver atrás exige restaurar la copia de la base **además** de
   la imagen. Desde TASK-629 las lecturas filtran por las clases que la imagen conoce, así que las
   imágenes posteriores sí toleran clases nuevas.
+- **Instalar `laz_0054` (A-143 y A-144: control temporal y uso sin acuerdo firmado):**
+  1. Parar la ingesta (`nodes.`) y esperar a que no quede nada en curso. El nodo guarda lo suyo y lo
+     reenvía después.
+  2. Copiar la base entera y comprobar que la copia se puede leer.
+  3. Migrar e instalar la imagen. La migración es aditiva y pide candados breves con un límite de
+     5 s: si un escritor a medias los retiene, falla entera sin cambiar nada y se repite.
+  4. Abrir la consola y volver a admitir la ingesta.
+- **Vuelta atrás (`laz_0054`):** es **restaurar esa copia y** la imagen anterior, las dos cosas. Con
+  solo la imagen no arranca: la base ya tiene registrados tipos, eventos y una tarea que no conoce.
+  Lo recibido o registrado después de la copia se pierde al restaurar; por eso la ingesta no se
+  vuelve a admitir hasta comprobar la instalación.
 - **Rechazos esperables:** `zone_gate_not_approved` si la compuerta **de uso** no estaba aprobada en
   `node_time.started_at` (la de montaje no cuenta); `schema_invalid` en `photo_index` si el nodo
   repite un índice del tramo con otro `photo_id` (error del nodo, permanente). Los dos dejan

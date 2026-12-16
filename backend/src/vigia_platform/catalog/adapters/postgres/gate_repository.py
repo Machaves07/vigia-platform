@@ -35,7 +35,13 @@ from vigia_contracts.models.enumerations import GateStatus
 
 from vigia_platform.catalog.domain.catalog_version import ZoneRef
 from vigia_platform.catalog.domain.enums import GateKind
-from vigia_platform.catalog.domain.gates import GateDecision, GateInterval, ZoneGateState
+from vigia_platform.catalog.domain.gates import (
+    GateDecision,
+    GateInterval,
+    UsageBacking,
+    UsageBasis,
+    ZoneGateState,
+)
 from vigia_platform.ledger.application.writer import LedgerDatabase
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -105,6 +111,17 @@ _HISTORY: Final = text(
 )
 
 
+_USAGE_BACKING: Final = text(
+    "SELECT EXISTS (SELECT 1 FROM catalog.use_agreement AS a"
+    " WHERE a.organization_id = :organization_id AND a.zone_id = :zone_id"
+    " AND a.agreement_id = :record_id AND a.status <> 'pending_signatures') AS agreement,"
+    " (SELECT u.reason_es FROM catalog.usage_approval_without_agreement AS u"
+    " WHERE u.organization_id = :organization_id AND u.zone_id = :zone_id"
+    " AND u.approval_id = :record_id) AS reason_es"
+)
+"""El respaldo citado existe de verdad, y es de **esa** zona."""
+
+
 class GateWriteConflict(Exception):
     """El intervalo abierto ya no es el que se leyó: otra transición llegó antes (transitorio)."""
 
@@ -138,6 +155,7 @@ def _decision(value: Mapping[str, Any]) -> GateDecision:
         None if decided_at is None else datetime.fromisoformat(decided_at),
         _optional_uuid(record),
         _optional_uuid(value.get("decided_by")),
+        agreement_backed="record_id" not in value,
     )
 
 
@@ -195,6 +213,27 @@ class PostgresGateRepository:
             zone_id=_uuid(row.zone_id),
             zone_code=row.code,
         )
+
+    async def usage_backing(
+        self, transaction: Transaction, state: ZoneGateState
+    ) -> UsageBacking | None:
+        """El respaldo de la compuerta de uso; ``None`` si nunca se decidió."""
+        if state.usage.record_id is None:
+            return None
+        row = (
+            await transaction.execute(
+                _USAGE_BACKING,
+                {
+                    **_zone_key(transaction.context, state.zone_id),
+                    "record_id": state.usage.record_id,
+                },
+            )
+        ).one()
+        if row.agreement:
+            return UsageBacking(UsageBasis.AGREEMENT)
+        if row.reason_es is not None:
+            return UsageBacking(UsageBasis.WITHOUT_AGREEMENT, str(row.reason_es))
+        return UsageBacking(UsageBasis.UNRECORDED)
 
     # --- Proyección ----------------------------------------------------------------------------
 

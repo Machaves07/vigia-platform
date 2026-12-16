@@ -43,6 +43,7 @@ export function notification(id = ID): Notification {
       window_minutes: null,
       situation_es: null,
       period: null,
+      gate_change: null,
     },
   };
 }

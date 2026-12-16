@@ -211,6 +211,35 @@ def unclosable_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scena
 
 
 @contextlib.contextmanager
+def interim_control_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scenario]:
+    """Un control temporal cuya revisión ya llegó, en cada organización (A-143)."""
+    from tests.loop_unclosable_support import unclosable_stack
+    from vigia_platform.loop.domain.enums import DefinitiveSolutionMissing, InterimProtection
+    from vigia_platform.loop.registration import loop_tasks
+
+    with unclosable_stack(
+        request.getfixturevalue("postgres_endpoint"), "isolation_interim"
+    ) as stack:
+        for organization in (stack.world.a, stack.world.b):
+            subject = stack.assigned(organization)
+            action = stack.world.finding_state(subject)["current_action_id"]
+            stack.run(
+                stack.interim_controls.record(
+                    stack.context(stack.member(organization)),
+                    uuid.UUID(str(action)),
+                    works_on_site=True,
+                    protection=InterimProtection.RESTRICTED_ACCESS,
+                    missing=DefinitiveSolutionMissing.MACHINE_STOP,
+                    review_days=1,
+                )
+            )
+        stack.tick(2 * 86400)
+        registry = PeriodicTaskRegistry()
+        loop_tasks(registry, stack.unit_services())
+        yield loop_scenario(stack.world, name, registry.get(name))
+
+
+@contextlib.contextmanager
 def assistant_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scenario]:
     from tests.loop_assistant_support import assistant_stack
     from vigia_platform.loop.assistant.consumer import register_assistant_worker

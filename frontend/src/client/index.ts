@@ -9,7 +9,7 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths } from './schema';
 
-/** Cliente tipado de las 178 operaciones de `app.yaml`; no guarda estado propio. */
+/** Cliente tipado de las 181 operaciones de `app.yaml`; no guarda estado propio. */
 export function createApiClient(options: ClientOptions = {}): Client<paths> {
   return createClient<paths>(options);
 }
@@ -121,6 +121,10 @@ export const OPERATIONS = {
   revocation_zones__zone_id__gates__gate__revocation_post: {
     method: 'post',
     path: '/zones/{zone_id}/gates/{gate}/revocation',
+  },
+  approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post: {
+    method: 'post',
+    path: '/zones/{zone_id}/gates/usage/approval-without-agreement',
   },
   sign_policy_plants__plant_id__policy_post: { method: 'post', path: '/plants/{plant_id}/policy' },
   plant_policy_plants__plant_id__policy_get: { method: 'get', path: '/plants/{plant_id}/policy' },
@@ -436,6 +440,14 @@ export const OPERATIONS = {
   change_standard_treatment_loop_zones__zone_id__standards__standard_id__treatment_put: {
     method: 'put',
     path: '/loop/zones/{zone_id}/standards/{standard_id}/treatment',
+  },
+  record_interim_control_loop_actions__action_id__interim_controls_post: {
+    method: 'post',
+    path: '/loop/actions/{action_id}/interim-controls',
+  },
+  read_solutions_loop_zones__zone_id__solutions_get: {
+    method: 'get',
+    path: '/loop/zones/{zone_id}/solutions',
   },
   request_export_accreditation_exports_post: { method: 'post', path: '/accreditation/exports' },
   own_exports_accreditation_exports_get: { method: 'get', path: '/accreditation/exports' },

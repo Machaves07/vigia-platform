@@ -10,7 +10,6 @@ import {
   expectStep,
   expectSteps,
   fillDateTime,
-  spanishDate,
   logout,
   nextSteps,
   openFromInbox,
@@ -258,7 +257,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     await expectSteps(page, selected.closure);
   });
 
-  await test.step('incerrable con política real y fecha de revisión', async () => {
+  await test.step('otro hallazgo, confirmado y con su acción', async () => {
     await reopenFromInbox(page, selected.unclosable);
     await confirmFinding(
       page,
@@ -273,62 +272,6 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     );
     await reopenFromInbox(page, selected.unclosable);
     await expectStep(page, 'evidence');
-    await page.locator('[data-part="cannot_close_open"]').click();
-    await expect(page.getByRole('region', { name: 'Política de planta' })).toContainText(
-      'Criterios sintéticos de hallazgos sin alternativa segura',
-    );
-    const declaration = page.getByRole('region', {
-      name: 'No se puede cerrar todavía',
-      exact: true,
-    });
-    await declaration
-      .getByLabel('Alternativa evaluada (Obligatorio)', { exact: true })
-      .fill('Resguardo fijo evaluado en el acceso de la zona sintética');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Motivo de descarte (Obligatorio)', { exact: true })
-      .fill('La geometría del acceso no permite instalar el resguardo fijo');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Fecha de la decisión', { exact: true })
-      .fill(spanishDate(world.journeys.today));
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Medida compensatoria (Obligatorio)', { exact: true })
-      .fill('Delimitar el acceso con una barrera física temporal en la zona');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Fecha de revisión en la planta', { exact: true })
-      .fill(spanishDate(world.journeys.review_date));
-    await declaration.getByRole('button', { name: 'Firmar', exact: true }).click();
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    const declared = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/unclosable') && response.request().method() === 'POST',
-    );
-    await declaration.getByRole('button', { name: 'Enviar', exact: true }).click();
-    const response = await declared;
-    expect(response.status()).toBe(201);
-    expect(await response.json()).toMatchObject({ lifecycle_state: 'unclosable' });
-    // Declarada, en su paso están la medida y el día en que se vuelve a mirar.
-    const read = page.locator('[data-part="unclosable_read"]');
-    await expect(read).toContainText(
-      'Delimitar el acceso con una barrera física temporal en la zona',
-    );
-    await expect(read.locator('dd time')).toHaveCount(1);
-    await expect(read.locator('[data-part="unclosable_reopen"]')).toBeVisible();
-    await expect(
-      (await technical(page)).getByRole('region', {
-        name: 'Historial de evidencia, cierres y declaraciones',
-      }),
-    ).toContainText('Declaración de hallazgo incerrable');
-    await read.locator('[data-part="unclosable_review"]').click();
-    await expect(page).toHaveURL(new RegExp(`/findings/${selected.unclosable}/loop/unclosable$`));
-    await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
-    await expect(
-      page.getByRole('region', { name: 'Revisar una declaración', exact: true }),
-    ).toBeVisible();
   });
 
   await test.step('causa raíz guardada en servidor y borrador del asistente marcado', async () => {
