@@ -14983,6 +14983,104 @@
         "pending_legal_text"
       ]
     },
+    "NotificationFactOut": {
+      "properties": {
+        "zone_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "zone_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "situation_es": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "zone_name",
+        "timezone",
+        "day",
+        "at",
+        "window_minutes",
+        "situation_es",
+        "period"
+      ]
+    },
     "NotificationObservationOut": {
       "properties": {
         "finding_state_id": {
@@ -15068,6 +15166,15 @@
             }
           ]
         },
+        "asks": {
+          "type": "boolean"
+        },
+        "own": {
+          "type": "boolean"
+        },
+        "fact": {
+          "$ref": "#/components/schemas/NotificationFactOut"
+        },
         "observation": {
           "anyOf": [
             {
@@ -15091,7 +15198,10 @@
         "created_at",
         "read_at",
         "archived_at",
-        "email_status"
+        "email_status",
+        "asks",
+        "own",
+        "fact"
       ]
     },
     "NotificationPageOut": {

@@ -32,6 +32,18 @@ export function notification(id = ID): Notification {
     read_at: null,
     archived_at: null,
     email_status: null,
+    asks: true,
+    own: false,
+    fact: {
+      zone_id: '0190a1b2-0000-7000-8000-0000000000e1',
+      zone_name: 'Zona sintética 1',
+      timezone: 'America/Bogota',
+      day: '2026-03-01',
+      at: INSTANT,
+      window_minutes: null,
+      situation_es: null,
+      period: null,
+    },
   };
 }
 export function preferences(): Preferences {
@@ -113,7 +125,7 @@ export async function setup(
       // Como el servidor: lo que le pide algo al coordinador (A-141).
       const items =
         url.searchParams.get('asks') === 'true'
-          ? all.filter((item) => item.event_name === 'finding_received')
+          ? [...all, ...more].filter((item) => item.asks)
           : all;
       if (options.listResponse !== undefined) return options.listResponse();
       if (url.searchParams.get('status') === 'unread') {
@@ -124,7 +136,9 @@ export async function setup(
               : { items: [notification()], next_after: CURSOR },
           );
         return HttpResponse.json({
-          items: [...items, ...more].filter((item) => item.read_at === null),
+          items: [...new Set([...items, ...(url.searchParams.has('asks') ? [] : more)])].filter(
+            (item) => item.read_at === null,
+          ),
           next_after: null,
         });
       }

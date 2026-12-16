@@ -1,0 +1,162 @@
+/* «Avisos» del coordinador SST (entrega 7, 7A): una fila por aviso o por grupo, toda ella pulsable. */
+.page,
+.parts {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page h1,
+.page h2 {
+  margin: 0;
+}
+
+.page h1:focus {
+  outline: none;
+}
+
+.page h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-base);
+}
+
+.lead {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+}
+
+.count {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-size: 0.8125rem;
+}
+
+.rows,
+.inside {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inside {
+  margin: var(--space-2) 0 0 var(--space-4);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  gap: 0.875rem;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4rem;
+  padding: var(--space-3) var(--space-4) var(--space-3) 2.125rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+a.row:hover,
+button.row:hover {
+  border-color: var(--color-action);
+  background: var(--color-next-step);
+}
+
+/* Sin leer, punto lleno; leído, hueco. La frase también dice «Leído». */
+.row::before {
+  position: absolute;
+  top: 1.35rem;
+  left: 0.875rem;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--color-action);
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  content: '';
+}
+
+[data-read='true'] > .row::before {
+  border-color: var(--color-border);
+  background: none;
+}
+
+[data-read='true'] > .row b {
+  font-weight: 400;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.words b,
+.words small {
+  display: block;
+}
+
+.words small {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.arrow {
+  color: var(--color-action);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.row[aria-expanded='true'] .arrow {
+  transform: rotate(90deg);
+}
+
+.all {
+  min-height: var(--touch-target-min);
+  margin: var(--space-2) 0 0 var(--space-4);
+}
+
+.none,
+.foot {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.foot {
+  padding-left: 0.875rem;
+  border-left: 4px solid var(--color-border-subtle);
+}
+
+.parts summary {
+  min-height: var(--touch-target-min);
+  color: var(--color-action);
+  font-weight: 600;
+  line-height: var(--touch-target-min);
+  cursor: pointer;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tools a {
+  min-height: var(--touch-target-min);
+  line-height: var(--touch-target-min);
+}

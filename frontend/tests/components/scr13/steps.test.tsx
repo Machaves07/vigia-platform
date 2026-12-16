@@ -1270,7 +1270,7 @@ describe('De dónde se abre', { timeout: 60_000 }, () => {
   });
 
   it('m_otro_aviso: desde un aviso, «Volver a Avisos» lleva al mismo aviso', async () => {
-    const notice = { id: 'aviso-sintetico', asks: true, pages: 2 };
+    const notice = { id: 'aviso-sintetico', pages: 2 };
     const view = await scene({
       route: reviewing(2),
       state: { origin: { from: 'notices', notice } },

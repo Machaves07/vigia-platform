@@ -71,12 +71,15 @@ _FIND: Final = text(
     SELECT m.position, m.finding_state_id, m.subject_kind, m.subject_id, m.zone_id,
            m.lifecycle_state, COALESCE(e.started_at, m.occurred_at_exact) AS started_at,
            m.single_occupancy_zone,
-           m.aggregation_window_minutes, p.timezone
+           m.aggregation_window_minutes, p.timezone, s.title_es AS situation_es
     FROM matched m
     JOIN identity.plant p ON p.organization_id = m.organization_id AND p.plant_id = m.plant_id
     LEFT JOIN loop.episode e
       ON e.episode_id = m.subject_id AND m.subject_kind = 'finding'
      AND e.organization_id = m.organization_id AND e.plant_id = m.plant_id
+    LEFT JOIN catalog.declared_standard_version s
+      ON s.standard_id = m.standard_id AND s.version = m.standard_version
+     AND s.organization_id = m.organization_id
     WHERE CAST(:unscoped AS boolean) OR (
         (CAST(:organization_wide AS boolean)
          OR m.plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))
@@ -118,6 +121,12 @@ class Observation:
     day: date
     """El día de la planta en que **empezó**, como en el día medido: el menor inicio de sus tramos,
     no el del primero que llegó. En una zona unipersonal, el de su ventana (BR-LAZ-06)."""
+    started_at: datetime
+    """Cuándo empezó; en una zona unipersonal, el inicio de su ventana, nunca la hora."""
+    window_minutes: int | None
+    """Lo que dura esa ventana, o ``None`` si la zona no es unipersonal."""
+    situation_es: str | None
+    """Qué se vio, con el nombre que la planta le dio en su catálogo."""
 
     @property
     def in_review(self) -> bool:
@@ -175,11 +184,8 @@ async def find_observations(
 
 
 def _observation(row: Any) -> Observation:
-    started: datetime = presented(
-        row.started_at,
-        single_occupancy=bool(row.single_occupancy_zone),
-        window_minutes=int(row.aggregation_window_minutes),
-    )
+    single, window = bool(row.single_occupancy_zone), int(row.aggregation_window_minutes)
+    started: datetime = presented(row.started_at, single_occupancy=single, window_minutes=window)
     return Observation(
         finding_state_id=uuid.UUID(str(row.finding_state_id)),
         subject_kind=str(row.subject_kind),
@@ -187,4 +193,7 @@ def _observation(row: Any) -> Observation:
         zone_id=uuid.UUID(str(row.zone_id)),
         lifecycle_state=str(row.lifecycle_state),
         day=started.astimezone(ZoneInfo(str(row.timezone))).date(),
+        started_at=started,
+        window_minutes=window if single else None,
+        situation_es=row.situation_es,
     )

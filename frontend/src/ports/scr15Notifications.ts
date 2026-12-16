@@ -53,9 +53,17 @@ export function notificationsFailure(
 export async function readNotificationPages(
   pages: number,
   signal: AbortSignal,
-  unread = false,
-  /** Solo lo que le pide algo al coordinador SST (A-141). */
-  asks = false,
+  {
+    unread = false,
+    asks = false,
+    whole = unread,
+  }: {
+    readonly unread?: boolean;
+    /** Solo lo que le pide algo al coordinador SST (A-141). */
+    readonly asks?: boolean;
+    /** Con las páginas más largas que da el servidor: es para leerlas todas. */
+    readonly whole?: boolean;
+  } = {},
 ) {
   const items = new Map<string, Notification>();
   const seen = new Set<string>();
@@ -64,7 +72,7 @@ export async function readNotificationPages(
     const result = await notificationsPort.list.read(
       {
         query: {
-          limit: unread ? 200 : 50,
+          limit: whole ? 200 : 50,
           ...(unread ? { status: 'unread' } : {}),
           ...(asks ? { asks: true } : {}),
           ...(after === null ? {} : { after }),

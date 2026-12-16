@@ -223,6 +223,10 @@ def test_asks_leaves_only_what_asks_the_coordinator_for_something(
         revoked,
     }
     everything = world.run(reader.list_own(context))
+    # m_marca_distinta: cada aviso dice de sí lo mismo que filtra la campana.
+    assert {item.notification_id for item in everything.items if item.asks} == {
+        item.notification_id for item in asked.items
+    }
     assert {item.notification_id for item in everything.items} == {*seeded.values(), revoked}
 
 

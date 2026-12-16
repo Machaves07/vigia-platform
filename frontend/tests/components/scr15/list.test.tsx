@@ -1,12 +1,11 @@
 /** Lista propia: cursor, destinos, acciones unitarias, estados y árbol accesible. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { MemoryRouter, matchPath } from 'react-router';
 import { SCREENS } from '@/app/screens';
 import { NotificationView, notificationDestination } from '@/pages/scr15/NotificationView';
-import { returnTo, type Origin } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
 import { settle } from '../../support/queryCache';
 import type { Notification } from '@/ports/scr15Notifications';
@@ -228,10 +227,6 @@ describe('SCR-15 lista', { timeout: 60_000 }, () => {
 const ZONE = '0190a1b2-0000-7000-8000-0000000000e1';
 const FOUND = '0190a1b2-0000-7000-8000-0000000000f7';
 const DETECTION = '0190a1b2-0000-7000-8000-0000000000d7';
-const COORDINATOR = {
-  roles: ['coordinator_sst' as const],
-  permissions: ['notifications.read', 'findings.read', 'metrics.read'],
-};
 
 /** El aviso de una observación que la persona puede abrir. */
 function observed(
@@ -253,54 +248,26 @@ function observed(
 }
 
 describe('SCR-15 · abrir la observación de un aviso (A-141)', { timeout: 60_000 }, () => {
-  beforeEach(() => {
-    Element.prototype.scrollIntoView = () => undefined;
-  });
-  const STEPS = `/metrics?z=${ZONE}&d=2026-02-28&ver=${FOUND}`;
+  const manager = {
+    roles: ['plant_manager' as const],
+    permissions: ['notifications.read', 'findings.read', 'metrics.read'],
+  };
   const opening = () => screen.findByRole('link', { name: text('scr15.open_origin') }, WAIT);
 
-  it('m_al_detalle: al coordinador le abre sus cuatro pasos, en su zona y su día', async () => {
-    const { router, calls } = await setup({ ...COORDINATOR, items: [observed()] });
+  it('los demás roles siguen con su lista y van al detalle', async () => {
+    const { router, calls } = await setup({ ...manager, items: [observed()] });
     const link = await opening();
-    expect(link.getAttribute('href')).toBe(STEPS);
+    expect(link.getAttribute('href')).toBe(`/findings/${FOUND}`);
+    expect(document.body.textContent).toContain(notification().title_es);
     fireEvent.click(link);
     await waitFor(() => {
-      const { pathname, search } = router.state.location;
-      expect(`${pathname}${search}`).toBe(STEPS);
-    }, WAIT);
-    expect(router.state.location.state).toEqual({
-      origin: { from: 'notices', notice: { id: ID, asks: true, pages: 1 } },
-    });
-    // m_abre_sin_leer: abrirlo lo marca leído, una vez.
-    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/findings/${FOUND}`);
       expect(calls.marks).toEqual([ID]);
     }, WAIT);
-  });
-
-  it('abrir uno ya leído no lo vuelve a marcar, y si marcarlo falla se abre igual', async () => {
-    const read = await setup({ ...COORDINATOR, items: [{ ...observed(), read_at: INSTANT }] });
-    fireEvent.click(await opening());
-    await settle();
-    expect(read.calls.marks).toEqual([]);
-    read.view.unmount();
-    const { router } = await setup({
-      ...COORDINATOR,
-      items: [observed()],
-      markResponse: () => apiError(500, 'internal_error'),
-    });
-    fireEvent.click(await opening());
+    await act(() => router.navigate(-1));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/metrics');
+      expect(document.activeElement?.getAttribute('data-part')).toBe('open');
     }, WAIT);
-  });
-
-  it('los demás roles van al detalle, como hoy', async () => {
-    await setup({
-      roles: ['plant_manager'],
-      permissions: COORDINATOR.permissions,
-      items: [observed()],
-    });
-    expect((await opening()).getAttribute('href')).toBe(`/findings/${FOUND}`);
   });
 
   it('m_dudosa: una dudosa lleva a la cola con su detección; resuelta, al detalle', () => {
@@ -319,45 +286,10 @@ describe('SCR-15 · abrir la observación de un aviso (A-141)', { timeout: 60_00
 
   it('m_sin_decirlo: si no se puede abrir, sin enlace y dicho con claridad', async () => {
     await setup({
-      ...COORDINATOR,
+      ...manager,
       items: [{ ...notification(), deep_link_ref: { kind: 'unavailable', id: ID } }],
     });
     await screen.findByText(text('scr15.observation_unavailable'), {}, WAIT);
     expect(screen.queryByRole('link', { name: text('scr15.open_origin') })).toBeNull();
   });
-
-  it.each(['el botón de la pantalla', 'atrás'])(
-    'm_vuelve_al_principio: con %s vuelve al mismo aviso, en su página y con el foco',
-    async (way) => {
-      const ids = Array.from(
-        { length: 45 },
-        (_, n) => `0190a1b2-0000-7000-8000-${String(n + 100).padStart(12, '0')}`,
-      );
-      const { router } = await setup({ ...COORDINATOR, items: ids.map((id) => observed(id)) });
-      await screen.findAllByRole('listitem', {}, WAIT);
-      const next = { name: text('components_structure.pager.next') };
-      fireEvent.click(screen.getByRole('button', next));
-      fireEvent.click(screen.getByRole('button', next));
-      const target = ids[43] ?? '';
-      const link = () =>
-        document.querySelector<HTMLAnchorElement>(`[data-notice="${target}"] [data-part="open"]`);
-      fireEvent.click(await waitFor(() => link() ?? expect.fail('sin el aviso'), WAIT));
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe('/metrics');
-      }, WAIT);
-      const { origin } = router.state.location.state as { origin: Origin };
-      const place = returnTo(origin, 'una');
-      expect(place.to).toBe('/notifications');
-      await act(() =>
-        way === 'atrás'
-          ? router.navigate(-1)
-          : router.navigate(place.to, { replace: true, state: place.state }),
-      );
-      await waitFor(() => {
-        expect(document.activeElement).toBe(link());
-        expect(link()).not.toBeNull();
-      }, WAIT);
-      expect(document.querySelector('[data-part="range"]')?.textContent).toContain('41–45');
-    },
-  );
 });
