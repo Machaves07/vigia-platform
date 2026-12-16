@@ -3272,6 +3272,43 @@
       }
     },
     {
+      "operationId": "list_monthly_reviews_accreditation_monthly_reviews_get",
+      "method": "get",
+      "path": "/accreditation/monthly-reviews",
+      "responses": {
+        "200": {
+          "application/json": {
+            "items": {
+              "$ref": "#/components/schemas/SealedMonthOut"
+            },
+            "type": "array"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
+      "operationId": "list_responsibles_accreditation_monthly_packages__package_id__responsibles_get",
+      "method": "get",
+      "path": "/accreditation/monthly-packages/{package_id}/responsibles",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ResponsiblesOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "get_exposure_accreditation_exposure_get",
       "method": "get",
       "path": "/accreditation/exposure",
@@ -6218,6 +6255,12 @@
           },
           "type": "array"
         },
+        "closed_in_month": {
+          "items": {
+            "$ref": "#/components/schemas/ZoneClosedOut"
+          },
+          "type": "array"
+        },
         "controlled_days": {
           "items": {
             "$ref": "#/components/schemas/ControlledDayOut"
@@ -6246,6 +6289,7 @@
       "type": "object",
       "required": [
         "zones",
+        "closed_in_month",
         "controlled_days",
         "next_before",
         "partitions"
@@ -16105,6 +16149,12 @@
         "due_soon": {
           "type": "integer"
         },
+        "zones": {
+          "items": {
+            "$ref": "#/components/schemas/PendingZoneOut"
+          },
+          "type": "array"
+        },
         "first_to_review": {
           "anyOf": [
             {
@@ -16152,9 +16202,43 @@
         "in_progress",
         "overdue",
         "due_soon",
+        "zones",
         "first_to_review",
         "first_without_action",
         "partitions"
+      ]
+    },
+    "PendingZoneOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "to_review": {
+          "type": "integer"
+        },
+        "doubtful": {
+          "type": "integer"
+        },
+        "without_action": {
+          "type": "integer"
+        },
+        "in_progress": {
+          "type": "integer"
+        },
+        "overdue": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "to_review",
+        "doubtful",
+        "without_action",
+        "in_progress",
+        "overdue"
       ]
     },
     "PeriodBody": {
@@ -18006,6 +18090,25 @@
         "passes_per_cell"
       ]
     },
+    "ResponsiblesOut": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/AssigneeOut"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "items",
+        "truncated"
+      ]
+    },
     "ResultOut": {
       "properties": {
         "chain": {
@@ -18730,6 +18833,45 @@
         "record_id",
         "plant_policy_loaded_at_signing",
         "gates"
+      ]
+    },
+    "SealedMonthOut": {
+      "properties": {
+        "package_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "period": {
+          "type": "string"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "findings_summary": {
+          "$ref": "#/components/schemas/FindingsSummaryOut"
+        },
+        "open_commitments": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "package_id",
+        "plant_id",
+        "zone_id",
+        "period",
+        "generated_at",
+        "findings_summary",
+        "open_commitments"
       ]
     },
     "SecondFactorRequest": {
@@ -22115,6 +22257,23 @@
       "required": [
         "code",
         "name"
+      ]
+    },
+    "ZoneClosedOut": {
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "closed": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zone_id",
+        "closed"
       ]
     },
     "ZoneContextOut": {

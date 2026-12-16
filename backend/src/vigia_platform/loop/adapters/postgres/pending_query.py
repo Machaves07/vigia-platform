@@ -80,6 +80,9 @@ first_rows AS (
 SELECT
     (SELECT COALESCE(jsonb_object_agg(c.lifecycle_state, c.total), '{}'::jsonb)
        FROM (SELECT lifecycle_state, count(*) AS total FROM shown GROUP BY 1) c) AS counts,
+    (SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY c.zone_id, c.lifecycle_state), '[]'::jsonb)
+       FROM (SELECT zone_id, lifecycle_state, count(*) AS total
+               FROM shown GROUP BY 1, 2) c) AS zones,
     (SELECT count(*) FROM shown s
       WHERE s.lifecycle_state = 'action_assigned'
         AND s.due_at <= CAST(:due_before AS timestamptz)) AS due_soon,
@@ -104,6 +107,8 @@ class PendingRows:
     """La fila única de la sentencia, ya decodificada."""
 
     counts: dict[str, int]
+    zones: tuple[dict[str, Any], ...]
+    """Los mismos recuentos por zona y estado: cuentan las filas de ``counts``, ni una más."""
     due_soon: int
     first: dict[str, dict[str, Any]]
     """Por estado (``received``, ``open`` e ``in_review``), la fila más antigua."""
@@ -139,6 +144,7 @@ class PendingQuery:
         row = result.one()
         return PendingRows(
             counts={str(state): int(total) for state, total in _loaded(row.counts).items()},
+            zones=tuple(dict(entry) for entry in _loaded(row.zones)),
             due_soon=int(row.due_soon),
             first={str(state): dict(found) for state, found in _loaded(row.first).items()},
             partitions=tuple(dict(entry) for entry in _loaded(row.partitions)),

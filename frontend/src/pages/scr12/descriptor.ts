@@ -30,6 +30,15 @@ export const descriptor: ScreenDescriptor = {
       load: () => import('./reports'),
     },
     {
+      // La reunión del mes (R-16), dentro de «Informes»: sin entrada propia en ningún menú.
+      id: 'month',
+      paths: ['/reports/month'],
+      access: 'permission',
+      required_permissions: ['review_package.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./month'),
+    },
+    {
       id: 'package',
       paths: ['/zones/:zone_id/monthly/:period'],
       access: 'permission',
@@ -39,6 +48,7 @@ export const descriptor: ScreenDescriptor = {
   ],
   sections: [
     { id: 'reports', group: 'reports', required_permissions: ['review_package.read'] },
+    { id: 'month', group: 'month', required_permissions: ['review_package.read'] },
     { id: 'package', group: 'package', required_permissions: ['review_package.read'] },
     { id: 'sample_review', group: 'package', required_permissions: ['findings.classify'] },
     { id: 'commitments', group: 'package', required_permissions: ['commitments.write'] },
@@ -47,5 +57,7 @@ export const descriptor: ScreenDescriptor = {
   backend_unit: 'U-04',
   home_for_roles: ['line_manager'],
   home_group: 'entry',
+  // La reunión del mes dice las cifras y las listas como Métricas y «Pendientes» (R-16).
+  texts_from: ['SCR-08', 'SCR-13'],
   device_classes: ['desktop'],
 };

@@ -346,3 +346,21 @@
     padding: 0 0.75rem;
   }
 }
+
+/* Un botón que se lee como un enlace dentro de una frase. */
+.plainLink {
+  min-height: var(--touch-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.plainLink:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}

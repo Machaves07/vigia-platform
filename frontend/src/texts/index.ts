@@ -11,6 +11,10 @@
  * (inicio de sesión, puerta de sesión y campana). Los demás de pantalla (`scrNN*.json`) llegan con su
  * ruta: el enrutador espera `loadScreenTexts` antes de pintarla, así que `text()` sigue siendo
  * síncrono para la pantalla.
+ *
+ * Los de las piezas comunes a las pantallas (formularios, tablas, fotos, cobertura…) tampoco los usa
+ * el arranque: van juntos en una porción que llega con la primera ruta. `shared_texts.test.ts`
+ * comprueba que ningún módulo del arranque los cite.
  */
 
 export type TextCatalog = Readonly<Record<string, string>>;
@@ -89,10 +93,14 @@ function register(modules: Readonly<Record<string, unknown>>): void {
 // Los de pantalla son `scrNN*.json` (dos cifras): `screen_state.json` también empieza por «scr» y
 // es del armazón.
 register(
-  import.meta.glob<unknown>(['./*.json', '!./scr[0-9][0-9]*.json'], {
-    eager: true,
-    import: 'default',
-  }),
+  import.meta.glob<unknown>(
+    [
+      './*.json',
+      '!./scr[0-9][0-9]*.json',
+      '!./{area_filter,components_dates,components_forms,components_structure,coverage,episode_photo_panel,finding_journey,media,process_values,signal_readings}.json',
+    ],
+    { eager: true, import: 'default' },
+  ),
 );
 register(
   import.meta.glob<unknown>(['./scr01.json', './scr15.json'], { eager: true, import: 'default' }),
@@ -102,6 +110,16 @@ const screenModules = import.meta.glob<unknown>(
   ['./scr[0-9][0-9]*.json', '!./scr01.json', '!./scr15.json'],
   { import: 'default' },
 );
+
+/** Los de las piezas comunes: con la primera ruta, en una sola porción (`config/build.ts`). */
+const sharedModules = import.meta.glob<unknown>(
+  './{area_filter,components_dates,components_forms,components_structure,coverage,episode_photo_panel,finding_journey,media,process_values,signal_readings}.json',
+  { import: 'default' },
+);
+
+export function sharedTextFiles(): string[] {
+  return Object.keys(sharedModules).sort();
+}
 
 /** Todos los archivos de textos que llegan con su ruta (los demás van en el paquete inicial). */
 export function deferredTextFiles(): string[] {
@@ -125,15 +143,18 @@ export function screenTextFiles(screenIds: readonly string[]): string[] {
 }
 
 /**
- * Carga los textos de las pantallas `screenIds` (la de la ruta y las que cita); idempotente.
+ * Carga los textos de las pantallas `screenIds` (la de la ruta y las que cita) y los de las piezas
+ * comunes; idempotente.
  * Una porción que no llega rechaza la promesa, como la porción de código de la pantalla.
  */
 export async function loadScreenTexts(screenIds: readonly string[]): Promise<void> {
-  const files = screenTextFiles(screenIds).filter((path) => !loaded.has(path));
+  const files = [...sharedTextFiles(), ...screenTextFiles(screenIds)].filter(
+    (path) => !loaded.has(path),
+  );
   if (files.length === 0) return;
   const contents = await Promise.all(
     files.map(async (path) => {
-      const load = screenModules[path];
+      const load = screenModules[path] ?? sharedModules[path];
       if (load === undefined) throw new TextCatalogError(`${path}: archivo de textos desconocido.`);
       return [path, await load()] as const;
     }),
@@ -144,7 +165,9 @@ export async function loadScreenTexts(screenIds: readonly string[]): Promise<voi
 /** Carga todos los textos diferidos (las pruebas, que pintan pantallas sin el enrutador). */
 export async function loadAllTexts(): Promise<void> {
   const contents = await Promise.all(
-    Object.entries(screenModules).map(async ([path, load]) => [path, await load()] as const),
+    Object.entries({ ...sharedModules, ...screenModules }).map(
+      async ([path, load]) => [path, await load()] as const,
+    ),
   );
   register(Object.fromEntries(contents));
 }

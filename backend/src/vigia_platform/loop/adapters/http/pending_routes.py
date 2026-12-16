@@ -3,7 +3,8 @@
 ``GET /loop/pending`` (``findings.read``, zona; sin parámetros): cuántas observaciones del alcance
 esperan algo, de todos los días, por grupos que se suman (``to_review``, ``doubtful``,
 ``without_action``, ``in_progress`` y ``overdue``; ``due_soon`` es parte de ``in_progress``), y por
-dónde empezar: la más antigua por revisar y la más antigua sin acción. Son las mismas filas que
+dónde empezar: la más antigua por revisar y la más antigua sin acción. ``zones`` reparte los cinco
+grupos por zona, con las mismas filas. Son las mismas filas que
 ``GET /loop/findings`` enseña, desde la proyección y **sin auditoría de consulta** (BR-LAZ-09).
 
 ``partitions``: las plantas cuya proyección se está reconstruyendo o difiere del expediente; no se
@@ -32,6 +33,7 @@ __all__ = [
     "PENDING_PATH",
     "PendingFindingOut",
     "PendingWorkOut",
+    "PendingZoneOut",
     "pending_router",
     "pending_view",
 ]
@@ -56,6 +58,15 @@ class PendingFindingOut(_Strict):
     """Exacta, o el inicio de la ventana de agregación si la zona es unipersonal."""
 
 
+class PendingZoneOut(_Strict):
+    zone_id: uuid.UUID
+    to_review: int
+    doubtful: int
+    without_action: int
+    in_progress: int
+    overdue: int
+
+
 class PendingWorkOut(_Strict):
     total: int
     """La suma de los cinco grupos."""
@@ -66,6 +77,8 @@ class PendingWorkOut(_Strict):
     overdue: int
     due_soon: int
     """De ``in_progress``, las que vencen en los próximos siete días."""
+    zones: tuple[PendingZoneOut, ...]
+    """Los cinco grupos por zona, solo las que tienen alguna: entre todas suman cada grupo."""
     first_to_review: PendingFindingOut | None
     first_without_action: PendingFindingOut | None
     partitions: tuple[PartitionOut, ...]
@@ -95,6 +108,17 @@ def pending_view(work: PendingWork) -> PendingWorkOut:
         in_progress=work.in_progress,
         overdue=work.overdue,
         due_soon=work.due_soon,
+        zones=tuple(
+            PendingZoneOut(
+                zone_id=zone.zone_id,
+                to_review=zone.to_review,
+                doubtful=zone.doubtful,
+                without_action=zone.without_action,
+                in_progress=zone.in_progress,
+                overdue=zone.overdue,
+            )
+            for zone in work.zones
+        ),
         first_to_review=_finding_view(work.first_to_review),
         first_without_action=_finding_view(work.first_without_action),
         partitions=tuple(

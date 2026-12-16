@@ -7,9 +7,9 @@ también la ficha de vida del mismo hallazgo (TASK-585) y ``SUP-U05-01`` tambié
 lo cerrado (TASK-586) y ``SUP-U05-02`` también la imagen de la foto del hallazgo
 (TASK-589) y su secuencia (TASK-621), y ``SUP-U05-30``, la exposición medida del día (A-139)
 y su resumen de la semana o el mes (A-139, entrega 3). Con lo pendiente y el resumen del
-histórico (A-141) hay 53 rutas y 53 casos de aislamiento de las 41 operaciones; el plan de salida
+histórico (A-141) hay 55 rutas y 55 casos de aislamiento de las 41 operaciones; el plan de salida
 a productivo añade el tratamiento por estándar (``LAZ_PLAN_OPERATION_CASES``, TASK-619: GET y PUT
-con ``catalog.manage``), así que son 55 rutas y 55 casos (desde TASK-623 el GET del tratamiento
+con ``catalog.manage``), así que son 57 rutas y 57 casos (desde TASK-623 el GET del tratamiento
 pide ``catalog.read``). Esta metapropiedad mantiene ambas fronteras sincronizadas: una ruta nueva,
 una operación sin caso, una ruta pública o una clave de instalador del proveedor rompe la
 prueba antes de llegar a producción.
@@ -132,7 +132,7 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
     # SUP-U05-02, el detalle y la ficha de vida del hallazgo (TASK-585); SUP-U05-01, la bandeja y
     # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589) y su
     # secuencia (TASK-621). Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619).
-    assert len(case_by_key) == 55
+    assert len(case_by_key) == 57
     assert uncovered_operation_cases(routes) == []
     # La barrera CSRF por cada ruta (incluidos cuerpos y verbos) se ejecuta en PR-NUC-53:
     # tests/properties/test_csrf_barrier.py, no mediante pertenencia a una constante global.

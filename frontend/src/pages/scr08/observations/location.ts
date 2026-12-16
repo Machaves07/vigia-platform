@@ -6,6 +6,7 @@
 import { isDay } from '@/pages/scr13/metrics/location';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const identifier = (value: string | null) => (value !== null && UUID.test(value) ? value : null);
 
 /** Hasta dónde llega una lista: lo anterior se busca por fecha, área y estado. */
@@ -15,6 +16,8 @@ export interface ListPlace<T extends string> {
   /** `null`: la primera que tenga algo. */
   readonly tab: T | null;
   readonly zoneId: string | null;
+  /** `aaaa-mm`: solo las que se cerraron ese mes (R-16). */
+  readonly month: string | null;
   /** Hasta qué página se ha pedido. */
   readonly pages: number;
   /** El día y la zona de riesgo controlado que están abiertos. */
@@ -33,6 +36,7 @@ export function readListPlace<T extends string>(
   return {
     tab: tabs.find((candidate) => candidate === tab) ?? null,
     zoneId: identifier(params.get('z')),
+    month: MONTH.test(params.get('m') ?? '') ? params.get('m') : null,
     pages: /^[1-9]\d*$/.test(params.get('p') ?? '')
       ? Math.min(Number(params.get('p')), MOST_PAGES)
       : 1,
@@ -45,6 +49,7 @@ export function writeListPlace(place: ListPlace<string>): string {
   const params = new URLSearchParams();
   if (place.tab !== null) params.set('t', place.tab);
   if (place.zoneId !== null) params.set('z', place.zoneId);
+  if (place.month !== null) params.set('m', place.month);
   if (place.pages > 1) params.set('p', String(place.pages));
   if (place.open !== null) {
     params.set('d', place.open.day);

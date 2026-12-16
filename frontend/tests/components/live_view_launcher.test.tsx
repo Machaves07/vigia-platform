@@ -18,7 +18,7 @@ import {
 import { installTransport } from '@/ports/base';
 import { LIVE_VIEW_TOKEN_SECONDS } from '@/state/reducers/countdown';
 import { text } from '@/texts';
-import catalog from '@/texts/live_view.json';
+import catalog from '@/texts/scr16_live_view.json';
 
 import { server } from '../setup/msw';
 import {

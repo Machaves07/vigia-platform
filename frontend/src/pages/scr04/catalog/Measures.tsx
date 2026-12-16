@@ -109,16 +109,21 @@ function Changes({
     <ul className={styles.plain}>
       {versions.map((version) => (
         <li key={version.catalog_version} data-part="change">
-          <b>{dayOf(version.issued_at, timeZone, now)}.</b> {version.reason_es}{' '}
-          {version.changed_fields.length > 0 && (
-            <small>
-              {fill('scr04_measure.changes.what', {
-                fields: conjunction(
-                  version.changed_fields.map((field) => text(`scr04_measure.field.${field}`)),
-                ),
-              })}
-            </small>
-          )}
+          <p>
+            <b>{dayOf(version.issued_at, timeZone, now)}.</b>{' '}
+            {version.changed_fields.length === 0
+              ? text('scr04_measure.changes.same')
+              : fill('scr04_measure.changes.what', {
+                  fields: conjunction(
+                    version.changed_fields.map((field) => text(`scr04_measure.field.${field}`)),
+                  ),
+                })}
+          </p>
+          {/* Quien firma escribe para el expediente: puede traer códigos. */}
+          <details className={styles.fold} data-part="reason">
+            <summary>{text('scr04_measure.changes.reason')}</summary>
+            <p>{version.reason_es}</p>
+          </details>
         </li>
       ))}
     </ul>

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
@@ -48,6 +48,7 @@ __all__ = [
     "PendingFinding",
     "PendingService",
     "PendingWork",
+    "PendingZone",
 ]
 
 DUE_SOON: Final = timedelta(days=7)
@@ -84,6 +85,18 @@ class PendingFinding:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PendingZone:
+    """Los cinco grupos de una zona (R-16: la reunión del mes habla de las zonas en uso)."""
+
+    zone_id: uuid.UUID
+    to_review: int
+    doubtful: int
+    without_action: int
+    in_progress: int
+    overdue: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PendingWork:
     to_review: int
     doubtful: int
@@ -91,6 +104,8 @@ class PendingWork:
     in_progress: int
     overdue: int
     due_soon: int
+    zones: tuple[PendingZone, ...]
+    """Solo las zonas que tienen alguna; entre todas suman cada grupo."""
     first_to_review: PendingFinding | None
     first_without_action: PendingFinding | None
     partitions: tuple[PartitionDeclaration, ...]
@@ -105,6 +120,23 @@ class PendingWork:
 
 def _moment(value: Any) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+
+
+def _grouped(counts: Mapping[str, int]) -> dict[str, int]:
+    return {
+        group: sum(counts.get(state.value, 0) for state in states)
+        for group, states in PENDING_GROUPS.items()
+    }
+
+
+def _zones(rows: Iterable[Mapping[str, Any]]) -> tuple[PendingZone, ...]:
+    counted: dict[uuid.UUID, dict[str, int]] = {}
+    for row in rows:
+        zone = counted.setdefault(uuid.UUID(str(row["zone_id"])), {})
+        zone[str(row["lifecycle_state"])] = int(row["total"])
+    return tuple(
+        PendingZone(zone_id=zone_id, **_grouped(counts)) for zone_id, counts in counted.items()
+    )
 
 
 def _finding(row: Mapping[str, Any] | None) -> PendingFinding | None:
@@ -155,13 +187,10 @@ class PendingService:
                 scope=session_scope(reduced),
                 due_before=self._clock.now() + DUE_SOON,
             )
-        totals = {
-            group: sum(rows.counts.get(state.value, 0) for state in states)
-            for group, states in PENDING_GROUPS.items()
-        }
         return PendingWork(
-            **totals,
+            **_grouped(rows.counts),
             due_soon=rows.due_soon,
+            zones=_zones(rows.zones),
             first_to_review=_finding(rows.first.get(_S.RECEIVED.value)),
             first_without_action=_finding(rows.first.get(_S.OPEN.value)),
             partitions=tuple(

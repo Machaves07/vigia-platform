@@ -22,8 +22,9 @@ vigente, si tiene causa raíz firmada y, desde A-141, la exposición medida, cu�
 acción en corto con el cargo de su responsable. Ningún dato de persona.
 
 ``ClosedFindingsService.summary(context, before=...)`` (A-141) es el resumen: cuántas hay de cada
-estado por zona y, por día de la planta, las de riesgo controlado. Mismo alcance, mismas filas y sin
-auditoría de consulta.
+estado por zona y, por día de la planta, las de riesgo controlado. Con ``closed_in`` (``AAAA-MM``)
+dice además cuántas se **cerraron** ese mes, y la lista, con el mismo mes, da esas filas (R-16).
+Mismo alcance, mismas filas y sin auditoría de consulta.
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ __all__ = [
     "ClosedSummary",
     "ControlledDay",
     "HistoryRequestInvalid",
+    "ZoneClosed",
     "ZoneTotals",
     "closed_finding",
 ]
@@ -125,6 +127,14 @@ class ZoneTotals:
     controlled_risk: int
 
 
+@dataclass(frozen=True, slots=True)
+class ZoneClosed:
+    """Las de una zona que se cerraron en el mes pedido, en la hora de su planta."""
+
+    zone_id: uuid.UUID
+    closed: int
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ControlledDay:
     """Las de riesgo controlado de una zona en un día de la planta."""
@@ -140,6 +150,8 @@ class ControlledDay:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClosedSummary:
     zones: tuple[ZoneTotals, ...]
+    closed_in_month: tuple[ZoneClosed, ...]
+    """Solo las zonas con alguna; vacía si no se pide un mes."""
     controlled_days: tuple[ControlledDay, ...]
     next_before: date | None
     """Con días anteriores, el ``before`` con que se piden."""
@@ -235,6 +247,7 @@ class ClosedFindingsService:
         filters: InboxFilters | None = None,
         after: InboxCursor | None = None,
         limit: int = DEFAULT_HISTORY_PAGE,
+        closed_in: str | None = None,
     ) -> ClosedFindingsPage:
         filters = filters if filters is not None else InboxFilters()
         _validated(filters, limit)
@@ -252,6 +265,7 @@ class ClosedFindingsService:
                 filters=filters,
                 after=after,
                 limit=limit + 1,
+                closed_in=closed_in,
             )
         if filters.zone_ids is not None:
             visible = set(rows.zone_ids)
@@ -269,7 +283,9 @@ class ClosedFindingsService:
             next_cursor=items[-1].cursor if more and items else None,
         )
 
-    async def summary(self, context: ScopeContext, *, before: date | None = None) -> ClosedSummary:
+    async def summary(
+        self, context: ScopeContext, *, before: date | None = None, closed_in: str | None = None
+    ) -> ClosedSummary:
         """Cuántas hay de cada estado por zona, y las de riesgo controlado por día (A-141). Con
         ``before``, solo los días anteriores: los totales no cambian y ya se dieron."""
         reduced = narrowed(
@@ -285,6 +301,7 @@ class ClosedFindingsService:
                 organization_id=context.organization_id,
                 scope=session_scope(reduced),
                 before=before,
+                closed_in=closed_in,
             )
         counted: dict[uuid.UUID, dict[str, int]] = {}
         for row in rows.totals:
@@ -299,6 +316,10 @@ class ClosedFindingsService:
                     controlled_risk=totals.get(FindingLifecycleState.CONTROLLED_RISK, 0),
                 )
                 for zone_id, totals in counted.items()
+            ),
+            closed_in_month=tuple(
+                ZoneClosed(uuid.UUID(str(row["zone_id"])), int(row["total"]))
+                for row in rows.closed_in_month
             ),
             controlled_days=tuple(
                 ControlledDay(

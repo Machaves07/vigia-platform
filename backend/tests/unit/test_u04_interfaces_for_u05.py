@@ -483,9 +483,52 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
             note=(
                 "**Resumen del histórico** (SCR-08): además de `SUP-U05-01`, U-04 sirve "
-                "`GET /loop/closed-findings/summary` (`findings.read`, zona, solo `before`), con "
-                "los totales por zona y el riesgo controlado por día de la planta, sin auditoría "
-                "de consulta."
+                "`GET /loop/closed-findings/summary` (`findings.read`, zona, solo `before` y "
+                "`closed_in`), con los totales por zona y el riesgo controlado por "
+                "día de la planta, sin auditoría de consulta."
+            ),
+        ),
+    ),
+    ("GET", "/accreditation/monthly-reviews"): (
+        "SUP-U05-24",
+        Difference(
+            design="SUP-U05-24 solo con GET /accreditation/monthly-packages (una zona y un mes)",
+            code=(
+                "GET /accreditation/monthly-packages y GET /accreditation/monthly-reviews (los "
+                "meses sellados de las zonas de la sesión, con sus cifras selladas), misma clave"
+            ),
+            reason=(
+                "R-16: la reunión del mes ofrece solo los meses que existen; sin la lista, la "
+                "consola ofrecía 24 meses y casi todos respondían 409; PR-LAZ-62 lo cuenta como "
+                "otra lectura de SUP-U05-24"
+            ),
+            note=(
+                "**Meses sellados** (SCR-12): además de `SUP-U05-24`, U-04 sirve "
+                "`GET /accreditation/monthly-reviews` (`review_package.read`, zona, sin "
+                "parámetros), con las cifras selladas de cada mes y zona sin recalcularlas y "
+                "cuántos compromisos siguen abiertos."
+            ),
+        ),
+    ),
+    ("GET", "/accreditation/monthly-packages/{package_id}/responsibles"): (
+        "SUP-U05-27",
+        Difference(
+            design="SUP-U05-27 solo con POST …/{package_id}/commitments",
+            code=(
+                "POST …/{package_id}/commitments y GET …/{package_id}/responsibles (entre quiénes "
+                "se elige al responsable), con commitments.write y actions.manage en la zona"
+            ),
+            reason=(
+                "R-16: el responsable de un compromiso se escribía como identificador de usuario; "
+                "la lista es la que el coordinador ya ve al asignar una acción (A-126), y a quien "
+                "no la ve no se le abre; PR-LAZ-62 lo cuenta como el segundo verbo de SUP-U05-27"
+            ),
+            note=(
+                "**Responsables de un compromiso** (SCR-12): además de `SUP-U05-27`, U-04 sirve "
+                "`GET /accreditation/monthly-packages/{package_id}/responsibles` "
+                "(`actions.manage` y `commitments.write`, zona del paquete), con las mismas "
+                "personas que acepta la asignación de una acción: `user_id`, nombre visible y "
+                "roles."
             ),
         ),
     ),
@@ -864,10 +907,21 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             found = {name: parameters[name] for name in SCOPE_PARAMETERS & set(parameters)}
             assert found == {"zone_id": False}
             assert _KINDS[(method, path)] is Kind.RESOURCE
-        elif path in ("/loop/pending", "/loop/closed-findings/summary"):
+        elif "{package_id}" in path:
+            # R-16: la zona del paquete, que la ruta nombra por su identificador.
+            assert scope == "zona"
+            assert not SCOPE_PARAMETERS & set(parameters)
+            assert _KINDS[(method, path)] is Kind.RESOURCE
+        elif path in (
+            "/loop/pending",
+            "/loop/closed-findings/summary",
+            "/accreditation/monthly-reviews",
+        ):
             # A-141: las de la sesión, sin parámetro de alcance; su aislamiento es ``OWN``.
             assert scope == "zona"
-            assert set(parameters) == ({"before"} if path.endswith("/summary") else set())
+            assert set(parameters) == (
+                {"before", "closed_in"} if path.endswith("/summary") else set()
+            )
             assert _KINDS[(method, path)] is Kind.OWN
         elif path == "/accreditation/exports":
             # Entrega 7, 7C: las propias, a su alcance, sin parámetro que lo cambie.

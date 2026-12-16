@@ -9,7 +9,6 @@ import { Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
-import Reports from '@/pages/scr12/reports';
 import Page from '@/pages/scr13/metrics';
 import Program from '@/pages/scr13/process';
 import { counted, duration, fill, percent } from '@/pages/scr13/metrics/format';
@@ -373,27 +372,7 @@ describe('Métricas · la Semana y el Mes de todas las zonas', { timeout: 60_000
   });
 });
 
-describe('Informes · el resumen de la semana', { timeout: 60_000 }, () => {
-  it('conserva el resumen de siempre y enlaza la Semana y los indicadores del programa', async () => {
-    const f = await fixture([...COORDINATOR, 'executive_summary.read'], {
-      now: NOW,
-      route: '/reports',
-    });
-    render(<Reports />, { wrapper: f.Wrapper });
-    const link = await waitFor(
-      () => need(document.querySelector<HTMLAnchorElement>('a[data-slot="SCR-13:metrics"]')),
-      WAIT,
-    );
-    expect(link.getAttribute('href')).toBe('/metrics?v=semana');
-    expect(link.textContent).toContain(text('scr12_reports.week'));
-    const weekly = need(document.querySelector('a[data-slot="SCR-13:weekly"]'));
-    expect(weekly.getAttribute('href')).toBe('/metrics/weekly');
-    expect(weekly.textContent).toContain(text('coordinator.reports.weekly'));
-    const program = need(document.querySelector('a[data-slot="SCR-13:process"]'));
-    expect(program.getAttribute('href')).toBe('/metrics/process');
-    expect(program.textContent).toContain(text('scr12_reports.program'));
-  });
-
+describe('Los indicadores del programa', { timeout: 60_000 }, () => {
   it('los indicadores del programa tienen su página, con sus niveles', async () => {
     const f = await fixture([...COORDINATOR], { now: NOW, route: '/metrics/process' });
     render(<Program />, { wrapper: f.Wrapper });

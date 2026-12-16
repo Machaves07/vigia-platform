@@ -9,7 +9,7 @@
 import { signalName } from '@/pages/scr13/shared/signalName';
 import { conjunction, counted, decimal, fill } from '@/pages/scr13/metrics/format';
 import type { Catalog, Standard } from '@/ports/scr04Catalog';
-import { capitalized, hasLabel, labelInline } from '@/texts/labels';
+import { hasLabel, labelInline } from '@/texts/labels';
 
 type Signal = Catalog['signals'][number];
 type Value = 'asserted' | 'deasserted';
@@ -100,19 +100,12 @@ function machine(energy: readonly Signal[], value: Value): string | null {
     : null;
 }
 
-/** Un resguardo con las palabras que la planta le puso a sus dos estados, o «activa» si no tiene. */
-function guard(signal: Signal, value: Value, catalog: Catalog): string {
-  const variable = catalog.process_context?.variables.find(
-    (each) => each.signal_id === signal.signal_id && each.states !== undefined,
-  );
-  const state = `${variable?.states ?? ''}.${value}`;
-  if (variable === undefined || !hasLabel('process_state_pair', state))
-    return fill(`scr04_measure.signal_${value}`, { signal: nameOf(signal) });
-  return fill(variable.states === 'yes_no' ? 'scr04_measure.state_yes_no' : 'scr04_measure.state', {
-    signal: signalName(variable.description_es, variable.code),
-    state: labelInline('process_state_pair', state),
-  });
-}
+/**
+ * Una señal, sin adivinar qué significa su nombre: «con la señal «…» activa» o «sin la señal «…»».
+ * Hay nombres que ya dicen el estado («en posición», «cerrada»), y decirlo otra vez confunde.
+ */
+const withSignal = (signal: Signal, value: Value) =>
+  fill(`scr04_measure.signal_${value}`, { signal: nameOf(signal) });
 
 interface GuardRow {
   readonly signal: Signal;
@@ -165,7 +158,9 @@ export function situationOf(
     catalog.signals.filter((signal) => signal.role === role);
   const unwired = (signal: Signal) => signal.no_data === true;
   const blind = new Set(rows.map(({ signal }) => signal).filter(unwired));
+  /** Lo que hace la máquina y, aparte, las señales de los resguardos. */
   const parts: (string | null)[] = [];
+  const signals: string[] = [];
   /**
    * Un rol basta con una de sus señales (`any`) o las necesita todas. Con `any`, las que tienen dato
    * siguen pudiendo cumplirla; si las necesita todas, una sin dato ya la deja sin saberse (BR-BOR-13
@@ -186,22 +181,25 @@ export function situationOf(
       say(energy, machine(energy, value), value === 'asserted' ? 'any' : 'all');
   if (conditions.has('guard:asserted')) {
     const guards = withRole('guard');
-    const only = guards.length === 1 ? guards[0] : undefined;
-    say(
-      guards,
-      only === undefined ? fill('scr04_measure.guards') : guard(only, 'asserted', catalog),
-      'all',
-    );
+    const [only] = guards;
+    if (guards.length === 1 && only !== undefined) {
+      if (unwired(only)) blind.add(only);
+      signals.push(withSignal(only, 'asserted'));
+    } else say(guards, fill('scr04_measure.guards'), 'all');
   }
-  parts.push(...rows.map(({ signal, value }) => guard(signal, value, catalog)));
+  signals.push(...rows.map(({ signal, value }) => withSignal(signal, value)));
   const said = parts.filter((part) => part !== null);
-  if (said.length === 0 || said.length < parts.length) return null;
-  const all = capitalized(said.join(', '));
+  if (said.length + signals.length === 0 || said.length < parts.length) return null;
+  const shape = said.length === 0 ? 'signals' : signals.length === 0 ? 'machine' : 'both';
+  const sentence = fill(`scr04_measure.sentence_${shape}`, {
+    machine: conjunction(said),
+    signals: conjunction(signals),
+  });
   return {
     when:
       held === 0
-        ? fill('scr04_measure.sentence', { conditions: all })
-        : fill('scr04_measure.sentence_held', { conditions: all, duration: spell(held) }),
+        ? sentence
+        : `${sentence} ${fill('scr04_measure.held', { duration: spell(held) })}`,
     blocked:
       blind.size === 0
         ? null
