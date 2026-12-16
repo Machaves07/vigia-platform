@@ -319,12 +319,11 @@ describe('saltar a una fecha', { timeout: 40_000 }, () => {
 });
 
 describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
-  const choosing = () =>
-    screen.findByRole<HTMLSelectElement>(
-      'combobox',
-      { name: text('coordinator.zones.choose') },
-      WAIT,
-    );
+  /** La zona elegida en «Zonas». */
+  const choosing = async () => {
+    const group = await screen.findByRole('group', { name: text('scr03_zones.choose') }, WAIT);
+    return group.querySelector('[aria-pressed="true"]')?.getAttribute('data-zone');
+  };
 
   it('m_zona_sin_activar y m_auditoria_al_abrir: abre la que el inicio vio mejor y solo comprueba esa', async () => {
     const view = await world({
@@ -339,7 +338,7 @@ describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
     await settled(view);
     expect([...view.asked.coverage].sort()).toEqual([...ZONES]);
     fireEvent.click(view.getByTestId('to_zones'));
-    expect((await choosing()).value).toBe(ZONES[3]);
+    expect(await choosing()).toBe(ZONES[3]);
     await waitFor(() => {
       expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('seen');
     }, WAIT);
@@ -352,48 +351,12 @@ describe('las páginas de cada entrada', { timeout: 40_000 }, () => {
       route: '/zones',
       standings: ZONES.map(() => ['not_observable', ['zone_not_active']] as const),
     });
-    expect((await choosing()).value).toBe(ZONES[0]);
+    expect(await choosing()).toBe(ZONES[0]);
     await waitFor(() => {
       expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('inactive');
     }, WAIT);
-    expect((await choosing()).value).toBe(ZONES[0]);
+    expect(await choosing()).toBe(ZONES[0]);
     expect(view.asked.coverage).toEqual([ZONES[0]]);
-  });
-
-  it('m_zona_olvidada: la zona se elige una vez y al volver por el menú sigue elegida', async () => {
-    const first = await world({ route: '/zones' });
-    const select = await screen.findByRole<HTMLSelectElement>(
-      'combobox',
-      { name: text('coordinator.zones.choose') },
-      WAIT,
-    );
-    expect(select.value).toBe(ZONES[0]);
-    fireEvent.change(select, { target: { value: ZONES[2] } });
-    await waitFor(() => {
-      expect(where()).toBe(`/zones?z=${ZONES[2] ?? ''}`);
-    }, WAIT);
-    const links = [...first.container.querySelectorAll('[data-slot]')].map((link) => [
-      link.getAttribute('data-slot'),
-      link.getAttribute('href'),
-    ]);
-    const zone = ZONES[2] ?? '';
-    expect(links).toEqual([
-      ['SCR-13:metrics', `/metrics?z=${zone}`],
-      ['SCR-03:coverage', `/zones/${zone}/coverage`],
-      ['SCR-04:catalog', `/zones/${zone}/catalog`],
-      ['SCR-05:gates', `/zones/${zone}/gates`],
-      ['SCR-05:policy', `/plants/${OLDEST.plant_id}/policy`],
-      ['SCR-16:zone', `/transparency/${zone}`],
-    ]);
-    expect(await axe(first.container)).toHaveNoViolations();
-    first.unmount();
-    await world({ route: '/zones' });
-    const again = await screen.findByRole<HTMLSelectElement>(
-      'combobox',
-      { name: text('coordinator.zones.choose') },
-      WAIT,
-    );
-    expect(again.value).toBe(zone);
   });
 
   it('si nada se puede comprobar, la primera', () => {

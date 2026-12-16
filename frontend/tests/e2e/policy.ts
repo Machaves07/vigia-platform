@@ -169,6 +169,7 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     z: UUID,
     obs: UUID,
   },
+  '/zones': { z: UUID },
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
     z: UUID,

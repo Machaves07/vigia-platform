@@ -1333,6 +1333,23 @@
       }
     },
     {
+      "operationId": "zones_standing_zones_standing_get",
+      "method": "get",
+      "path": "/zones/standing",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/ZonesStandingOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "open_walk_test_zones__zone_id__walk_tests_post",
       "method": "post",
       "path": "/zones/{zone_id}/walk-tests",
@@ -14933,6 +14950,15 @@
         "zone_id"
       ]
     },
+    "NotInUse": {
+      "type": "string",
+      "enum": [
+        "usage_not_approved",
+        "node_not_assigned",
+        "never_reported",
+        "silent"
+      ]
+    },
     "NoticeAcceptRequest": {
       "properties": {
         "notice_version": {
@@ -21987,6 +22013,125 @@
         "episode"
       ]
     },
+    "ZoneStandingOut": {
+      "properties": {
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "in_use": {
+          "type": "boolean"
+        },
+        "not_in_use": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/NotInUse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mounting_status": {
+          "$ref": "#/components/schemas/GateStatus"
+        },
+        "mounting_decided_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "usage_status": {
+          "$ref": "#/components/schemas/GateStatus"
+        },
+        "usage_decided_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "node_assigned": {
+          "type": "boolean"
+        },
+        "last_heartbeat_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "catalog_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_record": {
+          "type": "boolean"
+        },
+        "site_test_closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "site_test_repeat": {
+          "type": "boolean"
+        },
+        "agreement_approved_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "plant_id",
+        "zone_id",
+        "in_use",
+        "not_in_use",
+        "mounting_status",
+        "mounting_decided_at",
+        "usage_status",
+        "usage_decided_at",
+        "node_assigned",
+        "last_heartbeat_at",
+        "catalog_version",
+        "scope_record",
+        "site_test_closed_at",
+        "site_test_repeat",
+        "agreement_approved_at"
+      ]
+    },
     "ZoneStateView": {
       "properties": {
         "zone_id": {
@@ -22088,6 +22233,21 @@
         "code",
         "name",
         "node_id"
+      ]
+    },
+    "ZonesStandingOut": {
+      "properties": {
+        "zones": {
+          "items": {
+            "$ref": "#/components/schemas/ZoneStandingOut"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "zones"
       ]
     },
     "vigia_contracts__models__gate_state__Payload": {

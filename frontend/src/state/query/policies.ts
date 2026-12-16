@@ -59,6 +59,8 @@ const POLICY_KINDS = {
   'GET /zones/{zone_id}/regression': 'reference',
   'GET /zones/{zone_id}/cameras': 'reference',
   'GET /zones/{zone_id}/gates': 'reference',
+  // En qué está cada zona (A-141, R-13): compuertas, último latido y registros.
+  'GET /zones/standing': 'reference',
   'GET /plants/{plant_id}/admissions': 'reference',
   'GET /plants/{plant_id}/policy': 'reference',
   'GET /plants/{plant_id}/signatory-policy': 'reference',

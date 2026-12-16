@@ -6,8 +6,10 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { LiveViewLauncher } from '@/components/LiveViewLauncher/LiveViewLauncher';
 import { transparencyClock, transparencyPort, type Confirmation } from '@/ports/scr16Transparency';
+import { isCoordinator } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { TransparencyRefresh, TransparencyResult, useTransparencyContext } from '../shared';
 import { ConfirmReceipt, ConfirmSignature } from './ConfirmSignature';
@@ -18,6 +20,8 @@ const OPERATION = 'GET /zones/{zone_id}/transparency';
 
 function ZoneTransparency({ zoneId }: { readonly zoneId: string }) {
   const context = useTransparencyContext();
+  // Para el coordinador la vista en vivo todavía no está (R-8): se dice, sin un botón que no abre.
+  const without = isCoordinator(useUiSession().principal);
   const [receipt, setReceipt] = useState<Confirmation | null>(null);
   const query = useScreenQuery({
     key: screenKey({
@@ -70,8 +74,14 @@ function ZoneTransparency({ zoneId }: { readonly zoneId: string }) {
             }
             liveView={
               <section className={styles.section} aria-label={text('live_view.title')}>
-                <p>{text('scr16.live_view.intro')}</p>
-                <LiveViewLauncher zone_id={zoneId} clock={transparencyClock()} />
+                {without ? (
+                  <p data-part="live_view_not_yet">{text('scr16.live_view.not_yet')}</p>
+                ) : (
+                  <>
+                    <p>{text('scr16.live_view.intro')}</p>
+                    <LiveViewLauncher zone_id={zoneId} clock={transparencyClock()} />
+                  </>
+                )}
               </section>
             }
           />

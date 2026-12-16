@@ -52,6 +52,7 @@ from vigia_platform.catalog.adapters.http.services import CATALOG_STATE_KEY, Cat
 from vigia_platform.catalog.adapters.http.standards import standards_router
 from vigia_platform.catalog.adapters.http.transparency import transparency_router
 from vigia_platform.catalog.adapters.http.walk_tests import walk_tests_router
+from vigia_platform.catalog.adapters.http.zone_standing import zone_standing_router
 
 __all__ = ["CATALOG_STATE_KEY", "CatalogHttp", "catalog_routers"]
 
@@ -70,6 +71,7 @@ def catalog_routers() -> tuple[APIRouter, ...]:
         regression_router(),
         agreements_router(),
         transparency_router(),
+        zone_standing_router(),
         walk_tests_router(),
         occlusion_router(),
         commissioning_records_router(),

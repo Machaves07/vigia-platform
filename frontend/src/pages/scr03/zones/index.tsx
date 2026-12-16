@@ -1,28 +1,128 @@
 /**
- * SCR-03 `zones` · «Zonas» del coordinador SST (A-141). Mientras la entrega 7 no haga la pantalla de
- * la zona, reúne las de hoy: la zona se elige una sola vez, va en la dirección (`?z=`) y se recuerda
- * en memoria, así que al volver por el menú sigue siendo la misma.
+ * SCR-03 `zones` · «Zonas» del coordinador SST (A-141, entrega 7): si la estoy viendo, qué mido y qué
+ * falta. Abre en las zonas **en uso** y deja las demás plegadas, cada una con su porqué. «En uso» lo
+ * dice el servidor (uso aprobado y equipo que envía datos), nunca el nombre de la zona; si no se
+ * puede saber, se enseñan todas.
  *
- * Sin haber elegido ninguna se abre la que mejor se veía según el inicio, no la primera por orden, que
- * puede estar sin activar; si el inicio no lo comprobó, una con nodo. Aquí solo se comprueba la zona que
- * se enseña: cada consulta de la cobertura queda en la auditoría.
+ * La zona se elige una sola vez, va en la dirección (`?z=`) y se recuerda en memoria. Sin haber
+ * elegido ninguna se abre la que mejor se veía según el inicio. Aquí solo se comprueba la zona que se
+ * enseña: cada consulta de la cobertura queda en la auditoría.
  */
 import { useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 
-import { ZoneOptions } from '@/components/AreaFilter/AreaFilter';
-import styles from '@/pages/shared/coordinator.module.css';
+import { canEnterGroup } from '@/app/navigation';
+import { SCREENS } from '@/app/screens';
+import coordinator from '@/pages/shared/coordinator.module.css';
 import { HubLinks } from '@/pages/shared/HubLinks';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
+import { Title } from '@/pages/shared/Title';
+import { useZoneStanding } from '@/pages/shared/useZoneStanding';
+import styles from '@/pages/shared/zone.module.css';
 import { mostSeen, nextOpening, useLastSeen, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
+import { useWaiting, type Waiting } from '@/pages/shared/useWaiting';
+import { dayOf, isTrial, mandatoryOf, type ZoneStanding } from '@/pages/shared/zoneStanding';
+import { counted, fill } from '@/pages/scr13/metrics/format';
 import { sessionPort } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
+import { label } from '@/texts/labels';
 
 /** La última zona elegida, solo para quien la eligió; nunca en el almacenamiento del navegador. */
 const remembered = { owner: '', zoneId: '' };
+
+interface Zone {
+  readonly zone_id: string;
+  readonly plant_id: string;
+  readonly name: string;
+  readonly area_id?: string | null;
+}
+
+interface Plant {
+  readonly plant_id: string;
+  readonly name: string;
+  readonly timezone: string;
+  readonly zones: readonly Zone[];
+  readonly areas?: readonly { readonly area_id: string; readonly name: string }[];
+}
+
+function waitingText(waiting: Waiting | 'unknown'): string {
+  if (waiting === 'unknown') return text('scr03_zones.waiting_unknown');
+  const { count, more } = waiting;
+  if (more) return fill('scr03_zones.waiting_more', { count });
+  return count === 0 ? text('scr03_zones.waiting_none') : counted('scr03_zones.waiting', count);
+}
+
+function WaitingLine({ zoneId }: { readonly zoneId: string }): ReactNode {
+  const waiting = useWaiting(zoneId);
+  if (waiting == null) return null;
+  return (
+    <p className={styles.big} data-part="waiting">
+      <span>{waitingText(waiting)}</span>{' '}
+      {waiting !== 'unknown' && waiting.count > 0 && (
+        // «Pendientes» de esa zona: las mismas, en «Por revisar» y «Dudosas».
+        <Link to={`/pending?z=${zoneId}`} data-part="see_waiting">
+          {text('scr03_zones.see_waiting')} ›
+        </Link>
+      )}
+    </p>
+  );
+}
+
+/** Una pantalla de la zona, con lo que se sabe de ella; solo si la sesión puede abrirla. */
+function Row({
+  slot,
+  to,
+  title,
+  hint,
+  tag,
+}: {
+  readonly slot: string;
+  readonly to: string;
+  readonly title: string;
+  readonly hint: string;
+  readonly tag?: string | null;
+}): ReactNode {
+  const { principal } = useUiSession();
+  const [screenId, groupId] = slot.split(':');
+  const group = SCREENS.find((each) => each.screen_id === screenId)?.route_groups.find(
+    (each) => each.id === groupId,
+  );
+  if (group === undefined || !canEnterGroup(group, new Set(principal?.effective_permissions ?? [])))
+    return null;
+  return (
+    <li>
+      <Link className={coordinator.task} to={to} data-slot={slot}>
+        <span>
+          <b>{title}</b>
+          <small>{hint}</small>
+        </span>
+        {tag != null && (
+          <span className={styles.tag} data-tone="warn">
+            {tag}
+          </span>
+        )}
+        <span className={coordinator.arrow} aria-hidden="true">
+          ›
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function realHint(standing: ZoneStanding | undefined): string {
+  if (standing === undefined) return text('scr03_zones.real_hint');
+  const { total, missing } = mandatoryOf(standing);
+  const said =
+    missing === 0
+      ? fill('scr03_zones.real_complete', { total })
+      : counted('scr03_zones.real_missing', missing, { total });
+  return standing.agreement_approved_at === null
+    ? `${said} · ${text('scr03_zones.real_no_agreement')}`
+    : said;
+}
 
 export default function Page(): ReactNode {
   const { principal } = useUiSession();
@@ -40,32 +140,79 @@ export default function Page(): ReactNode {
     policy: policyFor('GET /hierarchy'),
     read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
   });
-  const plants = hierarchy.data?.plants ?? [];
+  const standings = useZoneStanding();
+  const settled = !standings.allowed || standings.data !== undefined || standings.error !== null;
+  const byZone = new Map(standings.data?.zones.map((each) => [each.zone_id, each]));
+  const plants: readonly Plant[] = hierarchy.data?.plants ?? [];
   const zones = plants.flatMap((plant) => plant.zones);
+  // Solo se aparta la que se sabe que no está en uso.
+  const rest = zones.filter(({ zone_id: id }) => byZone.get(id)?.in_use === false);
+  const inUse = zones.filter((zone) => !rest.includes(zone));
   const known = (id: string | null) => zones.find((zone) => zone.zone_id === id);
   const chosen =
     known(params.get('z')) ?? (remembered.owner === owner ? known(remembered.zoneId) : undefined);
   const seen = useLastSeen();
   /** La de entrada, decidida una vez: comprobarla no puede hacer que se abra otra. */
   const [first, setFirst] = useState<string | null>(null);
-  if (first === null && zones.length > 0) {
-    const wired = zones.filter((each) => each.node_id !== null);
-    const likely = wired.length > 0 ? wired : zones;
+  if (first === null && settled && zones.length > 0)
     setFirst(
       mostSeen(
-        (seen.size > 0 ? zones : likely).map((each) => each.zone_id),
+        (inUse.length > 0 ? inUse : zones).map((each) => each.zone_id),
         seen,
       ),
     );
-  }
-  const zone = chosen ?? known(first);
+  const zone = settled ? (chosen ?? known(first)) : undefined;
   const plant = plants.find((each) => each.plant_id === zone?.plant_id);
   const now = useZonesNow(zone === undefined ? [] : [zone.zone_id], opening);
+  const standing = zone === undefined ? undefined : byZone.get(zone.zone_id);
+  const plantOf = (each: Zone) => plants.find(({ plant_id: id }) => id === each.plant_id);
+  /** Dónde queda: el área, o la planta si hay varias. */
+  const place = (each: Zone) =>
+    plantOf(each)?.areas?.find(({ area_id: id }) => id === each.area_id)?.name ??
+    (plants.length > 1 ? plantOf(each)?.name : undefined);
+  const why = (each: Zone) => {
+    const found = byZone.get(each.zone_id);
+    if (found?.not_in_use == null) return undefined;
+    const why = label('not_in_use', found.not_in_use);
+    const heard = found.last_heartbeat_at;
+    return found.not_in_use === 'silent' && heard !== null
+      ? `${why} ${fill('scr03_zones.since', {
+          day: dayOf(heard, plantOf(each)?.timezone ?? 'UTC', standings.now),
+        })}`
+      : why;
+  };
+  const choices = (
+    list: readonly Zone[],
+    label: string,
+    detail: (each: Zone) => string | undefined,
+  ) => (
+    <div className={styles.choices} role="group" aria-label={label}>
+      {list.map((each) => {
+        const said = detail(each);
+        return (
+          <button
+            key={each.zone_id}
+            type="button"
+            aria-pressed={each.zone_id === zone?.zone_id}
+            data-zone={each.zone_id}
+            onClick={() => {
+              remembered.owner = owner;
+              remembered.zoneId = each.zone_id;
+              setParams({ z: each.zone_id }, { replace: true });
+            }}
+          >
+            {each.name}
+            {said !== undefined && <small>{said}</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
-    <main className={styles.page}>
+    <main className={coordinator.page}>
       <header>
-        <h1>{text('coordinator.menu.zones')}</h1>
-        <p className={styles.lead}>{text('coordinator.zones.lead')}</p>
+        <Title>{text('coordinator.menu.zones')}</Title>
+        <p className={coordinator.lead}>{text('scr03_zones.lead')}</p>
       </header>
       {hierarchy.error !== null ? (
         <ScreenState
@@ -74,63 +221,91 @@ export default function Page(): ReactNode {
             void hierarchy.refresh();
           }}
         />
-      ) : hierarchy.data === undefined ? (
+      ) : hierarchy.data === undefined || (zones.length > 0 && !settled) ? (
         <ScreenState state="loading" />
       ) : zone === undefined || plant === undefined ? (
-        <ScreenState state="empty" message={text('coordinator.zones.none')} />
+        <ScreenState state="empty" message={text('scr03_zones.none')} />
       ) : (
         <>
-          <div>
-            <label className={styles.zone}>
-              {text('coordinator.zones.choose')}
-              <select
-                value={zone.zone_id}
-                onChange={(event) => {
-                  remembered.owner = owner;
-                  remembered.zoneId = event.target.value;
-                  setParams({ z: event.target.value }, { replace: true });
-                }}
-              >
-                <ZoneOptions plants={plants} />
-              </select>
-            </label>
-            <ZoneNow zoneId={zone.zone_id} now={now} timeZone={plant.timezone} />
-          </div>
+          {standings.error !== null && zones.length > 1 && (
+            <p className={coordinator.note} role="status" data-part="unknown_use">
+              {text('scr03_zones.unknown')}
+            </p>
+          )}
+          {inUse.length === 0 ? (
+            <p className={coordinator.note} data-part="none_in_use">
+              {text('scr03_zones.none_in_use')}
+            </p>
+          ) : (
+            choices(inUse, text('scr03_zones.choose'), place)
+          )}
+          {rest.length > 0 && (
+            <details
+              className={styles.fold}
+              data-part="rest"
+              // La elegida no queda escondida, y sin ninguna en uso no hay nada más que enseñar.
+              open={inUse.length === 0 || rest.includes(zone) ? true : undefined}
+            >
+              <summary>{counted('scr03_zones.rest', rest.length)}</summary>
+              <p>{text('scr03_zones.rest_lead')}</p>
+              {choices(rest, text('scr03_zones.rest_choose'), why)}
+            </details>
+          )}
+          <section className={styles.card} aria-label={zone.name} data-part="zone_card">
+            <h2>{zone.name}</h2>
+            <ZoneNow
+              zoneId={zone.zone_id}
+              now={now}
+              timeZone={plant.timezone}
+              seen={[text('scr03_zones.seen'), text('scr03_zones.seen_rest')]}
+            />
+            <WaitingLine key={zone.zone_id} zoneId={zone.zone_id} />
+          </section>
+          <ul className={styles.rows} data-part="zone_rows">
+            <Row
+              slot="SCR-04:catalog"
+              to={`/zones/${zone.zone_id}/catalog`}
+              title={text('scr03_zones.measure')}
+              hint={text('scr03_zones.measure_hint')}
+            />
+            <Row
+              slot="SCR-05:gates"
+              to={`/zones/${zone.zone_id}/gates`}
+              title={text('scr03_zones.real')}
+              hint={realHint(standing)}
+              tag={standing !== undefined && isTrial(standing) ? text('scr03_zones.trial') : null}
+            />
+            <Row
+              slot="SCR-03:coverage"
+              to={`/zones/${zone.zone_id}/coverage`}
+              title={text('scr03_zones.coverage')}
+              hint={text('scr03_zones.coverage_hint')}
+            />
+            <Row
+              slot="SCR-05:policy"
+              to={`/plants/${plant.plant_id}/policy`}
+              title={text('scr03_zones.policy')}
+              hint={text('scr03_zones.policy_hint')}
+            />
+          </ul>
           <HubLinks
-            title={zone.name}
+            title={text('scr03_zones.more')}
             links={[
               {
                 slot: 'SCR-13:metrics',
                 to: `/metrics?z=${zone.zone_id}`,
-                title_text: 'coordinator.zones.day',
-              },
-              {
-                slot: 'SCR-03:coverage',
-                to: `/zones/${zone.zone_id}/coverage`,
-                title_text: 'coordinator.zones.coverage',
-              },
-              {
-                slot: 'SCR-04:catalog',
-                to: `/zones/${zone.zone_id}/catalog`,
-                title_text: 'coordinator.zones.catalog',
-              },
-              {
-                slot: 'SCR-05:gates',
-                to: `/zones/${zone.zone_id}/gates`,
-                title_text: 'coordinator.zones.gates',
-              },
-              {
-                slot: 'SCR-05:policy',
-                to: `/plants/${plant.plant_id}/policy`,
-                title_text: 'coordinator.zones.policy',
+                title_text: 'scr03_zones.day',
               },
               {
                 slot: 'SCR-16:zone',
                 to: `/transparency/${zone.zone_id}`,
-                title_text: 'coordinator.zones.transparency',
+                title_text: 'scr03_zones.transparency',
               },
             ]}
           />
+          <p className={styles.aside} data-part="live_view">
+            {text('scr03_zones.live')}
+          </p>
         </>
       )}
     </main>

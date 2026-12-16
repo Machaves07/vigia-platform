@@ -1,0 +1,53 @@
+/**
+ * Qué pasos tiene una zona para el productivo real (A-141, R-13; A-144), de sus registros: una
+ * compuerta aprobada no prueba que haya acta, prueba ni acuerdo. Tres son obligatorios; el acuerdo de
+ * uso se recomienda, no bloquea, y se dice siempre si no está.
+ */
+import type { ZoneStanding } from '@/ports/zoneStanding';
+import { text } from '@/texts';
+
+export type { ZoneStanding } from '@/ports/zoneStanding';
+
+export interface Step {
+  readonly id: 'camera' | 'scope' | 'test' | 'agreement';
+  readonly state: 'done' | 'missing' | 'repeat' | 'recommended';
+}
+
+export function stepsOf(zone: ZoneStanding): readonly Step[] {
+  const tested = zone.site_test_closed_at !== null;
+  const camera =
+    zone.node_assigned && zone.last_heartbeat_at !== null && zone.catalog_version !== null;
+  return [
+    { id: 'camera', state: camera ? 'done' : 'missing' },
+    { id: 'scope', state: zone.scope_record ? 'done' : 'missing' },
+    { id: 'test', state: !tested ? 'missing' : zone.site_test_repeat ? 'repeat' : 'done' },
+    { id: 'agreement', state: zone.agreement_approved_at === null ? 'recommended' : 'done' },
+  ];
+}
+
+/** Los obligatorios y cuántos faltan. El acuerdo no cuenta (A-144). */
+export function mandatoryOf(zone: ZoneStanding): {
+  readonly total: number;
+  readonly missing: number;
+} {
+  const own = stepsOf(zone).filter(({ id }) => id !== 'agreement');
+  return { total: own.length, missing: own.filter(({ state }) => state !== 'done').length };
+}
+
+/** Funciona, pero sin todos sus registros: lo que se guarda sirve para probar. */
+export function isTrial(zone: ZoneStanding): boolean {
+  return zone.usage_status === 'approved' && mandatoryOf(zone).missing > 0;
+}
+
+/** «11 de diciembre», y con el año si no es el de ahora, en la hora de la planta. */
+export function dayOf(instant: string, timeZone: string, now: number): string {
+  if (!Number.isFinite(Date.parse(instant))) return text('common.unknown');
+  const year = (at: number | string) =>
+    new Intl.DateTimeFormat('es-CO', { year: 'numeric', timeZone }).format(new Date(at));
+  return new Intl.DateTimeFormat('es-CO', {
+    day: 'numeric',
+    month: 'long',
+    timeZone,
+    ...(year(instant) === year(now) ? {} : { year: 'numeric' }),
+  }).format(new Date(instant));
+}

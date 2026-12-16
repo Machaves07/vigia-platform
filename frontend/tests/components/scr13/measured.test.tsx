@@ -412,6 +412,15 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     const moments = await shown(view.container, 'moments');
     expect(moments.querySelectorAll('li')).toHaveLength(2);
     expect(moments.querySelector('a')).toBeNull();
+    expect(moments.textContent).toContain(text('scr13_day.list.moments_inactive'));
+    // m_parece_enlace (R-9): el gráfico tampoco lo parece, y tocar un momento dice por qué.
+    const surface = part(view.container, 'surface');
+    if (surface === null) throw new Error('sin gráfico');
+    expect(surface.getAttribute('data-opens')).toBe('false');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 0, 10);
+    const wide = Number.parseFloat((surface).style.width);
+    fireEvent.click(surface, { clientX: (60 / 1440) * wide, clientY: 0 });
+    expect(view.container.textContent).toContain(text('scr13_day.chart.not_opens'));
     expect(part(view.container, 'say')?.querySelector('small')?.textContent).toBe(
       text('scr13_day.say.never_active'),
     );

@@ -129,7 +129,13 @@ describe('textos por ruta (VIG-364)', () => {
       './scr09_closure.json',
       './scr09_one_screen.json',
     ]);
-    expect(screenTextFiles(['SCR-04'])).toEqual(['./scr04.json', './scr04_parameters.json']);
+    expect(screenTextFiles(['SCR-03'])).toEqual(['./scr03.json', './scr03_zones.json']);
+    expect(screenTextFiles(['SCR-04'])).toEqual([
+      './scr04.json',
+      './scr04_measure.json',
+      './scr04_parameters.json',
+    ]);
+    expect(screenTextFiles(['SCR-05'])).toEqual(['./scr05.json', './scr05_real.json']);
     expect(screenTextFiles(['SCR-10', 'SCR-16'])).toEqual([
       './scr10.json',
       './scr16.json',
