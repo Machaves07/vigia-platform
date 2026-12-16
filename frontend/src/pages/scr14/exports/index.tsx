@@ -1,7 +1,11 @@
-/** SCR-14 · IF-17: solicitar, consultar y descargar sin sondeos auditados. */
+/**
+ * SCR-14 · IF-17: solicitar, consultar y descargar sin sondeos auditados. El coordinador SST tiene la
+ * suya, sin identificadores y con lo que ya pidió (entrega 7, 7C): `Dossier.tsx`.
+ */
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
+import { isCoordinator } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { exportsClock, exportsPort, type ExportJob } from '@/ports/scr14Exports';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -12,6 +16,7 @@ import { Job } from '../Job';
 import { RequestForm } from '../RequestForm';
 import { Refresh, Result } from '../shared';
 import styles from '../scr14.module.css';
+import { Dossier } from './Dossier';
 
 const EXPORT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -148,9 +153,6 @@ function Exports() {
 
 export default function Page() {
   const { principal } = useUiSession();
-  return (
-    <Exports
-      key={`${principal?.organization.organization_id ?? ''}:${principal?.concession_id ?? ''}`}
-    />
-  );
+  const key = `${principal?.organization.organization_id ?? ''}:${principal?.concession_id ?? ''}`;
+  return isCoordinator(principal) ? <Dossier key={key} /> : <Exports key={key} />;
 }

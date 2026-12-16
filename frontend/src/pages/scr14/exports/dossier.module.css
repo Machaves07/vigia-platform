@@ -1,0 +1,177 @@
+/* «Expediente para una auditoría» del coordinador SST (entrega 7, 7C). */
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page h1,
+.page h2 {
+  margin: 0;
+}
+
+.page h1:focus {
+  outline: none;
+}
+
+.page h2 {
+  font-size: var(--font-size-base);
+}
+
+.page header a,
+.page details a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+}
+
+.lead,
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.page .lead {
+  margin-top: var(--space-1);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.integrity {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 4px solid var(--color-action);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+/* Sin saberlo o con la comprobación vieja, señal de atención; rota, además todo el borde. */
+.integrity[data-integrity='old'],
+.integrity[data-integrity='unknown'] {
+  border-left-color: var(--color-degraded);
+}
+
+.integrity[data-integrity='broken'] {
+  border: 2px solid var(--color-text);
+  border-left-width: 8px;
+}
+
+.card fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.card legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.chips,
+.dates,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.page button {
+  min-height: var(--touch-target-min);
+}
+
+.chips button {
+  border-radius: 22px;
+}
+
+.chips button[aria-pressed='true'],
+.page .main {
+  border-color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.dates label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.clips {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--touch-target-min);
+}
+
+.list,
+.download ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.list > li:first-child {
+  border-top: 0;
+}
+
+.list > li > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.list p {
+  margin: var(--space-1) 0 0;
+}
+
+.download {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.download a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+}
+
+.tag {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-action-subtle);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.page summary {
+  min-height: var(--touch-target-min);
+  color: var(--color-action);
+  font-weight: 600;
+  padding: var(--space-3) 0;
+  box-sizing: border-box;
+  cursor: pointer;
+}

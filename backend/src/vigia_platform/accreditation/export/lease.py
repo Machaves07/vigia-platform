@@ -82,7 +82,7 @@ LEASE_DURATION: Final = timedelta(seconds=60)
 RENEW_EVERY: Final = timedelta(seconds=20)
 """Se renueva cada 20 s mientras se compone."""
 PROGRESS_EVERY: Final = timedelta(seconds=30)
-"""El progreso se publica al menos cada 30 s (NFR-LAZ-12), además de al terminar cada artefacto."""
+"""El progreso se publica al menos cada 30 s (NFR-LAZ-12), además de cuando cambia el porcentaje."""
 RUN_LOCK_PREFIX: Final = "accreditation.export_run|"
 """Clave del candado consultivo de la adquisición, seguida de la organización."""
 

@@ -17,15 +17,21 @@ fotos por este puerto. ``FindingPhotos`` lo realiza sobre ``PostgresEpisodePhoto
 - ``record_sequence(transaction, record_id, plant_id=…, zone_id=…, record_ids=…)``
   (TASK-621): las fotos de un registro del hallazgo con sus bytes, por ``photo_index`` y como
   mucho ``MAX_SEQUENCE_PHOTOS``, en la transacción del llamador.
+
+``ExportPhotos`` es aparte: lo que ``accreditation`` lee para el paquete exportado (entrega 7, 7C).
+Da también las vencidas y las que llegaron sin imagen, para que el manifiesto las declare, y el
+instante lo pone el paquete, no el reloj.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
 from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
+    ExportPhoto,
     FindingPhoto,
     FindingPhotoKey,
     PostgresEpisodePhotoQueries,
@@ -39,6 +45,8 @@ from vigia_platform.shared.db import Transaction
 
 __all__ = [
     "MAX_SEQUENCE_PHOTOS",
+    "ExportPhoto",
+    "ExportPhotos",
     "FindingPhoto",
     "FindingPhotoKey",
     "FindingPhotoPort",
@@ -155,4 +163,43 @@ class FindingPhotos:
             record_ids=tuple(record_ids),
             now=self._clock.now(),
             limit=MAX_SEQUENCE_PHOTOS,
+        )
+
+
+@repository
+class ExportPhotos:
+    """Las fotos de los hallazgos de un paquete: primero lo declarado, por lotes; los bytes, de una
+    en una."""
+
+    def __init__(self, database: LedgerDatabase) -> None:
+        self._queries = PostgresEpisodePhotoQueries(database)
+
+    def __repr__(self) -> str:
+        return "ExportPhotos()"
+
+    async def declared(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        keys: Sequence[FindingPhotoKey],
+        at: datetime,
+    ) -> Mapping[FindingPhotoKey, tuple[ExportPhoto, ...]]:
+        if not keys:
+            return {}
+        return await self._queries.export_photos(
+            context, plant_id=plant_id, zone_id=zone_id, keys=keys, at=at
+        )
+
+    async def image(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        photo_id: uuid.UUID,
+    ) -> bytes | None:
+        return await self._queries.export_image(
+            context, plant_id=plant_id, zone_id=zone_id, photo_id=photo_id
         )

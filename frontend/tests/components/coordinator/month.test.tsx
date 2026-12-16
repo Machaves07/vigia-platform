@@ -379,7 +379,6 @@ describe('Informes del coordinador', { timeout: 60_000 }, () => {
     expect(entries).toEqual([
       ['SCR-12:month', '/reports/month'],
       ['SCR-14:exports', '/exports'],
-      ['SCR-03:integrity', '/integrity'],
     ]);
     expect(await axe(view.container)).toHaveNoViolations();
   });

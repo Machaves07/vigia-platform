@@ -335,6 +335,9 @@ _PACKAGE_BY_ID: Final = text(
     " WHERE organization_id = :organization_id AND package_id = :package_id"
 )
 
+_ZONE_NAME: Final = text(
+    "SELECT name FROM identity.zone WHERE organization_id = :organization_id AND zone_id = :zone_id"
+)
 _SEALED_PACKAGES_OF_PLANT: Final = text(
     "SELECT package_id, organization_id, plant_id, zone_id, period, state, generated_at,"
     " findings_summary, recurrence_summary, coverage_summary, commitments_from_previous_period,"
@@ -846,6 +849,16 @@ class MonthlyPackageRepository:
             )
         ).first()
         return None if row is None else _package_row(row)
+
+    async def zone_name(self, transaction: Transaction, zone_id: uuid.UUID) -> str:
+        """El nombre de la zona, para el del archivo que se descarga."""
+        row = (
+            await transaction.execute(
+                _ZONE_NAME,
+                {"organization_id": transaction.context.organization_id, "zone_id": zone_id},
+            )
+        ).one()
+        return str(row.name)
 
     async def sealed_packages_of_plant(
         self, transaction: Transaction, *, plant_id: uuid.UUID, period: str

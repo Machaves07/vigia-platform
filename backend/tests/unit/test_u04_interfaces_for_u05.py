@@ -599,6 +599,23 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, Difference]]] = {
             ),
         ),
     ),
+    ("GET", "/accreditation/exports"): (
+        "SUP-U05-22",
+        Difference(
+            design="§6.7 solo da el estado de una exportación por su identificador (SUP-U05-22)",
+            code="GET /accreditation/exports, export.create, zona",
+            reason=(
+                "Entrega 7, 7C (dueño, 2026-12-16): al salir de la pantalla se perdía lo pedido y "
+                "había que conocer su identificador"
+            ),
+            note=(
+                "**Exportaciones propias** (SCR-14): U-04 sirve `GET /accreditation/exports"
+                "[?after_requested_at=&after_export_id=&limit=]` (`export.create`): las que pidió "
+                "la propia persona y siguen a su alcance, de la más reciente a la más antigua, y "
+                "las zonas de su alcance que tienen clips."
+            ),
+        ),
+    ),
     ("GET", "/accreditation/measured-exposure/summary"): (
         "SUP-U05-30",
         Difference(
@@ -905,6 +922,11 @@ def test_the_scope_of_each_addition_is_the_one_of_its_operation(
             assert set(parameters) == (
                 {"before", "closed_in"} if path.endswith("/summary") else set()
             )
+            assert _KINDS[(method, path)] is Kind.OWN
+        elif path == "/accreditation/exports":
+            # Entrega 7, 7C: las propias, a su alcance, sin parámetro que lo cambie.
+            assert scope == "zona"
+            assert not SCOPE_PARAMETERS & set(parameters)
             assert _KINDS[(method, path)] is Kind.OWN
         else:
             # TASK-586: el histórico de lo cerrado filtra por zona como la bandeja (SUP-U05-01):

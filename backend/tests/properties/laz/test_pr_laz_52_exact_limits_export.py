@@ -80,6 +80,7 @@ def world(postgres_endpoint: PostgresEndpoint) -> Iterator[World]:
                 audit=stack.authz.sessions.audit,
                 outbox=stack.outbox,
                 clock=stack.clock,
+                provider_organization_id=stack.authz.provider_organization_id,
             )
             for _ in range(PROCESSES)
         ]

@@ -64,7 +64,7 @@ class ClosureObjectStorage(Protocol):
     ) -> PresignedRequest: ...
 
     async def presign_attachment_get(
-        self, key: str, ttl: timedelta = ..., *, version_id: str | None = None
+        self, key: str, ttl: timedelta = ..., *, filename: str, version_id: str | None = None
     ) -> PresignedRequest: ...
 
 

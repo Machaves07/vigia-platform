@@ -38,13 +38,17 @@ BR-LAZ-88 a 101; PAT-LAZ-REN-04 y 05; NFR-LAZ-03).
    - **Acuerdos, regresiones y revocaciones** (BR-LAZ-96 y 97): los registros
      ``use_agreement_signed`` y ``walk_test_regression_*`` de la zona hasta ``generated_at`` y los
      intervalos de ``gate_history``.
+   - **Fotos** (entrega 7, 7C): por zona y por lotes, lo declarado de las fotos ``productive`` de
+     cada tramo de sus hallazgos (``ExportPhotoSource``), recibidas hasta ``generated_at``. Solo va
+     con sus bytes la difuminada con una versión **aprobada** y sin vencer; lo demás, y el tramo sin
+     ninguna, se declara con su motivo. Viajan en las dos formas del paquete.
    - **Auditoría del periodo** de las zonas pedidas (``LectorExpediente.list_audit`` por zona):
      ``export.create`` se autoriza por zona, así que nada de otras zonas ni de la planta sin zona.
 
 2. **Escribir** con ``ExportStream`` (TASK-345), en orden fijo: un ``findings_json`` y un
    ``coverage`` por zona, la auditoría, los puntos de control, las claves, los clips (solo en la
-   forma ``with_clips``: los bytes verificados contra su SHA-256) y los adjuntos de cierre con su
-   declaración (salvo los que el expediente declara **no recuperables** con
+   forma ``with_clips``: los bytes verificados contra su SHA-256), las fotos y los adjuntos de
+   cierre con su declaración (salvo los que el expediente declara **no recuperables** con
    ``closure_attachment_unrecoverable``, DR-LAZ-04 y runbook 7.3: no se leen y el manifiesto los
    declara con su hash y su fecha, así que el paquete se compone y es el mismo en cada intento;
    un adjunto ausente **sin** esa declaración sigue haciendo fallar la exportación), el
@@ -66,10 +70,11 @@ Todo es determinista con el mismo ``ExportJob``: el mismo paquete en cualquier i
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import itertools
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -108,6 +113,7 @@ from vigia_platform.accreditation.manifest.model import (
     CheckpointEntry,
     DeclaredAttachment,
     DeclaredClip,
+    DeclaredPhoto,
     FindingSummary,
     GateIntervalEntry,
     ManifestInputs,
@@ -138,7 +144,9 @@ from vigia_platform.catalog.domain.ports import (
     StandardRef,
 )
 from vigia_platform.catalog.domain.standard import DeclaredStandardVersion
+from vigia_platform.fleet.application.finding_photos import ExportPhoto, FindingPhotoKey
 from vigia_platform.fleet.domain.clock_tolerance import clock_tolerance
+from vigia_platform.fleet.domain.episode_photo import APPROVED_BLUR_VERSIONS
 from vigia_platform.fleet.ports import FleetRangeTooLong, ZoneAssignmentPeriod
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.evidence_read import (
@@ -161,6 +169,7 @@ from vigia_platform.ledger.application.reader import (
 )
 from vigia_platform.ledger.chain.checkpoints import CheckpointPublicKey, StoredCheckpoint
 from vigia_platform.loop.adapters.attachments.rules import attachment_storage_key
+from vigia_platform.loop.application.detail import photo_key
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import AttachmentContentType, PackageForm
 from vigia_platform.loop.domain.time_aggregation import presented
@@ -191,6 +200,7 @@ __all__ = [
     "ExportFleet",
     "ExportGates",
     "ExportMarkers",
+    "ExportPhotoSource",
     "ExportPorts",
     "ExportedFinding",
     "LedgerReader",
@@ -230,6 +240,8 @@ _NOT_FINDINGS: Final = frozenset(
 )
 _EPISODE_BATCH: Final = 1000
 """Episodios como mucho por consulta a la historia de la zona."""
+_PHOTO_BATCH: Final = 1000
+"""Tramos como mucho por consulta a sus fotos (hasta 21 por tramo, sin bytes)."""
 _FACT_INSTANTS: Final = 3
 """Rondas de ``standards_at_many`` como mucho: el instante del hecho y los dos extremos."""
 _GATE_UNAVAILABLE: Final = LoopDetailCode.GATE_STATE_UNAVAILABLE.value
@@ -344,6 +356,29 @@ class BlobSource(Protocol):
     ) -> bytes: ...
 
 
+class ExportPhotoSource(Protocol):
+    """``fleet.application.finding_photos.ExportPhotos``: las fotos de los hallazgos."""
+
+    async def declared(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        keys: Sequence[FindingPhotoKey],
+        at: datetime,
+    ) -> Mapping[FindingPhotoKey, tuple[ExportPhoto, ...]]: ...
+
+    async def image(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        photo_id: uuid.UUID,
+    ) -> bytes | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ExportPorts:
     reader: LedgerReader
@@ -356,6 +391,7 @@ class ExportPorts:
     places: PlaceLookup
     blobs: BlobSource
     episodes: EpisodeHistory
+    photos: ExportPhotoSource
     signer: ManifestSigner
     """La clave ``checkpoint`` que firma el SHA-256 del manifiesto (TASK-346, ancla A2)."""
 
@@ -382,6 +418,8 @@ class ZoneContents:
     clips: tuple[tuple[DeclaredClip, EvidenceReference], ...]
     attachments: tuple[tuple[DeclaredAttachment, str], ...]
     """Cada adjunto con su clave de almacén."""
+    photos: tuple[tuple[DeclaredPhoto, uuid.UUID | None], ...]
+    """Cada foto con su ``photo_id``, que no viaja; ``None`` en el tramo sin ninguna."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,6 +560,7 @@ class ExportComposer:
         occupancy = await self._occupancy(context, zones)
         observed_until = min(job.period_to, job.generated_at)
         collected: list[_ZoneDraft] = []
+        numbers = itertools.count(1)
         for zone_id in zones:
             gates = await self._gate_history(context, job, zone_id)
             assignments = await self._assignment_history(context, job, zone_id)
@@ -541,6 +580,7 @@ class ExportComposer:
             )
             findings = _fold_findings(by_subject, job.period_from, job.period_to, started_before)
             flagged = await self._flagged(context, findings, job.generated_at)
+            photos = await self._photos(context, job, zone_id, findings, numbers)
             timeline = await zone_timeline(
                 ports.coverage, context, zone_id, job.period_from, job.period_to, job.generated_at
             )
@@ -557,6 +597,7 @@ class ExportComposer:
                     governance=governance,
                     findings=findings,
                     flagged=flagged,
+                    photos=photos,
                     timeline=timeline,
                 )
             )
@@ -698,6 +739,41 @@ class ExportComposer:
                     flagged.add(owners[evidence_id])
         return frozenset(flagged)
 
+    async def _photos(
+        self,
+        context: ScopeContext,
+        job: ExportJob,
+        zone_id: uuid.UUID,
+        findings: Sequence[_FoldedFinding],
+        numbers: Iterator[int],
+    ) -> tuple[tuple[DeclaredPhoto, uuid.UUID | None], ...]:
+        """Las fotos de cada tramo de los hallazgos de la zona, o el motivo de que falten."""
+        segments = [
+            (record, finding.row.subject_id, photo_key(record.document()))
+            for finding in findings
+            for record in finding.records
+            if record.record_type in U03_RECORD_TYPES
+        ]
+        keys = [key for _, _, key in segments if key is not None]
+        stored: dict[FindingPhotoKey, tuple[ExportPhoto, ...]] = {}
+        for start in range(0, len(keys), _PHOTO_BATCH):
+            stored.update(
+                await self._ports.photos.declared(
+                    context,
+                    plant_id=job.plant_id,
+                    zone_id=zone_id,
+                    keys=keys[start : start + _PHOTO_BATCH],
+                    at=job.generated_at,
+                )
+            )
+        return tuple(
+            item
+            for record, subject_id, key in segments
+            for item in _declared_photos(
+                record.record_id, subject_id, zone_id, stored.get(key, ()) if key else (), numbers
+            )
+        )
+
     async def _standards(
         self, context: ScopeContext, zones: Sequence[_ZoneDraft]
     ) -> tuple[StandardCited, ...]:
@@ -809,7 +885,7 @@ class ExportComposer:
             for done, (path, kind, payload) in enumerate(plan, start=1):
                 await sink.artifact_started(kind)
                 if isinstance(payload, _Blob):
-                    data = await payload.read(self._ports.blobs, context)
+                    data = await payload.read(self._ports, context, job.plant_id)
                     await writer.add_bytes(
                         Artifact(path=path, kind=kind, size_bytes=len(data)), data
                     )
@@ -861,6 +937,69 @@ class ExportComposer:
                 "discarded_count": counts.discarded_count,
             },
         )
+
+
+def _declared_photos(
+    record_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    zone_id: uuid.UUID,
+    photos: Sequence[ExportPhoto],
+    numbers: Iterator[int],
+) -> list[tuple[DeclaredPhoto, uuid.UUID | None]]:
+    """Las fotos de un tramo como las declara el manifiesto: ninguna falta en silencio.
+
+    ``photo_index`` empieza en 0 y es seguido: lo que falta por debajo del mayor recibido se declara
+    como hueco. Las que falten **después** de ese no se pueden saber, y el aviso fijo lo dice. El
+    archivo se llama por su número en el paquete (``numbers``): el identificador del registro lleva
+    la hora a la que llegó."""
+    nothing = DeclaredPhoto(
+        record_id=record_id,
+        subject_id=subject_id,
+        zone_id=zone_id,
+        photo_index=None,
+        photo_role=None,
+        path=None,
+        absent_reason="not_available",
+    )
+    if not photos:
+        return [(nothing, None)]
+    declared: list[tuple[DeclaredPhoto, uuid.UUID | None]] = []
+    received = {photo.photo_index: photo for photo in photos}
+    for photo_index in range(max(received) + 1):
+        photo = received.get(photo_index)
+        if photo is None:
+            gap = dataclasses.replace(nothing, photo_index=photo_index, absent_reason="missing")
+            declared.append((gap, None))
+            continue
+        absent = _photo_absence(photo)
+        slot = dataclasses.replace(
+            nothing,
+            photo_index=photo_index,
+            photo_role=photo.photo_role,
+            absent_reason=absent,
+        )
+        if absent is None:
+            slot = dataclasses.replace(
+                slot,
+                path=f"photos/{next(numbers):06d}.jpg",
+                sha256=photo.sha256,
+                size_bytes=photo.size_bytes,
+                blur_params_version=photo.blur_params_version,
+            )
+        declared.append((slot, photo.photo_id))
+    return declared
+
+
+def _photo_absence(photo: ExportPhoto) -> str | None:
+    """Por qué la foto no va; ``None`` si va con sus bytes."""
+    if photo.image_absent_reason is not None:
+        return "not_captured"
+    if photo.expired:
+        return "expired"
+    # Solo sale de la plataforma lo difuminado con una versión que el dueño aprobó (O-72).
+    if photo.blur_params_version not in APPROVED_BLUR_VERSIONS:
+        return "blur_not_approved"
+    return None
 
 
 # --- pliegue de los hallazgos -------------------------------------------------------------------
@@ -963,6 +1102,7 @@ class _ZoneDraft:
     governance: tuple[LedgerRecordView, ...]
     findings: tuple[_FoldedFinding, ...]
     flagged: frozenset[uuid.UUID]
+    photos: tuple[tuple[DeclaredPhoto, uuid.UUID | None], ...]
     timeline: ZoneTimeline
 
     def contents(self, job: ExportJob) -> ZoneContents:
@@ -1050,6 +1190,7 @@ class _ZoneDraft:
             revoked=revoked,
             clips=tuple(clips),
             attachments=tuple(attachments),
+            photos=self.photos,
         )
 
 
@@ -1216,17 +1357,28 @@ def _agreements(
 
 @dataclass(frozen=True, slots=True)
 class _Blob:
-    """Bytes que se leen del almacén al escribirlos (un clip o un adjunto)."""
+    """Bytes que se leen al escribirlos: un clip o un adjunto del almacén, o una foto."""
 
     evidence: EvidenceReference | None = None
+    photo_id: uuid.UUID | None = None
+    zone_id: uuid.UUID | None = None
     storage_key: str | None = None
     sha256: str = ""
     size_bytes: int = 0
 
-    async def read(self, blobs: BlobSource, context: ScopeContext) -> bytes:
+    async def read(self, ports: ExportPorts, context: ScopeContext, plant_id: uuid.UUID) -> bytes:
+        blobs = ports.blobs
         if self.evidence is not None:
             data = await blobs.clip_bytes(context, self.evidence)
             expected, size = self.evidence.sha256, self.evidence.size_bytes
+        elif self.photo_id is not None and self.zone_id is not None:
+            image = await ports.photos.image(
+                context, plant_id=plant_id, zone_id=self.zone_id, photo_id=self.photo_id
+            )
+            if image is None:
+                # Se borró entre recoger y escribir: el intento siguiente la declara ausente.
+                raise LookupError("la foto ya no está")
+            data, expected, size = image, self.sha256, self.size_bytes
         else:
             if self.storage_key is None:
                 raise ValueError("adjunto sin clave")
@@ -1401,6 +1553,21 @@ def _plan(contents: PackageContents, with_clips: bool) -> list[tuple[str, str, _
         for clip, evidence in clips:
             if clip.path is not None:
                 plan.append((clip.path, "clip", _Blob(evidence=evidence)))
+    for zone in contents.zones:
+        for photo, photo_id in zone.photos:
+            if photo.path is not None:
+                plan.append(
+                    (
+                        photo.path,
+                        "photo",
+                        _Blob(
+                            photo_id=photo_id,
+                            zone_id=photo.zone_id,
+                            sha256=photo.sha256 or "",
+                            size_bytes=photo.size_bytes or 0,
+                        ),
+                    )
+                )
     attachments = sorted(
         (
             (attachment.path, attachment, key)
@@ -1473,6 +1640,7 @@ def _manifest_inputs(
         standards_cited=contents.standards,
         clips=tuple(declared for zone in contents.zones for declared, _ in zone.clips),
         attachments=tuple(attachments),
+        photos=tuple(declared for zone in contents.zones for declared, _ in zone.photos),
         artifacts=tuple(
             ArtifactEntry(
                 path=item.path,

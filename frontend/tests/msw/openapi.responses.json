@@ -3069,6 +3069,23 @@
       }
     },
     {
+      "operationId": "own_exports_accreditation_exports_get",
+      "method": "get",
+      "path": "/accreditation/exports",
+      "responses": {
+        "200": {
+          "application/json": {
+            "$ref": "#/components/schemas/OwnExportsOut"
+          }
+        },
+        "default": {
+          "application/json": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        }
+      }
+    },
+    {
       "operationId": "export_status_accreditation_exports__export_id__get",
       "method": "get",
       "path": "/accreditation/exports/{export_id}",
@@ -9268,6 +9285,23 @@
         "message_es",
         "correlation_id",
         "export_state"
+      ]
+    },
+    "ExportCursorView": {
+      "properties": {
+        "requested_at": {
+          "type": "string"
+        },
+        "export_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "requested_at",
+        "export_id"
       ]
     },
     "ExportDocumentUrlOut": {
@@ -15712,6 +15746,101 @@
         "zone_id",
         "overdue_count",
         "highlighted_count"
+      ]
+    },
+    "OwnExportView": {
+      "properties": {
+        "export_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "plant_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "zone_ids": {
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": "array"
+        },
+        "period": {
+          "$ref": "#/components/schemas/PeriodView"
+        },
+        "package_form": {
+          "$ref": "#/components/schemas/PackageForm"
+        },
+        "export_state": {
+          "$ref": "#/components/schemas/ExportState"
+        },
+        "progress_percent": {
+          "type": "integer"
+        },
+        "requested_at": {
+          "type": "string"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expires_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "export_id",
+        "plant_id",
+        "zone_ids",
+        "period",
+        "package_form",
+        "export_state",
+        "progress_percent",
+        "requested_at",
+        "completed_at",
+        "expires_at"
+      ]
+    },
+    "OwnExportsOut": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/OwnExportView"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ExportCursorView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clip_zone_ids": {
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "items",
+        "next_cursor",
+        "clip_zone_ids"
       ]
     },
     "PackageForm": {

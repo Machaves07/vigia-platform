@@ -17,7 +17,9 @@ Lo que un tercero lee primero y la razón por la que **nada falta en silencio**:
   adjuntos declarados (BR-LAZ-98) y las zonas unipersonales con marcas agregadas (BR-LAZ-99);
 - cada adjunto que el expediente declara **no recuperable** (DR-LAZ-04, runbook 7.3, paso 4;
   VIG-274): ``available = false``, sin ruta ni bytes, con su hash, la fecha de la comprobación y
-  el registro que lo declara (versión 2 del manifiesto).
+  el registro que lo declara (versión 2 del manifiesto);
+- cada foto difuminada de los hallazgos, con su hash, y cada tramo que no la lleva, con su motivo
+  (versión 3, entrega 7, 7C).
 
 **Textos fijos**: toda frase del manifiesto que no es dato de otra unidad sale de
 ``FIXED_TEXTS_ES``, una lista **cerrada**. Ninguna afirma que no ocurrió nada: dicen qué se
@@ -47,6 +49,8 @@ __all__ = [
     "FIXED_TEXTS_ES",
     "MANIFEST_VERSION",
     "NOT_ELAPSED_CAUSE",
+    "PHOTOS_NOTICE_ES",
+    "PHOTO_ABSENT_REASONS_ES",
     "REGRESSION_NOTICE_ES",
     "REVOCATION_NOTICE_ES",
     "VERIFIER_ABSENT_ES",
@@ -63,6 +67,7 @@ __all__ = [
     "CoverageZoneSummary",
     "DeclaredAttachment",
     "DeclaredClip",
+    "DeclaredPhoto",
     "ExportManifest",
     "FindingSummary",
     "GateIntervalEntry",
@@ -77,9 +82,10 @@ __all__ = [
     "ZoneEntry",
 ]
 
-MANIFEST_VERSION: Final = 2
-"""2 desde VIG-274: cada adjunto declara ``available`` y, si no lo está, su declaración
-``unrecoverable`` con ``path`` nulo (DR-LAZ-04). El verificador lee también la 1."""
+MANIFEST_VERSION: Final = 3
+"""3 desde la entrega 7 (7C): ``photos``, las fotos difuminadas de los hallazgos.
+2 desde VIG-274: cada adjunto declara ``available`` y, si no lo está, su declaración
+``unrecoverable`` con ``path`` nulo (DR-LAZ-04). El verificador lee también las anteriores."""
 
 VERIFIER_VERSION_ABSENT: Final = "absent"
 """``verifier_version`` mientras el paquete no lleva el verificador (TASK-346 lo rellena)."""
@@ -166,6 +172,33 @@ ATTACHMENT_UNRECOVERABLE_ES: Final = (
 )
 """Runbook 7.3, paso 4 (DR-LAZ-04, VIG-274): en cada adjunto declarado no recuperable."""
 
+PHOTOS_NOTICE_ES: Final = (
+    "Los artefactos de tipo photo son las fotos de los hallazgos, difuminadas por el nodo antes de "
+    "enviarlas. La plataforma las guarda fuera de la cadena del expediente: las ata al paquete el "
+    "SHA-256 que lista este manifiesto firmado. Cada tramo lleva aquí sus fotos, o el motivo "
+    "por el que falta cada una hasta la última que se recibió. Si faltan fotos después de esa "
+    "última, el paquete no puede saberlo. Que falte una foto no dice qué pasó."
+)
+"""Entrega 7, 7C: qué prueba una foto del paquete y qué no."""
+
+PHOTO_ABSENT_REASONS_ES: Final[Mapping[str, str]] = {
+    "not_available": (
+        "No había ninguna foto de este tramo al componer el paquete: no se recibió, o venció y se "
+        "borró."
+    ),
+    "missing": (
+        "Esta foto, anterior a otras que sí constan, no estaba al componer el paquete: no se "
+        "recibió, o venció y se borró."
+    ),
+    "expired": "La foto había vencido al componer el paquete.",
+    "not_captured": "El nodo declaró esta foto sin imagen.",
+    "blur_not_approved": (
+        "La foto se difuminó con una versión que no está aprobada para salir de la plataforma: no "
+        "se incluye."
+    ),
+}
+"""Por qué un tramo, o una de sus fotos, no lleva imagen (lista cerrada)."""
+
 FIXED_TEXTS_ES: Final = (
     COVERAGE_NOTICE_ES,
     ANONYMIZATION_STATEMENT_ES,
@@ -179,6 +212,8 @@ FIXED_TEXTS_ES: Final = (
     VERIFIER_ABSENT_ES,
     ASSIGNMENT_HISTORY_UNAVAILABLE_ES,
     ATTACHMENT_UNRECOVERABLE_ES,
+    PHOTOS_NOTICE_ES,
+    *PHOTO_ABSENT_REASONS_ES.values(),
 )
 """Lista **cerrada** de las frases que el manifiesto escribe por su cuenta."""
 
@@ -382,6 +417,25 @@ class DeclaredAttachment:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DeclaredPhoto:
+    """Una foto difuminada de un tramo del hallazgo, con sus bytes en ``path``, o el motivo por el
+    que no va. Sin horas ni identificador propio: en una zona unipersonal dirían cuándo fue. El
+    ``record_id`` sí lleva la hora a la que llegó el registro, igual que en ``findings/``."""
+
+    record_id: uuid.UUID
+    subject_id: uuid.UUID
+    zone_id: uuid.UUID
+    photo_index: int | None
+    """Su lugar en el tramo; ``None`` si el tramo no tiene ninguna."""
+    photo_role: str | None
+    path: str | None
+    sha256: str | None = None
+    size_bytes: int | None = None
+    blur_params_version: str | None = None
+    absent_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FindingSummary:
     """Lo que el manifiesto cuenta de cada hallazgo del paquete."""
 
@@ -458,6 +512,7 @@ class ManifestInputs:
     absent: tuple[AbsentEntry, ...]
     checkpoints: tuple[CheckpointEntry, ...]
     checkpoint_public_keys: tuple[Mapping[str, str], ...]
+    photos: tuple[DeclaredPhoto, ...] = ()
     verifier_version: str = VERIFIER_VERSION_ABSENT
 
 
@@ -487,10 +542,12 @@ class ExportManifest:
     absent: tuple[AbsentEntry, ...]
     checkpoints: tuple[CheckpointEntry, ...]
     checkpoint_public_keys: tuple[Mapping[str, str], ...]
+    photos: tuple[DeclaredPhoto, ...]
     verifier_version: str
     coverage_notice_es: str = COVERAGE_NOTICE_ES
     anonymization_statement_es: str = ANONYMIZATION_STATEMENT_ES
     evidence_flagged_notice_es: str = EVIDENCE_FLAGGED_NOTICE_ES
     regression_notice_es: str = REGRESSION_NOTICE_ES
+    photos_notice_es: str = PHOTOS_NOTICE_ES
     aggregation_notice_es: str | None = None
     revocation_notice_es: str | None = None

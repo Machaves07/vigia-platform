@@ -1625,7 +1625,8 @@ verifier_bundle``). U-04 **no rediseña** el verificador de U-02: reutiliza su l
 JSON, su canonicalización RFC 8785, su verificación Ed25519 y el mensaje firmado de los puntos de
 control, y le añade la lectura del paquete exportado con estas defensas, en este orden:
 
-1. **Volúmenes**: ``vol-01.zip`` … ``vol-99.zip`` seguidos, ninguno enlace simbólico. Antes de
+1. **Volúmenes**: ``vol-01.zip`` … ``vol-99.zip`` (o ``…_parte-N.zip``, como se descargan)
+   seguidos, ninguno enlace simbólico. Antes de
    que ``zipfile`` lea el directorio central se lee el registro final del ZIP: sin ZIP64 (el
    paquete nunca lo usa), en un solo disco y con **un número de entradas acotado**
    (``max_volume_entries`` por volumen y ``max_entries`` en total).
@@ -1662,7 +1663,10 @@ control, y le añade la lectura del paquete exportado con estas defensas, en est
    (manifiesto 2, DR-LAZ-04) con la declaración ``closure_attachment_unrecoverable`` del hallazgo
    (mismo hash y fecha); uno ausente sin declarar es ``manifest_mismatch``. También en una zona
    unipersonal: la declaración viaja siempre con su contenido y la entrada de evidencia, sin él,
-   con su lista ``attachment_refs`` (identificador y hash de cada adjunto).
+   con su lista ``attachment_refs`` (identificador y hash de cada adjunto). Desde el manifiesto 3,
+   cada tramo de un hallazgo lleva en ``photos`` sus fotos, con el hash de sus bytes y la versión
+   del difuminado, o el motivo por el que faltan: un tramo sin ninguna de las dos cosas, un
+   hueco en la numeración de sus fotos o una foto sin declarar es ``manifest_mismatch``.
 7. Solo si todo lo anterior está íntegro **y anclado** y se pide ``--extract``, se escriben los
    archivos en un directorio vacío, volviendo a comprobar cada hash mientras se escriben.
 
@@ -1682,14 +1686,33 @@ y sin secretos.
 """
 
 
-EXPORT_VERIFIER_VERSION: Final = "export-verifier.2"
+EXPORT_VERIFIER_VERSION: Final = "export-verifier.3"
 """Versión de este verificador: la que el manifiesto declara en ``verifier_version``. La 2
-(VIG-274) lee el manifiesto 2, con los adjuntos declarados no recuperables (DR-LAZ-04)."""
+(VIG-274) lee el manifiesto 2, con los adjuntos declarados no recuperables (DR-LAZ-04); la 3, el
+manifiesto 3, con las fotos de los hallazgos (entrega 7, 7C)."""
 
-EXPORT_MANIFEST_VERSION: Final = 2
-EXPORT_MANIFEST_VERSIONS: Final = (1, 2)
-"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que la 2
-sigue verificando los de la 1."""
+EXPORT_MANIFEST_VERSION: Final = 3
+EXPORT_MANIFEST_VERSIONS: Final = (1, 2, 3)
+"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que la 3
+sigue verificando los de la 1 y la 2, que no llevan fotos."""
+SEGMENT_RECORD_TYPES: Final = ("finding_received", "detection_for_review_received")
+"""Los registros de un tramo: cada uno lleva sus fotos o el motivo de que falten."""
+_PHOTO_KEYS: Final = frozenset(
+    {
+        "absent_reason",
+        "absent_reason_es",
+        "blur_params_version",
+        "included",
+        "path",
+        "photo_index",
+        "photo_role",
+        "record_id",
+        "sha256",
+        "size_bytes",
+        "subject_id",
+        "zone_id",
+    }
+)
 UNRECOVERABLE_RECORD_TYPE: Final = "closure_attachment_unrecoverable"
 _UNRECOVERABLE_KEYS: Final = frozenset(
     {"declaration_id", "detected_at", "reason_es", "record_id", "sha256"}
@@ -1731,6 +1754,8 @@ MAX_JSON_ARTIFACT_BYTES: Final = 512 * 1024 * 1024
 READ_CHUNK: Final = 1024 * 1024
 
 _VOLUME_NAME: Final = re.compile(r"vol-([0-9]{2})\.zip")
+_PART_NAME: Final = re.compile(r"(.+)_parte-([1-9][0-9]?)\.zip")
+"""Cómo se llama un volumen al descargarlo (O-98)."""
 _ENTRY_PATH: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 _MAX_PATH: Final = 255
 _DRIVE: Final = re.compile(r"[A-Za-z]:")
@@ -1933,34 +1958,58 @@ class _Entry:
         return self.info.header_offset
 
 
+def _volume_number(name: str) -> tuple[str, int] | None:
+    """``(serie, número)`` de un volumen por su nombre; ``None`` si no es de ninguna serie."""
+    plain = _VOLUME_NAME.fullmatch(name)
+    if plain is not None:
+        return "", int(plain[1])
+    part = _PART_NAME.fullmatch(name)
+    return None if part is None else (part[1], int(part[2]))
+
+
 def find_volumes(path: Path) -> list[Path]:
     """Los volúmenes del paquete: un directorio con ``vol-NN.zip`` o la ruta de ``vol-01.zip``.
 
-    Cualquier otro ``.zip`` se lee como paquete de un solo volumen.
+    También con el nombre con que se descargan, ``<expediente>_parte-N.zip`` (O-98): en una carpeta
+    con varios expedientes hay que indicar el archivo de la parte 1. Cualquier otro ``.zip`` se lee
+    como paquete de un solo volumen.
     """
     if path.is_symlink():
         raise _fail("symlink", "el paquete es un enlace simbólico", volume=path.name)
+    found: tuple[str, int] | None = None
     if path.is_dir():
         directory = path
-        names = sorted(child.name for child in path.iterdir() if _VOLUME_NAME.fullmatch(child.name))
     elif path.is_file():
-        if _VOLUME_NAME.fullmatch(path.name) is None:
+        found = _volume_number(path.name)
+        if found is None:
             return [path]
-        if path.name != "vol-01.zip":
-            raise _fail("package_unreadable", "indique vol-01.zip o el directorio de los volúmenes")
+        if found[1] != 1:
+            raise _fail(
+                "package_unreadable", "indique el primer volumen o el directorio de los volúmenes"
+            )
         directory = path.parent
-        names = sorted(
-            child.name for child in directory.iterdir() if _VOLUME_NAME.fullmatch(child.name)
-        )
     else:
         raise _fail("package_unreadable", "no es un directorio ni un archivo")
-    if not names:
+    series: dict[str, list[tuple[int, str]]] = {}
+    for child in directory.iterdir():
+        numbered = _volume_number(child.name)
+        if numbered is not None and (found is None or numbered[0] == found[0]):
+            series.setdefault(numbered[0], []).append((numbered[1], child.name))
+    if "" in series:  # los del paquete mandan sobre los descargados
+        series = {"": series[""]}
+    if not series:
         raise _fail("package_unreadable", "no hay ningún vol-NN.zip")
-    expected = [f"vol-{number:02d}.zip" for number in range(1, len(names) + 1)]
-    if names != expected or len(names) > MAX_VOLUMES:
+    if len(series) > 1:
         raise _fail(
-            "package_unreadable", "los volúmenes no van de vol-01.zip en adelante sin huecos"
+            "package_unreadable", "hay más de un expediente: indique el archivo de la parte 1"
         )
+    (volumes_found,) = series.values()
+    volumes_found.sort()
+    if [number for number, _ in volumes_found] != list(range(1, len(volumes_found) + 1)) or len(
+        volumes_found
+    ) > MAX_VOLUMES:
+        raise _fail("package_unreadable", "los volúmenes no van del primero en adelante sin huecos")
+    names = [name for _, name in volumes_found]
     volumes = [directory / name for name in names]
     for volume in volumes:
         if volume.is_symlink():
@@ -2879,6 +2928,7 @@ class _Content:
         if {a.path for a in self.by_kind.get("clip", [])} != included:
             raise self._mismatch("un clip del paquete no está declarado", "/clips")
         self.attachments(artifacts)
+        self.photos(artifacts)
         absent: set[object] = set()
         for index, item in enumerate(document["absent_entries"]):
             if not isinstance(item, dict) or not isinstance(item.get("kind"), str):
@@ -2942,6 +2992,72 @@ class _Content:
                     f"el adjunto {attachment_id} es no recuperable en el expediente",
                     "/attachments",
                 )
+
+    def photos(self, artifacts: Mapping[str, _Artifact]) -> None:
+        """Cada foto del paquete está declarada con su hash, y cada tramo lleva las suyas o dice por
+        qué no (manifiesto 3). Los de antes no llevan fotos, y siguen verificándose igual."""
+        document = self.manifest.document
+        if document["manifest_version"] < 3:
+            if "photos" in document or self.by_kind.get("photo"):
+                raise self._mismatch("este manifiesto no lleva fotos", "/photos")
+            return
+        items = document.get("photos")
+        if not isinstance(items, list):
+            raise self._mismatch("falta la lista de fotos", "/photos")
+        segments = {
+            record_id
+            for record_id, record in self.record_ids.items()
+            if record.get("record_type") in SEGMENT_RECORD_TYPES
+        }
+        included: set[str] = set()
+        slots: set[tuple[str, object]] = set()
+        places: dict[str, set[object]] = {}
+        for index, item in enumerate(items):
+            pointer = f"/photos/{index}"
+            if not isinstance(item, dict) or item.keys() != _PHOTO_KEYS:
+                raise self._mismatch("foto mal declarada", pointer)
+            record_id, photo_index = item["record_id"], item["photo_index"]
+            if record_id not in segments:
+                raise self._mismatch("foto de un tramo que no está en el paquete", pointer)
+            if photo_index is not None and not _is_count(photo_index):
+                raise self._mismatch("foto mal declarada", pointer + "/photo_index")
+            if (record_id, photo_index) in slots:
+                raise self._mismatch("foto declarada dos veces", pointer)
+            slots.add((record_id, photo_index))
+            places.setdefault(record_id, set()).add(photo_index)
+            if item["included"] is True:
+                if (
+                    photo_index is None
+                    or item["absent_reason"] is not None
+                    or not isinstance(item["blur_params_version"], str)
+                    or not item["blur_params_version"]
+                ):
+                    raise self._mismatch("foto incluida mal declarada", pointer)
+                self._declared(artifacts, item, "photo", pointer)
+                included.add(item["path"])
+            elif (
+                item["included"] is not False
+                or item["path"] is not None
+                or item["sha256"] is not None
+                or not isinstance(item["absent_reason"], str)
+                or not isinstance(item["absent_reason_es"], str)
+                or not item["absent_reason_es"]
+            ):
+                raise self._mismatch("foto ausente sin su motivo", pointer)
+        if {artifact.path for artifact in self.by_kind.get("photo", [])} != included:
+            raise self._mismatch("una foto del paquete no está declarada", "/photos")
+        for record_id, found in places.items():
+            # O el tramo no tiene ninguna, o las suyas van seguidas desde la 0: un hueco sin decir
+            # sería una foto que falta callada.
+            if found != {None} and found != set(range(len(found))):
+                raise self._mismatch(
+                    f"al tramo {record_id} le falta una foto y el paquete no lo dice", "/photos"
+                )
+        silent = segments - places.keys()
+        if silent:
+            raise self._mismatch(
+                f"el tramo {min(silent)} no lleva fotos ni dice por qué", "/photos"
+            )
 
     def _unrecoverable(self, attachment: Mapping[str, Any], pointer: str) -> None:
         """Un adjunto sin bytes: su declaración es la del registro del expediente (mismo

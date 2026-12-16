@@ -172,6 +172,7 @@ def test_a_closure_attachment_round_trips_through_the_relay(
         verified.storage_key,
         verified.sha256,
         verified.size_bytes,
+        "Foto de prueba.JPEG",
     )
     reader = sealed_context(
         flow.place.organization_id,
@@ -182,7 +183,10 @@ def test_a_closure_attachment_round_trips_through_the_relay(
     response = asyncio.run(send(app, "GET", grant.url))
     assert response.status_code == 200
     assert response.content == body
-    assert response.headers["content-disposition"] == "attachment"
+    # Su nombre, saneado, con la extensión del tipo verificado (O-98).
+    assert response.headers["content-disposition"] == (
+        "attachment; filename=\"Foto de prueba.jpg\"; filename*=UTF-8''Foto%20de%20prueba.jpg"
+    )
     assert response.headers["content-type"] == "application/octet-stream"
 
 

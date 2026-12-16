@@ -64,6 +64,7 @@ from vigia_platform.loop.adapters.attachments.rules import (
     MAX_ATTACHMENT_BYTES,
 )
 from vigia_platform.shared.clock import Clock
+from vigia_platform.shared.download_name import attachment_disposition
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.observability.metrics import PlatformMetrics, get_metrics
 from vigia_platform.shared.storage import (
@@ -119,7 +120,6 @@ REFUSED_KEY_PREFIXES: Final = ("ca/",)
 """Claves que el relevo nunca sirve, aunque el token sea auténtico (A-108: la raíz de nodos)."""
 READ_CHUNK_BYTES: Final = 64 * 1024
 """Trozo de lectura del cuerpo: la memoria de una descarga no crece con el objeto."""
-ATTACHMENT_DISPOSITION: Final = "attachment"
 ATTACHMENT_CONTENT_TYPE: Final = "application/octet-stream"
 _METADATA_PREFIX: Final = "x-amz-meta-"
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
@@ -234,7 +234,7 @@ class RelayGrant:
     metadata: Mapping[str, str] = field(default_factory=dict)
     """``PUT``: los metadatos de usuario firmados (sin ``x-amz-meta-``)."""
     disposition: str | None = None
-    """``GET``: ``Content-Disposition`` de la respuesta (``attachment`` en los adjuntos)."""
+    """``GET``: ``Content-Disposition`` de la respuesta (con su nombre en las descargas)."""
     response_content_type: str | None = None
     """``GET``: el tipo que sustituye al del objeto (``application/octet-stream`` en adjuntos)."""
 
@@ -480,9 +480,11 @@ class StoreRelayStorage(S3Storage):
         key: str,
         ttl: timedelta = PRESIGN_ATTACHMENT_GET_MAX_TTL,
         *,
+        filename: str,
         version_id: str | None = None,
     ) -> PresignedRequest:
-        """La descarga de un adjunto (``attachment`` y tipo opaco), vigente a lo sumo 15 min."""
+        """La descarga de un adjunto (``attachment`` con su nombre y tipo opaco), vigente
+        a lo sumo 15 min; el nombre va en el token firmado (O-98)."""
         _require_key(key)
         _require_version_id(version_id)
         seconds = _require_ttl(ttl, PRESIGN_ATTACHMENT_GET_MAX_TTL)
@@ -490,7 +492,7 @@ class StoreRelayStorage(S3Storage):
             key,
             version_id,
             seconds,
-            disposition=ATTACHMENT_DISPOSITION,
+            disposition=attachment_disposition(filename),
             response_content_type=ATTACHMENT_CONTENT_TYPE,
         )
 

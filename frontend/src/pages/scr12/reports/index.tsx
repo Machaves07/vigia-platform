@@ -1,7 +1,8 @@
 /**
  * SCR-12 `reports` · «Informes» del coordinador SST (A-141; R-16): lo que se prepara para otros, en
  * dos entradas. El resumen de la semana, los indicadores del programa y el paquete mensual por zona
- * ya no se ofrecen aquí; sus direcciones siguen, y el gerente conserva las suyas en su menú.
+ * ya no se ofrecen aquí; sus direcciones siguen, y el gerente conserva las suyas en su menú. La
+ * integridad la dice el expediente, en una línea, y enlaza a lo técnico.
  */
 import type { ReactNode } from 'react';
 
@@ -22,13 +23,6 @@ export default function Page(): ReactNode {
         links={[
           { slot: 'SCR-12:month', to: '/reports/month', title_text: 'scr12_reports.month' },
           { slot: 'SCR-14:exports', to: '/exports', title_text: 'scr12_reports.audit' },
-        ]}
-      />
-      {/* Hasta que el expediente lo diga en una línea, comprobar la integridad sigue a un paso. */}
-      <HubLinks
-        title={text('scr12_reports.check')}
-        links={[
-          { slot: 'SCR-03:integrity', to: '/integrity', title_text: 'scr12_reports.integrity' },
         ]}
       />
     </main>

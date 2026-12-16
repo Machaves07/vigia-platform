@@ -77,6 +77,7 @@ def _calls(job: ExportJob, findings: int, standards: int) -> Counter[str]:
         places=doubles,
         blobs=doubles,
         episodes=doubles,
+        photos=doubles,
         signer=doubles,
     )
     composer = ExportComposer(stream=ExportStream(store=MemoryExportStore()), ports=ports)

@@ -1,6 +1,6 @@
 /** Proveedores reales y datos sintéticos, sin hora del sistema. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HttpResponse, http } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import type { ReactNode } from 'react';
 import { MemoryRouter, createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach } from 'vitest';
@@ -33,7 +33,7 @@ const zones = Array.from({ length: 21 }, (_, index) => ({
   name: `Zona sintética ${String(index + 1)}`,
   node_id: null,
 }));
-const plant: Plant = {
+export const plant: Plant = {
   plant_id: PLANT,
   code: 'P-SINT',
   name: 'Planta sintética',
@@ -94,8 +94,19 @@ afterEach(() => {
   installTransport(null);
 });
 
-export async function fixture(realRouter = false, path = '/exports') {
-  const clock = new FakeClock(Date.parse(INSTANT));
+export async function fixture(
+  realRouter = false,
+  path = '/exports',
+  options: {
+    readonly now?: string;
+    readonly roles?: Parameters<typeof meResponse>[0]['roles'];
+    readonly plants?: readonly Plant[];
+    readonly handlers?: readonly RequestHandler[];
+    /** Lo que dice que la pantalla ya está. */
+    readonly ready?: () => Promise<unknown>;
+  } = {},
+) {
+  const clock = new FakeClock(Date.parse(options.now ?? INSTANT));
   const connection = createPortConnection(clock);
   const cache = createScreenQueryCache({
     clock,
@@ -104,7 +115,15 @@ export async function fixture(realRouter = false, path = '/exports') {
   const me = meResponse({
     idleExpiresAt: clock.now() + 1_800_000,
     absoluteExpiresAt: clock.now() + 8 * 3_600_000,
-    permissions: ['export.create', 'catalog.read', 'integrity.verify', 'findings.read'],
+    permissions: [
+      'export.create',
+      'catalog.read',
+      'integrity.verify',
+      'findings.read',
+      // Con ella el inicio es el del coordinador.
+      ...(options.roles === undefined ? [] : ['metrics.read']),
+    ],
+    ...(options.roles === undefined ? {} : { roles: options.roles }),
   });
   const session = createSessionStore({
     clock,
@@ -128,7 +147,11 @@ export async function fixture(realRouter = false, path = '/exports') {
   installTransport(createTransport({ clock, connection, origin: API }));
   server.use(
     http.get(`${API}/hierarchy`, () =>
-      HttpResponse.json({ organization: me.organization, plants: [plant], nodes: [] }),
+      HttpResponse.json({
+        organization: me.organization,
+        plants: options.plants ?? [plant],
+        nodes: [],
+      }),
     ),
     http.get(`${API}/zones/:zone_id/gates`, () =>
       HttpResponse.json({
@@ -182,6 +205,7 @@ export async function fixture(realRouter = false, path = '/exports') {
       }),
     ),
   );
+  server.use(...(options.handlers ?? []));
   disposers.push(() => {
     router?.dispose();
     session.dispose();
@@ -201,7 +225,7 @@ export async function fixture(realRouter = false, path = '/exports') {
     );
   }
   const view = render(<Page />, { wrapper: Wrapper });
-  await screen.findByRole('option', { name: plant.name }, WAIT);
+  await (options.ready?.() ?? screen.findByRole('option', { name: plant.name }, WAIT));
   return { clock, cache, view };
 }
 

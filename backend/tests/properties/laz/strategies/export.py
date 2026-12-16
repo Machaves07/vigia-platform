@@ -66,6 +66,7 @@ from vigia_platform.catalog.domain.ports import (
     StandardRef,
 )
 from vigia_platform.catalog.domain.standard import DeclaredBy, DeclaredStandardVersion
+from vigia_platform.fleet.application.finding_photos import ExportPhoto, FindingPhotoKey
 from vigia_platform.fleet.ports import ZoneAssignmentPeriod
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.coverage import CoverageTimeline, CoverageZoneNotFound
@@ -269,6 +270,8 @@ class ExportWorld:
     standards: dict[tuple[uuid.UUID, uuid.UUID, datetime], int]
     """(zona, estándar, instante) → versión vigente (la que citan los hallazgos)."""
     job: ExportJob
+    photos: dict[FindingPhotoKey, list[tuple[ExportPhoto, bytes]]] = field(default_factory=dict)
+    """Las fotos de cada tramo, con sus bytes (por defecto, ninguna)."""
 
     @property
     def a(self) -> uuid.UUID:
@@ -810,6 +813,7 @@ class WorldPorts:
             places=self,
             blobs=self,
             episodes=self,
+            photos=self,
             signer=self,
         )
 
@@ -842,6 +846,35 @@ class WorldPorts:
         items = tuple(selected[: page.size])
         more = len(selected) > page.size
         return Page(items, items[-1].cursor if more and items else None)
+
+    async def declared(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        keys: Sequence[FindingPhotoKey],
+        at: datetime,
+    ) -> Mapping[FindingPhotoKey, tuple[ExportPhoto, ...]]:
+        self.calls["photos"] += 1
+        self._zone(context, zone_id)
+        return {
+            key: tuple(photo for photo, _ in self.world.photos[key])
+            for key in keys
+            if key in self.world.photos
+        }
+
+    async def image(
+        self,
+        context: ScopeContext,
+        *,
+        plant_id: uuid.UUID,
+        zone_id: uuid.UUID,
+        photo_id: uuid.UUID,
+    ) -> bytes | None:
+        self._zone(context, zone_id)
+        found = (item for items in self.world.photos.values() for item in items)
+        return next((data for photo, data in found if photo.photo_id == photo_id), None)
 
     async def episodes_received_before(
         self,

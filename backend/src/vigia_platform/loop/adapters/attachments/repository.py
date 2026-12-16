@@ -47,6 +47,8 @@ class StoredAttachment:
     storage_key: str
     sha256: str
     size_bytes: int
+    filename: str
+    """El que tenía al subirlo: se sanea al descargarlo (``download_name``)."""
 
 
 def _plain(value: object) -> uuid.UUID:
@@ -90,6 +92,7 @@ class PostgresAttachmentRepository:
             CLOSURE_ATTACHMENT.c.storage_key,
             CLOSURE_ATTACHMENT.c.sha256,
             CLOSURE_ATTACHMENT.c.size_bytes,
+            CLOSURE_ATTACHMENT.c.filename,
         ).where(
             CLOSURE_ATTACHMENT.c.attachment_id == attachment_id,
             CLOSURE_ATTACHMENT.c.organization_id == context.organization_id,
@@ -105,4 +108,5 @@ class PostgresAttachmentRepository:
             str(row["storage_key"]),
             str(row["sha256"]),
             int(row["size_bytes"]),
+            str(row["filename"]),
         )
