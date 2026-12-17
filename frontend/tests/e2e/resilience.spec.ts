@@ -59,7 +59,7 @@ interface Draft {
 }
 
 /** Parámetros del escenario con su propia semilla, derivada de la de la corrida. */
-function draftFor(id: string): Draft {
+function draftFor(id: string, packageForm: Draft['packageForm']): Draft {
   let hash = 0x811c9dc5;
   for (const char of id) {
     hash ^= char.codePointAt(0) ?? 0;
@@ -69,7 +69,8 @@ function draftFor(id: string): Draft {
     fc.record({
       zones: fc.integer({ min: 1, max: 2 }),
       day: fc.integer({ min: 1, max: 27 }),
-      packageForm: fc.constantFrom('with_clips' as const, 'without_clips' as const),
+      // Con videos en un escenario y sin ellos en el otro, sea cual sea la semilla.
+      packageForm: fc.constant(packageForm),
     }),
     { seed: (hash ^ SEED) | 0, numRuns: 1 },
   );
@@ -119,9 +120,24 @@ const clipsBox = (form: Locator): Locator =>
 /** Un día como lo escribe la persona (VIG-366): `dd/mm/aaaa`. */
 const day = (value: number): string => `${String(value).padStart(2, '0')}/01/2026`;
 
-/** Abre el expediente y elige fechas, zonas y, si la zona los tiene, los videos. */
+/** La respuesta de `GET path`, pedida al abrir la pantalla. */
+const answerOf = async (page: Page, path: string): Promise<unknown> => {
+  const response = await page.waitForResponse(
+    (each) => each.request().method() === 'GET' && new URL(each.url()).pathname === path,
+    { timeout: 30_000 },
+  );
+  return response.json();
+};
+
+/** Abre el expediente y elige fechas, zonas y, con videos, al menos una zona que los tenga. */
 async function openAndFill(page: Page, draft: Draft): Promise<Locator> {
+  // La lista de expedientes dice qué zonas tienen videos: hasta que llega, no hay casilla.
+  const answers = Promise.all([answerOf(page, '/hierarchy'), answerOf(page, WRITE)]);
   await page.goto('/exports');
+  const [hierarchy, own] = (await answers) as [
+    { readonly plants: readonly { readonly zones: readonly { readonly zone_id: string }[] }[] },
+    { readonly clip_zone_ids: readonly string[] },
+  ];
   const form = dossierForm(page);
   // Primera carga de la construcción de producción (arranque y GET /me) en un mundo que puede
   // compartir la máquina con otros: tope explícito.
@@ -131,27 +147,31 @@ async function openAndFill(page: Page, draft: Draft): Promise<Locator> {
     .click();
   await dateField(form, 'from').fill(day(draft.day));
   await dateField(form, 'to').fill(day(draft.day + 1));
+  const offered = hierarchy.plants[0]?.zones.map((zone) => zone.zone_id) ?? [];
+  const withClips = offered.filter((id) => own.clip_zone_ids.includes(id));
+  // Sin ninguna zona con videos, la mitad del formulario quedaría sin probar: se dice.
+  expect(withClips, 'El mundo no ofrece videos en ninguna zona').not.toEqual([]);
+  const chosen = [...withClips, ...offered.filter((id) => !withClips.includes(id))];
   const zones = form
     .getByRole('group', { name: catalogText(dossier, 'scr14_dossier.which_zones') })
     .getByRole('button');
   // La primera es «Todas las zonas».
-  await expect(zones.nth(draft.zones)).toBeVisible();
-  for (let index = 1; index <= draft.zones; index += 1) await zones.nth(index).click();
-  if (draft.packageForm === 'with_clips' && (await clipsBox(form).count()) > 0)
-    await clipsBox(form).check();
+  for (const id of chosen.slice(0, draft.zones)) await zones.nth(offered.indexOf(id) + 1).click();
+  await expect(clipsBox(form)).toBeVisible();
+  await clipsBox(form).setChecked(draft.packageForm === 'with_clips');
   // Elegido de verdad: las fechas propias y cada zona, y no «Todas».
   expect((await formValues(form)).pressed).toHaveLength(draft.zones + 1);
   return form;
 }
 
-/** Todo lo elegido: los botones pulsados, las fechas y los videos (`null` si no se ofrecen). */
+/** Todo lo elegido: los botones pulsados, las fechas y los videos, que se ofrecen siempre. */
 async function formValues(form: Locator) {
-  const clips = clipsBox(form);
   return {
     pressed: await form.locator('button[aria-pressed="true"]').allTextContents(),
     from: await dateField(form, 'from').inputValue(),
     to: await dateField(form, 'to').inputValue(),
-    clips: (await clips.count()) > 0 ? await clips.isChecked() : null,
+    // Espera a la casilla: al volver a entrar, la lista que dice si hay videos llega después.
+    clips: await clipsBox(form).isChecked(),
   };
 }
 
@@ -174,7 +194,7 @@ test.describe('FS-APP con la plataforma real y el intermediario de fallos', () =
 
   test('FS-APP-01 · la API no responde 2 minutos', async ({ authenticatedPage: page, world }) => {
     test.setTimeout(420_000);
-    const draft = draftFor('FS-APP-01');
+    const draft = draftFor('FS-APP-01', 'without_clips');
     await track('FS-APP-01', draft, async () => {
       const log = traffic(page);
       const form = await openAndFill(page, draft);
@@ -226,7 +246,7 @@ test.describe('FS-APP con la plataforma real y el intermediario de fallos', () =
     world,
   }) => {
     test.setTimeout(240_000);
-    const draft = draftFor('FS-APP-06');
+    const draft = draftFor('FS-APP-06', 'with_clips');
     await track('FS-APP-06', draft, async () => {
       const log = traffic(page);
       const form = await openAndFill(page, draft);

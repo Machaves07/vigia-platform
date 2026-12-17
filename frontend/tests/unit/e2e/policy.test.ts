@@ -77,6 +77,7 @@ const POLICY =
 
 function documentResponse(url: string, policy: string | null) {
   return {
+    status: () => 200,
     url: () => url,
     request: () => ({ resourceType: () => 'document' }),
     headers: () => (policy === null ? {} : { 'content-security-policy': policy }),
@@ -166,6 +167,45 @@ describe('agregado del arnés y datos en el cliente (VIG-336)', () => {
       location: () => ({ url: `${ORIGIN}/assets/index-abc.js` }),
     });
     expect(app.check).toThrow(/Datos en el cliente/);
+  });
+
+  // Lo que dijo Firefox en el nocturno 49949283845: `page.goto` con las pantallas enlazadas bajando.
+  const MODULE = `${ORIGIN}/assets/observation-zoxGQ85s.js`;
+  const FIREFOX = `[JavaScript Warning: "Loading failed for the module with source “${MODULE}”." {file: "${ORIGIN}/assets/texts-b.js" line: 0}]`;
+  const said = (text: string) => ({
+    text: () => text,
+    location: () => ({ url: `${ORIGIN}/assets/texts-b.js` }),
+  });
+
+  it('el aviso de Firefox por una descarga cortada al salir no es una escritura de la aplicación', async () => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(FIREFOX));
+    page.emit('requestfailed', {
+      url: () => MODULE,
+      failure: () => ({ errorText: 'NS_BINDING_ABORTED' }),
+    });
+    expect(check).not.toThrow();
+  });
+
+  it.each([
+    ['responde 404', 'response'],
+    ['no llega al servidor', 'requestfailed'],
+  ])('m_modulo_roto: pero si el módulo %s, sí falla', async (_case, event) => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(FIREFOX));
+    page.emit(event, {
+      url: () => MODULE,
+      status: () => 404,
+      failure: () => ({ errorText: 'NS_ERROR_CONNECTION_REFUSED' }),
+      request: () => ({ resourceType: () => 'script' }),
+    });
+    expect(check).toThrow(/Datos en el cliente/);
+  });
+
+  it('m_aviso_imitado: lo que escribe la aplicación falla aunque hable de un módulo', async () => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(`Loading failed for the module with source “${MODULE}”.`));
+    expect(check).toThrow(/Datos en el cliente/);
   });
 
   it.each([

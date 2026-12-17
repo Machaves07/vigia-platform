@@ -353,11 +353,32 @@ async function settled(page: Page, target: Locator): Promise<void> {
     .toBe(true);
 }
 
+/** Espera a que `target` deje de moverse: medio segundo en el mismo sitio de la pantalla. */
+async function still(target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  let last = '';
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = JSON.stringify(await target.boundingBox());
+        return before === last;
+      },
+      { message: 'El enlace dejó de moverse', intervals: [500] },
+    )
+    .toBe(true);
+}
+
 /** La bandeja completa, desde su entrada del menú (VIG-363: cada entrada con el nombre de su página). */
 export async function openInbox(page: Page): Promise<void> {
   // El coordinador llega por «Pendientes» (A-141), y lee «observación».
   await openMenu(page, /^Pendientes/);
-  await page.getByRole('link', { name: /^Buscar con más filtros/ }).click();
+  await settled(page, page.locator('[data-part="group"]'));
+  // El enlace va debajo de la lista. Lo que llega después arriba (el aviso de lo registrado) lo mueve
+  // en WebKit, que no ancla el desplazamiento como los otros dos, y el clic cae en otro sitio.
+  const search = page.getByRole('link', { name: /^Buscar con más filtros/ });
+  await still(search);
+  await search.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Observaciones que esperan algo',
   );
