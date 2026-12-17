@@ -1,6 +1,16 @@
+/* Una sola columna que nunca pide más ancho que el que hay: en un teléfono manda la pantalla. */
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+}
+/* La lista de zonas mide lo que su nombre más largo: se corta antes que desbordar la página. */
+.page label {
+  min-width: 0;
+  max-width: 100%;
+}
+.page select {
+  max-width: 100%;
 }
 .page form {
   display: flex;

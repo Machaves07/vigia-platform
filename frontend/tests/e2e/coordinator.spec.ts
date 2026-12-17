@@ -401,30 +401,50 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
   });
 
   await test.step('notificación leída y cierre de sesión sin almacenamiento residual', async () => {
-    const notifications = page.getByRole('list', { name: 'Avisos', exact: true });
-    const mark = notifications.getByRole('button', { name: 'Marcar leída', exact: true }).first();
-    await expect(mark).toBeVisible();
-    const read = notifications.getByText('Leída', { exact: true });
-    const before = await read.count();
+    // A-141, 7A: los avisos se leen abriéndolos. Los repetidos van juntos, en una fila que los enseña.
+    const list = page.locator('[data-part="asks"], [data-part="know"]');
+    const waiting = list.locator('li[data-read="false"]').first();
+    await expect(waiting).toBeVisible();
+    const group = waiting.locator('> button[data-part="group"]');
+    if ((await group.count()) > 0) await group.click();
+    const notice = list.locator('li[data-notice][data-read="false"]').first();
+    const id = (await notice.getAttribute('data-notice')) ?? '';
+    expect(id).not.toBe('');
     const marked = page.waitForResponse(
       (response) =>
-        /\/notifications\/[^/]+\/read$/.test(response.url()) &&
+        response.url().endsWith(`/notifications/${id}/read`) &&
         response.request().method() === 'POST',
     );
-    await mark.click();
+    await notice.locator('[data-part="open"]').click();
     expect((await marked).status()).toBe(204);
-    await expect(read).toHaveCount(before + 1);
+    // Abrirlo lleva a su sitio; «atrás» vuelve a ese mismo aviso, ya leído.
+    if (!page.url().endsWith('/notifications')) await page.goBack();
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(list.locator(`li[data-notice="${id}"]`)).toHaveAttribute('data-read', 'true');
     await logout(page);
   });
 });
 
-// A-139, entrega 3: la Semana y el Mes caben a 390 y a 1366 px. Nada de lo que pintan es más ancho
+// A-139, entrega 3: la Semana y el Mes caben a 360, 390 y 1366 px. Nada de lo que pintan es más ancho
 // que la caja que lo recorta (la de desplazamiento propio, o la página), y la página no desborda.
 test('la Semana y el Mes caben en el teléfono y en el portátil', async ({
   authenticatedPage: page,
 }) => {
-  test.setTimeout(120_000);
-  for (const width of [390, 1366]) {
+  test.setTimeout(180_000);
+  // Una planta con los nombres de zona largos, como los de verdad: la lista mide lo que el más largo.
+  await page.route('**/hierarchy', async (route) => {
+    const response = await route.fetch();
+    if (response.headers()['content-type']?.includes('json') !== true) {
+      await route.fulfill({ response });
+      return;
+    }
+    const body = (await response.json()) as { plants: { zones: { name: string }[] }[] };
+    for (const plant of body.plants)
+      for (const zone of plant.zones)
+        zone.name = `${zone.name} del acceso lateral de alimentación de la línea sintética`;
+    await route.fulfill({ response, json: body });
+  });
+  for (const width of [360, 390, 1366]) {
     await page.setViewportSize({ width, height: 900 });
     for (const view of ['semana', 'mes']) {
       await page.goto(`/metrics?v=${view}`);

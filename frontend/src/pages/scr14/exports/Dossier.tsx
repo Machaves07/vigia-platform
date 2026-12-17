@@ -26,7 +26,7 @@ import {
   type VolumeDownloads,
 } from '@/ports/scr14Exports';
 import { policyFor, screenKey, useScreenMutation, useScreenQuery } from '@/state/query';
-import { useUiSession } from '@/state/session';
+import { useFormDraft, useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
 import {
@@ -126,13 +126,25 @@ function Prepare({
   readonly clipZones: ReadonlySet<string>;
   readonly onAsked: () => void;
 }) {
-  const [plantId, setPlantId] = useState(plants[0]?.plant_id ?? '');
+  // Borrador en memoria (NFR-APP-38): si la sesión vence a la mitad, vuelve tal cual al entrar.
+  const [draft, dispatch] = useFormDraft('SCR-14', 'dossier');
+  const keep = (field: string, value: string | boolean | readonly string[]) => {
+    dispatch({ type: 'set_value', field, value });
+  };
+  const written = (field: string) => {
+    const value = draft.values[field];
+    return typeof value === 'string' ? value : '';
+  };
+  const plantId = written('plant_id');
   const plant = plants.find((item) => item.plant_id === plantId) ?? plants[0];
-  const [range, setRange] = useState<Range>('month');
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const range = RANGES.find((item) => item === draft.values.range) ?? 'month';
+  const custom = { from: written('from'), to: written('to') };
   /** Ninguna elegida: todas. */
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const [clips, setClips] = useState(false);
+  const kept = draft.values.zone_ids;
+  const chosen: readonly string[] = Array.isArray(kept)
+    ? (plant?.zones ?? []).map((zone) => zone.zone_id).filter((id) => kept.includes(id))
+    : [];
+  const clips = draft.values.clips === true;
   const [problem, setProblem] = useState<'dates' | 'zones' | null>(null);
   const [asked, setAsked] = useState(false);
   const request = useScreenMutation({
@@ -191,8 +203,8 @@ function Prepare({
               key={item.plant_id}
               pressed={item === plant}
               onPress={() => {
-                setPlantId(item.plant_id);
-                setChosen([]);
+                keep('plant_id', item.plant_id);
+                keep('zone_ids', []);
                 changed();
               }}
             >
@@ -207,7 +219,7 @@ function Prepare({
             key={item}
             pressed={item === range}
             onPress={() => {
-              setRange(item);
+              keep('range', item);
               changed();
             }}
           >
@@ -224,7 +236,7 @@ function Prepare({
                 name={end}
                 value={custom[end]}
                 onChange={(value) => {
-                  setCustom({ ...custom, [end]: value });
+                  keep(end, value);
                   changed();
                 }}
               />
@@ -237,7 +249,7 @@ function Prepare({
         <Chip
           pressed={chosen.length === 0}
           onPress={() => {
-            setChosen([]);
+            keep('zone_ids', []);
             changed();
           }}
         >
@@ -248,7 +260,8 @@ function Prepare({
             key={zone.zone_id}
             pressed={chosen.includes(zone.zone_id)}
             onPress={() => {
-              setChosen(
+              keep(
+                'zone_ids',
                 chosen.includes(zone.zone_id)
                   ? chosen.filter((id) => id !== zone.zone_id)
                   : [...chosen, zone.zone_id],
@@ -267,7 +280,7 @@ function Prepare({
             type="checkbox"
             checked={clips}
             onChange={(event) => {
-              setClips(event.target.checked);
+              keep('clips', event.target.checked);
               changed();
             }}
           />

@@ -1,5 +1,5 @@
 /** «Expediente para una auditoría» del coordinador SST (entrega 7, 7C). */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -128,8 +128,8 @@ async function dossier({
       }),
     ],
   });
-  const { view, clock } = await mounted;
-  return { view, clock, asked, lists };
+  const { view, clock, session, again } = await mounted;
+  return { view, clock, asked, lists, session, again };
 }
 
 const press = (name: string) => {
@@ -233,6 +233,45 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
     await line();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(document.body.textContent).not.toMatch(/video|clip/i);
+  });
+
+  it('m_sesion_vencida_a_la_mitad: al volver a entrar está lo que se había elegido', async () => {
+    const { view, asked, session, again } = await dossier({ clips: [second.zone_id] });
+    press(text('scr14_dossier.range.custom'));
+    changeDate(screen.getByLabelText(text('scr14_dossier.date_from')), '2026-03-02');
+    changeDate(screen.getByLabelText(text('scr14_dossier.date_to')), '2026-03-05');
+    press(second.name);
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: text('scr14_dossier.clips') }, WAIT),
+    );
+    // El servidor dice que la sesión ya no vale: el armazón retira la pantalla.
+    act(() => {
+      session.transportHooks.onSessionEvent('unauthenticated');
+    });
+    view.unmount();
+    await act(async () => {
+      await session.load();
+    });
+    again();
+    const form = within(await screen.findByRole('form', { name: text('scr14_dossier.new') }, WAIT));
+    const pressed = form
+      .getAllByRole('button', { pressed: true })
+      .map((button) => button.textContent);
+    expect(pressed).toEqual([text('scr14_dossier.range.custom'), second.name]);
+    const clips = await form.findByRole('checkbox', { name: text('scr14_dossier.clips') }, WAIT);
+    expect((clips as HTMLInputElement).checked).toBe(true);
+    expect(asked).toEqual([]);
+    prepare();
+    await waitFor(() => {
+      expect(asked).toEqual([
+        {
+          plant_id: PLANT,
+          zone_ids: [second.zone_id],
+          period: { from: '2026-03-02T05:00:00.000Z', to: '2026-03-06T05:00:00.000Z' },
+          package_form: 'with_clips',
+        },
+      ]);
+    }, WAIT);
   });
 
   it('descarga con enlaces de 15 minutos, pedidos al pulsar', async () => {
