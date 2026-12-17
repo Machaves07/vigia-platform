@@ -50,6 +50,7 @@ ESSENTIAL_ALARMS: Final[frozenset[str]] = frozenset(
         "periodic-task-stale-verify-loop-projection",
         "periodic-task-stale-evaluate-deadlines",
         "periodic-task-stale-review-reminders",
+        "periodic-task-stale-interim-control-review-due",
         "periodic-task-stale-monthly-package",
         "periodic-task-stale-email-delivery-events-poll",
         "periodic-task-stale-email-grouping",

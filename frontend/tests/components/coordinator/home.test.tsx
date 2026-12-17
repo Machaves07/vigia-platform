@@ -75,14 +75,16 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     expect(guideOf(workOf(overrides))).toBe(sentence);
   });
 
-  it('m_sin_episodio: una confirmada desde la cola no está en el día medido: se abre su lazo', () => {
+  it('m_sin_episodio: una dudosa confirmada no está en el día medido: se abre en sus pasos, y se dice', () => {
     const first_without_action = { ...UNACTED, subject_kind: 'detection' };
     const start = startOf(
       workOf({ to_review: 0, first_to_review: null, first_without_action }),
       ALL,
       bogota,
     );
-    expect(start?.to).toBe(`/findings/${UNACTED.finding_state_id}/loop`);
+    expect(start?.to).toBe(
+      `/metrics?z=${UNACTED.zone_id}&d=2026-03-09&ver=${UNACTED.finding_state_id}&dudosa=1`,
+    );
   });
 
   it('m_minimo_callado: si una planta no se pudo contar, dice «al menos» y nunca «nada»', () => {
@@ -102,8 +104,13 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     const none = { to_review: 0, first_to_review: null };
     expect(startOf(workOf({ ...none, doubtful: 1 }), ALL, bogota)).toEqual({
       id: 'review',
-      to: '/review-queue',
+      to: '/pending?t=doubtful',
     });
+    // Sabiendo cuál es la más antigua, a ella.
+    const first_doubtful = { ...OLDEST, subject_kind: 'detection' };
+    expect(startOf(workOf({ ...none, doubtful: 1, first_doubtful }), ALL, bogota)?.to).toBe(
+      `/metrics?z=${OLDEST.zone_id}&d=2026-03-09&ver=${OLDEST.finding_state_id}&dudosa=1`,
+    );
     expect(startOf(workOf(none), ALL, bogota)).toEqual({
       id: 'action',
       to: `/metrics?z=${UNACTED.zone_id}&d=2026-03-09&ver=${UNACTED.finding_state_id}`,

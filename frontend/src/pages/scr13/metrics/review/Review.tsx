@@ -8,6 +8,8 @@
  *   se abre el que toca o uno ya hecho.
  * - Nada de lo que se registra se deshace: cada envío sale una vez y, si no se sabe si quedó, se
  *   comprueba antes de dejar repetirlo (`useEntry`). Lo escrito vive en la memoria de la sesión.
+ * - Una dudosa no está en el día medido (7E): se abre con su detalle por sí solo, `measured` es `null`
+ *   y de ella no se dice ninguna exposición ni se suma a la de nadie.
  * - No sabe de dónde se abrió: a qué sitio se vuelve y qué cola se recorre se lo dice quien la abre.
  * - Las teclas 1, 2 y 3 solo responden con el foco en el panel (WCAG 2.1.4), que lo recibe al abrir.
  */
@@ -23,11 +25,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { optionalText, submittedText } from '@/components/ReasonField/ReasonField';
 import { useOpening } from '@/pages/scr09/classify/common';
 import { DoubtNotice } from '@/pages/scr09/classify/DoubtNotice';
+import { isWaiting, outcomeOf } from '@/pages/scr09/classify/doubtful';
 import {
   classifyClock,
   loopFailure,
@@ -47,22 +51,26 @@ import { unclosableCommitment } from '@/pages/scr09/loop/loopAccess';
 import { useLastAction, useLoopConfiguration, useLoopRecords } from '@/pages/scr09/loop/loopReads';
 import {
   closureIds,
+  controlIds,
+  controlIn,
   closureIn,
   committedIn,
   evidenceIn,
-  evidenceOf,
   useActionWrite,
   useClosureWrite,
+  useControlWrite,
   useEvidenceWrite,
   useReopeningWrite,
   type Committed,
-  type RecordedEvidence,
 } from '@/pages/scr09/loop/loopWrites';
+import { evidenceOf, type RecordedEvidence } from '@/pages/scr09/loop/solutionEvidence';
 import { currentAction } from '@/pages/shared/actionState';
+import { protectionText } from '@/pages/shared/controlText';
 import { findingAccess } from '@/pages/shared/FindingActions';
-import { helpsFor } from '@/pages/shared/helps';
+import { fixedHelp, helpsFor, type ZoneHelps } from '@/pages/shared/helps';
 import { ANSWERS } from '@/pages/shared/NextStepPanel';
-import { opensSteps } from '@/pages/shared/observationDoor';
+import type { InterimControlBody } from '@/pages/scr09/loop/loopReads';
+import { opensSteps, stopOf } from '@/pages/shared/observationDoor';
 import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useUiSession } from '@/state/session';
@@ -78,6 +86,7 @@ import {
   useWork,
   type ActionDraft,
   type AnswerDraft,
+  type ControlDraft,
   type Drafts,
   type Entry,
   type EvidenceDraft,
@@ -88,7 +97,10 @@ import {
 import { ActionStep, EMPTY_ACTION, EMPTY_REOPENING } from './ActionStep';
 import { answered, AnswerStep } from './AnswerStep';
 import { ClosureStep } from './ClosureStep';
+import { controlDraft, controlsOf, reviewDays } from './control';
+import { ControlBox } from './ControlBox';
 import { EvidenceStep } from './EvidenceStep';
+import { DoubtFacts, hasPhotos, NoPhotos, WhyDoubtful } from './Doubt';
 import { Facts } from './Facts';
 import { Photos } from './Photos';
 import { itemsOf, kindOf, nextIn, pendingOf, queueOf, stateOfOutcome, timeOf } from './queue';
@@ -107,16 +119,30 @@ import { StepBar } from './StepBar';
 import { walkOf, WITH_ACTION, WITH_RECORDS, type Step } from './steps';
 import { useEntry } from './useEntry';
 
-const Cause = lazy(() => import('./Cause'));
-const CannotClose = lazy(() => import('./CannotClose'));
+const Cause = lazy(() => guardChunkLoad(() => import('./Cause')));
+/** El control temporal, con sus palabras: solo hace falta al abrirlo. */
+const ControlStep = lazy(() =>
+  guardChunkLoad(async () => ({ default: (await import('./ControlStep')).ControlStep })),
+);
 /** Con las palabras del detalle, que esta pantalla solo necesita aquí. */
-const Technical = lazy(async () => {
-  await loadScreenTexts(['SCR-08']);
-  return import('./Technical');
-});
+const Technical = lazy(() =>
+  guardChunkLoad(async () => {
+    await loadScreenTexts(['SCR-08']);
+    return import('./Technical');
+  }),
+);
+
+/** Dónde y qué día fue: lo único del día que vale para cualquiera, esté medida o no. */
+export interface Place {
+  readonly name: string;
+  readonly zone: Pick<ZoneDay['zone'], 'zone_id' | 'timezone' | 'standard_es' | 'single_occupancy'>;
+  readonly day: Pick<ZoneDay['day'], 'day'>;
+}
 
 export interface ReviewProps {
-  readonly entry: ZoneDay;
+  readonly entry: Place;
+  /** El día medido en el que está; `null` en una dudosa, que no está en ninguno. */
+  readonly measured: ZoneDay | null;
   readonly id: string;
   /** El código de la zona: de él salen sus ayudas. */
   readonly code: string | null;
@@ -126,7 +152,12 @@ export interface ReviewProps {
   /** El sitio al que se vuelve, por su nombre. */
   readonly back: string;
   /** La cola que trae quien la abre, en su orden; sin ella, la de ese día de la zona. */
-  readonly queue: { readonly kind: QueueKind; readonly ids: readonly string[] } | null;
+  readonly queue: {
+    readonly kind: QueueKind;
+    readonly ids: readonly string[];
+    /** Con las ya respondidas: de ahí sale cuál sigue. */
+    readonly all?: readonly string[];
+  } | null;
   /** Se abre ya para cambiar la respuesta. */
   readonly adjusting: boolean;
   readonly onMove: (id: string) => void;
@@ -138,6 +169,8 @@ export interface ReviewProps {
   readonly onLanded: (landed: Landed, next: string | null | undefined) => void;
   /** El día descargado ya no dice lo mismo que el servidor. */
   readonly onStale: () => void;
+  /** Sin día medido: su detalle dice que es de otra zona o de otro día que la dirección. */
+  readonly onMisplaced?: (stop: Stop) => void;
 }
 
 /** El servidor rechaza así lo que otra persona ya movió. */
@@ -165,12 +198,17 @@ const plainKey = (event: {
 const busy = (target: EventTarget | null) =>
   target instanceof Element && target.closest(BUSY) !== null;
 
+/** Se viene de «Soluciones en curso» a poner o revisar el control temporal. */
+const asksControl = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'control' in state && state.control === true;
+
 const NO_ANSWER: AnswerDraft = { ...EMPTY_DRAFT, help: null };
 
 export default function Review(props: ReviewProps): ReactNode {
-  const { entry, id, permissions, onMove, onClose, onLanded, onStale } = props;
+  const { entry, measured, id, permissions, onMove, onClose, onLanded, onStale } = props;
   const { zone, day } = entry;
   const location = useLocation();
+  const navigate = useNavigate();
   const { principal } = useUiSession();
   const person = {
     id: principal?.user_id ?? '',
@@ -178,8 +216,8 @@ export default function Review(props: ReviewProps): ReactNode {
     license: principal?.professional_license ?? null,
   };
   const organizationId = principal?.organization.organization_id ?? '';
-  const index = day.observations.findIndex((each) => each.finding_state_id === id);
-  const observation = day.observations[index];
+  const index = measured?.day.observations.findIndex((each) => each.finding_state_id === id) ?? -1;
+  const observation = measured?.day.observations[index];
   const opening = useOpening(id);
   const context = {
     scope: props.scope,
@@ -192,7 +230,7 @@ export default function Review(props: ReviewProps): ReactNode {
     context,
     opening,
     // Si no está en el día, o la sesión no puede leerla, no se pide: nada que auditar.
-    observation !== undefined,
+    measured === null || observation !== undefined,
   );
   const found = detail.data;
   const records = useLoopRecords(
@@ -205,21 +243,23 @@ export default function Review(props: ReviewProps): ReactNode {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const [kind] = useState(() => props.queue?.kind ?? kindOf(observation));
+  const [ownKind] = useState(() => kindOf(observation));
+  const kind = props.queue?.kind ?? ownKind;
   const [adjusting, setAdjusting] = useState(props.adjusting);
   /** El paso que pidió la persona; sin pedir ninguno, el que toca. */
-  const [asked, setAsked] = useState<Step | null>(props.adjusting ? 'answer' : null);
+  const [asked, setAsked] = useState<Step | null>(
+    props.adjusting ? 'answer' : asksControl(location.state) ? 'evidence' : null,
+  );
   /** Lo que no se pudo registrar porque otra persona se adelantó. */
   const [clash, setClash] = useState<Entry | null>(null);
   /** Dentro del paso. Lo que se dejó a medias se abre donde estaba. */
-  const [inside, setInside] = useState<
-    'cause' | 'cannot_close' | 'reopening' | 'more_evidence' | null
-  >(() =>
-    work.draftOf(id, 'cause') !== null
-      ? 'cause'
-      : work.draftOf(id, 'declaration') !== null
-        ? 'cannot_close'
-        : null,
+  const [inside, setInside] = useState<'cause' | 'control' | 'reopening' | 'more_evidence' | null>(
+    () =>
+      work.draftOf(id, 'cause') !== null
+        ? 'cause'
+        : work.draftOf(id, 'control') !== null || asksControl(location.state)
+          ? 'control'
+          : null,
   );
   /** El momento en que se abrió, para no pedir la hora de algo que se acaba de hacer. */
   const [openedAt] = useState(() =>
@@ -255,6 +295,11 @@ export default function Review(props: ReviewProps): ReactNode {
     action === null || records.data === undefined
       ? null
       : evidenceOf(records.data, action.action_id);
+  const controls =
+    action === null || records.data === undefined
+      ? null
+      : controlsOf(records.data, action.action_id);
+  const control = controls?.at(-1) ?? null;
   const evidences =
     read === null ||
     proven === null ||
@@ -264,16 +309,29 @@ export default function Review(props: ReviewProps): ReactNode {
       : [...read, proven];
 
   // --- La cola: la de quien la abrió o la de ese día.
-  const all = props.queue?.ids ?? itemsOf(entry).map((item) => item.id);
-  const waiting = props.queue?.ids ?? queueOf(entry, kind).map((item) => item.id);
+  const all =
+    props.queue?.all ??
+    props.queue?.ids ??
+    (measured === null ? [] : itemsOf(measured).map((item) => item.id));
+  const waiting =
+    props.queue?.ids ?? (measured === null ? [] : queueOf(measured, kind).map((item) => item.id));
   const others = waiting.filter((each) => each !== id);
   const next = nextIn(waiting, id, all);
 
   const where = {
-    time: observation === undefined ? '' : timeOf(entry, observation),
+    time:
+      measured !== null && observation !== undefined
+        ? timeOf(measured, observation)
+        : found === undefined
+          ? ''
+          : shownTime(found, zone.timezone),
     zoneId: zone.zone_id,
     day: day.day,
+    ...(measured === null ? { doubtful: true as const } : {}),
   };
+  /** Espera una respuesta de la cola, y la persona puede darla (7E). */
+  const doubtful = isWaiting(found);
+  const resolving = doubtful && permissions.includes('review_queue.resolve');
   const landing = { id, ...where, zoneName: entry.name, left: others.length, changed: false };
   const followed = (
     what: Followed['kind'],
@@ -283,11 +341,12 @@ export default function Review(props: ReviewProps): ReactNode {
 
   // --- Lo que se registra.
   const people = { organizationId, userId: person.id };
-  const classification = useClassification(id);
+  const classification = useClassification(id, doubtful ? found.subject_id : null);
   const actionWrite = useActionWrite(id);
   const evidenceWrite = useEvidenceWrite(found, action?.action_id ?? '', people);
   const closureWrite = useClosureWrite(found, people);
   const reopeningWrite = useReopeningWrite(id);
+  const controlWrite = useControlWrite(found, action?.action_id ?? '', people);
   const standing = standingOf(found?.lifecycle_state ?? null, found?.classification_count ?? 0);
   const written = work.draftOf(id, 'answer') ?? NO_ANSWER;
   // Si otra persona la movió, la respuesta elegida puede no caber ya: se elige otra vez; la frase queda.
@@ -296,6 +355,13 @@ export default function Review(props: ReviewProps): ReactNode {
     (standing.resumes && written.outcome !== 'confirmed')
       ? { ...written, outcome: '', category: '', help: null }
       : written;
+  const helps =
+    measured !== null || found === undefined
+      ? helpsFor(props.code)
+      : withUnseen(helpsFor(props.code), hasPhotos(found));
+  const fixed = fixedHelp(helps, draft);
+  /** Lo que se registra: la frase fija de la ayuda elegida o, si no, la de la persona. */
+  const said: AnswerDraft = fixed === null ? draft : { ...draft, reason: fixed.sentence };
   const clashed = (what: Entry) => {
     const writes = {
       answer: classification,
@@ -303,6 +369,7 @@ export default function Review(props: ReviewProps): ReactNode {
       evidence: evidenceWrite,
       closure: closureWrite,
       reopening: reopeningWrite,
+      control: controlWrite,
     };
     // Lo que falló ya lo cuenta el aviso del choque.
     writes[what].reset();
@@ -313,21 +380,22 @@ export default function Review(props: ReviewProps): ReactNode {
     setAdjusting(true);
   };
   const shared = { id, work, here, refocus, onElsewhere: reload };
+  const confirms = (done: Recorded) => doubtful && done.outcome === 'confirmed';
   const answerEntry = useEntry({
     ...shared,
     entry: 'answer',
     write: classification.write,
     find: (now: FindingDetail, sent) => recordedIn(now, sent, person.id),
     onDone: (done: Recorded, present, changed) => {
-      work.remember({ answer: { id, draft: { ...draft, outcome: done.outcome } } });
+      work.remember({ answer: { id, draft: { ...said, outcome: done.outcome } } });
       onLanded(
         {
           ...landing,
           changed,
           left:
-            props.queue !== null && kind === 'pending'
+            measured === null || (props.queue !== null && kind === 'pending')
               ? others.length
-              : pendingOf(entry, id).length,
+              : pendingOf(measured, id).length,
           kind: 'answer',
           classificationId: done.classification_id,
           sequence: done.sequence_in_subject,
@@ -337,16 +405,19 @@ export default function Review(props: ReviewProps): ReactNode {
           overtaken: done.overtaken,
         },
         // Al cambiar una respuesta la persona se queda, y ve cómo quedó.
-        !present || standing.reclassification ? undefined : next,
+        // Una dudosa confirmada sigue a su acción, aquí mismo.
+        !present || standing.reclassification || confirms(done) ? undefined : next,
       );
-      if (present && standing.reclassification) reload();
+      if (present && (standing.reclassification || confirms(done))) reload();
+      if (present && confirms(done)) focusPanel();
     },
     onRefused: (code) => {
       if (CLASH.has(code) && !(standing.reclassification && code === 'loop_reason_required'))
         clashed('answer');
     },
     onAbsent: (now) => {
-      if (now.classification_count !== found?.classification_count) clashed('answer');
+      if (now.classification_count !== found?.classification_count || (doubtful && !isWaiting(now)))
+        clashed('answer');
     },
   });
 
@@ -426,6 +497,31 @@ export default function Review(props: ReviewProps): ReactNode {
     onAbsent: changedSince('reopening'),
   });
 
+  const controlEntry = useEntry({
+    ...shared,
+    ...moved('control'),
+    entry: 'control',
+    write: controlWrite,
+    find: (now, sent) => controlIn(now, sent, action?.action_id ?? '', person.id),
+    onDone: (_done, present, changed) => {
+      onLanded(
+        { ...followed('control', found?.lifecycle_state ?? 'action_assigned'), changed },
+        undefined,
+      );
+      if (!present) return;
+      // Ni el estado ni la fecha cambian: solo hay un registro más en el expediente.
+      void records.refresh();
+      setInside(null);
+      focusPanel();
+      // Se vino a esto y ya está: al recargar no se vuelve a abrir el formulario.
+      if (asksControl(location.state))
+        void navigate(
+          { pathname: location.pathname, search: location.search },
+          { replace: true, state: { ...(location.state as object), control: false } },
+        );
+    },
+  });
+
   // Lo que quedó en duda en una apertura anterior se resuelve con lo que lee esta.
   const solve = useRef<{ readonly detail: () => void; readonly records: () => void }>(undefined);
   useLayoutEffect(() => {
@@ -438,6 +534,7 @@ export default function Review(props: ReviewProps): ReactNode {
       records: () => {
         evidenceEntry.solve(records.data);
         closureEntry.solve(records.data);
+        controlEntry.solve(records.data);
       },
     };
   });
@@ -457,6 +554,21 @@ export default function Review(props: ReviewProps): ReactNode {
   useEffect(() => {
     if (differs) stale.current();
   }, [differs]);
+
+  // Sin el día, la dirección puede traer otra zona u otro día: manda lo que dice su detalle.
+  const place = found === undefined || measured !== null ? null : stopOf(found, zone.timezone);
+  const misplaced =
+    place !== null &&
+    (place.zoneId !== zone.zone_id || place.day !== day.day || place.doubtful !== true)
+      ? JSON.stringify(place)
+      : null;
+  const relocate = useRef(props.onMisplaced);
+  useLayoutEffect(() => {
+    relocate.current = props.onMisplaced;
+  });
+  useEffect(() => {
+    if (misplaced !== null) relocate.current?.(JSON.parse(misplaced) as Stop);
+  }, [misplaced]);
 
   // Al abrirla, arriba y con el foco en el panel: las teclas ya responden.
   useEffect(() => {
@@ -491,7 +603,6 @@ export default function Review(props: ReviewProps): ReactNode {
   // Quien la responde tiene aquí todo lo que había en la pantalla anterior (R-1).
   const steps = opensSteps(new Set(permissions));
   const [technical, setTechnical] = useState(false);
-  const helps = helpsFor(props.code);
   const canAct = permissions.includes('actions.manage');
   const canSign = permissions.includes('findings.close_and_sign');
   const canClassify = permissions.includes('findings.classify');
@@ -500,7 +611,7 @@ export default function Review(props: ReviewProps): ReactNode {
     found?.plant_id ?? '',
   );
   const walk = walkOf(
-    found ?? { lifecycle_state: listed ?? '', actions: [] },
+    found ?? { lifecycle_state: listed ?? (measured === null ? 'in_review' : ''), actions: [] },
     evidences === null ? null : evidences.length,
   );
   const shown = walk.steps.some(({ step, open }) => step === asked && open)
@@ -514,7 +625,7 @@ export default function Review(props: ReviewProps): ReactNode {
     actsNow && work.lastAction === null && actionDraft.type === '',
   );
 
-  if (observation === undefined)
+  if (measured !== null && observation === undefined)
     return (
       <div ref={root} className={styles.review} data-part="review">
         <section ref={panel} tabIndex={-1} className={metrics.card} aria-labelledby={titleId}>
@@ -542,16 +653,24 @@ export default function Review(props: ReviewProps): ReactNode {
 
   /** Lo que viaja a sus otras páginas, para volver aquí tal como estaba. */
   const away = {
-    observation: { id, zoneId: zone.zone_id, day: day.day } satisfies Stop,
+    observation: {
+      id,
+      zoneId: zone.zone_id,
+      day: day.day,
+      ...(measured === null ? { doubtful: true } : {}),
+    } satisfies Stop,
     origin: readOrigin(location.state),
   };
   const state =
-    found === undefined ? observation.state : stateOfOutcome(found.classification_outcome);
-  const closed = found === undefined ? observation.closed : found.lifecycle_state === 'closed';
+    found === undefined ? (observation?.state ?? 'pending') : stateOfOutcome(outcomeOf(found));
+  const closed =
+    found === undefined ? observation?.closed === true : found.lifecycle_state === 'closed';
+  /** Recién respondida: su detalle se está volviendo a leer y todavía dice que espera. */
+  const settling = doubtful && work.said.has(id);
   const admits = findingAccess(found?.lifecycle_state ?? '');
   const mayAnswer = canClassify && !closed && found !== undefined;
   const changing = mayAnswer && admits.includes('reclassify');
-  const asks = mayAnswer && (admits.includes('classify') || (changing && adjusting));
+  const asks = mayAnswer && (admits.includes('classify') || resolving || (changing && adjusting));
   const answering = shown === 'answer' && asks;
   const keep = <E extends Written>(
     what: E,
@@ -589,7 +708,7 @@ export default function Review(props: ReviewProps): ReactNode {
   };
 
   const submitAnswer = () => {
-    const body = bodyOf(draft);
+    const body = bodyOf(said);
     if (body !== null) answerEntry.submit(body, found?.classification_count ?? 0);
   };
   const actionBody = (from: ActionDraft) => ({
@@ -615,20 +734,93 @@ export default function Review(props: ReviewProps): ReactNode {
     attachments: [],
     photo: null,
   };
+  const now = classifyClock().now();
+  const today = formatInTimeZone(now, zone.timezone, 'yyyy-MM-dd');
+  const controlDays = {
+    usual: configuration.data?.interim_control_review_default_days ?? 15,
+    most: configuration.data?.interim_control_review_max_days ?? 30,
+  };
+  const blankControl = controlDraft(control);
+  const controlNow = work.draftOf(id, 'control') ?? blankControl;
+  const submitControl = (value: ControlDraft) => {
+    if (value.protection === '' || value.missing === '' || value.works !== 'yes') return;
+    keep('control', () => value);
+    const [attachment] = value.attachments;
+    const protection = value.protection as InterimControlBody['protection'];
+    controlEntry.submit(
+      {
+        works_on_site: true,
+        protection,
+        protection_detail: protection === 'other' ? submittedText(value.protectionDetail) : null,
+        missing: value.missing as InterimControlBody['missing'],
+        missing_detail: value.missing === 'other' ? submittedText(value.missingDetail) : null,
+        review_days: reviewDays(value, today, controlDays.most) ?? null,
+        previous_control_id: control?.controlId ?? null,
+        photo:
+          attachment === undefined
+            ? null
+            : {
+                attachment,
+                description: fill('scr13_control.photo_said', {
+                  protection: protectionText(value),
+                }),
+                performed_by_role: text('scr13_control.photo_who'),
+              },
+      },
+      controlIds(records.data ?? []),
+    );
+  };
   const closureDraft = work.draftOf(id, 'closure') ?? {
     description: evidences?.at(-1)?.description ?? '',
   };
   const happened = [
     `${longDay(day.day)}, ${where.time}`,
-    (observation.exposure_ms ?? 0) === 0 || zone.single_occupancy
+    (observation?.exposure_ms ?? 0) === 0 || zone.single_occupancy
       ? null
-      : duration(observation.exposure_ms ?? 0),
+      : duration(observation?.exposure_ms ?? 0),
     entry.name,
   ]
     .filter((part) => part !== null)
     .join(' · ');
   const signed = found?.analyses.findLast((each) => each.state === 'signed');
   const permissionNote = <p data-part="not_yours">{text('scr13_steps.not_yours')}</p>;
+
+  const controlForm = (): ReactNode => {
+    title = text(`scr13_control.title_${control === null ? 'new' : 'again'}`);
+    hint = text('scr13_control.hint');
+    return (
+      <Suspense fallback={<ScreenState state="loading" />}>
+        <ControlStep
+          actionId={action?.action_id ?? ''}
+          action={action?.action_description ?? ''}
+          today={today}
+          days={controlDays}
+          again={control !== null}
+          draft={controlNow}
+          onDraft={edit('control', blankControl)}
+          error={controlWrite.error}
+          reset={controlWrite.reset}
+          locked={controlEntry.locked}
+          sending={controlEntry.sending}
+          failed={controlEntry.failed}
+          onSubmit={submitControl}
+        >
+          <p>
+            <button
+              type="button"
+              className={styles.link}
+              data-part="back_to_evidence"
+              onClick={() => {
+                go('evidence');
+              }}
+            >
+              ‹ {text('scr13_control.back')}
+            </button>
+          </p>
+        </ControlStep>
+      </Suspense>
+    );
+  };
 
   /** Otra evidencia, además de la registrada. */
   const adding = status === 'recorded' && inside === 'more_evidence' && canAct;
@@ -637,13 +829,18 @@ export default function Review(props: ReviewProps): ReactNode {
   let hint: string | null = null;
   let body: ReactNode = null;
   if (found !== undefined && shown === 'answer') {
-    if (asks) {
+    if (settling) body = detail.error === null ? <ScreenState state="loading" /> : null;
+    else if (asks) {
       title = text(changing ? 'scr13_review.adjust.title' : 'scr13_review.ask.title');
       hint = changing
         ? fill('scr13_review.adjust.hint', { state: stateName(state).toLocaleLowerCase('es-CO') })
-        : helps.hint;
+        : // Sin fotos no se le pide que las mire.
+          measured === null && !hasPhotos(found)
+          ? null
+          : helps.hint;
       body = (
         <>
+          {measured === null && <WhyDoubtful detail={found} waiting={doubtful} />}
           <AnswerStep
             standing={standing}
             pausesAction={action !== null}
@@ -656,9 +853,9 @@ export default function Review(props: ReviewProps): ReactNode {
             sending={answerEntry.sending}
             failed={answerEntry.failed}
             offer={
-              changing ? null : (
+              changing || measured === null ? null : (
                 <SameAs
-                  entry={entry}
+                  entry={measured}
                   id={id}
                   said={work.said}
                   helps={helps}
@@ -699,7 +896,6 @@ export default function Review(props: ReviewProps): ReactNode {
           detail={found}
           timeZone={zone.timezone}
           canClassify={canClassify}
-          permissions={permissions}
           onAction={
             walk.current === 'action' && canAct
               ? () => {
@@ -791,7 +987,7 @@ export default function Review(props: ReviewProps): ReactNode {
             failed={actionEntry.failed}
             last={work.lastAction ?? lastOfZone.data ?? null}
             submitText={text(
-              kind === 'no_action' && others.length > 0
+              (kind === 'no_action' || kind === 'doubtful') && others.length > 0
                 ? 'scr13_steps.action.next'
                 : 'scr13_steps.action.submit',
             )}
@@ -847,7 +1043,7 @@ export default function Review(props: ReviewProps): ReactNode {
           away={away}
         />
       );
-    else if (status === 'recorded' && !adding)
+    else if (status === 'recorded' && !adding && inside !== 'control')
       body = (
         <EvidenceRead
           evidences={evidences ?? []}
@@ -873,33 +1069,8 @@ export default function Review(props: ReviewProps): ReactNode {
         />
       );
     else if (!canAct) body = permissionNote;
-    else if (inside === 'cannot_close') {
-      title = text('scr13_steps.cannot_close.title');
-      hint = text('scr13_steps.cannot_close.hint');
-      body = (
-        <Suspense fallback={<ScreenState state="loading" />}>
-          <CannotClose
-            context={{ ...context, principal, plants: [] }}
-            detail={found}
-            timeZone={zone.timezone}
-            records={records.data}
-            kept={work.draftOf(id, 'declaration')}
-            onDraft={(value) => {
-              // Lo escrito y borrado no deja nada a medias.
-              const left = value !== null && isWritten({ entry: 'declaration', draft: value });
-              keep('declaration', () => (left ? value : null));
-            }}
-            onBack={() => {
-              go('evidence');
-            }}
-            onWritten={() => {
-              reload();
-              focusPanel();
-            }}
-          />
-        </Suspense>
-      );
-    } else if (action !== null) {
+    else if (inside === 'control' && action !== null) body = controlForm();
+    else if (action !== null) {
       if (adding) title = text('scr13_steps.evidence.title_more');
       body = (
         <EvidenceStep
@@ -952,22 +1123,6 @@ export default function Review(props: ReviewProps): ReactNode {
               </button>
             </p>
           )}
-          <p className={metrics.muted}>
-            {text('scr13_steps.cannot_close.ask')}{' '}
-            <button
-              type="button"
-              className={styles.link}
-              data-part="cannot_close_open"
-              onClick={() => {
-                setInside('cannot_close');
-                focusPanel();
-              }}
-            >
-              {text(
-                `scr13_steps.cannot_close.${work.draftOf(id, 'declaration') === null ? 'title' : 'resume'}`,
-              )}
-            </button>
-          </p>
         </EvidenceStep>
       );
     }
@@ -1064,12 +1219,12 @@ export default function Review(props: ReviewProps): ReactNode {
   const todo = (step: Step) =>
     walk.steps.some((each) => each.step === step && each.status === 'todo');
   const open: Readonly<Record<Written, boolean>> = {
-    answer: mayAnswer && (admits.includes('classify') || changing),
+    answer: mayAnswer && (admits.includes('classify') || resolving || changing),
     action: todo('action') && canAct,
     cause: todo('action') && canAct,
     // Con una registrada se puede añadir otra mientras no se firme.
     evidence: canAct && WITH_ACTION.has(found?.lifecycle_state ?? ''),
-    declaration: todo('evidence') && canAct,
+    control: canAct && WITH_ACTION.has(found?.lifecycle_state ?? ''),
     closure: todo('closure') && canSign,
     reopening: closed && canAct,
   };
@@ -1098,15 +1253,19 @@ export default function Review(props: ReviewProps): ReactNode {
           ‹ {fill('scr13_steps.back', { place: props.back })}
         </button>
         <h2 id={titleId} className={styles.title}>
-          {fill('scr13_review.title', {
-            zone: entry.name,
-            day: longDay(day.day),
-            time: where.time,
-          })}
+          {where.time === ''
+            ? `${entry.name}, ${longDay(day.day)}`
+            : fill('scr13_review.title', {
+                zone: entry.name,
+                day: longDay(day.day),
+                time: where.time,
+              })}
         </h2>
         {kind !== null && waiting.length > 0 && (
           <span className={metrics.muted} data-part="left" data-value={waiting.length}>
-            {fill(`scr13_steps.queue.${kind}`, { count: waiting.length })}
+            {fill(kind === 'doubtful' ? 'scr13_doubt.queue' : `scr13_steps.queue.${kind}`, {
+              count: waiting.length,
+            })}
           </span>
         )}
         {next !== null && kind !== null && (
@@ -1118,7 +1277,7 @@ export default function Review(props: ReviewProps): ReactNode {
               onMove(next);
             }}
           >
-            {text('scr13_steps.queue.skip')} ›
+            {text(kind === 'doubtful' ? 'scr13_doubt.next' : 'scr13_steps.queue.skip')} ›
           </button>
         )}
       </div>
@@ -1142,13 +1301,21 @@ export default function Review(props: ReviewProps): ReactNode {
             </p>
             <span className={styles.chip} data-part="state" data-state={state}>
               <StateIcon state={state} />
-              <b>{closed ? text('scr13_day.state.closed') : stateName(state)}</b>
+              <b>
+                {closed
+                  ? text('scr13_day.state.closed')
+                  : doubtful
+                    ? text('scr13_doubt.state')
+                    : stateName(state)}
+              </b>
             </span>
           </div>
           {detail.error !== null ? (
             <Failure error={detail.error} onRetry={detail.request} />
           ) : found === undefined ? (
             <ScreenState state="loading" />
+          ) : measured === null && !hasPhotos(found) ? (
+            <NoPhotos detail={found} onAgain={detail.request} />
           ) : (
             <Photos detail={found} timeZone={zone.timezone} permissions={permissions} />
           )}
@@ -1204,6 +1371,7 @@ export default function Review(props: ReviewProps): ReactNode {
             { what: 'entry' as const, entry: evidenceEntry },
             { what: 'entry' as const, entry: closureEntry },
             { what: 'entry' as const, entry: reopeningEntry },
+            { what: 'entry' as const, entry: controlEntry },
           ].map(
             ({ what, entry: each }, position) =>
               each.doubt !== null && (
@@ -1217,10 +1385,18 @@ export default function Review(props: ReviewProps): ReactNode {
                 />
               ),
           )}
+          {kind === 'doubtful' &&
+            clash === null &&
+            found?.doubt?.resolution != null &&
+            found.doubt.resolution.resolved_by_user_id !== person.id && (
+              <p role="status" className={styles.warning} data-part="already">
+                {text('scr13_doubt.already')}
+              </p>
+            )}
           {clash === null &&
             !own &&
             differs &&
-            observation.state === 'pending' &&
+            observation?.state === 'pending' &&
             state !== 'pending' && (
               <p role="status" className={styles.warning} data-part="already">
                 {text('scr13_review.already')}
@@ -1238,6 +1414,26 @@ export default function Review(props: ReviewProps): ReactNode {
               />
             )}
           {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
+          {found !== undefined &&
+            controls !== null &&
+            shown === 'evidence' &&
+            inside !== 'control' &&
+            WITH_ACTION.has(found.lifecycle_state) && (
+              <ControlBox
+                control={control}
+                now={now}
+                timeZone={zone.timezone}
+                resumes={work.draftOf(id, 'control') !== null}
+                onOpen={
+                  canAct
+                    ? () => {
+                        setInside('control');
+                        focusPanel();
+                      }
+                    : null
+                }
+              />
+            )}
           {found !== undefined && FINISHED.has(found.lifecycle_state) && (
             <p>
               <Link to={`/findings/${id}/timeline`} state={away} data-part="life_sheet">
@@ -1247,7 +1443,11 @@ export default function Review(props: ReviewProps): ReactNode {
           )}
         </section>
         <section className={`${metrics.card ?? ''} ${styles.around ?? ''}`} data-part="facts">
-          <Facts entry={entry} index={index} />
+          {measured !== null ? (
+            <Facts entry={measured} index={index} />
+          ) : (
+            found !== undefined && <DoubtFacts detail={found} timeZone={zone.timezone} />
+          )}
           <details data-part="rule">
             <summary>{text('scr13_steps.rule')}</summary>
             {zone.standard_es !== null && <p>{zone.standard_es}</p>}
@@ -1290,6 +1490,37 @@ export default function Review(props: ReviewProps): ReactNode {
       </div>
     </div>
   );
+}
+
+/** La hora de la que se abre sin el día: en una zona unipersonal, su ventana (BR-LAZ-06). */
+function shownTime(detail: FindingDetail, timeZone: string): string {
+  const at = Date.parse(detail.occurred_at);
+  const clock = (instant: number) => formatInTimeZone(instant, timeZone, 'HH:mm');
+  return detail.time_aggregated
+    ? `${clock(at)}–${clock(at + (detail.aggregation_window_minutes ?? 0) * 60_000)}`
+    : clock(at);
+}
+
+/**
+ * Por qué se descarta una dudosa que no se puede comprobar: no se alcanza a ver en sus fotos o no las
+ * tiene. Cuenta como falsa alarma (decisión del dueño), así que la frase es lo único que dice que no
+ * fue porque no hubiera nadie: es fija, una sola en el código (`scr13_doubt.json`), y después se
+ * apartará por ella al medir. Nunca habla de unas fotos que no hay.
+ */
+function withUnseen(helps: ZoneHelps, photos: boolean): ZoneHelps {
+  const key = photos ? 'scr13_doubt.unseen' : 'scr13_doubt.unproven';
+  return {
+    ...helps,
+    false_positive: [
+      ...helps.false_positive,
+      {
+        name: text(key),
+        sentence: text(`${key}_sentence`),
+        category: 'other_false_positive',
+        fixed: true,
+      },
+    ],
+  };
 }
 
 /** Lo escrito que ya no tiene dónde registrarse: se puede copiar, y descartarlo es cosa de la persona. */

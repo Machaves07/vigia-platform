@@ -1,21 +1,15 @@
 /**
  * SCR-05, `/plants/{plant_id}/gates` (IF-11 pasos 1 y 4): el estado de compuertas de cada zona de
- * la planta (UI-17), el aviso informativo de planta sin política de incerrables y la política de
- * firmantes, con su formulario para quien tiene `commissioning.run`.
+ * la planta (UI-17) y la política de firmantes, con su formulario para quien tiene `commissioning.run`.
  */
 import { Link } from 'react-router';
 import { gatesPort, type Zone } from '@/ports/scr05Gates';
+import { readsOnly } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
+import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
-import {
-  GatesRefresh,
-  GatesResult,
-  PlantPolicyNotice,
-  usePlantPolicy,
-  useGatesContext,
-  type GatesContext,
-} from '../shared';
+import { GatesRefresh, GatesResult, useGatesContext, type GatesContext } from '../shared';
 import { GateStatePanel, SignatoryPolicyView } from '../views';
 import { SignatoryPolicyForm } from './SignatoryPolicyForm';
 import styles from '../scr05.module.css';
@@ -61,7 +55,7 @@ function ZoneRow({
 export function PlantGates({ plantId }: { readonly plantId: string }) {
   const context = useGatesContext();
   const plant = context.plants.find((entry) => entry.plant_id === plantId);
-  const policy = usePlantPolicy(context, plantId);
+  const reads = readsOnly(useUiSession().principal);
   const signatories = useScreenQuery({
     key: screenKey({
       screen: 'scr05',
@@ -84,10 +78,11 @@ export function PlantGates({ plantId }: { readonly plantId: string }) {
           {text('scr05.plant')} {plant.name}
         </p>
       )}
-      <PlantPolicyNotice policy={policy.data} plantId={plantId} />
-      <nav aria-label={text('scr05.navigation')}>
-        <Link to={`/plants/${plantId}/policy`}>{text('scr05.policy.link')}</Link>
-      </nav>
+      {!reads && (
+        <nav aria-label={text('scr05.navigation')}>
+          <Link to={`/plants/${plantId}/policy`}>{text('scr05.policy.link')}</Link>
+        </nav>
+      )}
       <section className={styles.section} aria-labelledby="scr05-zones">
         <h2 id="scr05-zones">{text('scr05.gates.zones')}</h2>
         <GatesRefresh query={context.hierarchy} operation="GET /hierarchy" />

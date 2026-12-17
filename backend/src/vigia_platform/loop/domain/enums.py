@@ -536,6 +536,26 @@ class NotificationAudience(enum.StrEnum):
 # --- etiquetas ------------------------------------------------------------------------------
 
 
+class InterimProtection(enum.StrEnum):
+    """``interim_protection``: qué protege a las personas mientras llega la solución definitiva
+    (A-143). ``other`` lleva su texto corto."""
+
+    RESTRICTED_ACCESS = "restricted_access"
+    WORK_ONLY_WHEN_STOPPED = "work_only_when_stopped"
+    PROVISIONAL_GUARD = "provisional_guard"
+    OTHER = "other"
+
+
+class DefinitiveSolutionMissing(enum.StrEnum):
+    """``definitive_solution_missing``: qué falta para la solución definitiva (A-143)."""
+
+    MACHINE_STOP = "machine_stop"
+    PURCHASE = "purchase"
+    DESIGN = "design"
+    PERMIT = "permit"
+    OTHER = "other"
+
+
 class MilestoneKind(enum.StrEnum):
     """``milestone_kind``: los hitos de la ficha de vida del hallazgo (TASK-585), un tipo de
     registro del sujeto cada uno, y ``other`` para un tipo que no está en la lista (nunca se
@@ -557,6 +577,11 @@ class MilestoneKind(enum.StrEnum):
     UNCLOSABLE_REVIEW = "unclosable_review"
     CONTROLLED_RISK_CLASSIFICATION = "controlled_risk_classification"
     """«Riesgo controlado» aplicado por el sistema con la versión del tratamiento (TASK-619)."""
+    INTERIM_CONTROL_RECORDED = "interim_control_recorded"
+    """El control temporal de la acción, o su revisión (A-143): no cambia el estado."""
+    INTERIM_CONTROL_PHOTO = "interim_control_photo"
+    """La foto de un control temporal: su registro es ``action_evidence_added``, y no es evidencia
+    de la solución (``loop.domain.solution_evidence``)."""
     OTHER = "other"
 
 
@@ -592,6 +617,8 @@ LOOP_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "inbox_finding_notice": InboxFindingNotice,
     "finding_detail_notice": FindingDetailNotice,
     "milestone_kind": MilestoneKind,
+    "interim_protection": InterimProtection,
+    "definitive_solution_missing": DefinitiveSolutionMissing,
 }
 """Enumeraciones del lazo con etiqueta en ``labels.loop.es.json`` (NFR-LAZ-52)."""
 

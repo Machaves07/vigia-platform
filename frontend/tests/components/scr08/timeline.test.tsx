@@ -401,6 +401,41 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     ).toEqual(expected.map((m) => m.at));
   });
 
+  it('m_motivo_de_dudosa: la respuesta de una dudosa se lee entera, sea falsa alarma o autorizada', async () => {
+    const answers = [
+      [
+        'other_false_positive',
+        'reason_category_false_positive',
+        text('scr13_doubt.unseen_sentence'),
+      ],
+      [
+        'cleaning_or_setup',
+        'reason_category_authorized',
+        'Estaban limpiando, con la zona bloqueada.',
+      ],
+    ] as const;
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({
+          milestones: answers.map(([reason_category, , reason_text], index) =>
+            milestone(
+              index + 1,
+              'review_resolution',
+              index,
+              null,
+              { actor: ACTOR },
+              { outcome: 'review_discarded', reason_category, reason_text },
+            ),
+          ),
+        }),
+      );
+    await opened(env);
+    expect(items()).toHaveLength(2);
+    for (const [index, [category, list, sentence]] of answers.entries())
+      expect(items()[index]?.textContent).toContain(`${label(list, category)} · ${sentence}`);
+  });
+
   it('el plazo se dice con texto (a tiempo, fuera de plazo, en curso), no solo con color', async () => {
     const env = await fixture();
     await opened(env);
@@ -968,6 +1003,81 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
     // El título: la zona, el día y la hora en la de la planta.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(
       new RegExp(`^${ZONE_NAME}, jueves 1 de enero, 07:00$`),
+    );
+  });
+
+  it('m_foto_como_mejora: la foto de un control temporal no es un paso hecho ni lo que se mejoró', async () => {
+    const photo = (id: number, minutes: number, hidden: string) =>
+      milestone(
+        id,
+        'interim_control_photo',
+        minutes,
+        71,
+        {
+          record_type: 'action_evidence_added',
+          attachments: [
+            {
+              attachment_id: `0190a1b2-5555-7000-8000-${String(id).padStart(12, '0')}`,
+              content_type: 'image/png',
+              size_bytes: 10,
+            },
+          ],
+        },
+        { description: hidden, performed_by_role: 'Coordinación SST' },
+      );
+    const env = await fixture(['findings.read', 'evidence.read', 'closure_attachments.read']);
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({
+          lifecycle_state: 'action_assigned',
+          milestones: [
+            ...cycle().slice(0, 3),
+            photo(20, 90, 'Control temporal sintético'),
+            milestone(
+              22,
+              'interim_control_recorded',
+              90,
+              90,
+              {},
+              {
+                protection: 'restricted_access',
+                missing: 'other',
+                missing_detail: 'Contratista externo',
+                review_due_at: '2026-01-16T05:00:00.000Z',
+              },
+            ),
+          ],
+        }),
+      );
+    await opened(env);
+    expect(steps()[2]?.slice(0, 2)).toEqual(['evidence', true]);
+    expect(steps()[2]?.[2]).toContain(text('scr08_life.step.missing'));
+    const improved = () => document.querySelector('[data-part="what_improved"]');
+    expect(improved()?.querySelector('img, [data-part="preview"]')).toBeNull();
+    expect(improved()?.textContent).not.toContain('Coordinación SST');
+    // En la historia sí está, con su nombre.
+    expect(document.body.textContent).toContain(label('milestone_kind', 'interim_control_photo'));
+    // Y el control dice qué protege, qué falta y qué día se revisa, sin una hora que no tiene.
+    expect(document.body.textContent).toContain(label('interim_protection', 'restricted_access'));
+    expect(document.body.textContent).toContain('Contratista externo');
+    expect(document.body.textContent).toContain('viernes, 16 de enero de 2026');
+    // Igual tras el cierre, aunque lo último antes de firmar fuera la revisión del control.
+    cleanup();
+    const after = await fixture(['findings.read', 'evidence.read', 'closure_attachments.read']);
+    after.responses.timeline = () =>
+      HttpResponse.json(
+        closed({
+          milestones: [
+            ...cycle().slice(0, 6),
+            photo(21, 3300, 'Control temporal sintético'),
+            ...cycle().slice(6, 7),
+          ],
+        }),
+      );
+    await opened(after);
+    expect(steps()[2]?.[2]).toContain(text('scr08_life.times_other').replace('{count}', '2'));
+    expect(improved()?.querySelector('[data-part="improved_by"]')?.textContent).toBe(
+      'Técnico de mantenimiento',
     );
   });
 

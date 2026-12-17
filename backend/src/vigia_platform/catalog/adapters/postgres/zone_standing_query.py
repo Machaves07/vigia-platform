@@ -7,7 +7,9 @@ Lo que dice de cada zona sale de su registro, nunca de que una compuerta esté a
   anterior: por eso se exige su estado;
 - la prueba en el sitio existe si hay un ``commissioning_record`` cerrado de la zona, y está
   pendiente de repetir si ``walk_test_regression`` lo dice;
-- el acuerdo de uso existe si hay un ``use_agreement`` ``approved`` de la zona.
+- el acuerdo de uso existe si hay un ``use_agreement`` ``approved`` de la zona;
+- qué respalda el uso aprobado (``usage_basis``) sale de la fila que su compuerta cita, si existe y
+  es de **esa** zona: un acuerdo, una aprobación sin acuerdo o nada que conste.
 
 Con ellos van las dos compuertas vigentes, la versión del catálogo y el último latido del nodo
 asignado hoy (``identity.zone_node_assignment`` y ``fleet.node_inventory``).
@@ -54,6 +56,18 @@ _STANDING: Final = text(
            COALESCE((SELECT r.state = 'pending' FROM catalog.walk_test_regression r
                       WHERE r.organization_id = z.organization_id AND r.zone_id = z.zone_id),
                     false) AS site_test_repeat,
+           CASE WHEN COALESCE(g.usage ->> 'status', 'pending') <> 'approved' THEN NULL
+                WHEN EXISTS (SELECT 1 FROM catalog.use_agreement b
+                              WHERE b.organization_id = z.organization_id
+                                AND b.zone_id = z.zone_id AND b.status <> 'pending_signatures'
+                                AND CAST(b.agreement_id AS text) = g.usage ->> 'agreement_id')
+                THEN 'agreement'
+                WHEN EXISTS (SELECT 1 FROM catalog.usage_approval_without_agreement b
+                              WHERE b.organization_id = z.organization_id
+                                AND b.zone_id = z.zone_id
+                                AND CAST(b.approval_id AS text) = g.usage ->> 'record_id')
+                THEN 'without_agreement'
+                ELSE 'unrecorded' END AS usage_basis,
            (SELECT u.approved_at FROM catalog.use_agreement u
              WHERE u.organization_id = z.organization_id AND u.plant_id = z.plant_id
                AND u.zone_id = z.zone_id AND u.status = 'approved'

@@ -52,7 +52,10 @@ interface StepView {
   readonly to: Milestone | undefined;
 }
 
-/** Los cuatro pasos, con su tiempo desde el anterior y el primer hito de cada uno. */
+/**
+ * Los cuatro pasos, con su tiempo desde el anterior y el primer hito de cada uno. La foto de un control
+ * temporal tiene su propio hito (`interim_control_photo`): no es evidencia de la solución (A-143).
+ */
 function stepsOf(timeline: FindingTimeline): readonly StepView[] {
   const list = timeline.milestones;
   const counts = !timeline.time_aggregated;
@@ -489,5 +492,10 @@ export function stepsLink(timeline: FindingTimeline, timeZone: string): string |
   const day = timeline.occurred_at === null ? null : localDay(timeline.occurred_at, timeZone);
   return day === null
     ? null
-    : observationPath({ id: timeline.finding_state_id, zoneId: timeline.zone_id, day });
+    : observationPath({
+        id: timeline.finding_state_id,
+        zoneId: timeline.zone_id,
+        day,
+        ...(timeline.subject_kind === 'detection' ? { doubtful: true } : {}),
+      });
 }

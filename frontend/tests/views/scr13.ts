@@ -131,6 +131,8 @@ export default {
     allowedFields: [
       'zones',
       'overdue_count',
+      'with_control_count',
+      'late_reviews',
       'highlighted_count',
       'items',
       'overdue_days',

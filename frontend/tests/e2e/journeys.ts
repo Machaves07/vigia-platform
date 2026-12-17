@@ -25,11 +25,19 @@ export async function fillDateTime(date: Locator, value: string): Promise<void> 
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(value);
   if (match === null) throw new Error(`Momento no válido: ${value}`);
   const [, year, month, day, time] = match;
-  await date.fill(`${day ?? ''}/${month ?? ''}/${year ?? ''}`);
-  await date
-    .locator('xpath=ancestor::span[@data-part="date_time_input"][1]')
-    .getByRole('textbox', { name: 'Hora (hh:mm, 24 horas)', exact: true })
-    .fill(time ?? '');
+  // Los dos campos se fijan por su `id` antes de escribir. Por su nombre no vale: la etiqueta envuelve
+  // a los dos, así que el de la fecha cambia al escribir la hora. Y `date` puede ser el de la hora, que
+  // es quien lleva `data-field-name`.
+  const id = (await date.getAttribute('id'))?.replace(/-time$/, '');
+  if (id === undefined) throw new Error('El campo de fecha no tiene `id`');
+  const page = date.page();
+  const fields = [
+    [page.locator(`[id="${id}"]`), `${day ?? ''}/${month ?? ''}/${year ?? ''}`],
+    [page.locator(`[id="${id}-time"]`), time ?? ''],
+  ] as const;
+  for (const [field, written] of fields) await field.fill(written);
+  // Al final y las dos: una fecha que no quedó deja la de hoy, que de madrugada es el futuro.
+  for (const [field, written] of fields) await expect(field).toHaveValue(written);
 }
 
 export function engineZone(world: World, project: string): string {
@@ -353,11 +361,32 @@ async function settled(page: Page, target: Locator): Promise<void> {
     .toBe(true);
 }
 
+/** Espera a que `target` deje de moverse: medio segundo en el mismo sitio de la pantalla. */
+async function still(target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  let last = '';
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = JSON.stringify(await target.boundingBox());
+        return before === last;
+      },
+      { message: 'El enlace dejó de moverse', intervals: [500] },
+    )
+    .toBe(true);
+}
+
 /** La bandeja completa, desde su entrada del menú (VIG-363: cada entrada con el nombre de su página). */
 export async function openInbox(page: Page): Promise<void> {
   // El coordinador llega por «Pendientes» (A-141), y lee «observación».
   await openMenu(page, /^Pendientes/);
-  await page.getByRole('link', { name: /^Buscar con más filtros/ }).click();
+  await settled(page, page.locator('[data-part="group"]'));
+  // El enlace va debajo de la lista. Lo que llega después arriba (el aviso de lo registrado) lo mueve
+  // en WebKit, que no ancla el desplazamiento como los otros dos, y el clic cae en otro sitio.
+  const search = page.getByRole('link', { name: /^Buscar con más filtros/ });
+  await still(search);
+  await search.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Observaciones que esperan algo',
   );
@@ -419,14 +448,6 @@ export async function technical(page: Page): Promise<Locator> {
 }
 
 /**
- * El panel del siguiente paso, en el detalle y en el lazo (VIG-365): una sola acción principal. Sin
- * clasificar, su título es la pregunta de AngeLIA («¿Pasó de verdad?»).
- */
-export function nextSteps(page: Page): Locator {
-  return page.locator('section[data-part="next_step"]');
-}
-
-/**
  * Una sola actualización por página (VIG-365, S3-03): con la pantalla ya cargada, cuenta los
  * botones «Actualizar» de la zona principal.
  */
@@ -470,7 +491,13 @@ export async function confirmFinding(page: Page, findingId: string, reason: stri
 export async function commitAction(page: Page, findingId: string, description: string) {
   await expectStep(page, 'action');
   const panel = page.locator('[data-part="panel"]');
-  await panel.locator('[data-action-type="engineering"]').click();
+  // La última acción de la zona llega después y se ofrece encima: si lo hace entre bajar y soltar el
+  // ratón, el botón se mueve y el clic se pierde. Elegir otra vez lo mismo no cambia nada.
+  const kind = panel.locator('[data-action-type="engineering"]');
+  await expect(async () => {
+    await kind.click();
+    await expect(kind).toHaveAttribute('aria-pressed', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await panel.locator('textarea[name="action_description"]').fill(description);
   await panel.locator('[data-days="15"]').click();
   await panel.locator('select[name="assignee_user_id"]').selectOption({ index: 1 });

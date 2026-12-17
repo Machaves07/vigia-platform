@@ -374,6 +374,7 @@ def test_the_economy_creates_exactly_the_essential_alarms(name: str) -> None:
         "periodic-task-stale-archive-audit-partitions",
         "periodic-task-stale-evidence-sample",
         "periodic-task-stale-review-reminders",
+        "periodic-task-stale-interim-control-review-due",
         "restore-drill-overdue",
         "rds-storage-low",
         "worker-absent",

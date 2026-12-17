@@ -285,13 +285,14 @@ describe('una observación, una pantalla', { timeout: 60_000 }, () => {
     }
   });
 
-  it('m_sin_episodio: una detección confirmada no está en ningún día y se queda en la de siempre', async () => {
+  it('m_sin_episodio: una dudosa no está en ningún día y se abre en los mismos pasos, sin pedirlo', async () => {
     const view = await from(`/findings/${findingId(1)}/loop`, {
       detail: { occurred_at: OCCURRED, subject_kind: 'detection' },
     });
-    await screen.findByRole('heading', { name: text('scr09.loop.title') }, WAIT);
-    expect(where()).toBe(`/findings/${findingId(1)}/loop`);
+    await ready(view, 1);
+    expect(where()).toBe(`${steps(1)}&dudosa=1`);
     expect(view.asked.detail).toHaveLength(1);
+    expect(view.asked.day).toBe(0);
   });
 
   it('m_sin_salida: si en el día no está, se puede ver lo que hay de ella, sin dar vueltas', async () => {
@@ -431,6 +432,10 @@ describe('una observación, una pantalla', { timeout: 60_000 }, () => {
               classification_outcome: 'confirmed',
             }),
             row(5, `${MEASURED_DAY}T11:20`, { subject_kind: 'detection', lifecycle_state: 'open' }),
+            row(6, `${MEASURED_DAY}T11:30`, {
+              subject_kind: 'detection',
+              lifecycle_state: 'in_review',
+            }),
           ],
           zones: [],
           partitions: [],
@@ -443,9 +448,7 @@ describe('una observación, una pantalla', { timeout: 60_000 }, () => {
     const links = table.getAllByRole('link').map((each) => each.getAttribute('href'));
     expect(links).toEqual([
       ...[0, 0, 1, 1, 1].map(steps),
-      `/findings/${findingId(5)}`,
-      `/findings/${findingId(5)}/loop`,
-      `/findings/${findingId(5)}/classify`,
+      ...[5, 5, 5, 6, 6].map((id) => `${steps(id)}&dudosa=1`),
     ]);
     expect(one(view, '[data-part="labels_link"]').getAttribute('href')).toBe('/findings/labels');
     fireEvent.click(one(view, `[href="${steps(1)}"][data-access="reclassify"]`));

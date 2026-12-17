@@ -134,6 +134,12 @@ BODIES: dict[str, dict[str, Any]] = {
         "compensatory_measure": "Vigilancia peatonal permanente durante el turno de carga",
         "professional_license": "LIC-SST-0001",
     },
+    # A-143: el control temporal de una acción.
+    "/loop/actions/{action_id}/interim-controls": {
+        "works_on_site": True,
+        "protection": "restricted_access",
+        "missing": "machine_stop",
+    },
     "/loop/unclosable/{declaration_id}/reviews": {
         "outcome": "renewed",
         "review_note": "La alternativa sigue descartada por el trazado de la zona",
@@ -252,6 +258,8 @@ def test_the_catalog_has_state_changing_routes(harness: Harness) -> None:
         ("POST", "/loop/unclosable/{declaration_id}/reviews"),
         # Tratamiento por estándar de la zona (TASK-619).
         ("PUT", "/loop/zones/{zone_id}/standards/{standard_id}/treatment"),
+        # Control temporal de una acción (A-143).
+        ("POST", "/loop/actions/{action_id}/interim-controls"),
         # Solicitud de exportación de U-04 (TASK-317).
         ("POST", "/accreditation/exports"),
         # URL de descarga del documento de una exportación (TASK-345).

@@ -1,7 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
+import { loadBodies } from '@/ports/validation';
 import Page from '@/pages/scr01/organization';
 import { text } from '@/texts';
 import { behaviourFor } from '@/ports/errors/map';
@@ -24,6 +25,9 @@ async function ready() {
   );
   return view;
 }
+
+// En la aplicación llegan con el primer gesto (`loadBodiesOnFirstGesture`).
+beforeAll(loadBodies);
 
 describe('SCR-01 ajustes de concesión', { timeout: 60_000 }, () => {
   it('lee ajustes y presenta límites del esquema generado', async () => {

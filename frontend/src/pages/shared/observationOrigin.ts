@@ -5,8 +5,8 @@
  *
  * Quien la abra desde otra pantalla enlaza `observationPath(stop)` con `state={{ origin }}`.
  */
-/** Las que faltan por revisar, o las confirmadas sin acción. */
-export type QueueKind = 'pending' | 'no_action';
+/** Las que faltan por revisar, las confirmadas sin acción o las dudosas. */
+export type QueueKind = 'pending' | 'no_action' | 'doubtful';
 
 const ORIGINS = {
   pending: { to: '/pending', title_text: 'coordinator.menu.pending' },
@@ -15,6 +15,7 @@ const ORIGINS = {
   search: { to: '/findings', title_text: 'scr09.one_screen.place.search' },
   loops: { to: '/findings/loops', title_text: 'scr09.one_screen.place.loops' },
   closed: { to: '/findings/closed', title_text: 'scr09.one_screen.place.closed' },
+  solutions: { to: '/zones', title_text: 'scr09.one_screen.place.solutions' },
 } as const;
 
 /** Las listas que enseñan la fila de la que se vuelve; las de búsqueda solo guardan su consulta. */
@@ -26,6 +27,8 @@ export interface Stop {
   readonly zoneId: string;
   /** El día de la planta, `aaaa-mm-dd`. */
   readonly day: string;
+  /** Es una dudosa (7E): no está en el día medido, se abre con su detalle por sí solo. */
+  readonly doubtful?: true;
 }
 
 /** El aviso desde el que se abrió, y cómo estaba la lista: al volver se ve el mismo. */
@@ -40,7 +43,7 @@ export interface Origin {
   /** Las que se están recorriendo, en su orden; sin ella, las del día de la zona. */
   readonly queue?: { readonly kind: QueueKind; readonly stops: readonly Stop[] };
   readonly notice?: NoticePlace;
-  /** Cómo estaba la lista (su consulta), para volver a la misma fila. */
+  /** Cómo estaba la lista (su consulta), para volver a la misma fila; en «Soluciones en curso», la zona. */
   readonly view?: string;
 }
 
@@ -57,6 +60,11 @@ export function returnTo(
 ): { readonly to: string; readonly state: { readonly notice: NoticePlace } | null } {
   const { to } = ORIGINS[from];
   if (from === 'notices') return { to, state: notice === undefined ? null : { notice } };
+  if (from === 'solutions')
+    return {
+      to: view === undefined ? to : `${to}/${encodeURIComponent(view)}/solutions`,
+      state: null,
+    };
   const params = new URLSearchParams(view ?? '');
   if (REMEMBERS_ROW.has(from)) params.set('obs', id);
   const search = params.toString();
@@ -64,8 +72,9 @@ export function returnTo(
 }
 
 /** La dirección de la observación, sin decir de dónde se viene. */
-export function observationPath({ id, zoneId, day }: Stop): string {
-  return `/metrics?${new URLSearchParams({ z: zoneId, d: day, ver: id }).toString()}`;
+export function observationPath({ id, zoneId, day, doubtful }: Stop): string {
+  const alone = doubtful === true ? { dudosa: '1' } : {};
+  return `/metrics?${new URLSearchParams({ z: zoneId, d: day, ver: id, ...alone }).toString()}`;
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -102,7 +111,7 @@ export function readOrigin(state: unknown): Origin | null {
   const view = typeof state.origin.view === 'string' ? { view: state.origin.view } : {};
   if (
     !isRecord(queue) ||
-    (queue.kind !== 'pending' && queue.kind !== 'no_action') ||
+    (queue.kind !== 'pending' && queue.kind !== 'no_action' && queue.kind !== 'doubtful') ||
     !Array.isArray(queue.stops)
   )
     return { from, ...view };

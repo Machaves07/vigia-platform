@@ -83,6 +83,8 @@ PARAMETERS: Final[tuple[IntegerParameter, ...]] = (
     ),
     IntegerParameter("unclosable_review_default_months", 1, 12, 6, "DE §2.13, respuesta 7"),
     IntegerParameter("unclosable_review_max_months", 1, 12, 12, "DE §2.13, respuesta 7"),
+    IntegerParameter("interim_control_review_default_days", 1, 30, 15, "A-143"),
+    IntegerParameter("interim_control_review_max_days", 1, 30, 30, "A-143"),
     IntegerParameter("monthly_package_generation_day", 1, 5, 1, "DE §2.13, respuesta 13"),
     IntegerParameter("sample_percent", 1, 100, 10, "DE §2.13, respuesta 13 (U04-H-12)"),
     IntegerParameter("sample_min", 1, 1_000, 5, "U04-H-12; tope [estimación propia]"),
@@ -107,6 +109,7 @@ _ORDERED: Final = (
     ("action_deadline_min_days", "action_deadline_default_days"),
     ("action_deadline_default_days", "action_deadline_max_days"),
     ("unclosable_review_default_months", "unclosable_review_max_months"),
+    ("interim_control_review_default_days", "interim_control_review_max_days"),
     ("sample_min", "sample_max"),
 )
 """Pares ``(a, b)`` con ``a ≤ b``."""
@@ -114,7 +117,7 @@ _ORDERED: Final = (
 
 @dataclass(frozen=True, slots=True)
 class LoopSettings:
-    """Los 19 enteros y el calendario: lo que un cambio puede mover."""
+    """Los 21 enteros y el calendario: lo que un cambio puede mover."""
 
     integers: Mapping[str, int]
     business_calendar: BusinessCalendar

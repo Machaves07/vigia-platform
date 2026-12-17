@@ -76,6 +76,7 @@
   "scr12_month.open.unknown": "No pude leer las acciones abiertas.",
   "scr12_month.open.due": "vence el {day}",
   "scr12_month.open.was_due": "venció el {day}",
+  "scr12_month.open.with_control": "con control temporal",
   "scr12_month.open.more": "Ver todas en Pendientes",
   "scr12_month.sealed.table": "Lo que quedó en el informe de cada zona",
   "scr12_month.sealed.confirmed": "Confirmaciones",

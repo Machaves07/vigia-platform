@@ -103,7 +103,7 @@ def expected_loop_resources(config: EnvironmentConfig) -> Counter[str]:
             IDENTITY: 1,
             CONFIGURATION_SET: 1,
             EVENT_DESTINATION: 2,
-            # Las quince alarmas de §10.3 (TASK-332), con ``periodic-task-stale-*`` diez veces.
+            # Las quince alarmas de §10.3 (TASK-332), con ``periodic-task-stale-*`` once veces.
             ALARM: len(LOOP_APPLICATION_ALARM_METRICS) + len(LOOP_SERVICE_ALARM_METRICS),
         }
     )
@@ -459,7 +459,7 @@ def test_every_loop_alarm_notifies_vigia_alerts(loop: tuple[Synthesized, JsonObj
     ``vigia-alerts`` y ninguna otra."""
     deployment, template = loop
     alarms = list(_of_type(template, ALARM))
-    assert len(alarms) == 24
+    assert len(alarms) == 25
     assert not _alarms_not_routed_to_alerts(template, deployment.config)
 
 

@@ -134,6 +134,16 @@ class UnclosableReviewDue(PayloadModel):
     review_due_at: Timestamp
 
 
+class InterimControlReviewDue(PayloadModel):
+    """Llegó la fecha de revisar un control temporal: no cambia el estado ni la fecha (A-143)."""
+
+    zone_id: UUID
+    subject_id: UUID
+    action_id: UUIDv7
+    control_id: UUIDv7
+    review_due_at: Timestamp
+
+
 class UnclosableReviewed(PayloadModel):
     zone_id: UUID
     subject_id: UUID
@@ -289,6 +299,11 @@ LOOP_EVENT_TYPES: Final[tuple[EventType, ...]] = tuple(
             "loop_projection_divergence",
             LoopProjectionDivergence,
             "La proyección del lazo de una planta difiere del expediente",
+        ),
+        (
+            "interim_control_review_due",
+            InterimControlReviewDue,
+            "Llegó la fecha de revisión del control temporal de una acción",
         ),
     )
 )

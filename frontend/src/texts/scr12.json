@@ -51,5 +51,9 @@
   "scr12.comment": "Comentario de auditoría",
   "scr12.submit_result": "Registrar resultado de muestra",
   "scr12.pending": "Sin resultado de auditoría registrado",
-  "scr12.invalid": "Revisa los campos obligatorios y sus límites."
+  "scr12.invalid": "Revisa los campos obligatorios y sus límites.",
+  "scr12.open_at_end": "Abiertos al cerrar el mes",
+  "scr12.open_with_interim_control": "De ellos, con control temporal",
+  "scr12.overdue_at_end": "Vencidos al cerrar el mes",
+  "scr12.overdue_with_interim_control": "De los vencidos, con control temporal"
 }

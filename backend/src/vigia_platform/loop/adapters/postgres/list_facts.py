@@ -24,7 +24,16 @@ from __future__ import annotations
 
 from typing import Final
 
-__all__ = ["ACTION_SQL", "EXPOSURE_SQL", "MAX_SUMMARY_CHARS", "PRODUCTIVE_SQL", "covers_sql"]
+from vigia_platform.loop.domain.solution_evidence import CONTROL_PHOTO_SQL
+
+__all__ = [
+    "ACTION_SQL",
+    "EXPOSURE_SQL",
+    "LATE_REVIEW_SQL",
+    "MAX_SUMMARY_CHARS",
+    "PRODUCTIVE_SQL",
+    "covers_sql",
+]
 
 MAX_SUMMARY_CHARS: Final = 160
 """Lo que una lista enseña de la acción; con más, se corta y se dice con puntos suspensivos."""
@@ -103,12 +112,21 @@ _ACTION: Final = """(
         'has_evidence', EXISTS (
             SELECT 1 FROM loop.action_evidence_entry v
             WHERE v.organization_id = a.organization_id AND v.plant_id = a.plant_id
-              AND v.action_id = a.action_id))
+              AND v.action_id = a.action_id AND NOT @CONTROL_PHOTO@),
+        'control_review_due_at', (
+            SELECT c.review_due_at FROM loop.interim_control c
+            WHERE c.organization_id = a.organization_id AND c.plant_id = a.plant_id
+              AND c.action_id = a.action_id AND NOT EXISTS (
+                  SELECT 1 FROM loop.interim_control n
+                  WHERE n.organization_id = c.organization_id
+                    AND n.previous_control_id = c.control_id)))
     FROM loop.corrective_action a
     WHERE a.organization_id = :organization_id AND a.action_id = p.current_action_id
 )"""
 
-ACTION_SQL: Final = _ACTION.replace("@CHARS@", str(MAX_SUMMARY_CHARS + 1))
+ACTION_SQL: Final = _ACTION.replace("@CHARS@", str(MAX_SUMMARY_CHARS + 1)).replace(
+    "@CONTROL_PHOTO@", CONTROL_PHOTO_SQL
+)
 
 PRODUCTIVE_SQL: Final = """productive AS MATERIALIZED (
     SELECT DISTINCT u.zone_id
@@ -120,3 +138,11 @@ PRODUCTIVE_SQL: Final = """productive AS MATERIALIZED (
     WHERE u.organization_id = :organization_id
       AND u.gate = 'usage' AND u.status = 'approved' AND u.effective_until IS NULL
 )"""
+
+LATE_REVIEW_SQL: Final = """c.review_due_at < (
+    SELECT date_trunc('day', CAST(:now AS timestamptz) AT TIME ZONE y.timezone)
+           AT TIME ZONE y.timezone
+    FROM identity.plant y
+    WHERE y.organization_id = c.organization_id AND y.plant_id = c.plant_id)"""
+"""¿Está atrasada la revisión del control temporal ``c``? (A-143). La fecha es el inicio de un día
+de la planta: ese día toca, y está a tiempo hasta que acaba; atrasada es desde el siguiente."""

@@ -74,6 +74,8 @@ const POLICY_KINDS = {
   'GET /loop/findings/{finding_state_id}/assignees': 'reference',
   'GET /loop/vocabulary': 'reference',
   'GET /loop/overdue': 'reference',
+  // Las soluciones en curso de una zona (A-143): proyección sin auditoría.
+  'GET /loop/zones/{zone_id}/solutions': 'reference',
   // El histórico de lo cerrado (TASK-586): proyección sin auditoría, a demanda (UI-14).
   'GET /loop/closed-findings': 'reference',
   'GET /loop/closed-findings/summary': 'reference',

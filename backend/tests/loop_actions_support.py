@@ -65,6 +65,7 @@ from vigia_platform.loop.application.attachments import (
 from vigia_platform.loop.application.classification import ClassificationService
 from vigia_platform.loop.application.closure import ClosureService
 from vigia_platform.loop.application.evidence import EvidenceService
+from vigia_platform.loop.application.interim_control import InterimControlService
 from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.config.service import LoopConfigurationService
@@ -644,6 +645,7 @@ def actions_stack(
                         assignees=AssigneeService(database=database, authorizer=authz.authorizer),
                         evidence=evidence,
                         closure=closure,
+                        interim_controls=InterimControlService(**common),
                         reopening=reopening,
                     ),
                     ATTACHMENTS_STATE_KEY: attachments,

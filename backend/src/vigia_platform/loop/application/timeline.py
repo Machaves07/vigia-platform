@@ -96,6 +96,7 @@ from vigia_platform.loop.config.classification_deadline import (
     classified_in_time,
 )
 from vigia_platform.loop.domain.enums import FindingLifecycleState, MilestoneKind, SubjectKind
+from vigia_platform.loop.domain.solution_evidence import control_photo_ids
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.context import ScopeContext, repository
 
@@ -128,7 +129,9 @@ CONFIGURATION_RECORD_TYPE: Final = "loop_configuration_changed"
 
 
 _KINDS: Final[Mapping[str, MilestoneKind]] = {
-    kind.value: kind for kind in MilestoneKind if kind is not MilestoneKind.OTHER
+    kind.value: kind
+    for kind in MilestoneKind
+    if kind not in (MilestoneKind.OTHER, MilestoneKind.INTERIM_CONTROL_PHOTO)
 }
 
 _AUTHOR: Final[Mapping[str, str]] = {
@@ -141,6 +144,7 @@ _AUTHOR: Final[Mapping[str, str]] = {
     "reopening": "reopened_by",
     "unclosable_state_declared": "signer",
     "unclosable_review": "reviewer",
+    "interim_control_recorded": "verified_by",
 }
 """La instantánea del usuario de la plataforma que decidió, por tipo (P8). Los demás tipos los
 escribe el nodo o la plataforma: su hito no tiene ``actor``."""
@@ -196,6 +200,14 @@ class MilestoneDetails:
     """El tratamiento aplicado por el sistema (``controlled_risk``, TASK-619)."""
     treatment_version: int | None = None
     """La versión del tratamiento del estándar que se aplicó (TASK-619)."""
+    protection: str | None = None
+    """Qué protege mientras llega la solución definitiva (A-143)."""
+    protection_detail: str | None = None
+    missing: str | None = None
+    """Qué falta para la solución definitiva (A-143)."""
+    missing_detail: str | None = None
+    is_review: bool | None = None
+    """``True`` si este control revisa a otro anterior (A-143)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -560,6 +572,16 @@ def _details(item: TimelineSource, shown: _Shown) -> MilestoneDetails:
                 review_note=_text(doc, "review_note"),
                 review_due_at=shown.optional(doc.get("new_review_due_at")),
             )
+        case "interim_control_recorded":
+            return MilestoneDetails(
+                protection=_text(doc, "protection"),
+                protection_detail=_text(doc, "protection_detail"),
+                missing=_text(doc, "missing"),
+                missing_detail=_text(doc, "missing_detail"),
+                # El inicio de un día de la planta: no dice a qué hora se comprobó.
+                review_due_at=_instant(doc["review_due_at"]),
+                is_review=doc.get("previous_control_id") is not None,
+            )
     return MilestoneDetails()
 
 
@@ -652,6 +674,7 @@ class _Walk:
     receptions: Mapping[str, TimelineSource] = field(default_factory=dict)
     declarations: Mapping[uuid.UUID, DeclaredCatalogVersion | None] = field(default_factory=dict)
     by_digest: Mapping[str, Sequence[MilestoneAttachment]] = field(default_factory=dict)
+    control_photos: frozenset[str] = frozenset()
     milestones: list[Milestone] = field(default_factory=list)
     first_classification: Milestone | None = None
 
@@ -684,6 +707,14 @@ class _Walk:
         )
         return process_summary(view)
 
+    def kind(self, item: TimelineSource) -> MilestoneKind:
+        if (
+            item.record_type == EVIDENCE_TYPE
+            and str(item.document.get("evidence_entry_id")) in self.control_photos
+        ):
+            return MilestoneKind.INTERIM_CONTROL_PHOTO
+        return _KINDS.get(item.record_type, MilestoneKind.OTHER)
+
     def deadline(self, item: TimelineSource) -> MilestoneDeadline | None:
         doc = item.document
         if item.record_type == "classification" and self.first_classification is None:
@@ -705,7 +736,7 @@ class _Walk:
         at = self.shown(item.received_at)
         previous = self.milestones[-1].at if self.milestones else None
         milestone = Milestone(
-            kind=_KINDS.get(item.record_type, MilestoneKind.OTHER),
+            kind=self.kind(item),
             record_type=item.record_type,
             record_id=item.record_id,
             chain_sequence=item.chain_sequence,
@@ -767,6 +798,9 @@ def finding_timeline(inputs: TimelineInputs) -> FindingTimeline:
         receptions=_receptions(inputs.records),
         declarations=inputs.declarations,
         by_digest=_attachments_by_digest(inputs.records),
+        control_photos=control_photo_ids(
+            (item.record_type, item.document) for item in inputs.records
+        ),
     )
     for item in inputs.records:
         walk.add(item)

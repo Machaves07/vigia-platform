@@ -9,11 +9,13 @@
 import { DateInput } from '@/components/DateFields/DateFields';
 import { fromZonedTime } from 'date-fns-tz';
 import { useId, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { DirectUploadField } from '@/components/DirectUploadField/DirectUploadField';
 import { gatesPort, type PlantPolicy, type PlantPolicyBody } from '@/ports/scr05Gates';
+import { readsOnly } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useScreenMutation } from '@/state/query';
+import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import {
   GatesRefresh,
@@ -215,6 +217,10 @@ function PlantPolicyPage({ plantId }: { readonly plantId: string }) {
 
 export default function Page() {
   const { plant_id } = useParams();
+  const { principal } = useUiSession();
+  // «Cuando no se puede cerrar» salió de lo del coordinador (A-143): ya no se declara y aprobar el uso
+  // no la pide. Una dirección guardada lleva a sus zonas.
+  if (readsOnly(principal)) return <Navigate replace to="/zones" />;
   if (plant_id === undefined) return <ScreenState state="not_available_in_scope" />;
   return <PlantPolicyPage key={plant_id} plantId={plant_id} />;
 }

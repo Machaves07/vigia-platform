@@ -6,6 +6,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { Result } from '@/pages/scr09/classify/common';
 import { useFindingHistory, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { ClassificationHistory } from '@/pages/scr09/classify/History';
@@ -18,9 +19,11 @@ import { text } from '@/texts';
 import styles from './review.module.css';
 
 /** Trae la comprobación del contrato de cada tramo: va en su porción. */
-const Finding = lazy(async () => ({
-  default: (await import('@/pages/scr08/detail/Finding')).Finding,
-}));
+const Finding = lazy(() =>
+  guardChunkLoad(async () => ({
+    default: (await import('@/pages/scr08/detail/Finding')).Finding,
+  })),
+);
 
 /** Con causa raíz que mirar o analizar: ni sin responder, ni lo que clasificó el sistema. */
 const WITHOUT_CAUSE: ReadonlySet<string> = new Set(['received', 'in_review', 'controlled_risk']);

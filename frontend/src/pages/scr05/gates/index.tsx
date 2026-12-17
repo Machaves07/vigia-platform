@@ -4,7 +4,7 @@
  * coordinador SST ve la zona como pasos para el productivo real (A-141, R-13).
  */
 import { useParams } from 'react-router';
-import { isCoordinator } from '@/pages/shared/coordinator';
+import { readsOnly } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useUiSession } from '@/state/session';
 import { PlantGates } from './PlantGates';
@@ -14,10 +14,7 @@ import { ZoneGates } from './ZoneGates';
 export default function Page() {
   const { plant_id, zone_id } = useParams();
   const { principal } = useUiSession();
-  // Quien además instala conserva la pantalla con el acta, el acuerdo y la revocación.
-  const reads =
-    isCoordinator(principal) &&
-    principal?.effective_permissions.includes('commissioning.run') !== true;
+  const reads = readsOnly(principal);
   if (zone_id !== undefined)
     return reads ? (
       <RealUse key={zone_id} zoneId={zone_id} />

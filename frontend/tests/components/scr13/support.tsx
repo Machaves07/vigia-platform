@@ -133,7 +133,8 @@ export function overdueData(): Overdue {
   return {
     plant_id: PLANT,
     highlight_threshold_days: 30,
-    zones: [{ zone_id: ZONE, overdue_count: 2, highlighted_count: 2 }],
+    late_reviews: 0,
+    zones: [{ zone_id: ZONE, overdue_count: 2, highlighted_count: 2, with_control_count: 0 }],
     items: [30, 31].map((days, index) => ({
       finding_state_id: index === 0 ? ZONE : OTHER,
       plant_id: PLANT,

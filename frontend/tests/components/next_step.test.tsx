@@ -52,7 +52,6 @@ const ORIGINS: Readonly<Record<StepAccess, Set<string>>> = {
       !t.records.includes('unclosable_review'),
   ),
   closure: origins((t) => t.records.includes('closure')),
-  unclosable: origins((t) => t.records.includes('unclosable_state_declared')),
   unclosable_review: origins((t) => t.records.includes('unclosable_review')),
   reopening: origins((t) => t.records.includes('reopening')),
   reclassify: origins(
@@ -61,12 +60,10 @@ const ORIGINS: Readonly<Record<StepAccess, Set<string>>> = {
 };
 
 /**
- * Omisiones deliberadas (decisión del dueño en VIG-365): en lazo abierto no se ofrece declarar
- * incerrable; con acción, vencida, cerrada o incerrable no se ofrece reclasificar; un incerrable no
+ * Omisiones deliberadas (decisión del dueño en VIG-365): con acción, vencida, cerrada o incerrable no se ofrece reclasificar; un incerrable no
  * ofrece la reapertura. Siguen en sus pantallas: el servidor decide al registrar.
  */
 const OMITTED: Readonly<Partial<Record<StepAccess, readonly string[]>>> = {
-  unclosable: ['open'],
   reopening: ['unclosable'],
   reclassify: ['action_assigned', 'overdue', 'closed', 'unclosable'],
 };
@@ -181,20 +178,8 @@ describe('panel «Siguiente paso», un estado cada vez', () => {
         ['reclassify', path('classify'), null],
       ],
     ],
-    [
-      'action_assigned',
-      [
-        ['closure', path('loop/closure'), 'true'],
-        ['unclosable', path('loop/unclosable'), null],
-      ],
-    ],
-    [
-      'overdue',
-      [
-        ['closure', path('loop/closure'), 'true'],
-        ['unclosable', path('loop/unclosable'), null],
-      ],
-    ],
+    ['action_assigned', [['closure', path('loop/closure'), 'true']]],
+    ['overdue', [['closure', path('loop/closure'), 'true']]],
     ['unclosable', [['unclosable_review', path('loop/unclosable'), 'true']]],
     ['closed', [['reopening', path('loop/reopening'), 'true']]],
     ['suspended_by_reclassification', [['reclassify', path('classify'), 'true']]],

@@ -94,7 +94,7 @@ U03_TASKS: Final = 10
 """Las diez tareas de U-03 (VIG-163, TASK-227; ``purge_episode_photos``, TASK-573;
 ``summarize_zone_shifts``, TASK-618; ``evaluate_signal_alarms``, TASK-629): la raíz las registra
 en los tres procesos."""
-U04_TASKS: Final = 10
+U04_TASKS: Final = 11
 """``review_reminders`` (TASK-309), ``monthly_package`` (TASK-342 a 344, VIG-239),
 ``verify_loop_projection`` (TASK-306, VIG-221), ``email_delivery_events_poll`` (TASK-325),
 ``email_grouping`` y ``digest_weekly`` (TASK-348), ``evaluate_deadlines`` (TASK-313, VIG-229),

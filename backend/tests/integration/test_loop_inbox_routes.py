@@ -382,6 +382,7 @@ def test_the_action_is_told_in_short_with_the_role_and_the_evidence(stack: Inbox
         "summary": "Poner un resguardo fijo en el acceso",
         "assignee_role": "plant_manager",
         "has_evidence": False,
+        "control_review_due_at": None,
     }
     told = items[str(rows["larga"])]["action"]
     assert told["has_evidence"] is True

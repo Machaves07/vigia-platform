@@ -37,6 +37,8 @@
   "scr01_hierarchy.manager_highlight_overdue_days": "Antigüedad vencida destacada al gerente (días)",
   "scr01_hierarchy.unclosable_review_default_months": "Revisión de incerrable por defecto (meses)",
   "scr01_hierarchy.unclosable_review_max_months": "Revisión máxima de incerrable (meses)",
+  "scr01_hierarchy.interim_control_review_default_days": "Revisión de un control temporal por defecto (días)",
+  "scr01_hierarchy.interim_control_review_max_days": "Revisión máxima de un control temporal (días)",
   "scr01_hierarchy.monthly_package_generation_day": "Día de generación del paquete mensual",
   "scr01_hierarchy.sample_percent": "Porcentaje de la muestra",
   "scr01_hierarchy.sample_min": "Tamaño mínimo de la muestra",

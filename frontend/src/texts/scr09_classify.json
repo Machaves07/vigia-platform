@@ -59,7 +59,6 @@
   "scr09.loop.action_state.superseded": "Sustituida por una reasignación",
   "scr09.loop.next": "Siguientes registros del lazo",
   "scr09.loop.closure": "Registrar evidencia y cierre",
-  "scr09.loop.unclosable": "Declarar el hallazgo incerrable",
   "scr09.loop.reopening": "Registrar una reapertura",
   "scr09.loop.action_form": "Comprometer una acción sobre la zona",
   "scr09.loop.action_hint": "La acción es de ingeniería o de proceso sobre la zona; el responsable es quien se compromete a ejecutarla.",

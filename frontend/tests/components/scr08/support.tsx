@@ -43,7 +43,14 @@ export function gate(id = zone().zone_id): Gate {
     resulting_mode: 'productive',
     issued_at: INSTANT,
     mounting: { status: 'approved', decided_at: INSTANT, decided_by: null, record_id: 'acta' },
-    usage: { status: 'approved', decided_at: INSTANT, decided_by: null, agreement_id: 'acuerdo' },
+    usage: {
+      status: 'approved',
+      decided_at: INSTANT,
+      decided_by: null,
+      agreement_id: 'acuerdo',
+      basis: 'agreement',
+      without_agreement_reason_es: null,
+    },
   };
 }
 export function finding(index = 1): Finding {

@@ -1686,15 +1686,25 @@ y sin secretos.
 """
 
 
-EXPORT_VERIFIER_VERSION: Final = "export-verifier.3"
+EXPORT_VERIFIER_VERSION: Final = "export-verifier.4"
 """Versión de este verificador: la que el manifiesto declara en ``verifier_version``. La 2
 (VIG-274) lee el manifiesto 2, con los adjuntos declarados no recuperables (DR-LAZ-04); la 3, el
-manifiesto 3, con las fotos de los hallazgos (entrega 7, 7C)."""
+manifiesto 3, con las fotos de los hallazgos (entrega 7, 7C); la 4, el manifiesto 4, con lo que
+respalda el uso de cada zona y los abiertos con control temporal (entrega 7, 7D)."""
 
-EXPORT_MANIFEST_VERSION: Final = 3
-EXPORT_MANIFEST_VERSIONS: Final = (1, 2, 3)
-"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que la 3
-sigue verificando los de la 1 y la 2, que no llevan fotos."""
+EXPORT_MANIFEST_VERSION: Final = 4
+EXPORT_MANIFEST_VERSIONS: Final = (1, 2, 3, 4)
+"""Las versiones del manifiesto que este verificador lee: un paquete es permanente, así que los de
+antes se siguen verificando igual (los de la 1 y la 2 no llevan fotos)."""
+INTERIM_CONTROL_RECORD_TYPE: Final = "interim_control_recorded"
+ACTION_FIELD_BY_RECORD_TYPE: Final = {
+    "action_assigned": "action_id",
+    "reopening": "new_action_id",
+    "unclosable_review": "new_action_id",
+}
+"""Los registros que abren una acción: al reabrir o al convertir, la nueva existe desde ese
+registro, antes de su ``action_assigned``."""
+USAGE_BASES: Final = ("agreement", "without_agreement", "unrecorded")
 SEGMENT_RECORD_TYPES: Final = ("finding_received", "detection_for_review_received")
 """Los registros de un tramo: cada uno lleva sus fotos o el motivo de que falten."""
 _PHOTO_KEYS: Final = frozenset(
@@ -2777,6 +2787,7 @@ class _Content:
         links: dict[int, tuple[str, str, _Artifact, str]] = {}
         records: dict[str, tuple[str, str]] = {}
         states: dict[str, int] = {}
+        controlled: dict[str, int] = {}
         flagged = 0
         for artifact in self.by_kind.get("findings_json", []):
             document = self.documents.get(artifact.path)
@@ -2799,12 +2810,14 @@ class _Content:
                 state = finding["lifecycle_state"]
                 states[state] = states.get(state, 0) + 1
                 flagged += finding["evidence_flagged"]
+                if self._interim_control(artifact, pointer, finding):
+                    controlled[state] = controlled.get(state, 0) + 1
                 for position, record in enumerate(finding["records"]):
                     self._record(artifact, f"{pointer}/records/{position}", record, links, records)
         if seen_zones != set(map(str, zone_ids)):
             raise self._mismatch("falta el archivo de hallazgos de alguna zona", "/zones")
         self._anchor(links, checkpoints, "ledger", self.manifest.plant_id, "record_hash")
-        self._counts(states, flagged)
+        self._counts(states, flagged, controlled)
 
     def _record(
         self,
@@ -2883,7 +2896,42 @@ class _Content:
                 raise self._invalid(artifact, pointer + "/content", "adjunto no recuperable")
             self.lost[content["attachment_id"]] = {**content, "record_id": record["record_id"]}
 
-    def _counts(self, states: Mapping[str, int], flagged: int) -> None:
+    def _interim_control(
+        self, artifact: _Artifact, pointer: str, finding: Mapping[str, Any]
+    ) -> bool:
+        """``interim_control`` del hallazgo (manifiesto 4) frente a sus registros: el control es de
+        su acción vigente, la última que se abrió, y solo lo tiene una acción sin cerrar. En una
+        zona unipersonal los registros viajan sin contenido: solo se comprueba el estado."""
+        declared = finding.get("interim_control")
+        if self.manifest.document["manifest_version"] < 4:
+            if declared is not None:
+                raise self._invalid(artifact, pointer, "control temporal")
+            return False
+        if not isinstance(declared, bool):
+            raise self._invalid(artifact, pointer, "control temporal")
+        live = finding["lifecycle_state"] in ("action_assigned", "overdue")
+        actions, controls, readable = [], set(), True
+        for record in finding["records"]:
+            kind = record.get("record_type") if isinstance(record, dict) else None
+            if kind not in ACTION_FIELD_BY_RECORD_TYPE and kind != INTERIM_CONTROL_RECORD_TYPE:
+                continue
+            content = record.get("content")
+            if not isinstance(content, dict):
+                readable = False
+            elif kind == INTERIM_CONTROL_RECORD_TYPE:
+                controls.add(content.get("action_id"))
+            elif content.get(ACTION_FIELD_BY_RECORD_TYPE[kind]) is not None:
+                actions.append(content[ACTION_FIELD_BY_RECORD_TYPE[kind]])
+        expected = live and bool(actions) and actions[-1] in controls
+        if declared != expected if readable else declared and not live:
+            raise self._mismatch(
+                "el control temporal de un hallazgo no cuadra con sus registros", "/state_counts"
+            )
+        return declared
+
+    def _counts(
+        self, states: Mapping[str, int], flagged: int, controlled: Mapping[str, int]
+    ) -> None:
         document = self.manifest.document
         declared = document.get("state_counts")
         if not isinstance(declared, dict) or any(not _is_count(v) for v in declared.values()):
@@ -2901,6 +2949,9 @@ class _Content:
             "suspended_count": states.get("suspended_by_reclassification", 0),
             "evidence_flagged_count": flagged,
         }
+        if document["manifest_version"] >= 4:
+            expected["open_with_interim_control_count"] = sum(controlled.values())
+            expected["overdue_with_interim_control_count"] = controlled.get("overdue", 0)
         for key, value in expected.items():
             if document.get(key) != value:
                 raise self._mismatch(f"{key} no cuadra con los hallazgos", f"/{key}")
@@ -2929,6 +2980,7 @@ class _Content:
             raise self._mismatch("un clip del paquete no está declarado", "/clips")
         self.attachments(artifacts)
         self.photos(artifacts)
+        self.usage()
         absent: set[object] = set()
         for index, item in enumerate(document["absent_entries"]):
             if not isinstance(item, dict) or not isinstance(item.get("kind"), str):
@@ -2992,6 +3044,57 @@ class _Content:
                     f"el adjunto {attachment_id} es no recuperable en el expediente",
                     "/attachments",
                 )
+
+    def _objects(self, zone: object, name: str, pointer: str) -> list[dict[str, Any]]:
+        """La lista de objetos ``name`` de la zona; si no lo es, el manifiesto no cuadra."""
+        items = zone.get(name) if isinstance(zone, dict) else None
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise self._mismatch("falta qué respalda el uso de la zona", f"{pointer}/{name}")
+        return items
+
+    def usage(self) -> None:
+        """Cada intervalo de uso aprobado dice qué lo respalda (manifiesto 4, A-144), y lo que dice
+        está en el paquete: sin acuerdo no se lee como acuerdo, ni sin aprobación como aprobada."""
+        document = self.manifest.document
+        if document["manifest_version"] < 4:
+            return
+        missing = False
+        for index, zone in enumerate(document["zones"]):
+            pointer = f"/zones/{index}"
+            intervals, agreements, approvals = (
+                self._objects(zone, name, pointer)
+                for name in ("gate_intervals", "agreements", "approvals_without_agreement")
+            )
+            signed = {item.get("agreement_id") for item in agreements}
+            approved = {
+                item.get("approval_id")
+                for item in approvals
+                if item.get("reason_es") and item.get("approved_by") and item.get("approved_at")
+            }
+            for position, item in enumerate(intervals):
+                where = f"{pointer}/gate_intervals/{position}"
+                basis, cited = item.get("usage_basis"), item.get("record_id")
+                if item.get("gate") != "usage" or item.get("status") != "approved":
+                    if basis is not None:
+                        raise self._mismatch("respaldo en un intervalo que no es de uso", where)
+                    continue
+                if basis not in USAGE_BASES:
+                    raise self._mismatch("no dice qué respalda el uso", where)
+                expected = (
+                    "agreement"
+                    if cited in signed
+                    else "without_agreement"
+                    if cited in approved
+                    else "unrecorded"
+                )
+                if basis != expected:
+                    raise self._mismatch("el respaldo del uso no cuadra con el paquete", where)
+                missing = missing or basis != "agreement"
+        if missing != bool(document.get("without_agreement_notice_es")):
+            raise self._mismatch(
+                "el paquete no avisa de que falta el acuerdo firmado",
+                "/without_agreement_notice_es",
+            )
 
     def photos(self, artifacts: Mapping[str, _Artifact]) -> None:
         """Cada foto del paquete está declarada con su hash, y cada tramo lleva las suyas o dice por

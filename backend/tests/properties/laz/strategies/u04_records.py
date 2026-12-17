@@ -112,6 +112,31 @@ def _fix_monthly(document: JsonObject, draw: st.DrawFn) -> None:
     for metric in document["metrics"]:
         if metric["status"] == MetricStatus.NOT_COMPUTABLE:
             metric.pop("value", None)
+    # Versión 2 (A-143): cada subconjunto dentro de su total, o ninguno de los cuatro.
+    summary = document["findings_summary"]
+    names = (
+        "overdue_with_interim_control",
+        "open_with_interim_control",
+        "overdue_at_end",
+        "open_at_end",
+    )
+    for name in names:
+        summary.pop(name, None)
+    if draw(st.booleans()):
+        summary["open_at_end"] = total = draw(st.integers(0, 1000))
+        summary["overdue_at_end"] = overdue = draw(st.integers(0, total))
+        summary["open_with_interim_control"] = draw(st.integers(0, total))
+        summary["overdue_with_interim_control"] = draw(st.integers(0, overdue))
+
+
+def _fix_interim_control(document: JsonObject, draw: st.DrawFn) -> None:
+    """«Otro» y solo «Otro» lleva su texto (A-143)."""
+    for field in ("protection", "missing"):
+        document.pop(f"{field}_detail", None)
+        if document[field] == "other":
+            document[f"{field}_detail"] = draw(
+                st.text(alphabet=_SAFE_TEXT, min_size=5, max_size=40)
+            )
 
 
 def _fix_commitments(document: JsonObject, draw: st.DrawFn) -> None:
@@ -130,6 +155,7 @@ _FIXES: Final[Mapping[str, Callable[[JsonObject, st.DrawFn], None]]] = {
     "loop_configuration_changed": _fix_configuration,
     "export_produced": _fix_period,
     "monthly_package_produced": _fix_monthly,
+    "interim_control_recorded": _fix_interim_control,
 }
 """Reglas entre campos que los modelos comprueban y el esquema no expresa."""
 

@@ -45,7 +45,7 @@ from vigia_platform.ledger.application.reader import (
     SubjectHistory,
     SubjectRef,
 )
-from vigia_platform.loop.adapters.http.timeline_routes import timeline_view
+from vigia_platform.loop.adapters.http.timeline_routes import _details, timeline_view
 from vigia_platform.loop.application.timeline import (
     CONFIGURATION_RECORD_TYPE,
     MAX_TIMELINE_MILESTONES,
@@ -596,6 +596,51 @@ EXPECTED_KINDS: Final = [
     MilestoneKind.ACTION_ASSIGNED,
     MilestoneKind.OTHER,
 ]
+
+
+def test_m_foto_como_mejora_the_photo_of_an_interim_control_is_not_evidence_of_the_solution() -> (
+    None
+):
+    """A-143: con su control, el hito es «Foto del control temporal», antes y después del cierre."""
+    records = closed_cycle(close_offset=timedelta(days=3))
+    evidences = [r for r in records if r.record_type == "action_evidence_added"]
+    photo = evidences[-1]
+    control = TimelineSource(
+        record_id=uuid.UUID(int=0xC0),
+        record_type="interim_control_recorded",
+        chain_sequence=records[-1].chain_sequence + 1,
+        received_at=records[-1].received_at,
+        document={
+            "control_id": str(uuid.UUID(int=0xC1)),
+            "action_id": str(ACTION),
+            "subject_id": str(SUBJECT),
+            "evidence_entry_id": photo.document["evidence_entry_id"],
+            "previous_control_id": str(uuid.UUID(int=0xC2)),
+            "protection": "other",
+            "protection_detail": "Vigía en la entrada",
+            "missing": "purchase",
+            "verified_by": _user(),
+            "review_due_at": stamp(T0 + timedelta(days=20)),
+        },
+        actor_kind=photo.actor_kind,
+        actor_id=photo.actor_id,
+        actor_role_in_use=photo.actor_role_in_use,
+    )
+    milestones = compose([*records, control], state="closed").milestones
+    kinds = {m.record_id: m.kind for m in milestones}
+    assert kinds[photo.record_id] is MilestoneKind.INTERIM_CONTROL_PHOTO
+    assert [kinds[r.record_id] for r in evidences[:-1]] == [MilestoneKind.ACTION_EVIDENCE_ADDED] * (
+        len(evidences) - 1
+    )
+    # Y la ruta dice qué protege y qué falta.
+    (shown,) = [m for m in milestones if m.kind is MilestoneKind.INTERIM_CONTROL_RECORDED]
+    details = _details(shown.details)
+    assert (details.protection, details.protection_detail, details.missing, details.is_review) == (
+        "other",
+        "Vigía en la entrada",
+        "purchase",
+        True,
+    )
 
 
 def test_one_milestone_per_record_in_ledger_order_with_its_record_id() -> None:

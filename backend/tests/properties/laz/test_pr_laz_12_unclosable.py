@@ -45,7 +45,8 @@ from tests.properties.laz.strategies.lifecycle import (
     plant_policies,
     review_attempts,
 )
-from vigia_platform.loop.application.unclosable import add_months, policy_status, review_date
+from tests.unclosable_legacy import policy_status
+from vigia_platform.loop.application.unclosable import add_months, review_date
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.lifecycle import PolicyStatus

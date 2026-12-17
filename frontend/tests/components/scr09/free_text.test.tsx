@@ -229,7 +229,6 @@ const REVIEW: Form = {
       ],
     });
     const user = await load();
-    await user.click(screen.getByRole('button', { name: text('scr09.unclosable.review') }));
     await user.selectOptions(
       within(reviewRegion()).getByLabelText(text('scr09.unclosable.declaration')),
       DECLARATION,
@@ -255,7 +254,7 @@ const REVIEW: Form = {
 /** Formularios que envían con un botón propio: cubren la validación local. */
 const DIRECT = [CLASSIFY, ACTION_FORM, EVIDENCE, CLOSE, REOPENING, REVIEW];
 
-/** Escribe el texto principal y envía (la declaración del incerrable recorre su asistente). */
+/** Escribe el texto principal y envía. */
 async function send(form: Form, user: User, value: string): Promise<void> {
   fireEvent.change(form.textbox(), { target: { value } });
   await form.submit(user);
@@ -303,76 +302,18 @@ async function rejection(form: Form, read: () => HTMLTextAreaElement | null = fo
     alert = form.anchor === 'field' ? anchoredTo(read() ?? document.body) : serverAlert();
     expect(alert).not.toBeNull();
   }, WAIT);
-  // La declaración ya no muestra su primer paso: allí el aviso solo puede estar en el formulario.
-  if (form.anchor === 'form' && form.name !== 'declaración del incerrable') {
+  if (form.anchor === 'form') {
     expect(anchoredTo(form.textbox())).toBeNull();
   }
   return alert as unknown as HTMLElement;
 }
 
-// --- Declaración del incerrable: el texto principal está en el primer paso del asistente ------
-
-const DECLARATION_FORM: Form = {
-  name: 'declaración del incerrable',
-  url: `http://localhost/loop/findings/${FINDING}/unclosable`,
-  operation: 'declare_loop_findings__finding_state_id__unclosable_post',
-  field: 'evaluated_alternative',
-  anchor: 'form',
-  async open() {
-    await renderClosure('unclosable');
-    return load();
-  },
-  textbox: () =>
-    screen.getByRole('textbox', { name: reasonName('scr09.unclosable.evaluated_alternative') }),
-  async submit(user) {
-    const wizard = screen.getByRole('region', { name: text('scr09.unclosable.title') });
-    const next = () =>
-      user.click(
-        within(wizard).getByRole('button', { name: text('components_structure.wizard.next') }),
-      );
-    await next();
-    fireEvent.change(
-      within(wizard).getByRole('textbox', {
-        name: reasonName('scr09.unclosable.rejection_reason'),
-      }),
-      { target: { value: `${DESCRIPTION}\n` } },
-    );
-    await next();
-    await next();
-    changeDate(within(wizard).getByLabelText(text('scr09.unclosable.decision_date')), '2026-10-24');
-    await next();
-    fireEvent.change(
-      within(wizard).getByRole('textbox', {
-        name: reasonName('scr09.unclosable.compensatory_measure'),
-      }),
-      { target: { value: `${DESCRIPTION}\n` } },
-    );
-    await next();
-    changeDate(within(wizard).getByLabelText(text('scr09.unclosable.review_due_at')), '2026-10-25');
-    await user.click(
-      within(wizard).getByRole('button', { name: text('components_forms.signature.sign') }),
-    );
-    await next();
-    await user.click(
-      within(wizard).getByRole('button', { name: text('components_structure.wizard.submit') }),
-    );
-  },
-};
-
-const ALL = [...DIRECT, DECLARATION_FORM];
-
-/** Lo escrito se conserva: en el campo, o en el resumen del asistente de la declaración. */
+/** Lo escrito se conserva en el campo. */
 function expectKept(form: Form, written: string) {
-  if (form === DECLARATION_FORM) {
-    const wizard = screen.getByRole('region', { name: text('scr09.unclosable.title') });
-    // El resumen pinta el texto con los espacios de los extremos plegados.
-    expect(within(wizard).getAllByText(written.trim()).length).toBeGreaterThan(0);
-    return;
-  }
   expect(form.textbox().value).toBe(written);
 }
 
-describe.each(ALL)('SCR-09 $name: el motivo real del rechazo', { timeout: 60_000 }, (form) => {
+describe.each(DIRECT)('SCR-09 $name: el motivo real del rechazo', { timeout: 60_000 }, (form) => {
   it('una atribución a persona: la sugerencia es el motivo principal, con la pista de minúsculas', async () => {
     const state = install(form);
     const user = await form.open();
@@ -383,7 +324,7 @@ describe.each(ALL)('SCR-09 $name: el motivo real del rechazo', { timeout: 60_000
         rejection: { code: 'person_attribution_detected', suggestion },
       });
     await send(form, user, `${WITH_NAMES}\n`);
-    const alert = await rejection(form, () => (form === DECLARATION_FORM ? null : form.textbox()));
+    const alert = await rejection(form, () => form.textbox());
     expect(alert.querySelector('[data-part="message"]')?.textContent).toBe(suggestion);
     expect(alert.querySelector('[data-part="rejection-code"]')?.textContent).toBe(
       text('components_assistant.rejection.person_attribution_detected'),
@@ -407,7 +348,7 @@ describe.each(ALL)('SCR-09 $name: el motivo real del rechazo', { timeout: 60_000
         rejection: { code: 'blocked_vocabulary_term', term, suggestion },
       });
     await send(form, user, TEXT);
-    const alert = await rejection(form, () => (form === DECLARATION_FORM ? null : form.textbox()));
+    const alert = await rejection(form, () => form.textbox());
     expect(alert.querySelector('[data-part="message"]')?.textContent).toBe(
       label('loop_detail_code', 'loop_blocked_vocabulary_term'),
     );
@@ -509,19 +450,6 @@ describe.each(DIRECT)('SCR-09 $name: validar mientras se escribe', { timeout: 60
 });
 
 describe('SCR-09 textos secundarios', { timeout: 60_000 }, () => {
-  it('declaración: el motivo del rechazo y la medida compensatoria se envían recortados', async () => {
-    const state = install(DECLARATION_FORM);
-    const user = await DECLARATION_FORM.open();
-    await send(DECLARATION_FORM, user, TEXT);
-    await waitFor(() => {
-      expect(state.bodies).toHaveLength(1);
-    }, WAIT);
-    expect({
-      rejection_reason: state.bodies[0]?.rejection_reason,
-      compensatory_measure: state.bodies[0]?.compensatory_measure,
-    }).toEqual({ rejection_reason: DESCRIPTION, compensatory_measure: DESCRIPTION });
-  });
-
   it('evidencia: la nota de verificación en blanco es null y escrita va recortada', async () => {
     const state = install(EVIDENCE);
     const user = await EVIDENCE.open();

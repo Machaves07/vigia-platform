@@ -3,13 +3,27 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DueDay } from '@/components/DueDay/DueDay';
+import { dueDayOf } from '@/components/DueDay/lastMoment';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
+import { lastDay } from '@/pages/scr08/observations/rows';
 import { text } from '@/texts';
 
 /** Las 00:00 del 23 en Bogotá: el plazo es hasta el final del 22. */
 const DUE = '2026-12-23T05:00:00.000Z';
 
 describe('el último día del plazo', () => {
+  it.each([
+    ['America/Bogota', '2027-01-08T05:00:00.000Z'],
+    ['UTC', '2027-01-08T00:00:00.000Z'],
+    ['Pacific/Kiritimati', '2027-01-07T10:00:00.000Z'],
+    ['America/St_Johns', '2027-01-08T03:30:00.000Z'],
+  ])('m_un_dia_de_mas: todas las pantallas dicen el mismo día, en %s', (timeZone, dueAt) => {
+    const { container } = render(<DueDay dueAt={dueAt} timeZone={timeZone} zone="header" />);
+    expect(container.textContent).toBe('07/01/2027');
+    expect(dueDayOf(dueAt, timeZone)).toBe('2027-01-07');
+    expect(lastDay(dueAt, timeZone)).toBe('jueves 7 de enero');
+  });
+
   it.each([
     [DUE, 'America/Bogota', '22/12/2026'],
     // El cambio de año y de mes también.

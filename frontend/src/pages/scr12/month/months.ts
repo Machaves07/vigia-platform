@@ -111,10 +111,13 @@ export const confirmedIn = (zones: readonly MeasuredSummaryZone[]) =>
 export const controlledIn = (zones: readonly MeasuredSummaryZone[]) =>
   sum(zones, ({ counts }) => counts.controlled);
 
+type Summary = SealedMonth['findings_summary'];
+/** Las que todo informe trae; las del cierre del mes faltan en los de antes (A-143). */
+type Count = {
+  [Key in keyof Summary]-?: Summary[Key] extends number ? Key : never;
+}[keyof Summary];
+
 /** Una cifra sellada, sumada entre los informes de ese mes. */
-export function sealedTotal(
-  rows: readonly SealedMonth[],
-  key: keyof SealedMonth['findings_summary'],
-): number {
+export function sealedTotal(rows: readonly SealedMonth[], key: Count): number {
   return sum(rows, (row) => row.findings_summary[key]);
 }

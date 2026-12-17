@@ -99,6 +99,8 @@ class ConfigurationChangeBody(_Strict):
     manager_highlight_overdue_days: StrictInt | None = None
     unclosable_review_default_months: StrictInt | None = None
     unclosable_review_max_months: StrictInt | None = None
+    interim_control_review_default_days: StrictInt | None = None
+    interim_control_review_max_days: StrictInt | None = None
     monthly_package_generation_day: StrictInt | None = None
     sample_percent: StrictInt | None = None
     sample_min: StrictInt | None = None
@@ -136,6 +138,8 @@ class ConfigurationOut(BaseModel):
     manager_highlight_overdue_days: int
     unclosable_review_default_months: int
     unclosable_review_max_months: int
+    interim_control_review_default_days: int
+    interim_control_review_max_days: int
     monthly_package_generation_day: int
     sample_percent: int
     sample_min: int

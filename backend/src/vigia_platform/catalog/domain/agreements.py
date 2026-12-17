@@ -268,21 +268,19 @@ class ApprovalFacts:
     mounting_approved: bool
     commissioning_record_closed: bool
     signatures_complete: bool
-    plant_policy_loaded: bool
 
 
 _GUARDS: Final[tuple[tuple[str, AgreementViolation], ...]] = (
     ("mounting_approved", AgreementViolation.MOUNTING_GATE_PENDING),
     ("commissioning_record_closed", AgreementViolation.COMMISSIONING_RECORD_MISSING),
     ("signatures_complete", AgreementViolation.SIGNATURES_INCOMPLETE),
-    ("plant_policy_loaded", AgreementViolation.PLANT_POLICY_MISSING),
 )
 
 
 def first_missing(facts: ApprovalFacts) -> AgreementViolation | None:
-    """La primera guarda que falta, en el orden de BR-GOB-29, o ``None`` si están las cuatro.
+    """La primera guarda que falta, en el orden de BR-GOB-29, o ``None`` si están las tres.
 
-    La política de planta es la última: es el único punto donde bloquea (BR-GOB-22).
+    La política de planta sobre lo que no se puede cerrar dejó de exigirse (A-143, punto 5).
     """
     for name, violation in _GUARDS:
         if getattr(facts, name) is not True:

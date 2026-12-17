@@ -174,6 +174,9 @@ SIGNER_FIELDS: Final = frozenset(
         # plataforma que se compromete a ejecutarla (BR-APP-33, DE §2.2 ``assignee_user_id``), con
         # lo mínimo para elegirlo; nunca una persona observada. Sin parámetro de persona.
         ("GET", "/loop/findings/{finding_state_id}/assignees", "response", "display_name"),
+        # El responsable de cada solución en curso (A-143), como en el panel de vencidos (O-16): un
+        # usuario de la plataforma que se comprometió a ejecutarla, nunca una persona observada.
+        ("GET", "/loop/zones/{zone_id}/solutions", "response", "assignee_display_name"),
         # Y el de un compromiso de la reunión del mes (R-16): las mismas personas, con lo mismo.
         (
             "GET",
@@ -196,6 +199,13 @@ SIGNER_FIELDS: Final = frozenset(
         # La declaración de privacidad de un adjunto de evidencia (VIG-223, TASK-310): afirma que
         # **ninguna** persona identificable aparece; es la guarda de P3, no un dato de persona.
         ("POST", "/loop/actions/{action_id}/evidence", "body", "no_identifiable_person_declared"),
+        # La misma declaración, en la foto de un control temporal (A-143): es el mismo adjunto.
+        (
+            "POST",
+            "/loop/actions/{action_id}/interim-controls",
+            "body",
+            "no_identifiable_person_declared",
+        ),
         # El vocabulario declarado de la organización (VIG-220, TASK-350, BLM §14.5): nombres de
         # plantas, zonas, equipos, máquinas y normas (``kind`` cerrado, sin persona), que eximen
         # al patrón de nombre propio del validador de atribución (no el de una persona: lo exige
@@ -290,7 +300,7 @@ def test_pr_laz_01_no_registered_loop_operation_has_a_person_parameter_or_field(
 
 def test_pr_laz_01_no_u04_operation_has_a_person_parameter_or_field() -> None:
     """La misma ausencia estructural se mantiene en la acreditación y las notificaciones."""
-    assert len(REGISTERED_U04) == 57
+    assert len(REGISTERED_U04) == 59
     assert violations(REGISTERED_U04, ("/loop", "/accreditation", "/notifications")) == []
 
 

@@ -203,6 +203,7 @@ LOOP_PERIODIC_TASK_MAX_AGE_SECONDS: Final = {
     "review_reminders": 93_600,
     "evaluate_deadlines": 93_600,
     "unclosable_review_due": 93_600,
+    "interim_control_review_due": 93_600,
     "metrics_materialize": 3_024_000,  # 35 días [objetivo propio]
     "monthly_package": 3_024_000,
     "adoption_check": 93_600,
@@ -210,7 +211,7 @@ LOOP_PERIODIC_TASK_MAX_AGE_SECONDS: Final = {
     "email_grouping": 93_600,
     "digest_weekly": 777_600,  # 9 días [objetivo propio]
 }
-"""Las diez periódicas de ``U04_TASKS`` con su ventana: ``periodic-task-stale-<tarea>`` por cada
+"""Las once periódicas de ``U04_TASKS`` con su ventana: ``periodic-task-stale-<tarea>`` por cada
 una. ``rebuild_loop_projection`` corre a demanda y no tiene alarma (U04-H-14)."""
 
 LOOP_CONSUMERS: Final = (
@@ -242,6 +243,9 @@ LOOP_APPLICATION_ALARM_METRICS: Final = {
         ("loop_periodic_task_last_success_age_seconds", ("task",)),
     ),
     "periodic-task-stale-unclosable-review-due": (
+        ("loop_periodic_task_last_success_age_seconds", ("task",)),
+    ),
+    "periodic-task-stale-interim-control-review-due": (
         ("loop_periodic_task_last_success_age_seconds", ("task",)),
     ),
     "periodic-task-stale-metrics-materialize": (
@@ -291,6 +295,7 @@ LOOP_CONDITION_ALARMS: Final = {
         "periodic-task-stale-review-reminders",
         "periodic-task-stale-evaluate-deadlines",
         "periodic-task-stale-unclosable-review-due",
+        "periodic-task-stale-interim-control-review-due",
         "periodic-task-stale-metrics-materialize",
         "periodic-task-stale-monthly-package",
         "periodic-task-stale-adoption-check",

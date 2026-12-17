@@ -24,6 +24,7 @@ Se comparan códigos, nunca subcadenas del texto. Solo datos generados.
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import uuid
 from collections.abc import Iterator, Mapping
@@ -46,6 +47,7 @@ from vigia_platform.accreditation.events import ACCREDITATION_EVENT_TYPES
 from vigia_platform.accreditation.record_types import ACCREDITATION_RECORD_TYPES
 from vigia_platform.ledger.free_text import FreeTextRejected
 from vigia_platform.loop.adapters.http.actions_routes import CorrectiveActionBody
+from vigia_platform.loop.application import evidence
 from vigia_platform.loop.application.actions import (
     DESCRIPTION_FIELD,
     EXPECTED_OUTCOME_FIELD,
@@ -56,7 +58,7 @@ from vigia_platform.loop.application.actions import (
     parse_action_type,
     person_directed,
 )
-from vigia_platform.loop.application.evidence import EvidenceService
+from vigia_platform.loop.application.evidence import EvidenceEntry, EvidenceService
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import ActionType
 from vigia_platform.loop.events import LOOP_EVENT_TYPES
@@ -252,8 +254,14 @@ def test_only_assign_takes_an_action_type_and_evidence_cannot_change_it() -> Non
         )
     }
     assert carriers == {("ActionService", "assign"), ("ActionService", "assign_in_transaction")}
-    assert set(_public_methods(EvidenceService)) == {"add"}
-    assert "action_type" not in inspect.signature(EvidenceService.add).parameters
+    # Añadir evidencia, prepararla y escribirla en la transacción de otro (la foto de un control).
+    methods = _public_methods(EvidenceService)
+    assert set(methods) == {"add", "prepared", "write_in"}
+    for name, signature in methods.items():
+        assert "action_type" not in signature.parameters, name
+    assert "action_type" not in {field.name for field in dataclasses.fields(EvidenceEntry)}
+    # Ni lo leen ni lo escriben: el módulo entero, con su SQL, no lo nombra.
+    assert "action_type" not in inspect.getsource(evidence)
     assert "action_type" in AssignmentRequest.__dataclass_fields__
 
 

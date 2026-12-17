@@ -20,6 +20,7 @@ from vigia_contracts.models.enumerations import GateStatus
 from vigia_platform.catalog.adapters.http.catalog import Strict
 from vigia_platform.catalog.adapters.http.services import CatalogHttp, catalog_http, installed
 from vigia_platform.catalog.application.zone_standing import NotInUse, ZoneStanding
+from vigia_platform.catalog.domain.gates import UsageBasis
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import exact_query, no_store
 from vigia_platform.shared.api.declarations import requires
@@ -51,6 +52,9 @@ class ZoneStandingOut(Strict):
     mounting_decided_at: str | None
     usage_status: GateStatus
     usage_decided_at: str | None
+    usage_basis: UsageBasis | None
+    """Qué respalda el uso aprobado; ``null`` si no lo está. Solo ``agreement`` es un acuerdo
+    firmado: con cualquier otro se dice «Sin acuerdo firmado»."""
     node_assigned: bool
     last_heartbeat_at: str | None
     reporting: bool
@@ -84,6 +88,7 @@ def zone_standing_view(standing: ZoneStanding) -> ZoneStandingOut:
         mounting_decided_at=_stamp(standing.mounting_decided_at),
         usage_status=standing.usage_status,
         usage_decided_at=_stamp(standing.usage_decided_at),
+        usage_basis=standing.usage_basis,
         node_assigned=standing.node_assigned,
         last_heartbeat_at=_stamp(standing.last_heartbeat_at),
         reporting=standing.reporting,

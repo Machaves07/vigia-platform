@@ -83,7 +83,7 @@ def transparency_router() -> APIRouter:
     ) -> TransparencyOut:
         no_store(response)
         view = await installed(services.transparency).view(request_context(request), zone_id)
-        gates = state_view(view.gates)
+        gates = state_view(view.gates, view.usage_backing)
         current = view.current_agreement
         return TransparencyOut(
             zone_id=view.zone_id,

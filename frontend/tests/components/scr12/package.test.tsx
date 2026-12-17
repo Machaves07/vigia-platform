@@ -23,7 +23,7 @@ describe('SCR-12 paquete mensual', { timeout: 60_000 }, () => {
       within(summary)
         .getAllByRole('definition')
         .map((node) => node.textContent),
-    ).toEqual(['8', '7', '5', '2', '3', '1', '1', '0']);
+    ).toEqual(['8', '7', '5', '2', '3', '1', '0', '1']);
     expect(calls.reads).toEqual([`?zone_id=${ZONE}&period=${PERIOD}`]);
     expect(screen.getByText(text('scr12.exposure_unavailable')).textContent).toBe(
       text('scr12.exposure_unavailable'),

@@ -143,6 +143,7 @@ __all__ = [
     "CoverageAtEvent",
     "DetailInputs",
     "DetailNotice",
+    "DoubtView",
     "EpisodeView",
     "FindingDetail",
     "FindingDetailService",
@@ -222,6 +223,13 @@ _REVIEW_RESOLUTIONS: Final = text(
     " AND plant_id = :plant_id AND zone_id = :zone_id AND detection_id = :subject_id"
     " ORDER BY resolved_at, resolution_id"
 )
+_REVIEW_ITEM: Final = text(
+    "SELECT review_reason, max_confidence, review_threshold, publication_threshold"
+    " FROM loop.review_queue_item WHERE organization_id = :organization_id"
+    " AND plant_id = :plant_id AND zone_id = :zone_id AND detection_id = :subject_id"
+)
+"""Por qué la detección está en la cola (7E, O-99): lo que el nodo midió y no se atrevió a publicar.
+El motivo solo está aquí: no viaja en el contenido de ``DetectionForReview``."""
 _ACTIONS: Final = text(
     # O-16 (A-126): el nombre visible del responsable sale del directorio de la organización en la
     # misma lectura; solo el nombre, nunca su ``user_id`` ni otro campo de la cuenta.
@@ -473,6 +481,21 @@ class ReviewResolutionView:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DoubtView:
+    """Qué hizo dudosa a la detección (7E, O-99) y, si ya se resolvió, con qué respuesta. Una dudosa
+    no es una observación medida: aquí no hay ninguna duración ni exposición."""
+
+    review_reason: str
+    """``low_confidence``, ``ambiguous``, ``no_bounding_box`` u ``other``."""
+    max_confidence: float
+    review_threshold: float
+    publication_threshold: float
+    photos_expired: bool
+    """Sin fotos, y ya pasó el plazo para guardarlas: si no, es que no llegaron."""
+    resolution: ReviewResolutionView | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ActionView:
     action_id: uuid.UUID
     record_id: uuid.UUID
@@ -548,6 +571,8 @@ class FindingDetail:
     notices: tuple[DetailNotice, ...]
     applied_treatment: AppliedTreatmentView | None = None
     """Solo en ``controlled_risk``: el tratamiento aplicado y su versión (TASK-619)."""
+    doubt: DoubtView | None = None
+    """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -592,6 +617,12 @@ class DetailInputs:
     cited_treatment: Mapping[str, Any] | None = None
     """``treatment`` del registro ``controlled_risk_classification`` del sujeto (``record_id``,
     ``version`` y ``treatment`` de la versión aplicada), solo si es ``controlled_risk``."""
+    review_item: Mapping[str, Any] | None = None
+    """El elemento de la cola de la detección; ``None`` si es un hallazgo o no lo tiene."""
+    review_resolution: Mapping[str, Any] | None = None
+    """La resolución de la detección, si ya la hay."""
+    photos_until: datetime | None = None
+    """Hasta cuándo se guardan las fotos del sujeto; ``None`` si no vencen."""
     now: datetime | None = None
     """El reloj de la lectura: de él sale la antigüedad, que la proyección no guarda."""
 
@@ -1038,6 +1069,25 @@ def _notices(inputs: DetailInputs, shown: _Presenter) -> tuple[DetailNotice, ...
     return tuple(notices)
 
 
+def _doubt(inputs: DetailInputs, shown: _Presenter) -> DoubtView | None:
+    item, resolution = inputs.review_item, inputs.review_resolution
+    if item is None:
+        return None
+    return DoubtView(
+        review_reason=str(item["review_reason"]),
+        max_confidence=float(item["max_confidence"]),
+        review_threshold=float(item["review_threshold"]),
+        publication_threshold=float(item["publication_threshold"]),
+        photos_expired=(
+            not any(inputs.photos.values())
+            and inputs.photos_until is not None
+            and inputs.now is not None
+            and inputs.photos_until <= inputs.now
+        ),
+        resolution=None if resolution is None else _review_resolution(resolution, shown),
+    )
+
+
 def finding_detail(inputs: DetailInputs) -> FindingDetail:
     """El detalle con **todas** sus marcas presentadas; lo leído no cambia (PR-LAZ-02)."""
     subject = inputs.subject
@@ -1097,6 +1147,7 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
         applied_treatment=applied_treatment(
             inputs.subject, inputs.cited_treatment, inputs.treatments
         ),
+        doubt=_doubt(inputs, shown),
     )
 
 
@@ -1169,7 +1220,10 @@ class FindingDetailService:
         zone_id = _uuid(subject["zone_id"])
         occurred_at = _instant(subject["occurred_at_exact"])
         gate = await self._gate(authorized, zone_id, occurred_at)
-        episode, classifications, actions, analyses = await self._projection(authorized, subject)
+        episode, classifications, actions, analyses, review = await self._projection(
+            authorized, subject
+        )
+        review_item, review_resolution = review
         records, limited = await self._records(authorized, subject, episode)
         read_urls, urls_unavailable = await self._read_urls(authorized, records)
         photos = await self.record_photos(authorized, subject, (r.document() for r in records))
@@ -1196,6 +1250,13 @@ class FindingDetailService:
                 declarations=declarations,
                 treatments=treatments,
                 cited_treatment=cited,
+                review_item=review_item,
+                review_resolution=review_resolution,
+                photos_until=(
+                    self._photos.kept_until(records[0].received_at)
+                    if review_item is not None and records
+                    else None
+                ),
                 now=self._clock.now(),
             )
         )
@@ -1374,10 +1435,18 @@ class FindingDetailService:
         list[Mapping[str, Any]],
         list[Mapping[str, Any]],
         list[Mapping[str, Any]],
+        tuple[Mapping[str, Any] | None, Mapping[str, Any] | None],
     ]:
         place = _place(subject)
         async with self._database.transaction(context) as transaction:
             episode = None
+            item = resolution = None
+            if subject["subject_kind"] == SubjectKind.DETECTION.value:
+                item = (await transaction.execute(_REVIEW_ITEM, place)).first()
+                # La última, como el historial: la transición solo admite una.
+                resolution = next(
+                    reversed((await transaction.execute(_REVIEW_RESOLUTIONS, place)).all()), None
+                )
             if subject["subject_kind"] == SubjectKind.FINDING.value:
                 found = (await transaction.execute(_EPISODE, place)).first()
                 episode = None if found is None else found._mapping
@@ -1389,6 +1458,10 @@ class FindingDetailService:
             _mappings(classifications),
             _mappings(actions),
             _mappings(analyses),
+            (
+                None if item is None else item._mapping,
+                None if resolution is None else resolution._mapping,
+            ),
         )
 
     async def _records(

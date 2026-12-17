@@ -269,6 +269,15 @@ const programInScope = [
 
 /** Datos del recorrido por delante de los generados (rutas relativas, como ellos). */
 const TOUR_DATA: readonly HttpHandler[] = [
+  // A-143: el ejemplo generado trae un texto cualquiera donde el servidor manda un instante.
+  http.get('/loop/zones/:zone_id/solutions', async ({ request }) => {
+    const response = await getResponse([...handlers], request);
+    const page = (await response?.json()) as { items: Record<string, unknown>[] };
+    return HttpResponse.json({
+      ...page,
+      items: page.items.map((item) => ({ ...item, occurred_at: INSTANT })),
+    });
+  }),
   http.get('/zones/:zone_id/catalog', () => HttpResponse.json(zoneCatalog())),
   loopFinding,
   ...programInScope,

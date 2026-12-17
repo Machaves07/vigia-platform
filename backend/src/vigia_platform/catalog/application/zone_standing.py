@@ -28,6 +28,7 @@ from typing import Any, Final, Protocol
 from vigia_contracts.models.enumerations import GateStatus
 
 from vigia_platform.catalog.adapters.postgres.zone_standing_query import ZoneStandingQuery
+from vigia_platform.catalog.domain.gates import UsageBasis
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, narrowed
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.audit_writer import AuditOperation, AuditWriter
@@ -69,6 +70,8 @@ class ZoneStanding:
     mounting_decided_at: datetime | None
     usage_status: GateStatus
     usage_decided_at: datetime | None
+    usage_basis: UsageBasis | None
+    """Qué respalda el uso aprobado (A-144); ``None`` si hoy no está aprobado."""
     node_assigned: bool
     last_heartbeat_at: datetime | None
     reporting: bool
@@ -131,6 +134,7 @@ def _standing(row: Mapping[str, Any], now: datetime) -> ZoneStanding:
         mounting_decided_at=row["mounting_decided_at"],
         usage_status=usage,
         usage_decided_at=row["usage_decided_at"],
+        usage_basis=None if row["usage_basis"] is None else UsageBasis(row["usage_basis"]),
         node_assigned=assigned,
         last_heartbeat_at=heard,
         reporting=assigned and _recent(heard, now),

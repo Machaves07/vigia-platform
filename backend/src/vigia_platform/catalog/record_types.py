@@ -383,6 +383,17 @@ class StepCorrection(ContentModel):
     corrected_at: Timestamp
 
 
+class UsageApprovedWithoutAgreement(ContentModel):
+    """Uso de la zona aprobado sin acuerdo firmado (A-144, punto 3): quién, por qué y cuándo."""
+
+    approval_id: UUIDv7
+    zone_id: UUID
+    reason_es: ReasonEs
+    commissioning_record_id: UUID
+    approved_by: UUID
+    approved_at: Timestamp
+
+
 class CommissioningStep(ContentModel):
     """Paso cronometrado: el responsable solo vive aquí y en su fila (H-53)."""
 
@@ -866,6 +877,13 @@ CATALOG_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         UseAgreementSigned,
         source_key_path="/agreement_id",
         outbox_events=("gate_state_changed", "zone_activated"),
+    ),
+    _catalog(
+        "usage_approved_without_agreement",
+        UsageApprovedWithoutAgreement,
+        source_key_path="/approval_id",
+        free_text_paths=("/reason_es",),
+        outbox_events=("zone_activated",),
     ),
     _catalog(
         "commissioning_step",

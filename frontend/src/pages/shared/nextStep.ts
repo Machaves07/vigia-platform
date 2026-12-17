@@ -9,14 +9,14 @@
  * - `review_queue`: resolución en la cola (T05 y T06, desde `in_review`);
  * - `action`: comprometer la acción (T07);
  * - `closure`: evidencia y cierre firmado (T09);
- * - `unclosable`: declarar que no hay alternativa segura (T10);
- * - `unclosable_review`: revisar la declaración en la fecha comprometida (T11 y T12);
+ * - `unclosable_review`: revisar una declaración de antes en su fecha (T11 y T12). Declarar otra (T10)
+ *   ya no se ofrece: la acción lleva un control temporal (A-143);
  * - `reopening`: reabrir (T13 y T14);
  * - `reclassify`: reclasificar con motivo reforzado (T15 a T18 y T20).
  *
  * Omisiones deliberadas (decisión del dueño en VIG-365): el panel ofrece lo que pide cada estado,
  * no todo lo que la tabla admite. En lazo abierto, comprometer la acción y reclasificar; con acción
- * o vencida, evidencia y cierre y declarar sin alternativa segura; un incerrable, solo su revisión;
+ * o vencida, evidencia y cierre; un incerrable, solo su revisión;
  * un lazo cerrado, solo la reapertura. Lo demás (reclasificar con la acción en curso, reabrir un
  * incerrable) sigue en «Clasificación del hallazgo» y en el lazo. El servidor decide al registrar:
  * ninguna escritura se deshabilita aquí.
@@ -30,7 +30,6 @@ export type StepAccess =
   | 'review_queue'
   | 'action'
   | 'closure'
-  | 'unclosable'
   | 'unclosable_review'
   | 'reopening'
   | 'reclassify';
@@ -46,8 +45,8 @@ export const NEXT_STEP: Readonly<Record<string, NextStep>> = {
   received: { primary: 'classify', secondary: [] },
   in_review: { primary: 'review_queue', secondary: [] },
   open: { primary: 'action', secondary: ['reclassify'] },
-  action_assigned: { primary: 'closure', secondary: ['unclosable'] },
-  overdue: { primary: 'closure', secondary: ['unclosable'] },
+  action_assigned: { primary: 'closure', secondary: [] },
+  overdue: { primary: 'closure', secondary: [] },
   unclosable: { primary: 'unclosable_review', secondary: [] },
   closed: { primary: 'reopening', secondary: [] },
   suspended_by_reclassification: { primary: 'reclassify', secondary: [] },

@@ -82,11 +82,17 @@ describe('registros del lazo por estado contra la tabla del servidor (BR-APP-43)
 
   it.each([
     ['closure', 'closure'],
-    ['unclosable', 'unclosable_state_declared'],
     ['unclosable_review', 'unclosable_review'],
     ['reopening', 'reopening'],
   ] as const)('%s: los estados desde donde sale el registro %s', (access, record) => {
     expect(statesWith(access)).toEqual(origins((t) => t.records.includes(record)));
+  });
+
+  it('m_incerrable_nuevo: ningún estado ofrece declarar que no se puede cerrar (T10, A-143)', () => {
+    // La tabla del servidor la conserva para leer las declaraciones de antes; ya no la acepta.
+    expect(origins((t) => t.records.includes('unclosable_state_declared')).size).toBeGreaterThan(0);
+    const offered: readonly string[] = Object.values(LOOP_ACCESS).flat();
+    expect(offered).not.toContain('unclosable');
   });
 
   it('la clasificación no es un registro del lazo: ningún acceso la escribe', () => {

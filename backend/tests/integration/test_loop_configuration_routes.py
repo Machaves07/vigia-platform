@@ -42,6 +42,7 @@ _ORDERED: Final = (
     ("action_deadline_min_days", "action_deadline_default_days"),
     ("action_deadline_default_days", "action_deadline_max_days"),
     ("unclosable_review_default_months", "unclosable_review_max_months"),
+    ("interim_control_review_default_days", "interim_control_review_max_days"),
     ("sample_min", "sample_max"),
 )
 
@@ -77,7 +78,7 @@ def _comparable(response: Any) -> tuple[int, Any]:
 
 
 def _consistent(name: str, value: int) -> dict[str, int]:
-    """Los 19 enteros con ``name = value`` y los demás ajustados a las reglas entre parámetros."""
+    """Los enteros con ``name = value`` y los demás ajustados a las reglas entre parámetros."""
     values = dict(DEFAULTS.integers)
     values[name] = value
     for _ in range(2):
@@ -270,6 +271,7 @@ def test_rules_between_parameters(stack: LoopConfigStack, site: Site, admin: Who
         {"action_deadline_max_days": 29},  # max < default
         {"action_deadline_default_days": 1, "action_deadline_min_days": 2},
         {"unclosable_review_default_months": 12, "unclosable_review_max_months": 11},
+        {"interim_control_review_default_days": 15, "interim_control_review_max_days": 14},
         {"sample_min": 31},  # min > max (30)
         {"sample_max": 4},
     ):

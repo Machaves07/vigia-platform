@@ -83,11 +83,14 @@ function Elsewhere(): ReactNode {
 
 /** Dónde está la aplicación y el «atrás» del navegador, fuera de la pantalla. */
 function Browser(): ReactNode {
-  const { pathname, search } = useLocation();
+  const location = useLocation();
+  const { pathname, search } = location;
+  const state: unknown = location.state;
   const navigate = useNavigate();
   return (
     <>
       <output data-testid="where">{`${pathname}${search}`}</output>
+      <output data-testid="state">{JSON.stringify(state)}</output>
       <button
         type="button"
         onClick={() => {
@@ -110,8 +113,6 @@ export interface Scene {
   readonly single?: boolean;
   /** La licencia del perfil. */
   readonly license?: string | null;
-  /** La planta tiene cargada la política para lo que no se puede cerrar. */
-  readonly policy?: boolean;
   /** Lo que ya pasó en el lazo antes de abrir. */
   readonly before?: (loop: ReturnType<typeof loopServer>) => void;
   /** Lecturas que fallan desde el principio. */
@@ -136,7 +137,6 @@ export async function scene({
   detail: overrides = {},
   single = false,
   license = LICENSE,
-  policy = true,
   before,
   down: fails = {},
   state = null,
@@ -194,7 +194,6 @@ export async function scene({
         const found = now[position(id)];
         return found?.closed === true ? 'closed' : (LIFECYCLE[found?.state ?? 'pending'] ?? '');
       },
-      policy,
     },
   );
   /** Alguien registra una respuesta; con `body`, la persona en sesión la suya. */
@@ -412,7 +411,7 @@ export async function ready(view: View, id: number) {
     expect(search().get('ver')).toBe(findingId(id));
     expect(
       view.container.querySelector(
-        '[data-part="panel"] :is([data-answer], [data-part$="read"], [data-part="fields"], [data-part="not_yours"], [data-part="cause"], [data-part="cannot_close"])',
+        '[data-part="panel"] :is([data-answer], [data-part$="read"], [data-part="fields"], [data-part="not_yours"], [data-part="cause"], [data-part="control_form"])',
       ),
     ).not.toBeNull();
   }, WAIT);
