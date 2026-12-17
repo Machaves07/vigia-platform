@@ -58,6 +58,7 @@ function zoneOf(zone_id: string, changes: Partial<ZoneStanding> = {}): ZoneStand
     scope_record: false,
     site_test_closed_at: null,
     site_test_repeat: false,
+    usage_basis: 'unrecorded',
     agreement_approved_at: null,
     ...changes,
   };
@@ -66,6 +67,7 @@ const UNUSED = {
   in_use: false,
   not_in_use: 'usage_not_approved',
   usage_status: 'pending',
+  usage_basis: null,
 } as const;
 /** La primera y la segunda, en uso; las demás, no. */
 const STANDINGS = ZONES.map((id, index) => zoneOf(id, index < 2 ? {} : UNUSED));
