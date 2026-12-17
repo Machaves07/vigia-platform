@@ -9,9 +9,9 @@
  * - `status: 'fixed'` nombra un `operationId` de `app.yaml`; una lectura solo puede ser `GET`.
  * - `status: 'assumed'` nombra la operación del diseño (`GET /zones/{id}/…`) que la
  *   especificación aún no tiene: responde `unavailable` sin llamar a la red (BR-APP-63).
- * - El cuerpo de una escritura se valida con `validateBody` antes de enviarse (BR-APP-64).
+ * - El cuerpo de una escritura se valida con `validateWrite` antes de enviarse (BR-APP-64).
  *   Los esquemas llegan aparte (`loadBodies`) y un envío no los espera: sin ellos decide el servidor,
- *   que valida siempre.
+ *   que valida siempre, y aquí solo se comprueba lo que JSON cambiaría sin avisar.
  * - Una lectura declarada con `retry: false` sale una sola vez (sin los reintentos de
  *   `ports.base`): cada petición deja su entrada de auditoría (A-112).
  * - `slowSince()` vale, mientras alguna petición del puerto lleve 1 s o más en curso, el instante
@@ -23,7 +23,7 @@ import type { operations } from '@/client/schema';
 import type { Clock } from '@/state/clock';
 import type { Dependency } from '@/state/connection';
 
-import { isBodyOperation, loadBodies, validateBody } from '../validation';
+import { loadBodies, validateWrite } from '../validation';
 
 import {
   currentTransport,
@@ -216,9 +216,9 @@ export function defineScreenPort<
       if (kind === 'write') transport.assertVersionCurrent?.();
       // Si aún no están, no se esperan: decide el servidor. Quedan pedidos para el siguiente envío.
       if (kind === 'write') void loadBodies();
-      // Todas las operaciones con cuerpo lo exigen (`requestBody` obligatorio): sin él, invalid_input.
-      if (kind === 'write' && isBodyOperation(operationId)) {
-        const verdict = validateBody(operationId, input.body);
+      // Con los esquemas, todas las operaciones con cuerpo lo exigen: sin él, invalid_input.
+      if (kind === 'write') {
+        const verdict = validateWrite(operationId, input.body);
         if (!verdict.ok) throw new PortError({ kind: 'invalid_input', issues: verdict.issues });
       }
       const end = slow.begin(transport.clock);

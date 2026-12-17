@@ -9,7 +9,7 @@
  *   mensaje de Ajv. Nunca es la barrera: el servidor valida todo y su mensaje prevalece.
  * - Esos esquemas compilados pesan cientos de KB y la pantalla de entrada no los usa: llegan después,
  *   en su porción (`loadBodies`), con el primer gesto de la persona. Un envío no los espera: si
- *   todavía no están, sale sin esta comprobación y decide el servidor.
+ *   todavía no están, solo se comprueba lo que JSON cambiaría sin avisar y decide el servidor.
  * - Texto libre: `checkFreeText` (`freeText.ts`), espejo de la política base de U-02.
  * - Al recibir: `validateContractFinding` y `validateContractHeartbeat` (`contract.ts`).
  */
@@ -89,8 +89,11 @@ let arriving: Promise<void> | null = null;
 /** ¿Se están trayendo? Que no lleguen no es una versión antigua (`chunkLoadGuard`). */
 export const bodiesArriving = (): boolean => arriving !== null;
 
-/** Trae los esquemas compilados, una sola vez a la vez. Nunca falla: si no llegan, se vuelve a pedir
- * la próxima vez y mientras tanto decide el servidor. */
+/**
+ * Trae los esquemas compilados, en una sola descarga a la vez. Nunca falla: si no llegan, decide el
+ * servidor y el siguiente envío los vuelve a pedir. Chromium y Firefox los descargan entonces otra
+ * vez (comprobado); Safari puede recordar el fallo hasta recargar la página.
+ */
 export function loadBodies(): Promise<void> {
   if (compiled !== null) return Promise.resolve();
   arriving ??= import('./bodies')
@@ -121,12 +124,37 @@ export function loadBodiesOnFirstGesture(target: Window = window): () => void {
   return stop;
 }
 
-/** ¿Lleva cuerpo esta operación? Sin los esquemas no se sabe. */
-export function isBodyOperation(operationId: string): operationId is BodyOperationId {
-  return compiled !== null && Object.hasOwn(compiled, operationId);
+/**
+ * Lo que JSON cambiaría sin avisar: un número que no lo es (un campo vacío), un infinito, una fecha
+ * ilegible o un hueco de una lista salen como `null`, y para el servidor `null` puede ser «déjalo como
+ * está»: respondería que sí sin haber cambiado nada. Es lo único que él no puede comprobar.
+ */
+function lostInJson(value: unknown, field: string | null = null): ValidationIssue[] {
+  if (typeof value === 'number' || value instanceof Date)
+    return Number.isFinite(Number(value)) ? [] : [{ field, key: 'validation.type' }];
+  if (typeof value !== 'object' || value === null) return [];
+  const path = (key: string) => (field === null ? key : `${field}.${key}`);
+  if (!Array.isArray(value))
+    return Object.entries(value).flatMap(([key, item]) => lostInJson(item, path(key)));
+  return Array.from<unknown>(value).flatMap((item, index) =>
+    item === undefined
+      ? [{ field: path(String(index)), key: 'validation.type' }]
+      : lostInJson(item, path(String(index))),
+  );
+}
+
+/**
+ * Valida lo que un puerto va a enviar a `operationId`. Con los esquemas, entero; sin ellos, o en una
+ * operación sin cuerpo, solo lo que se perdería por el camino: lo demás lo valida el servidor.
+ */
+export function validateWrite(operationId: string, body: unknown): ValidationResult {
+  if (compiled !== null && Object.hasOwn(compiled, operationId))
+    return run(compiled[operationId as BodyOperationId], body);
+  const found = lostInJson(body);
+  return found.length === 0 ? { ok: true } : { ok: false, issues: found };
 }
 
 /** Valida el cuerpo JSON que un puerto va a enviar a `operationId`. */
 export function validateBody(operationId: BodyOperationId, body: unknown): ValidationResult {
-  return compiled === null ? { ok: true } : run(compiled[operationId], body);
+  return validateWrite(operationId, body);
 }

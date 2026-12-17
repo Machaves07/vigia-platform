@@ -16,6 +16,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { ZoneOptions, type AreaPlant } from '@/components/AreaFilter/AreaFilter';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { isCoordinator } from '@/pages/shared/coordinator';
@@ -62,13 +63,15 @@ import styles from './metrics.module.css';
 import { useWork, withSettled, type Landed, type Settled, type Unsaved } from './work';
 
 /** Las vistas mensuales llegan con su biblioteca de gráficos solo al abrir «Mes». */
-const ProgramPage = lazy(async () => ({
-  default: (await import('../ProgramPage')).ProgramPage,
-}));
+const ProgramPage = lazy(() =>
+  guardChunkLoad(async () => ({
+    default: (await import('../ProgramPage')).ProgramPage,
+  })),
+);
 
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
-const Review = lazy(() => import('./review/Review'));
-const Doubtful = lazy(() => import('./review/Doubtful'));
+const Review = lazy(() => guardChunkLoad(() => import('./review/Review')));
+const Doubtful = lazy(() => guardChunkLoad(() => import('./review/Doubtful')));
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son

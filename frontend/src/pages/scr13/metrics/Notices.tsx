@@ -6,13 +6,14 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { text } from '@/texts';
 
 import { fill } from './format';
 import styles from './metrics.module.css';
 import { isOpen, isWritten, type Landed, type Unsaved, type WorkInHand } from './work';
 
-const Registered = lazy(() => import('./review/Registered'));
+const Registered = lazy(() => guardChunkLoad(() => import('./review/Registered')));
 
 export interface NoticesProps {
   readonly work: WorkInHand;

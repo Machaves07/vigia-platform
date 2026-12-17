@@ -17,6 +17,7 @@
  */
 import { lazy, Suspense, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import type { RouteGroup } from '@/app/descriptor';
 import { canEnterGroup } from '@/app/navigation';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
@@ -39,9 +40,11 @@ import { text } from '@/texts';
 import { History } from './DetailView';
 import { Finding, useAudited } from './Finding';
 
-const InSteps = lazy(async () => ({
-  default: (await import('@/pages/scr09/classify/InSteps')).InSteps,
-}));
+const InSteps = lazy(() =>
+  guardChunkLoad(async () => ({
+    default: (await import('@/pages/scr09/classify/InSteps')).InSteps,
+  })),
+);
 
 /** El grupo del lazo de SCR-09: el enlace aparece solo si la sesión lo puede abrir. */
 const LOOP_GROUP: RouteGroup | undefined = scr09.route_groups.find((group) => group.id === 'loop');

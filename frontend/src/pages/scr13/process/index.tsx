@@ -6,6 +6,7 @@
  */
 import { lazy, Suspense, type ReactNode } from 'react';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { metricsFailure, metricsPort } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -15,9 +16,11 @@ import { text } from '@/texts';
 import styles from '../scr13.module.css';
 
 /** Con su biblioteca de gráficos, en su propia porción, como cuando estaba en el Mes. */
-const IndicatorsView = lazy(async () => ({
-  default: (await import('./IndicatorsView')).IndicatorsView,
-}));
+const IndicatorsView = lazy(() =>
+  guardChunkLoad(async () => ({
+    default: (await import('./IndicatorsView')).IndicatorsView,
+  })),
+);
 
 export default function Page(): ReactNode {
   const { principal } = useUiSession();

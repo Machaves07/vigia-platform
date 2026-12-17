@@ -27,6 +27,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { optionalText, submittedText } from '@/components/ReasonField/ReasonField';
 import { useOpening } from '@/pages/scr09/classify/common';
 import { DoubtNotice } from '@/pages/scr09/classify/DoubtNotice';
@@ -118,14 +119,18 @@ import { StepBar } from './StepBar';
 import { walkOf, WITH_ACTION, WITH_RECORDS, type Step } from './steps';
 import { useEntry } from './useEntry';
 
-const Cause = lazy(() => import('./Cause'));
+const Cause = lazy(() => guardChunkLoad(() => import('./Cause')));
 /** El control temporal, con sus palabras: solo hace falta al abrirlo. */
-const ControlStep = lazy(async () => ({ default: (await import('./ControlStep')).ControlStep }));
+const ControlStep = lazy(() =>
+  guardChunkLoad(async () => ({ default: (await import('./ControlStep')).ControlStep })),
+);
 /** Con las palabras del detalle, que esta pantalla solo necesita aquí. */
-const Technical = lazy(async () => {
-  await loadScreenTexts(['SCR-08']);
-  return import('./Technical');
-});
+const Technical = lazy(() =>
+  guardChunkLoad(async () => {
+    await loadScreenTexts(['SCR-08']);
+    return import('./Technical');
+  }),
+);
 
 /** Dónde y qué día fue: lo único del día que vale para cualquiera, esté medida o no. */
 export interface Place {

@@ -37,11 +37,8 @@ afterEach(() => {
 describe('loadBodies', () => {
   it('antes de llegar todo pasa; al llegar, se comprueba', async () => {
     const { validation } = await fresh(compiled);
-    expect(validation.isBodyOperation(LOGIN)).toBe(false);
     expect(validation.validateBody(LOGIN, WRONG)).toEqual({ ok: true });
     await validation.loadBodies();
-    expect(validation.isBodyOperation(LOGIN)).toBe(true);
-    expect(validation.isBodyOperation('logout_auth_logout_post')).toBe(false);
     expect(validation.validateBody(LOGIN, WRONG).ok).toBe(false);
     expect(validation.bodiesArriving()).toBe(false);
   });
@@ -75,6 +72,59 @@ describe('loadBodies', () => {
       stop();
     },
   );
+});
+
+describe('lo que JSON cambiaría sin avisar', () => {
+  it.each([
+    ['un campo vacío', { days: NaN }, 'days'],
+    ['un infinito', { days: Infinity }, 'days'],
+    ['una fecha ilegible', { plan: { at: new Date('ayer') } }, 'plan.at'],
+    ['un hueco de una lista', { zones: ['a', undefined] }, 'zones.1'],
+    ['uno de varios', { steps: [{ n: 1 }, { n: -Infinity }] }, 'steps.1.n'],
+  ])('m_null_callado: sin los esquemas, %s no sale', async (_case, body, field) => {
+    const { validation } = await fresh(() => new Promise(() => undefined));
+    const found = { ok: false, issues: [{ field, key: 'validation.type' }] };
+    expect(validation.validateWrite(LOGIN, body)).toEqual(found);
+    // Tampoco con ellos, en una operación que no los tiene.
+    expect(validation.validateWrite('otra_operacion', body)).toEqual(found);
+  });
+
+  it('lo que JSON dice igual sale: decide el servidor', async () => {
+    const { validation } = await fresh(() => new Promise(() => undefined));
+    const body = { a: 0, b: null, c: '', d: [], e: undefined, f: new Date(0), g: { h: -1.5 } };
+    expect(validation.validateWrite(LOGIN, body)).toEqual({ ok: true });
+    expect(validation.validateWrite(LOGIN, undefined)).toEqual({ ok: true });
+  });
+
+  it('m_puerto_sin_pedirlos: un envío los deja pedidos y no manda lo que se perdería', async () => {
+    const { validation } = await fresh(() => new Promise(() => undefined));
+    const { defineScreenPort, installTransport } = await import('@/ports/base');
+    const request = vi.fn(() => Promise.resolve({}));
+    const clock = { now: () => 0, setTimeout: () => 0, clearTimeout: () => undefined };
+    installTransport({ clock, request } as never);
+    const port = defineScreenPort('SCR-01', {
+      login: { kind: 'write', status: 'fixed', operationId: LOGIN, permission: null },
+    } as never) as unknown as { login: { write: (input: unknown) => Promise<unknown> } };
+    expect(validation.bodiesArriving()).toBe(false);
+    await port.login.write({ body: { email: 'a' } });
+    expect(validation.bodiesArriving()).toBe(true);
+    await expect(port.login.write({ body: { days: NaN } })).rejects.toMatchObject({
+      failure: { kind: 'invalid_input' },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    installTransport(null);
+  });
+});
+
+it('m_carga_sin_vigilar: lo que se carga al abrirlo avisa por sí mismo si falta', () => {
+  // Safari no dice qué archivo falló: quien lo pide es quien lo sabe.
+  const root = join(import.meta.dirname, '../../../src');
+  const loose = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.tsx'))
+    .filter((file) =>
+      /\blazy\((?!\s*\(\) =>\s*guardChunkLoad\()/.test(readFileSync(join(root, file), 'utf8')),
+    );
+  expect(loose).toEqual([]);
 });
 
 it('nadie más los importa: una importación estática los devolvería al paquete inicial', () => {

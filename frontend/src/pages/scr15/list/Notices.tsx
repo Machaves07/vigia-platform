@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { usePlantTimeZone } from '@/app/AppShell';
 import { PAGE_SIZE, Pager } from '@/components/Pager/Pager';
 import { counted, fill } from '@/pages/scr13/metrics/format';
@@ -51,7 +52,9 @@ import {
 } from './notices';
 import styles from './notices.module.css';
 
-const JustRegistered = lazy(() => import('@/pages/scr13/metrics/JustRegistered'));
+const JustRegistered = lazy(() =>
+  guardChunkLoad(() => import('@/pages/scr13/metrics/JustRegistered')),
+);
 
 /** Lo que las filas necesitan de la pantalla. */
 interface View {
