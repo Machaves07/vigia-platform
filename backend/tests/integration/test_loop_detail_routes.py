@@ -191,10 +191,11 @@ def _queued(stack: DetailStack, subject: IngestedSubject, reason: str = "low_con
         " review_reason,"
         " observability_state_at_event, occurred_at_exact, occurred_at_bucket, received_at,"
         " review_due_at, state, reminders_sent)"
-        " SELECT $1, gen_random_uuid(), $2, $3, $4, $7, '[]', '[]', f.anchor_record_id,"
+        " SELECT $1, gen_random_uuid(), $2, $3, $4, $7, '[]', '{}', f.anchor_record_id,"
         " f.family, f.standard_id,"
         " f.standard_version, 0.41, 0.35, 0.6, $5, f.observability_state_at_event,"
-        " f.occurred_at_exact, f.occurred_at_bucket, $6, $6, 'pending', 0"
+        " f.occurred_at_exact, f.occurred_at_bucket, $6::timestamptz,"
+        " $6::timestamptz + interval '1 day', 'pending', 0"
         " FROM loop.finding_state AS f WHERE f.organization_id = $2 AND f.subject_id = $1",
         subject.subject_id,
         site.organization_id,

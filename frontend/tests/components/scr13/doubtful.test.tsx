@@ -353,6 +353,8 @@ describe('7E · abrir una dudosa', { timeout: 60_000 }, () => {
     const note = need(part(view, 'no_photos'));
     expect(note.dataset.why).toBe(why);
     expect(note.textContent).toContain(text(`scr13_doubt.photos.${why}`));
+    // Ni le pide que mire lo que no hay.
+    expect(view.container.textContent).not.toContain('Mira las fotos');
     expect(view.calls.photos).toEqual([]);
     // Solo lo que todavía puede llegar se puede volver a mirar.
     const again = within(note).queryByRole('button');

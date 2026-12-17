@@ -15,6 +15,10 @@ import styles from './review.module.css';
 /** Lo que pueden tardar las fotos en llegar después de la detección. */
 const ARRIVING_MS = 60 * 60_000;
 
+/** ¿Hay alguna foto que mirar? */
+export const hasPhotos = ({ records }: FindingDetail): boolean =>
+  records.some((record) => record.photos.length > 0);
+
 /** «No la vi con claridad.», y qué quiere decir. */
 export function WhyDoubtful({
   detail,
@@ -28,7 +32,8 @@ export function WhyDoubtful({
   return (
     <div className={styles.doubt} role="note" data-part="doubt">
       <p>
-        <b>{text(hasText(key) ? key : 'scr13_doubt.other')}</b> {waiting && text('scr13_doubt.ask')}
+        <b>{text(hasText(key) ? key : 'scr13_doubt.other')}</b>{' '}
+        {waiting && text(hasPhotos(detail) ? 'scr13_doubt.ask' : 'scr13_doubt.ask_without')}
       </p>
       <p className={metrics.muted}>{text('scr13_doubt.not_measured')}</p>
     </div>

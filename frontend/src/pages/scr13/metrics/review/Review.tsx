@@ -92,7 +92,7 @@ import { ActionStep, EMPTY_ACTION, EMPTY_REOPENING } from './ActionStep';
 import { answered, AnswerStep } from './AnswerStep';
 import { ClosureStep } from './ClosureStep';
 import { EvidenceStep } from './EvidenceStep';
-import { DoubtFacts, NoPhotos, WhyDoubtful } from './Doubt';
+import { DoubtFacts, hasPhotos, NoPhotos, WhyDoubtful } from './Doubt';
 import { Facts } from './Facts';
 import { Photos } from './Photos';
 import { itemsOf, kindOf, nextIn, pendingOf, queueOf, stateOfOutcome, timeOf } from './queue';
@@ -703,7 +703,10 @@ export default function Review(props: ReviewProps): ReactNode {
       title = text(changing ? 'scr13_review.adjust.title' : 'scr13_review.ask.title');
       hint = changing
         ? fill('scr13_review.adjust.hint', { state: stateName(state).toLocaleLowerCase('es-CO') })
-        : helps.hint;
+        : // Sin fotos no se le pide que las mire.
+          measured === null && !hasPhotos(found)
+          ? null
+          : helps.hint;
       body = (
         <>
           {measured === null && <WhyDoubtful detail={found} waiting={doubtful} />}
@@ -1221,7 +1224,7 @@ export default function Review(props: ReviewProps): ReactNode {
             <Failure error={detail.error} onRetry={detail.request} />
           ) : found === undefined ? (
             <ScreenState state="loading" />
-          ) : measured === null && found.records.every((record) => record.photos.length === 0) ? (
+          ) : measured === null && !hasPhotos(found) ? (
             <NoPhotos detail={found} onAgain={detail.request} />
           ) : (
             <Photos detail={found} timeZone={zone.timezone} permissions={permissions} />
