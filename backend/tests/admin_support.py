@@ -104,6 +104,7 @@ from vigia_platform.shared.secrets import (
     AwsCredentials,
     AwsSettings,
     KmsAdapter,
+    SecretExists,
     SecretsManagerAdapter,
 )
 from vigia_platform.shared.signing.keys import (
@@ -518,6 +519,14 @@ class FakeSecrets:
     def __init__(self, calls: Calls) -> None:
         self.calls = calls
         self.values: dict[str, list[str]] = {}
+        self.binary: dict[str, bytes] = {}
+
+    async def create(self, name: str, value: bytes) -> str:
+        if name in self.binary:
+            raise SecretExists
+        self.calls.writes.append("create_secret")
+        self.binary[name] = value
+        return f"arn:aws:secretsmanager:us-east-1:000000000000:secret:{name}-abcdef"
 
     async def put_one_time(self, name: str, value: str) -> str:
         self.calls.writes.append("put_one_time")

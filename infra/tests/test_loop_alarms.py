@@ -201,6 +201,7 @@ def loop(deployment: Synthesized) -> tuple[Synthesized, dict[str, JsonObject]]:
 # --- Las quince alarmas y sus 24 recursos ---------------------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_fifteen_named_alarms_in_twenty_four_resources(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -213,6 +214,7 @@ def test_fifteen_named_alarms_in_twenty_four_resources(
     assert stale_alarm_key("rebuild_loop_projection") not in alarms
 
 
+@pytest.mark.design_only("economy")
 def test_each_alarm_has_its_threshold_period_and_evaluations(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -228,6 +230,7 @@ def test_every_alarm_has_vigia_alerts_as_its_only_action(
     assert action_problems(alarms, alerts) == []
 
 
+@pytest.mark.design_only("economy")
 def test_every_description_names_its_runbook_and_source(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -251,6 +254,7 @@ def test_every_description_names_its_runbook_and_source(
 # --- Las tablas literales son las de la síntesis --------------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_alarm_tables_match_the_template(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -273,6 +277,7 @@ def test_condition_table_covers_every_alarm_of_nfr_laz_42_once() -> None:
 # --- Qué mira cada alarma -------------------------------------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_application_alarms_read_the_deployment_worker_and_its_dimension_values(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -308,6 +313,7 @@ def test_the_six_u04_consumers_are_the_ones_of_the_runbook() -> None:
     }
 
 
+@pytest.mark.design_only("economy")
 def test_email_alarms_read_the_configuration_set_the_account_and_the_queues(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
@@ -456,6 +462,7 @@ def test_action_rule_detects_another_action(pilot: Synthesized, actions: JsonObj
     assert action_problems(alarms, alerts) == []
 
 
+@pytest.mark.design_only("economy")
 def test_alarm_names_carry_the_deployment_suffix(deployment: Synthesized) -> None:
     config = deployment.config
     names = [

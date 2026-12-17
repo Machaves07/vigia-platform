@@ -1,0 +1,166 @@
+# Colector lateral de la modalidad económica (A-147): el mismo de collector.yaml, con dos recortes.
+#
+# - Métricas: solo las series que leen las alarmas de stacks/alarms.py y el escalado del worker.
+#   CloudWatch cobra cada serie propia. El filtro descarta las demás antes de escribirlas, y los
+#   ``label_matchers`` evitan publicar una serie por cada tarea, ruta o consumidor sin alarma.
+#   tests/test_capacity.py exige que lo publicado y lo que leen las alarmas sea lo mismo: una
+#   alarma sobre una serie que nadie publica no avisaría nunca.
+# - Trazas: se reciben y se descartan. La aplicación las envía siempre; si el colector no las
+#   aceptara, las contaría como perdidas y dispararía ``otel-dropped``. No hay exportador de X-Ray.
+#
+# Comprobado con la imagen fijada en config/pilot.py: arranca, publica solo esas series y acepta las
+# trazas sin reenviarlas.
+#
+# La lista blanca de atributos, el receptor local y los límites de memoria son los de
+# collector.yaml; la prueba los compara. Cómo se resuelven las variables, también.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+  resourcedetection:
+    detectors: [env, ecs]
+    timeout: 2s
+    override: false
+
+  attributes/allowlist:
+    actions:
+      - pattern: ^(url|user_agent|client|server|source|destination|net|network|enduser|user|session|messaging|http\.request\.header|http\.response\.header)\..*
+        action: delete
+      - pattern: ^http\.(url|target|user_agent|client_ip|host|scheme|server_name|flavor)$
+        action: delete
+      - pattern: ^db\.(statement|query\.text|user|connection_string|name|namespace)$
+        action: delete
+      - pattern: ^exception\.(message|stacktrace)$
+        action: delete
+
+  attributes/dimensions:
+    actions:
+      - key: service
+        value: ${env:VIGIA_SERVICE}
+        action: upsert
+      - key: environment
+        value: ${env:VIGIA_ENVIRONMENT}
+        action: upsert
+
+  filter/essential:
+    metrics:
+      include:
+        match_type: strict
+        metric_names:
+          - integrity_compromised_total
+          - dead_letter_created_total
+          - security_alert_total
+          - otel_dropped_total
+          - signing_key_days_to_expiry
+          - default_partition_rows
+          - outbox_oldest_pending_age_seconds
+          - restore_drill_age_days
+          - revocation_list_publish_failed
+          - revocation_list_seconds_to_expiry
+          - loop_projection_divergences_total
+          - export_stuck_or_failed
+          - export_failed_total
+          - periodic_task_last_success_age_seconds
+          - loop_periodic_task_last_success_age_seconds
+          - http_server_errors_total
+          - http_server_requests_total
+          - rate_limited_total
+          - loop_dead_letter_entries_total
+
+  filter/no_traces:
+    error_mode: propagate
+    traces:
+      span:
+        - "true"
+
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+exporters:
+  awsemf:
+    namespace: Vigia/Platform
+    region: ${env:AWS_REGION}
+    log_group_name: ${env:VIGIA_OTEL_LOG_GROUP}
+    log_stream_name: emf/${env:VIGIA_SERVICE}/{TaskId}
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: false
+    metric_declarations:
+      - dimensions:
+          - [service, environment]
+        metric_name_selectors:
+          - "^(integrity_compromised|dead_letter_created|security_alert|otel_dropped)_total$"
+          - "^(signing_key_days_to_expiry|default_partition_rows)$"
+          - "^(outbox_oldest_pending_age_seconds|restore_drill_age_days)$"
+          - "^revocation_list_(publish_failed|seconds_to_expiry)$"
+          - "^(loop_projection_divergences|export_failed)_total$"
+          - "^export_stuck_or_failed$"
+      - dimensions:
+          - [service, environment, task]
+        metric_name_selectors:
+          - "^periodic_task_last_success_age_seconds$"
+        label_matchers:
+          - label_names: [task]
+            regex: "^(write_checkpoints|verify_chains_incremental|evidence_sample|create_partitions|archive_audit_partitions|purge_episode_photos|regenerate_revocation_list|alert_expiring_certificates|detect_mute_nodes|evaluate_fleet_alarms|evaluate_signal_alarms)$"
+      - dimensions:
+          - [service, environment, task]
+        metric_name_selectors:
+          - "^loop_periodic_task_last_success_age_seconds$"
+        label_matchers:
+          - label_names: [task]
+            regex: "^(verify_loop_projection|evaluate_deadlines|monthly_package|email_delivery_events_poll|email_grouping)$"
+      - dimensions:
+          - [service, environment, route]
+        metric_name_selectors:
+          - "^(http_server_requests|rate_limited)_total$"
+        label_matchers:
+          - label_names: [route]
+            regex: "^/api/nodes/(findings|observability-events)$"
+      - dimensions:
+          - [service, environment, route, status_class]
+        metric_name_selectors:
+          - "^http_server_errors_total$"
+        label_matchers:
+          # Una sola condición con las dos etiquetas: dos ``label_matchers`` se suman, no se cruzan.
+          - label_names: [route, status_class]
+            regex: "^/api/nodes/(findings|observability-events);4xx$"
+      - dimensions:
+          - [service, environment, consumer]
+        metric_name_selectors:
+          - "^loop_dead_letter_entries_total$"
+        label_matchers:
+          - label_names: [consumer]
+            regex: "^(loop_projection|review_queue|notification_engine|assistant_worker|export_worker|email_delivery_events)$"
+
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    logs:
+      level: warn
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/no_traces, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors:
+        - memory_limiter
+        - filter/essential
+        - resourcedetection
+        - attributes/allowlist
+        - attributes/dimensions
+        - batch
+      exporters: [awsemf]

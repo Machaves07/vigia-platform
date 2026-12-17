@@ -5,8 +5,8 @@ Columna ``pilot`` de la tabla de D-8 (nota fechada de 2026-09-23 en §2.1):
 - Depósitos ``vigia-evidence``, ``vigia-archive`` y ``vigia-edge``: ``vigia-<uso>-<cuenta>-
   us-east-1``; bloqueo de objetos (gobernanza de 365 días en evidencias, cumplimiento de 10
   años en archivos); ``RETAIN``.
-- Base de datos: ``db.t4g.medium`` en dos zonas; eliminación protegida; ``RETAIN`` con
-  instantánea final; copias de 35 días.
+- Base de datos: eliminación protegida; ``RETAIN`` con instantánea final; copias de 35 días. La
+  clase, la réplica y el disco son de la modalidad (``CAPACITIES``, A-147).
 - ``vigia-node-ca``: clave KMS permanente.
 - Zona DNS: ``vigia-zone``, alojada en la pila ``vigia-edge``.
 - Cortafuegos ``vigia-app-waf``: sí.
@@ -20,30 +20,73 @@ acceso, como ``staging``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from config.environment import (
     PILOT,
     SHARED_INSTANCE,
+    Capacity,
+    CapacityConfig,
     EnvironmentConfig,
     LoopConfig,
+    NodesEntry,
     NodesTlsMode,
     ObjectLock,
     ObjectLockMode,
+    TaskSize,
 )
 
 # [objetivo propio] §6.2: gobernanza de 365 días en evidencias (revisar con R5) y
 # cumplimiento de 10 años en archivos de auditoría.
 EVIDENCE_LOCK_DAYS = 365
 ARCHIVE_LOCK_DAYS = 3653  # 10 años, con los días bisiestos
-# §6.1: clase de la base y copias automáticas de 35 días.
-DB_INSTANCE_CLASS = "db.t4g.medium"
+# §6.1: copias automáticas de 35 días, en las dos modalidades.
 DB_BACKUP_RETENTION_DAYS = 35
 # Ventana máxima de borrado programado de KMS; la clave de pilot se retiene igualmente.
 NODE_CA_PENDING_WINDOW_DAYS = 30
-# §5.2 y A-21: vigia-api de 2 a 6 tareas, vigia-worker de 1 a 3.
-API_MIN_TASKS = 2
-API_MAX_TASKS = 6
-WORKER_MIN_TASKS = 1
-WORKER_MAX_TASKS = 3
+# Modalidades (A-147). Para volver a la completa basta con ``capacity=full`` en ``cdk.json``. El
+# disco de la base crece, pero RDS no lo reduce; la réplica y la clase cambian en los dos sentidos.
+FULL_CAPACITY = CapacityConfig(
+    capacity=Capacity.FULL,
+    # §6.1.
+    db_instance_class="db.t4g.medium",
+    db_multi_az=True,
+    db_allocated_storage_gb=100,
+    db_max_allocated_storage_gb=1000,
+    # §5.2 y A-21: vigia-api de 2 a 6 tareas, vigia-worker de 1 a 3.
+    api_size=TaskSize(512, 1024),
+    api_min_tasks=2,
+    api_max_tasks=6,
+    worker_size=TaskSize(1024, 2048),
+    worker_min_tasks=1,
+    worker_max_tasks=3,
+    interface_endpoints=True,
+    full_monitoring=True,
+    monthly_budget_usd=400,
+    monthly_alert_percentages=(80, 100),
+)
+ECONOMY_CAPACITY = CapacityConfig(
+    capacity=Capacity.ECONOMY,
+    db_instance_class="db.t4g.small",
+    db_multi_az=False,
+    # El mínimo de gp3 en RDS.
+    db_allocated_storage_gb=20,
+    db_max_allocated_storage_gb=100,
+    api_size=TaskSize(512, 1024),
+    api_min_tasks=1,
+    api_max_tasks=2,
+    worker_size=TaskSize(512, 1024),
+    worker_min_tasks=1,
+    worker_max_tasks=2,
+    interface_endpoints=False,
+    full_monitoring=False,
+    monthly_budget_usd=280,
+    # 90 y no 80: el gasto esperado ronda el 80 % y avisaría todos los meses.
+    monthly_alert_percentages=(90, 100),
+)
+CAPACITIES: Mapping[Capacity, CapacityConfig] = {
+    config.capacity: config for config in (ECONOMY_CAPACITY, FULL_CAPACITY)
+}
 # §9.1: colector lateral ADOT fijado por digest (índice multiarquitectura de v0.45.1; Fargate
 # elige la variante linux/arm64). Lo usa también staging: misma plantilla.
 OTEL_COLLECTOR_IMAGE = (
@@ -78,8 +121,11 @@ def pilot_config(
     ca_rotation: bool = False,
     nat_per_az: bool = False,
     nodes_tls_mode: NodesTlsMode = NodesTlsMode.MTLS,
+    capacity: Capacity = Capacity.ECONOMY,
+    nodes_entry: NodesEntry = NodesEntry.DEDICATED,
 ) -> EnvironmentConfig:
     """Configuración de ``pilot`` para la instancia compartida o una dedicada."""
+    sizing = CAPACITIES[capacity]
     return EnvironmentConfig(
         environment=PILOT,
         instance=instance,
@@ -92,8 +138,8 @@ def pilot_config(
         buckets_auto_delete_objects=False,
         # Sin vigia-datasets, una instancia dedicada crea su propio depósito de registros.
         access_logs_bucket_owned=instance != SHARED_INSTANCE,
-        db_instance_class=DB_INSTANCE_CLASS,
-        db_multi_az=True,
+        db_instance_class=sizing.db_instance_class,
+        db_multi_az=sizing.db_multi_az,
         db_deletion_protection=True,
         db_final_snapshot=True,
         db_backup_retention_days=DB_BACKUP_RETENTION_DAYS,
@@ -103,11 +149,13 @@ def pilot_config(
         hosted_zone_source=None,
         waf_enabled=True,
         include_datasets=instance == SHARED_INSTANCE,
-        api_min_tasks=API_MIN_TASKS,
-        api_max_tasks=API_MAX_TASKS,
-        worker_min_tasks=WORKER_MIN_TASKS,
-        worker_max_tasks=WORKER_MAX_TASKS,
+        api_min_tasks=sizing.api_min_tasks,
+        api_max_tasks=sizing.api_max_tasks,
+        worker_min_tasks=sizing.worker_min_tasks,
+        worker_max_tasks=sizing.worker_max_tasks,
         loop=LOOP,
+        capacity=sizing,
         nat_per_az=nat_per_az,
         nodes_tls_mode=nodes_tls_mode,
+        nodes_entry=nodes_entry,
     )

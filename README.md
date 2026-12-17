@@ -372,6 +372,7 @@ Cada proceso lee su configuración del entorno **una vez**, al arrancar, con un 
 | `VIGIA_API_PORT`, `VIGIA_FORWARDED_ALLOW_IPS` | api | No (8000; ninguna) | Puerto y redes del balanceador de las que se aceptan cabeceras `X-Forwarded-*` |
 | `VIGIA_WORKER_HEALTH_PORT` | worker | No (8001) | Puerto de la sonda de salud del worker |
 | `VIGIA_PROVIDER_ORGANIZATION_ID` | admin | Todas las órdenes salvo `bootstrap` | La organización proveedora que imprimió `bootstrap` |
+| `VIGIA_ENROLLMENT_SOURCE_KEY_SECRET` | api y admin | En AWS | Nombre del secreto con la clave del hash de origen del alta. Lo crea `bootstrap`; sin él, el alta de nodos falla cerrada |
 | `VIGIA_BOOTSTRAP_INVITATION_SECRET` | admin | No (`vigia/<entorno>/bootstrap/invitation`) | Secreto de un solo uso donde queda el enlace de invitación |
 | `VIGIA_NODE_CA_KEY_ARN`, `VIGIA_EDGE_BUCKET`, `VIGIA_ROOT_CERTIFICATE_KEY` | admin | Con `first_deploy=true` o `ca_rotation=true` | Clave de `vigia-node-ca`, depósito de borde y `ca/root.pem` |
 | `VIGIA_ARCHIVE_BUCKET` | admin | Para `restore-audit-partition` | Depósito `vigia-archive` |
@@ -387,7 +388,7 @@ La definición de tareas de `infra/stacks/compute.py` fija además variables que
 
 | Orden | Para qué | Runbook |
 |---|---|---|
-| `bootstrap [--resume] [--publish-root]` | Organización proveedora, primer `platform_operator` por invitación, claves Ed25519 por propósito y raíz de `vigia-node-ca` | Primer despliegue (TASK-154) |
+| `bootstrap [--resume] [--publish-root]` | Organización proveedora, primer `platform_operator` por invitación, claves Ed25519 por propósito, clave del hash de origen del alta y raíz de `vigia-node-ca` | Primer despliegue (TASK-154) |
 | `create-organization --operator …` | Organización cliente, su primera planta y su primer administrador | Primer despliegue |
 | `rotate-key <propósito> --operator …` | Rotación de la clave de firma de `catalog`, `gate`, `live_view_token`, `key_set` o `checkpoint` | [6.4](docs/runbooks/6.4-key-rotation.md) |
 | `rotate-node-ca --new-key-id … --operator …` | Paquete de dos raíces de `vigia-node-ca`, solo con `ca_rotation=true` | [6.4](docs/runbooks/6.4-key-rotation.md) |

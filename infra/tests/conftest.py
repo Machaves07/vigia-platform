@@ -29,9 +29,45 @@ def cdk_settings() -> dict[str, Any]:
     return settings
 
 
-def default_context() -> dict[str, Any]:
+def shipped_context() -> dict[str, Any]:
+    """El contexto de ``cdk.json`` tal cual: lo que despliega el flujo de release."""
     context: dict[str, Any] = cdk_settings()["context"]
     return context
+
+
+def default_context() -> dict[str, Any]:
+    """``cdk.json`` con la modalidad completa, la del diseño: las pruebas de cada pila comprueban
+    el diseño entero. La económica y la que se despliega las comprueba ``test_capacity.py``."""
+    return {**shipped_context(), "capacity": "full", "nodes_entry": "dedicated"}
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "design_only(*axes): la prueba describe el diseño completo; no corre en los despliegues de "
+        "la modalidad económica ('economy') o de la entrada de nodos compartida ('shared'), que "
+        "comprueba test_capacity.py",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Retira los cruces de ``design_only`` con los despliegues de A-147."""
+    kept: list[pytest.Item] = []
+    removed: list[pytest.Item] = []
+    for item in items:
+        marker = item.get_closest_marker("design_only")
+        callspec = getattr(item, "callspec", None)
+        names = [] if marker is None or callspec is None else list(callspec.params.values())
+        contexts = [DEPLOYMENTS[name] for name in names if name in CAPACITY_DEPLOYMENTS]
+        axes = {
+            axis
+            for context in contexts
+            for axis in (context.get("capacity"), context.get("nodes_entry"))
+        }
+        (removed if marker is not None and axes & set(marker.args) else kept).append(item)
+    if removed:
+        config.hook.pytest_deselected(items=removed)
+        items[:] = kept
 
 
 @dataclass(frozen=True)
@@ -93,6 +129,19 @@ DEPLOYMENTS: Mapping[str, Mapping[str, Any]] = {
     "staging-7": {"environment": "staging-7"},
     "dedicated-acme": {"instance": "acme"},
 }
+# A-147: la modalidad económica y la entrada de nodos compartida, y sus cruces.
+CAPACITY_DEPLOYMENTS: Mapping[str, Mapping[str, Any]] = {
+    "pilot-economy": {"capacity": "economy"},
+    "pilot-economy-shared": {"capacity": "economy", "nodes_entry": "shared"},
+    "pilot-economy-shared-first-deploy": {
+        "capacity": "economy",
+        "nodes_entry": "shared",
+        "first_deploy": "true",
+    },
+    "pilot-full-shared": {"nodes_entry": "shared"},
+    "staging-8": {"environment": "staging-8", "capacity": "economy", "nodes_entry": "shared"},
+}
+DEPLOYMENTS = {**DEPLOYMENTS, **CAPACITY_DEPLOYMENTS}
 
 
 @pytest.fixture(scope="session", params=sorted(DEPLOYMENTS))

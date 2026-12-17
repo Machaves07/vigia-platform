@@ -1,6 +1,6 @@
 """Modelo de configuración de un despliegue y lectura estricta del contexto de CDK.
 
-Un despliegue queda determinado por seis valores de contexto (``cdk.json`` fija los
+Un despliegue queda determinado por ocho valores de contexto (``cdk.json`` fija los
 valores por defecto; ``--context clave=valor`` los sustituye):
 
 - ``environment``: ``pilot`` (permanente) o ``staging-<n>`` (efímero, ``<n>`` es el número
@@ -16,6 +16,12 @@ valores por defecto; ``--context clave=valor`` los sustituye):
 - ``nodes_tls_mode``: ``mtls`` (autenticación mutua en ``vigia-alb-nodes``) o ``passthrough``
   (contingencia de R2: balanceador de red con paso directo y terminación en la aplicación,
   infrastructure-design §4.3).
+
+- ``capacity`` (A-147): ``economy`` o ``full``, la modalidad de tamaños, red y vigilancia. Sus
+  valores están en ``config/pilot.py``; cambiarla no toca ninguna pila ni ninguna garantía
+  (cifrado, copias, bloqueo de objetos, base sin acceso público y cortafuegos).
+- ``nodes_entry`` (A-147): ``dedicated`` (dos balanceadores, los dos en 443) o ``shared`` (uno
+  solo, con los nodos en 8443). La autenticación mutua de los nodos es la misma en los dos.
 
 Y uno opcional, fuera de ``cdk.json``: ``provider_organization_id``, la organización proveedora
 que imprime ``vigia-admin bootstrap`` (se pasa con ``--context`` a partir del paso que la crea).
@@ -43,6 +49,8 @@ CONTEXT_FIRST_DEPLOY = "first_deploy"
 CONTEXT_CA_ROTATION = "ca_rotation"
 CONTEXT_NAT_PER_AZ = "nat_per_az"
 CONTEXT_NODES_TLS_MODE = "nodes_tls_mode"
+CONTEXT_CAPACITY = "capacity"
+CONTEXT_NODES_ENTRY = "nodes_entry"
 CONTEXT_PROVIDER_ORGANIZATION = "provider_organization_id"
 """Opcional (no está en ``cdk.json``): la organización proveedora que creó ``vigia-admin
 bootstrap``. Con él, ``vigia-api``, ``vigia-worker`` y ``vigia-admin`` reciben
@@ -54,7 +62,14 @@ CONTEXT_KEYS = (
     CONTEXT_CA_ROTATION,
     CONTEXT_NAT_PER_AZ,
     CONTEXT_NODES_TLS_MODE,
+    CONTEXT_CAPACITY,
+    CONTEXT_NODES_ENTRY,
 )
+
+HTTPS_PORT = 443
+# Entrada de nodos con un solo balanceador: otro puerto, porque la autenticación mutua se exige
+# por escucha y las personas no tienen certificado.
+SHARED_NODES_PORT = 8443
 
 # ``staging-<n>`` con ``n`` entero positivo sin ceros a la izquierda (número de ejecución).
 _STAGING = re.compile(r"^staging-([1-9][0-9]{0,8})$")
@@ -93,6 +108,59 @@ class NodesTlsMode(StrEnum):
     MTLS = "mtls"
     #: Contingencia de R2: balanceador de red con paso directo; la aplicación termina TLS.
     PASSTHROUGH = "passthrough"
+
+
+class Capacity(StrEnum):
+    """Modalidad de tamaños, red y vigilancia (A-147)."""
+
+    #: Una copia de ``vigia-api`` y base sin réplica: se aceptan horas sin consola.
+    ECONOMY = "economy"
+    #: La del diseño: réplica de la base, dos copias y toda la vigilancia.
+    FULL = "full"
+
+
+class NodesEntry(StrEnum):
+    """Por dónde entran los nodos (A-147). Las dos exigen el certificado del nodo."""
+
+    #: ``vigia-alb-nodes`` propio en 443.
+    DEDICATED = "dedicated"
+    #: Escucha 8443 de ``vigia-alb-app``: exige que la red de la planta deje salir por 8443.
+    SHARED = "shared"
+
+
+@dataclass(frozen=True)
+class TaskSize:
+    """CPU en unidades de Fargate (1024 = 1 vCPU) y memoria en MiB."""
+
+    cpu: int
+    memory_mib: int
+
+
+@dataclass(frozen=True)
+class CapacityConfig:
+    """Lo que cambia entre modalidades. Aquí no entra ninguna garantía: cifrado, copias, bloqueo
+    de objetos, acceso público y cortafuegos no dependen de la modalidad."""
+
+    capacity: Capacity
+    db_instance_class: str
+    db_multi_az: bool
+    db_allocated_storage_gb: int
+    #: Techo del crecimiento automático del disco: acota el gasto.
+    db_max_allocated_storage_gb: int
+    api_size: TaskSize
+    api_min_tasks: int
+    api_max_tasks: int
+    worker_size: TaskSize
+    worker_min_tasks: int
+    worker_max_tasks: int
+    #: Puntos privados de interfaz. Sin ellos, los mismos servicios se alcanzan por la traducción
+    #: de direcciones, con TLS y los mismos permisos. El de S3 es gratuito y se queda siempre.
+    interface_endpoints: bool
+    #: ``True``: todas las alarmas, métricas, trazas e Insights del diseño. ``False``: solo
+    #: ``ESSENTIAL_ALARMS`` (``stacks/alarms.py``) y las métricas que leen.
+    full_monitoring: bool
+    monthly_budget_usd: int
+    monthly_alert_percentages: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -180,11 +248,15 @@ class EnvironmentConfig:
     # U-04: pila ``vigia-loop`` (TASK-331).
     loop: LoopConfig
 
+    # A-147: tamaños, red y vigilancia de la modalidad.
+    capacity: CapacityConfig
+
     # Red (§3): una traducción de direcciones, excepción R13; ``nat_per_az`` añade la segunda.
     nat_per_az: bool = False
 
     # Borde (§4.3): autenticación mutua en el balanceador o contingencia de R2.
     nodes_tls_mode: NodesTlsMode = NodesTlsMode.MTLS
+    nodes_entry: NodesEntry = NodesEntry.DEDICATED
 
     region: str = REGION
 
@@ -192,7 +264,14 @@ class EnvironmentConfig:
     provider_organization_id: str | None = None
 
     def __post_init__(self) -> None:
-        """Los nombres más largos del despliegue caben en los límites de sus servicios."""
+        """Los nombres más largos del despliegue caben en los límites de sus servicios, y la
+        entrada compartida solo existe con autenticación mutua en el balanceador."""
+        if self.nodes_entry is NodesEntry.SHARED and self.nodes_tls_mode is not NodesTlsMode.MTLS:
+            raise ContextError(
+                f"El contexto '{CONTEXT_NODES_ENTRY}=shared' exige "
+                f"'{CONTEXT_NODES_TLS_MODE}=mtls': el balanceador de aplicación no puede pasar la "
+                "conexión sin terminarla."
+            )
         limits = (
             (self.bucket_name(_LONGEST_BUCKET_USAGE, "0" * 12), _BUCKET_NAME_MAX, "depósito"),
             (self.resource_name(_LONGEST_ROLE), _ROLE_NAME_MAX, "rol"),
@@ -226,6 +305,11 @@ class EnvironmentConfig:
         if self.instance == SHARED_INSTANCE and self.environment == PILOT:
             return ""
         return f"-{self.deployment}"
+
+    @property
+    def nodes_port(self) -> int:
+        """Puerto público de ``nodes.<dominio>``."""
+        return SHARED_NODES_PORT if self.nodes_entry is NodesEntry.SHARED else HTTPS_PORT
 
     @property
     def elevated_bootstrap(self) -> bool:
@@ -311,6 +395,27 @@ def parse_nodes_tls_mode(value: object) -> NodesTlsMode:
             return mode
     raise ContextError(
         f"El contexto '{CONTEXT_NODES_TLS_MODE}' debe ser 'mtls' o 'passthrough'; "
+        f"se recibió {value!r}."
+    )
+
+
+def parse_capacity(value: object) -> Capacity:
+    """Lee ``capacity``: ``economy`` o ``full``."""
+    for capacity in Capacity:
+        if value == capacity.value:
+            return capacity
+    raise ContextError(
+        f"El contexto '{CONTEXT_CAPACITY}' debe ser 'economy' o 'full'; se recibió {value!r}."
+    )
+
+
+def parse_nodes_entry(value: object) -> NodesEntry:
+    """Lee ``nodes_entry``: ``dedicated`` o ``shared``."""
+    for entry in NodesEntry:
+        if value == entry.value:
+            return entry
+    raise ContextError(
+        f"El contexto '{CONTEXT_NODES_ENTRY}' debe ser 'dedicated' o 'shared'; "
         f"se recibió {value!r}."
     )
 

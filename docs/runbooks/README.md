@@ -75,6 +75,20 @@ python .github/scripts/staging.py run-task --environment pilot --task migrate   
   - la imagen no trae el certificado raíz de RDS. Con `PGSSLMODE=verify-full`, que es el valor por defecto, hace falta `PGSSLROOTCERT`.
 - `staging.py run-task` acepta `--environment pilot` o `staging-<n>`. Una instancia dedicada (`instance=<cliente>`) todavía no tiene entrada en el guion.
 
+## Modalidades de la infraestructura (A-147)
+
+Dos valores de contexto de `infra/cdk.json` deciden la forma del despliegue. Ninguno cambia una garantía: cifrado, copias de 35 días y mensual, bloqueo de evidencias y auditoría, base sin acceso público y cortafuegos son los mismos. `infra/tests/test_capacity.py` compara las dos plantillas y falla si cambia algo que no esté declarado.
+
+| Contexto | Valores | Qué cambia |
+|---|---|---|
+| `capacity` | `economy` (por defecto) o `full` | `economy`: base `db.t4g.small` sin réplica y con 20 GB, una copia de `vigia-api`, `vigia-worker` con la mitad, sin puntos privados de interfaz, solo las alarmas de `stacks/alarms.py` y sin trazas. `full`: la del diseño. Los valores están en `infra/config/pilot.py` |
+| `nodes_entry` | `dedicated` (por defecto) o `shared` | `dedicated`: dos balanceadores, los dos en 443. `shared`: uno solo, con los nodos en 8443 y la misma autenticación mutua. La red de la planta tiene que dejar salir por 8443 |
+
+- **Volver a la completa:** pon `capacity` en `full` y despliega. La réplica y la clase de la base cambian con una interrupción breve. El disco crece, pero RDS no lo reduce: pasar a `full` lo deja en 100 GB para siempre.
+- **Cambiar `nodes_entry` con nodos dados de alta** exige darlos de alta otra vez: la dirección, con su puerto, se entrega en el alta.
+- **Caída en `economy`:** la consola y los avisos paran hasta que vuelva la base, con la [restauración](6.2-failover-and-failback.md) si hace falta. Los nodos siguen guardando y reenvían después; ese tiempo cuenta como no observado.
+- **Sin métricas de latencia ni trazas**, una lentitud se investiga con los registros o volviendo a `full` unos días.
+
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 
 El entorno de integración (A-76 D3) no tiene KMS persistente: LocalStack comunitario recrea sus claves en cada reinicio. Allí la clave de la autoridad vive en un archivo `0600`, con `VIGIA_NODE_CA_BACKEND=file`, `VIGIA_NODE_CA_KEY_FILE=/ruta/node-ca.pem` y `VIGIA_NODE_CA_KEY_ARN=file:node-ca` (TASK-543). Fuera de `VIGIA_ENVIRONMENT` `local` o `integration` el proceso no arranca: `node_ca_backend_forbidden`. En producción sigue valiendo que la clave privada nunca existe fuera de KMS.

@@ -33,6 +33,7 @@ from tests.admin_support import (
 )
 from tests.factories import make_context
 from tests.properties.test_audit_archive import archive_of, fixed_partition
+from vigia_platform.fleet.domain.enrollment_attempt import SourceIpHasher
 from vigia_platform.identity.application.admin_cli import (
     BOOTSTRAP_KEY_ORDER,
     RUNTIME_VARIABLE,
@@ -245,6 +246,53 @@ def test_bootstrap_creates_everything_and_never_prints_the_link(
     assert world.calls.writes.index("synchronize") < world.calls.writes.index(
         "create_provider_organization"
     )
+
+
+SOURCE_KEY_SECRET = "vigia/test/enrollment/source-key"  # noqa: S105 - nombre del secreto
+
+
+def _with_source_key(world: FakeWorld) -> dict[str, str]:
+    return {**world.environ, "VIGIA_ENROLLMENT_SOURCE_KEY_SECRET": SOURCE_KEY_SECRET}
+
+
+def test_bootstrap_creates_the_enrollment_source_key_and_never_prints_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """VIG-174: sin esta clave el alta de nodos falla cerrada, y nadie más la crea."""
+    caplog.set_level(logging.DEBUG)
+    world = FakeWorld()
+    code, out, err = world.run(*BOOTSTRAP, "--yes", environ=_with_source_key(world))
+    assert code == 0, err
+    assert output(out)["enrollment_source_key"] == "created"
+    value = world.secrets.binary[SOURCE_KEY_SECRET]
+    assert SourceIpHasher(value).hash("192.0.2.1") != SourceIpHasher(value).hash("192.0.2.2")
+    for text_ in (out, err, _log_text(caplog)):
+        assert value.hex() not in text_ and repr(value) not in text_
+
+
+def test_bootstrap_never_replaces_an_existing_enrollment_source_key() -> None:
+    world = FakeWorld()
+    world.secrets.binary[SOURCE_KEY_SECRET] = b"k" * 32
+    code, out, err = world.run(*BOOTSTRAP, "--yes", environ=_with_source_key(world))
+    assert code == 0, err
+    assert output(out)["enrollment_source_key"] == "existing"
+    assert world.secrets.binary == {SOURCE_KEY_SECRET: b"k" * 32}
+
+
+def test_bootstrap_resume_creates_a_missing_enrollment_source_key() -> None:
+    world = FakeWorld()
+    world.genesis.operator = FirstOperator(OPERATOR_ID, "Operadora", "o@example.test", "active")
+    code, out, err = world.run("bootstrap", "--resume", "--yes", environ=_with_source_key(world))
+    assert code == 0, err
+    assert output(out)["enrollment_source_key"] == "created"
+
+
+def test_bootstrap_dry_run_announces_the_enrollment_source_key_without_creating_it() -> None:
+    world = FakeWorld()
+    code, out, _ = world.run(*BOOTSTRAP, "--dry-run", environ=_with_source_key(world))
+    assert code == 0
+    assert "enrollment_source_key" in output(out)["would_create"]
+    assert world.secrets.binary == {}
 
 
 def test_bootstrap_requires_confirmation() -> None:

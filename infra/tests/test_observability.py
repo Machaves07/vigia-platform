@@ -331,6 +331,7 @@ def test_a_delete_log_permission_is_detected(action: str) -> None:
 # --- Alarmas (§9.4) ------------------------------------------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_alarms_are_exactly_the_declared_ones(deployment: Synthesized) -> None:
     assert set(_alarms(deployment)) == expected_alarm_keys(deployment.config)
 
@@ -344,6 +345,7 @@ def test_every_alarm_notifies_vigia_alerts(deployment: Synthesized) -> None:
         assert alarm["DatapointsToAlarm"] == alarm["EvaluationPeriods"], key
 
 
+@pytest.mark.design_only("economy")
 def test_application_alarm_table_matches_the_template(deployment: Synthesized) -> None:
     """La tabla literal que lee la prueba cruzada del backend es la de la síntesis."""
     found = {
@@ -446,6 +448,7 @@ def test_bulkhead_wait_and_rejections_are_published_by_pool_class() -> None:
         ), name
 
 
+@pytest.mark.design_only("economy")
 def test_every_nfr_nuc_38_condition_has_its_alarms(deployment: Synthesized) -> None:
     """Las condiciones de aplicación (tabla del backend) y las de infraestructura: una sola zona,
     replicación (eventos de RDS), copias y cuotas."""
@@ -570,6 +573,7 @@ CONTRACT_ROUTES = {
 (A-112), con su objetivo p95."""
 
 
+@pytest.mark.design_only("economy")
 def test_node_latency_alarms_are_one_per_contract_route(deployment: Synthesized) -> None:
     """Exactamente once ``latency-node-*``: p95 por encima de 2 x objetivo durante 15 min."""
     routes = {}
@@ -608,6 +612,7 @@ def test_the_four_provisional_latency_targets_say_so(pilot: Synthesized) -> None
             assert ("NFR-GOB-01" in description) is not provisional, key
 
 
+@pytest.mark.design_only("economy")
 def test_u03_periodic_tasks_have_their_ten_stale_alarms(deployment: Synthesized) -> None:
     """Diez ``periodic-task-stale-*`` de U-03 con tres cadencias de su tarea (LC-GOB-18; la purga
     de la foto del episodio, TASK-573; el resumen por turno, TASK-618; las alarmas de señal,
@@ -660,6 +665,7 @@ def test_single_zone_alarm_watches_each_zone_of_tg_api(pilot: Synthesized) -> No
     assert alarm["TreatMissingData"] == "breaching"
 
 
+@pytest.mark.design_only("economy")
 def test_worker_absent_and_api_memory_read_the_cluster_by_name(deployment: Synthesized) -> None:
     alarms = _alarms(deployment)
     cluster = cluster_name(deployment.config)
@@ -671,6 +677,7 @@ def test_worker_absent_and_api_memory_read_the_cluster_by_name(deployment: Synth
     assert alarms["api-memory-high"]["Threshold"] == 80
 
 
+@pytest.mark.design_only("economy")
 def test_rds_alarms_follow_the_class_of_the_deployment(deployment: Synthesized) -> None:
     alarms = _alarms(deployment)
     config = deployment.config
@@ -695,6 +702,7 @@ def test_quota_alarms_compare_usage_with_the_service_quota(pilot: Synthesized) -
     assert buckets == {"vigia-evidence-<AccountId>-us-east-1"}
 
 
+@pytest.mark.design_only("economy")
 def test_evidence_bucket_publishes_the_request_metrics_of_the_quota(
     deployment: Synthesized,
 ) -> None:
@@ -748,6 +756,7 @@ def _health_checks(deployment: Synthesized) -> dict[str, tuple[str, JsonObject]]
     return found
 
 
+@pytest.mark.design_only("shared")
 def test_health_checks_probe_app_live_nodes_tcp_and_the_app_index(
     deployment: Synthesized,
 ) -> None:
@@ -816,6 +825,7 @@ def _dashboard(deployment: Synthesized) -> tuple[str, list[JsonObject]]:
     return str(props["DashboardName"]), list(json.loads(body)["widgets"])
 
 
+@pytest.mark.design_only("economy")
 def test_dashboard_has_the_panels_of_nfr_nuc_44_and_the_units(deployment: Synthesized) -> None:
     name, widgets = _dashboard(deployment)
     assert name == dashboard_name(deployment.config)
@@ -888,6 +898,7 @@ def _search_expressions(widget: JsonObject) -> list[str]:
     ]
 
 
+@pytest.mark.design_only("economy")
 def test_fleet_section_draws_each_panel_from_published_metrics(deployment: Synthesized) -> None:
     """NFR-GOB-58 y U-03 §8.2: cada panel con métricas del catálogo del backend y ningún texto de
     pendientes de U-03 en todo el tablero."""
@@ -908,6 +919,7 @@ def test_fleet_section_draws_each_panel_from_published_metrics(deployment: Synth
             assert "fleet" not in markdown.lower(), markdown
 
 
+@pytest.mark.design_only("economy")
 def test_dashboard_metrics_are_published_with_their_dimensions(deployment: Synthesized) -> None:
     """Toda métrica de ``Vigia/Platform`` del tablero existe en el catálogo (el del núcleo o el de
     U-04) y ``awsemf`` la publica con ese conjunto de dimensiones; ``node_id`` solo en contadores

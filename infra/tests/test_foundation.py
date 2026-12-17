@@ -181,6 +181,7 @@ def staging_foundation(staging: Synthesized) -> JsonObject:
 # --- Recursos de la pila ---------------------------------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_foundation_has_its_expected_resources(deployment: Synthesized) -> None:
     template = _foundation(deployment)
     found = Counter(str(r["Type"]) for _, r in resources(template))
