@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
+import { loadBodies } from '@/ports/validation';
 import Page from '@/pages/scr01/hierarchy';
 import { hierarchyPort } from '@/ports/scr01Hierarchy';
 import { text } from '@/texts';
@@ -25,6 +26,9 @@ async function ready() {
   await screen.findByRole('heading', { name: 'PLANTA-SINT — Planta sintética' }, WAIT);
   return view;
 }
+
+// En la aplicación llegan con el primer gesto (`loadBodiesOnFirstGesture`).
+beforeAll(loadBodies);
 
 describe('SCR-01 jerarquía', { timeout: 60_000 }, () => {
   it('RV-03 rechaza la filtración de campos inyectados en el componente de producción', () => {

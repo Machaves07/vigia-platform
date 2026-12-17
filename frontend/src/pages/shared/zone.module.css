@@ -108,6 +108,11 @@
   color: var(--state-due-soon-text);
 }
 
+.tag[data-tone='late'] {
+  background: var(--state-overdue-bg);
+  color: var(--state-overdue-text);
+}
+
 .tag[data-tone='ok'] {
   background: var(--state-closed-bg);
   color: var(--state-closed-text);
@@ -120,8 +125,12 @@
 }
 
 /* La etiqueta va detrás del texto, pegada a la flecha. */
+/* En el teléfono parte en dos líneas antes que ensanchar la fila. */
 .rows .tag {
+  flex: 0 1 auto;
   margin-left: auto;
+  text-align: center;
+  white-space: normal;
 }
 
 .rows .tag + span {

@@ -39,7 +39,7 @@ Los cinco runbooks de código de NFR-GOB-65 se reparten así: **revocar un nodo*
 | [Pruebas con la base en otra fecha](clock-shifted-database-tests.md) | Código sensible al reloj (retro 15 de `AGENTS.md`) | En la tarea que lo toque |
 | [Traslado de la pila `vigia-datasets`](traslado-vigia-datasets.md) | Primer despliegue (TASK-150, VIG-28) | Una vez |
 
-Las alarmas de U-04 sin runbook propio son las `periodic-task-stale-*` de `evaluate_deadlines`, `review_reminders`, `unclosable_review_due`, `metrics_materialize`, `adoption_check`, `email_grouping` y `digest_weekly`: su descripción remite a los registros de `vigia-worker`. Todas sus tareas son idempotentes y se ponen al día solas tras una caída (PR-LAZ-48, [registro de U-04](u04-registration.md#verificación)).
+Las alarmas de U-04 sin runbook propio son las `periodic-task-stale-*` de `evaluate_deadlines`, `review_reminders`, `unclosable_review_due`, `interim_control_review_due`, `metrics_materialize`, `adoption_check`, `email_grouping` y `digest_weekly`: su descripción remite a los registros de `vigia-worker`. Todas sus tareas son idempotentes y se ponen al día solas tras una caída (PR-LAZ-48, [registro de U-04](u04-registration.md#verificación)).
 
 ## Reglas comunes
 

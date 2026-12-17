@@ -11,7 +11,6 @@ import words from '@/texts/vocabulary/observation.json';
 
 /** Siguen diciendo «hallazgo», con su motivo. */
 const KEPT: Readonly<Record<string, string>> = {
-  'scr05.policy_notice.body': 'nombra la política firmada de la planta',
   'scr05.policy.title': 'nombra la política firmada de la planta',
   'scr05.policy.link': 'nombra la política firmada de la planta',
   'scr09.closure.record.unclosable_state_declared': 'nombra un registro firmado del expediente',

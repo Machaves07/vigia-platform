@@ -123,6 +123,9 @@ from vigia_platform.catalog.adapters.postgres.regression_repository import (
 from vigia_platform.catalog.adapters.postgres.scope_record_repository import (
     PostgresScopeRecordRepository,
 )
+from vigia_platform.catalog.adapters.postgres.usage_approval_repository import (
+    PostgresUsageApprovalRepository,
+)
 from vigia_platform.catalog.adapters.postgres.walk_test_repository import (
     PostgresWalkTestRepository,
 )
@@ -153,6 +156,9 @@ from vigia_platform.catalog.application.scope_record import (
 )
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
+from vigia_platform.catalog.application.usage_without_agreement import (
+    UsageWithoutAgreementService,
+)
 from vigia_platform.catalog.application.walk_test import WalkTestService
 from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.record_types import CATALOG_RECORD_TYPES
@@ -731,6 +737,14 @@ _U02_U03_CASES: Final[dict[tuple[str, str], Case]] = {
             },
         ),
     ),
+    ("POST", "/zones/{zone_id}/gates/usage/approval-without-agreement"): Case(
+        Kind.RESOURCE,
+        lambda i: Call(
+            "POST",
+            f"/zones/{i.zone}/gates/usage/approval-without-agreement",
+            json={"reason_es": REASON},
+        ),
+    ),
     ("POST", "/zones/{zone_id}/gates/{gate}/revocation"): Case(
         Kind.RESOURCE,
         lambda i: Call(
@@ -1124,6 +1138,8 @@ STATEFUL_WRITES: Final[Mapping[tuple[str, str], str]] = {
     ("POST", "/zones/{zone_id}/gates/mounting/scope-record"): "invalid_request",
     # La compuerta de montaje de B está pending: no hay nada que revocar.
     ("POST", "/zones/{zone_id}/gates/{gate}/revocation"): "conflict",
+    # A-144: el montaje de B está pending: mounting_gate_pending.
+    ("POST", "/zones/{zone_id}/gates/usage/approval-without-agreement"): "conflict",
     # El document_ref no corresponde a ninguna concesión de B.
     ("POST", "/plants/{plant_id}/policy"): "invalid_request",
     # La cámara del caso no es de la versión 1 sembrada en la zona de B (VIG-148).
@@ -2162,12 +2178,18 @@ def isolation(postgres_endpoint: PostgresEndpoint) -> Iterator[Isolation]:
                         agreements=AgreementService(
                             repository=agreement_repository,
                             gates=gates,
-                            policies=policy_repository,
                             documents=documents,
                             identity=HierarchyService(deps, lookups=authz.contexts),
                             database=sessions.database,
                             writer=writer,
                             authorizer=authz.authorizer,
+                            clock=sessions.clock,
+                        ),
+                        usage_without_agreement=UsageWithoutAgreementService(  # A-144
+                            repository=PostgresUsageApprovalRepository(),
+                            agreements=agreement_repository,
+                            gates=gates,
+                            writer=writer,
                             clock=sessions.clock,
                         ),
                         transparency=TransparencyService(
@@ -2508,6 +2530,7 @@ def test_pr_nuc_01_under_concession_the_provider_installer_column_decides(
         "GET /zones/{zone_id}/gates",
         "POST /zones/{zone_id}/gates/mounting/scope-record",
         "POST /zones/{zone_id}/gates/{gate}/revocation",
+        "POST /zones/{zone_id}/gates/usage/approval-without-agreement",
         "POST /plants/{plant_id}/policy",
         "GET /plants/{plant_id}/policy",
         "GET /zones/{zone_id}/catalog",

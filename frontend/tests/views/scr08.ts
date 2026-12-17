@@ -2,7 +2,9 @@
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { FindingsView } from '@/pages/scr08/inbox/FindingsView';
+import { SolutionItem } from '@/pages/scr08/solutions/SolutionItem';
 import type { InboxPage, ZoneGate } from '@/ports/scr08Findings';
+import type { Solution } from '@/ports/zoneSolutions';
 import { readView } from '../generators';
 import type { ViewRegistration } from './types';
 
@@ -30,7 +32,14 @@ export default {
               resulting_mode: 'productive',
               issued_at: null,
               mounting: { status: 'approved', decided_at: null, decided_by: null, record_id: null },
-              usage: { status: 'approved', decided_at: null, decided_by: null, agreement_id: null },
+              usage: {
+                status: 'approved',
+                decided_at: null,
+                decided_by: null,
+                agreement_id: null,
+                basis: 'unrecorded',
+                without_agreement_reason_es: null,
+              },
             },
           })),
         }),
@@ -60,6 +69,43 @@ export default {
       'code',
       'since',
       'notice',
+    ],
+  },
+  // A-143: el responsable es un usuario de la plataforma, nunca una persona observada.
+  solution: {
+    screen: 'SCR-08',
+    view: 'RV-11',
+    data: readView('SolutionOut'),
+    render: (data) =>
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(SolutionItem, {
+          // El esquema lo da como texto libre; el servidor siempre manda un instante.
+          item: { ...(data as unknown as Solution), occurred_at: '2026-03-09T15:00:00.000Z' },
+          zoneId: '0190a1b2-0000-7000-8000-000000000001',
+          timeZone: 'America/Bogota',
+          today: '2026-03-10',
+          canAct: true,
+        }),
+      ),
+    allowedFields: [
+      // En el enlace a la observación.
+      'finding_state_id',
+      'time_aggregated',
+      'summary',
+      'assignee_display_name',
+      'due_day',
+      'overdue',
+      'control',
+      'protection',
+      'protection_detail',
+      'missing',
+      'missing_detail',
+      'verified_day',
+      'review_day',
+      'review_late',
+      'replaced_action_control',
     ],
   },
 } satisfies Record<string, ViewRegistration>;

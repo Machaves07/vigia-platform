@@ -77,12 +77,16 @@ class PendingWorkOut(_Strict):
     overdue: int
     due_soon: int
     """De ``in_progress``, las que vencen en los próximos siete días."""
+    late_reviews: int
+    """De ``in_progress`` y ``overdue``, las que no revisaron a tiempo su control temporal."""
     zones: tuple[PendingZoneOut, ...]
     """Los cinco grupos por zona, solo las que tienen alguna: entre todas suman cada grupo."""
     first_to_review: PendingFindingOut | None
     first_without_action: PendingFindingOut | None
     partitions: tuple[PartitionOut, ...]
     """Las plantas que no se pudieron contar: con alguna, los números son un mínimo."""
+    first_doubtful: PendingFindingOut | None = None
+    """La dudosa más antigua que espera en la cola de revisión (7E)."""
 
 
 def _finding_view(found: PendingFinding | None) -> PendingFindingOut | None:
@@ -106,6 +110,7 @@ def pending_view(work: PendingWork) -> PendingWorkOut:
         in_progress=work.in_progress,
         overdue=work.overdue,
         due_soon=work.due_soon,
+        late_reviews=work.late_reviews,
         zones=tuple(
             PendingZoneOut(
                 zone_id=zone.zone_id,
@@ -123,6 +128,7 @@ def pending_view(work: PendingWork) -> PendingWorkOut:
             PartitionOut(plant_id=partition.plant_id, notice=partition.notice)
             for partition in work.partitions
         ),
+        first_doubtful=_finding_view(work.first_doubtful),
     )
 
 

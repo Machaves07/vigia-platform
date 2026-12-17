@@ -4,5 +4,5 @@
   "scr08.inbox.partition_notices": "Avisos de la proyección",
   "scr08.inbox.partition_notices_hint": "Mientras dure el aviso, la lista y sus recuentos pueden no estar al día con el expediente.",
   "scr08.loops.title": "Lazos de cierre",
-  "scr08.loops.intro": "Los hallazgos con el lazo abierto, con acción, vencidos o incerrables, cada uno con su siguiente paso."
+  "scr08.loops.intro": "Los hallazgos con el lazo abierto, con acción o vencidos, cada uno con su siguiente paso."
 }

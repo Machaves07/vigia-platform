@@ -94,6 +94,8 @@ LAZ_0037_TABLES: Final = (*LAZ_0037._SHADOW_TABLES, "loop_projection_sample_run"
 """Las tres tablas que ``laz_0037`` añade al esquema ``loop``, aditivas sobre laz_0029."""
 LAZ_0050 = _load("laz_0050_standard_treatment.py")
 """laz_0050 (TASK-619): ``loop.standard_treatment``, una tabla más, aditiva sobre laz_0029."""
+LAZ_0054 = _load("laz_0054_interim_control.py")
+"""laz_0054 (A-143): ``loop.interim_control`` y dos parámetros de la planta."""
 
 
 @dataclass(frozen=True)
@@ -204,13 +206,14 @@ async def test_upgrade_head_applies_laz_0029(superuser: Any) -> None:
     )
     # Las tres de laz_0037 (TASK-306) son aditivas, como monthly_package_lease sobre laz_0031
     # (VIG-239): no las creó laz_0029, pero ya están en el esquema y en LOOP_TABLES. También la
-    # de laz_0050 (TASK-619), el tratamiento por estándar, y ninguna más.
+    # de laz_0050 (TASK-619), el tratamiento por estándar, y la de laz_0054 (A-143), el control
+    # temporal, y ninguna más.
     assert (
         {row["relname"] for row in rows}
         == set(LOOP_TABLES)
-        == set(MIGRATION.TABLES) | set(LAZ_0037_TABLES) | {LAZ_0050.TABLE}
+        == set(MIGRATION.TABLES) | set(LAZ_0037_TABLES) | {LAZ_0050.TABLE, LAZ_0054.CONTROL}
     )
-    assert len(LOOP_TABLES) == 19 + len(LAZ_0037_TABLES) + 1
+    assert len(LOOP_TABLES) == 19 + len(LAZ_0037_TABLES) + 2
     assert all(row["relrowsecurity"] and row["relforcerowsecurity"] for row in rows), rows
     assert {row["owner"] for row in rows} == {"vigia_migrate"}
     partitioned = {row["relname"] for row in rows if row["kind"] == "p"}
@@ -303,6 +306,10 @@ async def test_app_update_privileges_are_exactly_the_whitelist(superuser: Any) -
     # El vocabulario declarado de la lista (laz_0039, TASK-350): una columna más, aditiva sobre
     # lo que laz_0029 ya dejaba actualizable en blocked_vocabulary_list.
     expected["blocked_vocabulary_list"] |= {"declared_names"}
+    # laz_0054 (A-143): del control temporal, solo la marca de que se avisó de su revisión; y los
+    # dos parámetros de la planta.
+    expected[LAZ_0054.CONTROL] = {"notified_at"}
+    expected["plant_loop_configuration"] |= {name for name, _ in LAZ_0054.PARAMETERS}
     # Las dos tablas sombra de laz_0037 (TASK-306): UPDATE acotado a las columnas de negocio, no
     # a la clave, la organización, la planta ni la zona (igual invariante que las de laz_0029).
     for table, core in (

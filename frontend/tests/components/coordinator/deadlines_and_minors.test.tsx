@@ -132,10 +132,6 @@ describe('un solo nombre: «No se puede cerrar todavía»', () => {
   /** Lo que sigue con su nombre formal, y por qué. */
   const FORMAL: Readonly<Record<string, string>> = {
     'navigation.menu.policy': 'la política de la planta',
-    'scr05.policy_notice.title': 'la política de la planta',
-    'scr05.policy_notice.body': 'la política de la planta',
-    'scr05.policy_notice.link': 'la política de la planta',
-    'scr05.approval.intro': 'la política de la planta',
     'scr05.policy.title': 'la política de la planta',
     'scr05.policy.link': 'la política de la planta',
     'scr05.policy.not_loaded': 'la política de la planta',

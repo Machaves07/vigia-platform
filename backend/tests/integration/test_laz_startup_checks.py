@@ -73,16 +73,17 @@ def test_exact_counts_and_real_registrations(tmp_path: Path) -> None:
                 U04_FREE_TEXT_VALIDATORS,
             ),
         )
-    ) == (20, 25, 6, 10, 2)
+    ) == (21, 26, 6, 11, 2)
     # 17 de §5.1, closure_attachment_unrecoverable (VIG-274), standard_treatment_set y
-    # controlled_risk_classification (TASK-619).
-    assert len(MISSING) == 64
+    # controlled_risk_classification (TASK-619); interim_control_recorded, su aviso y su tarea
+    # (A-143).
+    assert len(MISSING) == 67
     assert {
         "assistant_requested",
         "export_requested",
         "email_delivery_events_poll",
     } == U04_INTERNAL_EVENT_TYPES
-    assert len(U04_EVENT_TYPES) == 28
+    assert len(U04_EVENT_TYPES) == 29
     assert {
         c.record_type
         for c in record_type_registry(registered_units()).latest()

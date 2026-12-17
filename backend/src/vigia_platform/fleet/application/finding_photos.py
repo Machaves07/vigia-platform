@@ -38,6 +38,11 @@ from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
     SequencePhoto,
     StoredImage,
 )
+from vigia_platform.fleet.domain.episode_photo import (
+    DEFAULT_FINDING_RETENTION_DAYS,
+    check_finding_retention_days,
+    finding_expires_at,
+)
 from vigia_platform.ledger.application.writer import LedgerDatabase
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
@@ -61,6 +66,8 @@ MAX_SEQUENCE_PHOTOS = 21
 
 class FindingPhotoPort(Protocol):
     """Lo que ``loop`` usa de la foto del hallazgo."""
+
+    def kept_until(self, received_at: datetime) -> datetime | None: ...
 
     async def record_photos(
         self,
@@ -102,12 +109,20 @@ class FindingPhotos:
         database: LedgerDatabase,
         clock: Clock,
         queries: PostgresEpisodePhotoQueries | None = None,
+        retention_days: int = DEFAULT_FINDING_RETENTION_DAYS,
     ) -> None:
         self._clock = clock
+        self._retention_days = check_finding_retention_days(retention_days)
         self._queries = queries if queries is not None else PostgresEpisodePhotoQueries(database)
 
     def __repr__(self) -> str:
         return "FindingPhotos()"
+
+    def kept_until(self, received_at: datetime) -> datetime | None:
+        """Hasta cuándo se guarda la foto de un registro recibido en ``received_at``, con el plazo
+        de ``VIGIA_FINDING_PHOTO_RETENTION_DAYS``; ``None`` si no vence. Borrada la foto no queda
+        rastro de ella: el plazo es lo que dice si falta porque venció o porque no llegó (7E)."""
+        return finding_expires_at(received_at, self._retention_days)
 
     async def record_photos(
         self,

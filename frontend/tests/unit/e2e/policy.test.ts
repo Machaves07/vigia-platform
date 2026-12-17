@@ -4,6 +4,8 @@ import type { BrowserContext } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SCREENS } from '@/app/screens';
+import { notificationDestination } from '@/pages/scr15/NotificationView';
+import type { Notification } from '@/ports/scr15Notifications';
 
 import {
   API_DOCUMENTS,
@@ -77,6 +79,7 @@ const POLICY =
 
 function documentResponse(url: string, policy: string | null) {
   return {
+    status: () => 200,
     url: () => url,
     request: () => ({ resourceType: () => 'document' }),
     headers: () => (policy === null ? {} : { 'content-security-policy': policy }),
@@ -168,6 +171,45 @@ describe('agregado del arnés y datos en el cliente (VIG-336)', () => {
     expect(app.check).toThrow(/Datos en el cliente/);
   });
 
+  // Lo que dijo Firefox en el nocturno 49949283845: `page.goto` con las pantallas enlazadas bajando.
+  const MODULE = `${ORIGIN}/assets/observation-zoxGQ85s.js`;
+  const FIREFOX = `[JavaScript Warning: "Loading failed for the module with source “${MODULE}”." {file: "${ORIGIN}/assets/texts-b.js" line: 0}]`;
+  const said = (text: string) => ({
+    text: () => text,
+    location: () => ({ url: `${ORIGIN}/assets/texts-b.js` }),
+  });
+
+  it('el aviso de Firefox por una descarga cortada al salir no es una escritura de la aplicación', async () => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(FIREFOX));
+    page.emit('requestfailed', {
+      url: () => MODULE,
+      failure: () => ({ errorText: 'NS_BINDING_ABORTED' }),
+    });
+    expect(check).not.toThrow();
+  });
+
+  it.each([
+    ['responde 404', 'response'],
+    ['no llega al servidor', 'requestfailed'],
+  ])('m_modulo_roto: pero si el módulo %s, sí falla', async (_case, event) => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(FIREFOX));
+    page.emit(event, {
+      url: () => MODULE,
+      status: () => 404,
+      failure: () => ({ errorText: 'NS_ERROR_CONNECTION_REFUSED' }),
+      request: () => ({ resourceType: () => 'script' }),
+    });
+    expect(check).toThrow(/Datos en el cliente/);
+  });
+
+  it('m_aviso_imitado: lo que escribe la aplicación falla aunque hable de un módulo', async () => {
+    const { page, check } = await harness({ origin: ORIGIN });
+    page.emit('console', said(`Loading failed for the module with source “${MODULE}”.`));
+    expect(check).toThrow(/Datos en el cliente/);
+  });
+
   it.each([
     ['/findings/0190a1b2-2222-7000-8000-000000000001', false],
     ['/zones/0190a1b2-1111-7000-8000-000000000001/monthly/2026-09', false],
@@ -212,6 +254,44 @@ describe('agregado del arnés y datos en el cliente (VIG-336)', () => {
       expect(check).toThrow(/Violaciones de CSP o Trusted Types/);
     },
   );
+
+  it.each([
+    'finding',
+    'queue_item',
+    'package',
+    'export',
+    'zone',
+    'node',
+    'organization',
+    'unavailable',
+  ])('m_aviso_con_datos: ningún aviso abre una dirección con algo de más (%s)', (kind) => {
+    // El primer aviso sin leer cambia de una corrida a otra: aquí se miran todos.
+    const id = '0190a1b2-1111-7000-8000-000000000001';
+    const item = {
+      event_name: 'finding_confirmed',
+      deep_link_ref: { kind, id },
+      observation: null,
+    } as unknown as Notification;
+    const to = notificationDestination(item)?.to;
+    if (to !== undefined) expect(urlProblem(new URL(`${ORIGIN}${to}`))).toBeNull();
+  });
+
+  it('m_valor_en_el_registro: de una consulta no admitida dice el nombre y la ruta, nunca el valor', () => {
+    const said = (path: string) => urlProblem(new URL(`${ORIGIN}${path}`));
+    expect(said('/findings?reason=se%20acerco%20a%20la%20maquina')).toBe(
+      'consulta en la URL: reason en /findings',
+    );
+    expect(said('/pending?t=lo%20que%20sea')).toBe(
+      'consulta en la URL: t (otra forma) en /pending',
+    );
+    expect(said(`/findings/0190a1b2-1111-7000-8000-000000000001?a=1&a=2&b=x`)).toBe(
+      'consulta en la URL: a, b en /findings/:finding_state_id',
+    );
+    // Ni un nombre que no parece de campo, ni una ruta que podría llevar texto.
+    expect(said('/juan-perez?Juan%20P%C3%A9rez=1')).toBe(
+      'consulta en la URL: … en ruta sin declarar',
+    );
+  });
 
   it('admite el token de invitación solo tras /invitations', () => {
     const token = 'Sint_'.repeat(9);

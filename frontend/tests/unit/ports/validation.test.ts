@@ -3,14 +3,10 @@
  * `validateQuery` devuelven un problema por campo con la clave del catálogo de textos, con las
  * mismas longitudes, formatos, patrones y obligatoriedad que publicó Pydantic.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-import {
-  validateBody,
-  validateQuery,
-  type QueryOperationId,
-  type ValidationIssue,
-} from '@/ports/validation';
+import { loadBodies, validateBody, type ValidationIssue } from '@/ports/validation';
+import { validateQuery, type QueryOperationId } from '@/ports/validation/queries';
 import { texts } from '@/texts';
 
 const LOGIN = 'login_auth_login_post';
@@ -21,6 +17,8 @@ const ZONE = '018cc251-f400-7000-8000-000000000001';
 function issuesOf(result: ReturnType<typeof validateBody>): readonly ValidationIssue[] {
   return result.ok ? [] : result.issues;
 }
+
+beforeAll(loadBodies);
 
 describe('validateBody', () => {
   it('acepta un cuerpo del tipo generado', () => {

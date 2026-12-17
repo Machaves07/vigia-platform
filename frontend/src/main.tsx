@@ -21,6 +21,7 @@ import { preloadFonts } from './app/fonts';
 import { installGlobalErrorHandler, rootErrorOptions } from './app/GlobalErrorHandler';
 import { appVersion } from './app/version';
 import { installTransport } from './ports/base';
+import { loadBodiesOnFirstGesture } from './ports/validation';
 import './styles/base.css';
 
 async function start(): Promise<void> {
@@ -36,6 +37,7 @@ async function start(): Promise<void> {
   installTransport(services.transport);
   installGlobalErrorHandler(window, services.errors, services.currentRoute);
   preloadFonts();
+  loadBodiesOnFirstGesture();
   createRoot(container, rootErrorOptions).render(
     <StrictMode>
       <App services={services} />

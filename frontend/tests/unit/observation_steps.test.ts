@@ -1,7 +1,8 @@
 /** Las piezas puras de la observación en cuatro pasos (A-141). */
 import { describe, expect, it } from 'vitest';
 
-import { closureIn, committedIn, declarationIn, evidenceIn } from '@/pages/scr09/loop/loopWrites';
+import { closureIn, committedIn, controlIn, evidenceIn } from '@/pages/scr09/loop/loopWrites';
+import { evidenceOf } from '@/pages/scr09/loop/solutionEvidence';
 import { walkOf } from '@/pages/scr13/metrics/review/steps';
 import { lastBusinessDay } from '@/pages/shared/businessDays';
 import { helps } from '@/marca/ayudas';
@@ -207,7 +208,11 @@ describe('reconocer lo propio cuando la respuesta se perdió', () => {
       verification_note: null,
       attachments: [],
     };
-    const found = (overrides: object, before: readonly string[] = ['e1']) =>
+    const found = (
+      overrides: object,
+      before: readonly string[] = ['e1'],
+      others: readonly LedgerRecord[] = [],
+    ) =>
       evidenceIn(
         [
           record('action_evidence_added', {
@@ -217,12 +222,20 @@ describe('reconocer lo propio cuando la respuesta se perdió', () => {
             added_by: { user_id: ME },
             ...overrides,
           }),
+          ...others,
         ],
         { body, before },
         'a1',
         ME,
       )?.entryId ?? null;
     expect(found({})).toBe('e2');
+    // La foto de un control de la misma persona no es la evidencia que se envió.
+    const control = record('interim_control_recorded', {
+      action_id: 'a1',
+      evidence_entry_id: 'e2',
+      verified_by: { user_id: ME },
+    });
+    expect(found({}, ['e1'], [control])).toBeNull();
     expect(found({}, ['e2'])).toBeNull();
     expect(found({ added_by: { user_id: 'otra' } })).toBeNull();
     expect(found({ action_id: 'a0' })).toBeNull();
@@ -246,28 +259,47 @@ describe('reconocer lo propio cuando la respuesta se perdió', () => {
     expect(found({ closure_description: 'Otro cierre distinto.' })).toBeNull();
   });
 
-  it('m_declaracion_ajena: nueva, firmada por la misma persona e igual', () => {
+  it('m_control_ajeno: nuevo, de la misma acción y persona, e igual', () => {
     const body = {
-      evaluated_alternative: 'Se evaluó poner una barrera.',
-      compensatory_measure: 'Se señaliza la zona.',
-    } as Parameters<typeof declarationIn>[1]['body'];
+      works_on_site: true,
+      protection: 'other',
+      protection_detail: 'Cadena y candado',
+      missing: 'purchase',
+      missing_detail: null,
+    } as const;
     const found = (overrides: object, before: readonly string[] = []) =>
-      declarationIn(
+      controlIn(
         [
-          record('unclosable_state_declared', {
+          record('interim_control_recorded', {
             ...body,
-            declaration_id: 'd1',
-            signer: { user_id: ME },
+            action_id: 'a1',
+            control_id: 'k1',
+            verified_by: { user_id: ME },
             ...overrides,
           }),
         ],
-        { body, before },
+        { body: { ...body, photo: null }, before },
+        'a1',
         ME,
       );
-    expect(found({})).toBe('d1');
-    expect(found({}, ['d1'])).toBeNull();
-    expect(found({ signer: { user_id: 'otra' } })).toBeNull();
-    expect(found({ compensatory_measure: 'Otra medida.' })).toBeNull();
-    expect(found({ evaluated_alternative: 'Otra alternativa.' })).toBeNull();
+    expect(found({})).toBe('k1');
+    expect(found({}, ['k1'])).toBeNull();
+    expect(found({ action_id: 'a0' })).toBeNull();
+    expect(found({ verified_by: { user_id: 'otra' } })).toBeNull();
+    expect(found({ protection: 'restricted_access' })).toBeNull();
+    expect(found({ protection_detail: 'Otra cosa' })).toBeNull();
+    expect(found({ missing: 'permit' })).toBeNull();
+  });
+
+  it('m_foto_del_control: la foto del control no es evidencia de la solución', () => {
+    const photo = record('action_evidence_added', { action_id: 'a1', evidence_entry_id: 'e1' });
+    const done = record('action_evidence_added', { action_id: 'a1', evidence_entry_id: 'e2' });
+    const control = record('interim_control_recorded', {
+      action_id: 'a1',
+      control_id: 'k1',
+      evidence_entry_id: 'e1',
+    });
+    expect(evidenceOf([photo, control], 'a1')).toEqual([]);
+    expect(evidenceOf([photo, control, done], 'a1').map(({ entryId }) => entryId)).toEqual(['e2']);
   });
 });

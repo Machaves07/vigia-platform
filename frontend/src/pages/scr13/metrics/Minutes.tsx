@@ -4,14 +4,17 @@
  */
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { text } from '@/texts';
 import styles from './metrics.module.css';
 import type { ZoneDay } from './phrases';
 
-const MinuteView = lazy(async () => ({
-  default: (await import('../process/MinuteView')).MinuteView,
-}));
+const MinuteView = lazy(() =>
+  guardChunkLoad(async () => ({
+    default: (await import('../process/MinuteView')).MinuteView,
+  })),
+);
 
 export interface MinutesProps {
   readonly entry: ZoneDay;

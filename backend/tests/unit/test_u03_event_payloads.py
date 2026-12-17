@@ -73,11 +73,11 @@ EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     ),
     "gate_state_changed": (
         {"zone_id", "gate", "status", "resulting_mode", "record_id", "reason_es_present"},
-        set(),
+        {"usage_basis"},  # A-144: el uso sin acuerdo firmado
     ),
     "zone_activated": (
-        {"zone_id", "activated_at", "agreement_id", "commissioning_record_id"},
-        set(),
+        {"zone_id", "activated_at", "commissioning_record_id"},
+        {"agreement_id", "approval_id"},  # A-144: con acuerdo o con aprobación sin él
     ),
     "catalog_updated": ({"zone_id", "catalog_version", "changed_fields"}, set()),
     "regression_marked": REGRESSION,

@@ -13,7 +13,7 @@ Contra PostgreSQL 16 real, como ``vigia_app``:
   cada hora o diaria), su unidad ``U-03`` y su iteración (por organización salvo
   ``regenerate_revocation_list``, global, D-7); una tarea nueva o retirada se nota aquí.
 - **U-04** (TASK-302): el recuento y las cadencias de sus tareas y sus consumidores salen de los
-   manifiestos ``U04_TASKS`` y ``U04_CONSUMERS`` de ``loop.registration``: 11 + 7 + 10
+   manifiestos ``U04_TASKS`` y ``U04_CONSUMERS`` de ``loop.registration``: 11 + 10 + 11
    periódicas. ``rebuild_loop_projection`` sigue a demanda (U04-H-14); el sondeo de correo es
    una periódica adicional de TASK-325. TASK-326 fija los recuentos y cadencias finales.
 - **Arranque**: un ``WorkerProcess`` con ese catálogo supera el arranque supervisado, deja en
@@ -128,6 +128,7 @@ U04_CADENCES: Final = {
     "evaluate_deadlines": Schedule.every(3600),
     "review_reminders": Schedule.every(3600),
     "unclosable_review_due": Schedule.daily(hour=6),
+    "interim_control_review_due": Schedule.daily(hour=6),
     "monthly_package": Schedule.daily(hour=4),
     "metrics_materialize": Schedule.daily(hour=3),
     "adoption_check": Schedule.daily(hour=5),
@@ -138,7 +139,7 @@ U04_CADENCES: Final = {
 }
 """Cadencias independientes del código de las tareas; reconstruir no es periódica (U04-H-14)."""
 
-TASK_COUNT: Final = 11 + 10 + 10
+TASK_COUNT: Final = 11 + 10 + 11
 """Las once de U-02, las diez de U-03 (TASK-227, 573, 618 y 629) y las del manifiesto de U-04
 (TASK-302)."""
 
@@ -293,7 +294,7 @@ def test_exactly_eleven_plus_eight_tasks_with_their_cadence_unit_and_iteration(
     every = {task.task_name: task for task in catalog.periodic_tasks.tasks()}
     assert len(U03_TASKS) == 10
     assert "purge_episode_photos" in every
-    assert len(U04_TASKS) == 10
+    assert len(U04_TASKS) == 11
     assert {name: schedule for name, (schedule, _) in U04_TASKS.items()} == U04_CADENCES
     assert len(every) == TASK_COUNT
     assert set(every) == (

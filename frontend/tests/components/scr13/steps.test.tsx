@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 
 const ID = findingId(2);
+const PROTECTION = 'Cadena y candado en el acceso';
 const DONE = 'Se escribió el paso a paso y se probó con la máquina detenida.';
 const step = (view: View, name: string) => one(view, `button[data-step="${name}"]`);
 const status = (view: View, name: string) => step(view, name).dataset.status;
@@ -120,7 +121,7 @@ async function signCause(view: View) {
 
 type Loop = View['loop'];
 interface Flow {
-  readonly kind: 'action' | 'evidence' | 'closure' | 'reopening';
+  readonly kind: 'action' | 'evidence' | 'closure' | 'reopening' | 'control';
   /** Lo que ya tiene la observación al abrirla. */
   readonly before: (loop: Loop) => void;
   readonly open?: (view: View) => void;
@@ -179,7 +180,32 @@ const FLOWS: readonly Flow[] = [
     rival: (loop) => loop.assign(ID, ACTION_BODY, USER_B),
     written: SENTENCE,
   },
+  {
+    kind: 'control',
+    before: acted,
+    // Lo que se dejó a medias se abre solo.
+    open: (view) => {
+      part(view, 'control_open')?.click();
+    },
+    write: async (view) => {
+      await shown(view, 'control_form');
+      fireEvent.click(one(view, '[data-part="protection"] [data-option="other"]'));
+      fireEvent.change(one(view, 'input[name="protection_detail"]'), {
+        target: { value: PROTECTION },
+      });
+      fireEvent.click(one(view, '[data-option="yes"]'));
+      fireEvent.click(one(view, '[data-option="machine_stop"]'));
+    },
+    rival: (loop) => {
+      loop.prove(ID, EVIDENCE_BODY, USER_B);
+      loop.close(ID, CLOSURE, USER_B);
+    },
+    written: PROTECTION,
+  },
 ];
+/** Donde se escribe lo del paso. */
+const written = (view: View) =>
+  one(view, '[data-part="panel"] :is(textarea, input[name="protection_detail"])');
 
 async function start(flow: Flow, options: Scene = {}) {
   const view = await scene({ route: reviewing(2), before: flow.before, ...options });
@@ -255,7 +281,7 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     expect(part(view, 'panel')?.textContent).not.toContain(
       text('scr09.classify.doubt.entry_network'),
     );
-    expect(one(view, '[data-part="panel"] textarea')).toHaveProperty('value', flow.written);
+    expect(written(view)).toHaveProperty('value', flow.written);
     view.lost.how = null;
     fireEvent.click(submit(view));
     await landed(view, flow);
@@ -371,6 +397,7 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     const body = need(sent(view, flow)[0]).body;
     if (flow.kind === 'evidence') view.loop.prove(ID, body);
     else if (flow.kind === 'closure') view.loop.close(ID, body);
+    else if (flow.kind === 'control') view.loop.protect(ID, body);
     else view.loop.assign(ID, body);
   };
 
@@ -385,8 +412,7 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
     finish(view);
     view.lost.how = null;
     // Lo que se cambió entretanto no salió, y se dice.
-    const box = one(view, '[data-part="panel"] textarea') as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: `${flow.written} Otra cosa.` } });
+    fireEvent.change(written(view), { target: { value: `${flow.written} Otra cosa.` } });
     fireEvent.click(submit(view));
     await landed(view, flow);
     expect(sent(view, flow)).toHaveLength(1);
@@ -431,7 +457,7 @@ describe.each(FLOWS)('Lo que no se deshace · $kind', { timeout: 60_000 }, (flow
       ).not.toBeNull();
     }, WAIT);
     flow.open?.(view);
-    expect(one(view, '[data-part="panel"] textarea')).toHaveProperty('value', flow.written);
+    expect(written(view)).toHaveProperty('value', flow.written);
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
     expect(view.loop.posted).toEqual([]);
   });
@@ -777,28 +803,6 @@ describe('Paso 3 · la evidencia', { timeout: 60_000 }, () => {
     }, WAIT);
   });
 
-  it('m_sin_politica: sin la política de la planta dice por qué y no ofrece el formulario', async () => {
-    const view = await scene({ route: reviewing(2), before: acted, policy: false });
-    await ready(view, 2);
-    fireEvent.click(await shown(view, 'cannot_close_open'));
-    expect((await shown(view, 'no_policy')).textContent).toContain(
-      text('scr13_steps.cannot_close.no_policy'),
-    );
-    expect(view.container.querySelector('[data-part="cannot_close"] textarea')).toBeNull();
-    fireEvent.click(need(part(view, 'back_to_evidence')));
-    expect(title(view)).toBe(text('scr13_steps.evidence.title_todo'));
-  });
-
-  it('con la política, la declaración de siempre, con su medida y su fecha', async () => {
-    const view = await scene({ route: reviewing(2), before: acted });
-    await ready(view, 2);
-    fireEvent.click(await shown(view, 'cannot_close_open'));
-    await waitFor(() => {
-      expect(view.container.querySelector('[data-part="cannot_close"] textarea')).not.toBeNull();
-    }, WAIT);
-    expect(await axe(view.container)).toHaveNoViolations();
-  });
-
   it('m_expediente_mudo: si el expediente no llega, lo dice y no da la evidencia por hecha', async () => {
     const view = await scene({
       route: reviewing(2),
@@ -936,7 +940,6 @@ describe('Paso 3 · la foto mientras sube', { timeout: 60_000 }, () => {
 
 describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
   const WHY = 'Primer porqué sintético de la zona.';
-  const OPTION = 'Se evaluó instalar una barrera en el acceso.';
   const PLACES = [
     {
       name: 'causa raíz',
@@ -950,13 +953,16 @@ describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
       },
     },
     {
-      name: 'declaración',
+      name: 'control temporal',
       step: 'evidence',
-      link: 'cannot_close_open',
-      box: '[data-part="cannot_close"] textarea',
-      written: OPTION,
+      link: 'control_open',
+      box: 'input[name="protection_detail"]',
+      written: PROTECTION,
       before: acted,
-      enter: () => Promise.resolve(),
+      enter: async (view: View) => {
+        await shown(view, 'control_form');
+        fireEvent.click(one(view, '[data-part="protection"] [data-option="other"]'));
+      },
     },
   ] as const;
   const back = async (view: View) => {
@@ -1025,7 +1031,7 @@ describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
 
   const inside = async (view: View, place: (typeof PLACES)[number]) => {
     const found = await waitFor(() => one(view, place.box), WAIT);
-    return (found as HTMLTextAreaElement).value;
+    return (found as HTMLInputElement).value;
   };
 
   it.each(
@@ -1041,7 +1047,7 @@ describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
     fireEvent.click(need(view.container.querySelector(`a[href*="ver=${ID}"]`)));
     await ready(view, 2);
     fireEvent.click(await shown(view, place.link));
-    await place.enter();
+    await place.enter(view);
     fireEvent.change(await waitFor(() => one(view, place.box), WAIT), {
       target: { value: place.written },
     });
@@ -1096,31 +1102,6 @@ describe('Lo escrito dentro del paso', { timeout: 60_000 }, () => {
     expect(leaves()).toBe(true);
     await act(() => view.session.logout());
     expect(leaves()).toBe(false);
-  });
-
-  it('m_borrada_sigue: una declaración escrita y borrada no deja nada a medias', async () => {
-    const view = await scene({ route: reviewing(2), before: acted });
-    fakeLoop().install(view.clock);
-    await ready(view, 2);
-    fireEvent.click(await shown(view, 'cannot_close_open'));
-    const box = await waitFor(() => one(view, '[data-part="cannot_close"] textarea'), WAIT);
-    fireEvent.change(box, { target: { value: OPTION } });
-    fireEvent.click(step(view, 'answer'));
-    fireEvent.click(step(view, 'evidence'));
-    const open = await shown(view, 'cannot_close_open');
-    expect(open.textContent).toBe(text('scr13_steps.cannot_close.resume'));
-    fireEvent.click(open);
-    fireEvent.change(await waitFor(() => one(view, '[data-part="cannot_close"] textarea'), WAIT), {
-      target: { value: '' },
-    });
-    fireEvent.click(step(view, 'answer'));
-    fireEvent.click(step(view, 'evidence'));
-    expect((await shown(view, 'cannot_close_open')).textContent).toBe(
-      text('scr13_steps.cannot_close.title'),
-    );
-    press(view, 'Escape');
-    await shown(view, 'observations');
-    expect(part(view, 'unsaved')).toBeNull();
   });
 
   it('m_comillas_vacias: de una foto sin descripción se dice su nombre', () => {

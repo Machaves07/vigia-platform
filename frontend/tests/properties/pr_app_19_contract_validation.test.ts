@@ -14,12 +14,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   validateBody,
   validateContractFinding,
   validateContractHeartbeat,
+  loadBodies,
 } from '@/ports/validation';
 import type { BodyOperationId, ContractViolation } from '@/ports/validation';
 
@@ -96,6 +97,9 @@ const extraKey = fc.stringMatching(/^[a-z][a-z_]{0,23}$/);
 
 const kind = fc.constantFrom(...KINDS);
 const sample = kind.chain((k) => fc.tuple(fc.constant(k), fc.constantFrom(...k.items)));
+
+// En la aplicación llegan con el primer gesto (`loadBodiesOnFirstGesture`).
+beforeAll(loadBodies);
 
 describe('PR-APP-19: datos del contrato al recibir', () => {
   it('todo objeto generado desde el esquema del contrato valida', () => {

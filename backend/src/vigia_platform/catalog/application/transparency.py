@@ -31,7 +31,7 @@ from vigia_platform.catalog.adapters.postgres.agreement_repository import (
 from vigia_platform.catalog.adapters.postgres.catalog_repository import PostgresCatalogRepository
 from vigia_platform.catalog.application.gates import GateService
 from vigia_platform.catalog.domain.agreements import AgreementConfirmation, UseAgreement
-from vigia_platform.catalog.domain.gates import ZoneGateState
+from vigia_platform.catalog.domain.gates import UsageBacking, ZoneGateState
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.audit_writer import AuditOperation, AuditWriter
 from vigia_platform.ledger.application.writer import LedgerDatabase
@@ -50,6 +50,8 @@ class TransparencyView:
     current_agreement: UseAgreement | None
     confirmations: tuple[AgreementConfirmation, ...]
     gates: ZoneGateState
+    usage_backing: UsageBacking | None
+    """Qué respalda la compuerta de uso: sin acuerdo firmado, se dice (A-144)."""
     pending_confirmation_for_me: uuid.UUID | None
 
 
@@ -97,6 +99,7 @@ class TransparencyService:
                 if record_id is None
                 else await self._repository.scope_record(transaction, zone.zone_id, record_id)
             )
+            backing = await self._gates.usage_backing(transaction, state)
             current = await self._repository.current(transaction, zone.zone_id)
             confirmations = (
                 ()
@@ -125,5 +128,6 @@ class TransparencyService:
             current_agreement=current,
             confirmations=confirmations,
             gates=state,
+            usage_backing=backing,
             pending_confirmation_for_me=pending,
         )

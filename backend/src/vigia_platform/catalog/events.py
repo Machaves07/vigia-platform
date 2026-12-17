@@ -39,12 +39,17 @@ class GateStateChanged(PayloadModel):
     resulting_mode: ZoneMode
     record_id: UUID
     reason_es_present: StrictBool
+    usage_basis: Literal["without_agreement"] | None = None
+    """El uso se aprobó sin acuerdo firmado (A-144): el aviso lo dice."""
 
 
 class ZoneActivated(PayloadModel):
     zone_id: UUID
     activated_at: Timestamp
-    agreement_id: UUID
+    agreement_id: UUID | None = None
+    """El acuerdo firmado que la respalda; sin él, ``approval_id``."""
+    approval_id: UUID | None = None
+    """La aprobación sin acuerdo que la respalda (A-144)."""
     commissioning_record_id: UUID
 
 

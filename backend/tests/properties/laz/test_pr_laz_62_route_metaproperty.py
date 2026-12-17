@@ -131,8 +131,9 @@ def test_pr_laz_62_every_operation_has_a_private_declared_route_and_case() -> No
     # SUP-U05-07, POST y la lista de responsables posibles (TASK-583).
     # SUP-U05-02, el detalle y la ficha de vida del hallazgo (TASK-585); SUP-U05-01, la bandeja y
     # el histórico de lo cerrado (TASK-586); SUP-U05-02, la imagen de la foto (TASK-589) y su
-    # secuencia (TASK-621). Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619).
-    assert len(case_by_key) == 57
+    # secuencia (TASK-621). Fuera de las 41: GET y PUT del tratamiento por estándar (TASK-619),
+    # y el control temporal y las soluciones en curso (A-143).
+    assert len(case_by_key) == 59
     assert uncovered_operation_cases(routes) == []
     # La barrera CSRF por cada ruta (incluidos cuerpos y verbos) se ejecuta en PR-NUC-53:
     # tests/properties/test_csrf_barrier.py, no mediante pertenencia a una constante global.

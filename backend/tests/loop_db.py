@@ -52,11 +52,13 @@ LOOP_TABLES: Final = (
     "finding_state_rebuild_shadow",
     "loop_projection_sample_run",
     "standard_treatment",
+    "interim_control",
 )
 """Las 19 tablas de ``loop`` de ``laz_0029`` (TASK-301) más las tres de ``laz_0037`` (TASK-306):
-la sombra de la reconstrucción y la semilla de la muestra diaria; y el tratamiento por estándar
-de ``laz_0050`` (TASK-619). ``tests/integration/test_laz_loop_schema.py`` las comprueba contra
-``MIGRATION.TABLES`` más las aditivas de laz_0037 y laz_0050."""
+la sombra de la reconstrucción y la semilla de la muestra diaria; el tratamiento por estándar de
+``laz_0050`` (TASK-619) y el control temporal de ``laz_0054`` (A-143).
+``tests/integration/test_laz_loop_schema.py`` las comprueba contra ``MIGRATION.TABLES`` más las
+aditivas de laz_0037, laz_0050 y laz_0054."""
 
 ORGANIZATION_ONLY_TABLES: Final = (
     "assistant_request",
@@ -82,9 +84,11 @@ SINGLE_ROW_TABLES: Final = frozenset(
         "plant_loop_configuration",
         "loop_projection_checkpoint",
         "loop_projection_sample_run",
+        "interim_control",
     }
 )
-"""Tablas cuya fila nueva choca por clave con la sembrada (una por organización o por planta):
+"""Tablas cuya fila nueva choca por clave con la sembrada (una por organización, por planta o, el
+primer control temporal, por acción):
 la política decide antes que la clave."""
 
 REASON: Final = "Motivo sintético con la longitud mínima"
@@ -678,6 +682,25 @@ def standard_treatment(scope: LoopScope, at: dt.datetime = BASE_TIME) -> Stateme
     )
 
 
+def interim_control(scope: LoopScope, at: dt.datetime = BASE_TIME) -> Statement:
+    """El primer control temporal de la acción sembrada (A-143, ``laz_0054``)."""
+    return insert(
+        "interim_control",
+        {
+            "control_id": uuid.uuid4(),
+            **_zone(scope),
+            "subject_id": uuid.uuid4(),
+            "action_id": scope.action_id,
+            "record_id": uuid.uuid4(),
+            "protection": "restricted_access",
+            "missing": "machine_stop",
+            "verified_by": _actor(scope),
+            "verified_at": at,
+            "review_due_at": at + dt.timedelta(days=15),
+        },
+    )
+
+
 ROW_BUILDERS: Final[dict[str, Builder]] = {
     "episode": episode,
     "finding_state": finding_state,
@@ -702,6 +725,7 @@ ROW_BUILDERS: Final[dict[str, Builder]] = {
     "finding_state_rebuild_shadow": finding_state_rebuild_shadow,
     "loop_projection_sample_run": loop_projection_sample_run,
     "standard_treatment": standard_treatment,
+    "interim_control": interim_control,
 }
 """Una fila nueva por tabla, que solo escribe en esa tabla. Las de ``SINGLE_ROW_TABLES`` chocan
 por clave con la sembrada."""

@@ -42,6 +42,7 @@ export function row(index: number, at: string, changes: Partial<Finding> = {}): 
 }
 
 export const ACTION = {
+  control_review_due_at: null,
   summary: 'Poner un resguardo fijo en el acceso',
   assignee_role: 'plant_manager',
   has_evidence: false,

@@ -69,7 +69,7 @@ function routes(world: World, role: Role): readonly string[] {
         '/reports/month',
         '/findings',
         '/findings/labels',
-        '/review-queue',
+        '/pending?t=doubtful',
         '/notifications',
         '/notifications/preferences',
         `/zones/${zone}/coverage`,
@@ -133,11 +133,6 @@ function auditedRoutes(
       fold: 'Datos técnicos y todo lo registrado',
       button: null,
       content: 'Historial de clasificaciones',
-    },
-    {
-      path: `/findings/${selected.unclosable}/loop/unclosable`,
-      button: 'Consultar el expediente de cierre',
-      content: history,
     },
     {
       path: `/findings/${selected.unclosable}/loop/reopening`,

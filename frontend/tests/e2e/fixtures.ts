@@ -6,6 +6,7 @@ import { test as base, expect, type BrowserContext, type Page } from '@playwrigh
 import { nextTotp } from './authenticator';
 import { assertClientState, policySummary, watchPolicy } from './policy';
 import { assertPrivateArtifacts } from './private-artifacts';
+import { describeScreen } from './screen';
 import { readWorld, type Role, type World } from './world';
 
 interface Account {
@@ -148,12 +149,16 @@ export const authenticatedTest = test.extend<AuthFixtures, WorkerFixtures>({
     },
     { scope: 'worker', timeout: 180_000 },
   ],
-  authenticatedPage: async ({ roleSession, role, reuseRoleSession, world }, use) => {
+  authenticatedPage: async ({ roleSession, role, reuseRoleSession, world }, use, testInfo) => {
     // Los recorridos con logout nunca reciben ni reemplazan el contexto compartido del rol.
     const context = await roleSession(role, reuseRoleSession);
     const page = await context.newPage();
     try {
       await use(page);
+      if (testInfo.status !== testInfo.expectedStatus)
+        process.stdout.write(
+          `[pantalla] ${testInfo.title}: ${await describeScreen(page).catch(() => 'no se pudo leer')}\n`,
+        );
       await assertClientState(page, originOf(world));
     } finally {
       try {

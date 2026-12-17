@@ -54,7 +54,6 @@ const TARGETS: Readonly<Record<StepAccess, Target>> = {
   review_queue: { screen: scr10, group: 'queue' },
   action: { screen: scr09, group: 'loop', section: 'action' },
   closure: { screen: scr09, group: 'loop/closure' },
-  unclosable: { screen: scr09, group: 'loop/unclosable' },
   unclosable_review: { screen: scr09, group: 'loop/unclosable' },
   reopening: { screen: scr09, group: 'loop/reopening' },
 };
@@ -81,7 +80,6 @@ function stepPath(access: StepAccess, findingId: string): string {
       return `/findings/${findingId}/loop`;
     case 'closure':
       return `/findings/${findingId}/loop/closure`;
-    case 'unclosable':
     case 'unclosable_review':
       return `/findings/${findingId}/loop/unclosable`;
     case 'reopening':

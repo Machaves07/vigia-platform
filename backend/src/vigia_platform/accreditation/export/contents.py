@@ -124,6 +124,7 @@ from vigia_platform.accreditation.manifest.model import (
     StandardCited,
     StateCounts,
     UnrecoverableDeclaration,
+    UsageApprovalEntry,
     ZoneEntry,
 )
 from vigia_platform.accreditation.verifier_bundle import (
@@ -135,7 +136,7 @@ from vigia_platform.accreditation.verifier_bundle import (
     sign_manifest,
 )
 from vigia_platform.catalog.domain.enums import GateKind
-from vigia_platform.catalog.domain.gates import GateInterval
+from vigia_platform.catalog.domain.gates import GateInterval, UsageBasis
 from vigia_platform.catalog.domain.ports import (
     MAX_SINGLE_OCCUPANCY_ZONES,
     MAX_STANDARD_REFS,
@@ -217,17 +218,22 @@ bytes, que nadie puede confundir con la de un documento real. El compositor real
 el documento, así que nunca cae en este valor."""
 
 LOOP_RECORD_TYPES: Final = tuple(sorted(U03_RECORD_TYPES | U04_RECORD_TYPES))
-"""Los tipos que se leen de cada zona para sus hallazgos (los 2 de U-03 y los 18 de U-04)."""
+"""Los tipos que se leen de cada zona para sus hallazgos (los 2 de U-03 y los de U-04)."""
 GOVERNANCE_RECORD_TYPES: Final = (
+    "usage_approved_without_agreement",
     "use_agreement_signed",
     "walk_test_regression_cleared",
     "walk_test_regression_marked",
 )
-"""Los tipos de U-03 de los acuerdos y las regresiones de la zona (BR-LAZ-96 y 97)."""
+"""Los tipos de U-03 de los acuerdos, las aprobaciones sin acuerdo (A-144) y las regresiones de la
+zona (BR-LAZ-96 y 97)."""
 ASSIGNMENT_OVERLAP_ALARM: Final = "export-assignment-overlap"
 
 _EVIDENCE_ENTRY: Final = "action_evidence_added"
 _UNRECOVERABLE: Final = "closure_attachment_unrecoverable"
+_CONTROL: Final = "interim_control_recorded"
+_WITHOUT_STEP: Final = frozenset({_EVIDENCE_ENTRY, _UNRECOVERABLE, _CONTROL})
+"""Son del sujeto y viajan con él, pero no cambian su estado: el pliegue no los aplica."""
 _NOT_FINDINGS: Final = frozenset(
     {
         "export_produced",
@@ -238,6 +244,8 @@ _NOT_FINDINGS: Final = frozenset(
         "loop_configuration_changed",
     }
 )
+_WITH_ACTION: Final = ("action_assigned", "overdue")
+"""Los estados con una acción sin cerrar: los únicos con control temporal."""
 _EPISODE_BATCH: Final = 1000
 """Episodios como mucho por consulta a la historia de la zona."""
 _PHOTO_BATCH: Final = 1000
@@ -407,6 +415,16 @@ class ExportedFinding:
     records: tuple[LedgerRecordView, ...]
     evidence_flagged: bool
 
+    @property
+    def interim_control(self) -> bool:
+        """Su acción **vigente** tiene un control temporal (A-143): el de una acción que otra
+        sustituyó no cuenta, porque hay que volver a comprobarlo."""
+        return self.row.lifecycle_state in _WITH_ACTION and any(
+            record.record_type == _CONTROL
+            and record.document().get("action_id") == str(self.row.current_action_id)
+            for record in self.records
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ZoneContents:
@@ -441,6 +459,7 @@ class PackageContents:
                 zone_id=finding.row.zone_id,
                 lifecycle_state=finding.row.lifecycle_state,
                 evidence_flagged=finding.evidence_flagged,
+                interim_control=finding.interim_control,
             )
             for zone in self.zones
             for finding in zone.findings
@@ -454,6 +473,7 @@ class PackageContents:
                 zone_id=finding.row.zone_id,
                 lifecycle_state=finding.row.lifecycle_state,
                 evidence_flagged=finding.evidence_flagged,
+                interim_control=finding.interim_control,
             )
             for zone in self.zones
             for finding in zone.findings
@@ -508,11 +528,11 @@ def _fact_instants(record: LedgerRecordView) -> tuple[datetime, ...]:
 
 
 def _subject_of(record: LedgerRecordView, document: Mapping[str, Any]) -> uuid.UUID | None:
-    """El sujeto del lazo del registro (también la entrada de evidencia de una acción y la
-    declaración de un adjunto no recuperable, que no cambian su estado)."""
+    """El sujeto del lazo del registro (también la entrada de evidencia de una acción, su
+    control temporal y la declaración de un adjunto no recuperable, que no cambian su estado)."""
     if record.record_type in _NOT_FINDINGS:
         return None
-    if record.record_type in (_EVIDENCE_ENTRY, _UNRECOVERABLE):
+    if record.record_type in _WITHOUT_STEP:
         return _optional_uuid(document.get("subject_id"))
     return subject_id_of(_input(record, document))
 
@@ -1073,7 +1093,7 @@ def _fold_findings(
         for record, document in items:
             if record.chain_sequence < first.chain_sequence:
                 continue
-            if record.record_type not in (_EVIDENCE_ENTRY, _UNRECOVERABLE):
+            if record.record_type not in _WITHOUT_STEP:
                 result = step(episode, row, _input(record, document))
                 episode, row = result.episode, result.finding
             applied.append(record)
@@ -1131,10 +1151,12 @@ class _ZoneDraft:
                     decided_by=gate.decided_by,
                     reason_es=gate.reason_es,
                     record_id=gate.record_id,
+                    usage_basis=_usage_basis(gate, self.governance),
                 )
                 for gate in self.gates
             ),
             agreements=_agreements(self.governance, self.gates, job),
+            approvals_without_agreement=_approvals(self.governance, self.gates),
             node_assignments=None
             if self.assignments is None
             else tuple(
@@ -1299,6 +1321,48 @@ def _regression_periods(
     )
 
 
+def _approvals(
+    governance: Sequence[LedgerRecordView], gates: Sequence[GateInterval]
+) -> tuple[UsageApprovalEntry, ...]:
+    """Las aprobaciones sin acuerdo que citan los intervalos del periodo (A-144)."""
+    cited = {gate.record_id for gate in gates if gate.gate is GateKind.USAGE}
+    found = []
+    for record in governance:
+        if record.record_type != "usage_approved_without_agreement":
+            continue
+        document = record.document()
+        approval_id = _uuid(document["approval_id"])
+        if approval_id in cited:
+            found.append(
+                UsageApprovalEntry(
+                    approval_id=approval_id,
+                    record_id=record.record_id,
+                    reason_es=str(document["reason_es"]),
+                    approved_by=_uuid(document["approved_by"]),
+                    approved_at=_instant(document["approved_at"]),
+                    commissioning_record_id=_uuid(document["commissioning_record_id"]),
+                )
+            )
+    return tuple(found)
+
+
+def _usage_basis(gate: GateInterval, governance: Sequence[LedgerRecordView]) -> str | None:
+    """Qué respalda un intervalo de uso aprobado, por los registros del expediente: sin ninguno que
+    lo diga es ``unrecorded``, nunca «aprobado por» alguien (A-144)."""
+    if gate.gate is not GateKind.USAGE or gate.status.value != "approved":
+        return None
+    backing = {
+        "use_agreement_signed": ("agreement_id", UsageBasis.AGREEMENT),
+        "usage_approved_without_agreement": ("approval_id", UsageBasis.WITHOUT_AGREEMENT),
+    }
+    for record in governance:
+        if record.record_type in backing:
+            field_, basis = backing[record.record_type]
+            if str(record.document()[field_]) == str(gate.record_id):
+                return basis.value
+    return UsageBasis.UNRECORDED.value
+
+
 def _agreements(
     governance: Sequence[LedgerRecordView], gates: Sequence[GateInterval], job: ExportJob
 ) -> tuple[AgreementEntry, ...]:
@@ -1451,6 +1515,7 @@ def _finding_json(finding: ExportedFinding, zone: ZoneEntry) -> dict[str, Any]:
         "unclosable_since": _presented(row.unclosable_since, single, window),
         "time_aggregated": single,
         "evidence_flagged": finding.evidence_flagged,
+        "interim_control": finding.interim_control,
         "records": [_record_json(record, single, window) for record in finding.records],
     }
 

@@ -7,6 +7,7 @@
 import { reasonIssueKey, submittedText } from '@/components/ReasonField/ReasonField';
 import type { Notice } from '@/components/NoticeStack/notice';
 import { findingAccess, RESUMING_STATE } from '@/pages/shared/FindingActions';
+import { resolveDoubtful } from '@/pages/shared/resolveDoubtful';
 import {
   useSafeWrite,
   type SafeWrite,
@@ -23,6 +24,8 @@ import {
   type FindingDetail,
 } from '@/ports/scr09Classify';
 import { useUiSession } from '@/state/session';
+
+import { resolvedIn } from './doubtful';
 
 const REASON_FIELDS: Readonly<Record<string, string>> = {
   loop_reason_required: 'reason_text',
@@ -93,7 +96,9 @@ export type ClassificationEnd = WriteEnd<ClassificationBody, number, Recorded, F
 
 /** Lo registrado, lo diga el 201 o una comprobación posterior. */
 export interface Recorded {
+  /** De una dudosa, el de su resolución. */
   readonly classification_id: string;
+  /** 0 en la respuesta de una dudosa, que no es una clasificación (7E). */
   readonly sequence_in_subject: number;
   readonly outcome: string;
   /** Cómo está el hallazgo ahora. */
@@ -145,11 +150,31 @@ export interface ClassificationWrite {
   readonly write: SafeWrite<ClassificationBody, number, Recorded, FindingDetail>;
 }
 
-export function useClassification(findingId: string): ClassificationWrite {
+/** Con `doubtful`, su `detection_id`: se responde una dudosa que espera en la cola (7E). */
+export function useClassification(
+  findingId: string,
+  doubtful: string | null = null,
+): ClassificationWrite {
   const { principal } = useUiSession();
   const path = { finding_state_id: findingId };
   const write = useSafeWrite<ClassificationBody, number, Recorded, FindingDetail>({
     write: async (body, before) => {
+      if (doubtful !== null) {
+        const outcome = body.outcome ?? '';
+        const resolved = await resolveDoubtful(doubtful, {
+          outcome,
+          reason_category: body.reason_category ?? '',
+          reason_text: body.reason_text ?? '',
+        });
+        return {
+          classification_id: resolved.resolution_id,
+          sequence_in_subject: 0,
+          outcome,
+          lifecycle_state: resolved.lifecycle_state,
+          current_outcome: outcome,
+          overtaken: false,
+        };
+      }
       const written = await classifyPort.classify.write({ path, body });
       return {
         classification_id: written.classification_id,
@@ -161,8 +186,17 @@ export function useClassification(findingId: string): ClassificationWrite {
       };
     },
     read: () => classifyPort.detail.read({ path }),
-    find: (detail, sent) => recordedIn(detail, sent, principal?.user_id ?? ''),
-    invalidates: { screen: 'scr09', resources: ['classifications', 'findings'] },
+    find: (detail, sent) => {
+      const userId = principal?.user_id ?? '';
+      return recordedIn(detail, sent, userId) ?? resolvedIn(detail, sent, userId);
+    },
+    invalidates: {
+      screen: 'scr09',
+      resources:
+        doubtful === null
+          ? ['classifications', 'findings']
+          : ['classifications', 'findings', 'review_queue'],
+    },
   });
   return {
     pending: write.pending,

@@ -52,6 +52,7 @@ export const COORDINATOR_MENU: readonly CoordinatorEntry[] = [
       'SCR-03:zones',
       'SCR-03:coverage',
       'SCR-04:catalog',
+      'SCR-08:solutions',
       'SCR-05:gates',
       'SCR-05:policy',
       'SCR-16:entry',

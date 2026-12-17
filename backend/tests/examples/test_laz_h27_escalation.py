@@ -110,7 +110,12 @@ def test_h27_the_overdue_finding_is_seen_and_escalates(stack: DeadlinesStack) ->
     )
     assert panel["highlight_threshold_days"] == HIGHLIGHT_DAYS
     assert panel["zones"] == [
-        {"zone_id": str(organization.zone_id), "overdue_count": 1, "highlighted_count": 0}
+        {
+            "zone_id": str(organization.zone_id),
+            "overdue_count": 1,
+            "highlighted_count": 0,
+            "with_control_count": 0,
+        }
     ]
 
     # Un día antes del umbral: nada; al cumplirlo, al resumen semanal del gerente y destacado.

@@ -81,14 +81,13 @@ export function startOf(
 ): Start | null {
   /** La observación en sus cuatro pasos, que necesita el día medido de su zona. */
   const pathOf = (finding: PendingWork['first_to_review']): string | null => {
-    // Una detección confirmada no tiene episodio medido: no está en el día de su zona.
     const stop = finding === null ? null : stopOf(finding, timeZoneOf(finding.plant_id));
     return stop === null || !permissions.has('metrics.read') ? null : observationPath(stop);
   };
   const review = pathOf(work.first_to_review);
   if (review !== null && canTake('classify', permissions)) return { id: 'review', to: review };
   if (work.doubtful > 0 && permissions.has('review_queue.resolve'))
-    return { id: 'review', to: '/review-queue' };
+    return { id: 'review', to: pathOf(work.first_doubtful ?? null) ?? '/pending?t=doubtful' };
   const open = work.first_without_action;
   if (open !== null && canTake('action', permissions)) {
     const steps = pathOf(open);

@@ -13,12 +13,13 @@ import {
   readHistory,
   recordContent,
   type ClosureBody,
-  type DeclarationBody,
   type EvidenceBody,
+  type InterimControlBody,
   type LedgerRecord,
   type ReopeningBody,
 } from '@/ports/scr09Closure';
 import { useSafeWrite, type Sent } from '@/pages/shared/safeWrite';
+import { controlsIn, evidenceOf, type RecordedEvidence } from './solutionEvidence';
 
 /** La acción que quedó comprometida. */
 export interface Committed {
@@ -100,43 +101,6 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const userOf = (value: unknown) =>
   typeof value === 'object' && value !== null && 'user_id' in value ? text(value.user_id) : '';
 
-/** Una evidencia de la acción, como está en el expediente. */
-export interface RecordedEvidence {
-  readonly entryId: string;
-  readonly actionId: string;
-  readonly description: string;
-  readonly role: string;
-  readonly performedAt: string;
-  readonly addedAt: string;
-  readonly attachments: number;
-}
-
-/** Las evidencias de `actionId`, en el orden del expediente. */
-export function evidenceOf(
-  records: readonly LedgerRecord[],
-  actionId: string,
-): readonly RecordedEvidence[] {
-  return records
-    .filter(
-      (record) =>
-        record.record_type === 'action_evidence_added' &&
-        recordContent(record).action_id === actionId,
-    )
-    .sort((a, b) => a.chain_sequence - b.chain_sequence)
-    .map((record) => {
-      const content = recordContent(record);
-      return {
-        entryId: text(content.evidence_entry_id),
-        actionId,
-        description: text(content.description),
-        role: text(content.performed_by_role),
-        performedAt: text(content.performed_at),
-        addedAt: text(content.added_at) || record.received_at,
-        attachments: Array.isArray(content.attachments) ? content.attachments.length : 0,
-      };
-    });
-}
-
 /** La evidencia enviada, si ya está en el expediente: nueva, de la misma persona e igual. */
 export function evidenceIn(
   records: readonly LedgerRecord[],
@@ -144,7 +108,12 @@ export function evidenceIn(
   actionId: string,
   userId: string,
 ): RecordedEvidence | null {
-  const mine = records.filter((record) => userOf(recordContent(record).added_by) === userId);
+  // Los controles se quedan: sin ellos no se sabe qué entradas son su foto.
+  const mine = records.filter(
+    (record) =>
+      record.record_type === 'interim_control_recorded' ||
+      userOf(recordContent(record).added_by) === userId,
+  );
   return (
     evidenceOf(mine, actionId).find(
       (each) =>
@@ -174,6 +143,7 @@ export function useEvidenceWrite(
         actionId,
         description: body.description,
         role: body.performed_by_role,
+        note: body.verification_note ?? null,
         performedAt: body.performed_at,
         addedAt: done.added_at,
         attachments: done.attachment_ids.length,
@@ -185,43 +155,46 @@ export function useEvidenceWrite(
   });
 }
 
-const declarationsOf = (records: readonly LedgerRecord[]) =>
-  records.filter((record) => record.record_type === 'unclosable_state_declared').map(recordContent);
-
-export const declarationIds = (records: readonly LedgerRecord[]): readonly string[] =>
-  declarationsOf(records).map((content) => text(content.declaration_id));
-
-/** La declaración enviada, si ya está en el expediente: nueva, de la misma persona e igual. */
-export function declarationIn(
+/** El control enviado, si ya está en el expediente: nuevo, de la misma persona e igual. */
+export function controlIn(
   records: readonly LedgerRecord[],
-  { body, before }: Pick<Sent<DeclarationBody, readonly string[]>, 'body' | 'before'>,
+  { body, before }: Pick<Sent<InterimControlBody, readonly string[]>, 'body' | 'before'>,
+  actionId: string,
   userId: string,
 ): string | null {
-  const mine = declarationsOf(records).find(
+  const mine = controlsIn(records).find(
     (content) =>
-      !before.includes(text(content.declaration_id)) &&
-      userOf(content.signer) === userId &&
-      same(text(content.evaluated_alternative), body.evaluated_alternative) &&
-      same(text(content.compensatory_measure), body.compensatory_measure),
+      content.action_id === actionId &&
+      !before.includes(text(content.control_id)) &&
+      userOf(content.verified_by) === userId &&
+      content.protection === body.protection &&
+      content.missing === body.missing &&
+      same(text(content.protection_detail), body.protection_detail) &&
+      same(text(content.missing_detail), body.missing_detail),
   );
-  return mine === undefined ? null : text(mine.declaration_id);
+  return mine === undefined ? null : text(mine.control_id);
 }
 
-/** `before`: las declaraciones que ya tenía. */
-export function useDeclarationWrite(detail: FindingDetail, person: LoopPerson) {
-  return useSafeWrite<DeclarationBody, readonly string[], string, readonly LedgerRecord[]>({
+/** `before`: los controles que ya había en el expediente de la observación. */
+export function useControlWrite(
+  detail: FindingDetail | undefined,
+  actionId: string,
+  person: LoopPerson,
+) {
+  return useSafeWrite<InterimControlBody, readonly string[], string, readonly LedgerRecord[]>({
+    // La foto va en la misma petición: queda con su control o no queda (A-143).
     write: async (body) => {
-      const done = await closurePort.declare.write({
-        path: { finding_state_id: detail.finding_state_id },
-        body,
-      });
-      return done.declaration_id;
+      const done = await closurePort.interimControl.write({ path: { action_id: actionId }, body });
+      return done.control_id;
     },
     read: () => recordsOf(detail, person),
-    find: (records, sent) => declarationIn(records, sent, person.userId),
-    invalidates: { screen: 'scr09', resources: ['findings', 'unclosable', 'ledger_records'] },
+    find: (records, sent) => controlIn(records, sent, actionId, person.userId),
+    invalidates: { screen: 'scr09', resources: ['actions', 'findings', 'ledger_records'] },
   });
 }
+
+export const controlIds = (records: readonly LedgerRecord[]): readonly string[] =>
+  controlsIn(records).map((content) => text(content.control_id));
 
 /** El cierre que quedó firmado. */
 export interface Closed {
@@ -279,6 +252,6 @@ function recordsOf(
 export type ActionSent = Sent<ActionBody, BeforeAction>;
 export type ReopeningSent = Sent<ReopeningBody, BeforeAction>;
 export type EvidenceSent = Sent<EvidenceBody, readonly string[]>;
-export type DeclarationSent = Sent<DeclarationBody, readonly string[]>;
+export type ControlSent = Sent<InterimControlBody, readonly string[]>;
 export type ClosureSent = Sent<ClosureBody, readonly string[]>;
 export type EvidenceAttachment = NonNullable<EvidenceBody['attachments']>[number];

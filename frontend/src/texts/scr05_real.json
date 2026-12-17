@@ -50,5 +50,7 @@
   "scr05_real.heartbeat_never": "Nunca",
   "scr05_real.test_at": "Última prueba en el sitio",
   "scr05_real.test_never": "Sin registro",
-  "scr05_real.step.camera.silent": "No recibo datos de su equipo desde el {day}."
+  "scr05_real.step.camera.silent": "No recibo datos de su equipo desde el {day}.",
+  "scr05_real.step.agreement.without": "Se aprobó el uso sin él:",
+  "scr05_real.step.agreement.unrecorded": "No consta quién aprobó el uso."
 }

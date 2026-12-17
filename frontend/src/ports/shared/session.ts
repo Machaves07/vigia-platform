@@ -20,6 +20,17 @@ const SESSION_ROUTE = 'session';
 
 export const sessionPort = defineScreenPort('SCR-01', {
   me: { kind: 'read', status: 'fixed', operationId: 'me_me_get', permission: SESSION_ROUTE },
+  /**
+   * `GET /me` para saber si la concesión sigue en pie: un solo intento, con el tope de 10 s de toda
+   * lectura. Mientras se pregunta, los datos del cliente siguen a la vista.
+   */
+  standing: {
+    kind: 'read',
+    status: 'fixed',
+    operationId: 'me_me_get',
+    permission: SESSION_ROUTE,
+    retry: false,
+  },
   logout: {
     kind: 'write',
     status: 'fixed',

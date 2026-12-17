@@ -131,16 +131,16 @@ export function FindingActions({
       {offered.map((access) => (
         <li key={access}>
           <Link
-            {...(access === 'review_queue'
-              ? {
-                  to: path(access, findingId),
-                  ...(detectionId === null
-                    ? {}
-                    : { state: { detection: detectionId } satisfies ReviewQueueTarget }),
-                }
-              : door === null
-                ? { to: path(access, findingId), state: whole }
-                : doorTo(door.stop, door.origin, access === 'reclassify'))}
+            {...(door !== null
+              ? doorTo(door.stop, door.origin, access === 'reclassify')
+              : access === 'review_queue'
+                ? {
+                    to: path(access, findingId),
+                    ...(detectionId === null
+                      ? {}
+                      : { state: { detection: detectionId } satisfies ReviewQueueTarget }),
+                  }
+                : { to: path(access, findingId), state: whole })}
             data-access={access}
           >
             {text(`finding_journey.${access}`)}

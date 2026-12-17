@@ -27,6 +27,12 @@ class MetricValue(BaseModel):
     denominator: int | None = Field(default=None, ge=0)
     excluded_unclosable_count: int = Field(ge=0)
     over_30_days_count: int | None = Field(default=None, ge=0)
+    with_interim_control_count: int | None = Field(default=None, ge=0)
+    """En ``overdue``: de las vencidas, las que tienen un control temporal (A-143). Vencen igual."""
+    open_count: int | None = Field(default=None, ge=0)
+    """En ``overdue``: las abiertas al cierre del periodo, las vencidas incluidas."""
+    open_with_interim_control_count: int | None = Field(default=None, ge=0)
+    """En ``overdue``: de las abiertas, las que tienen un control temporal; nunca aparte."""
     not_computable_reason_es: str | None = None
     detail_code: AccreditationDetailCode | None = None
     partial_reason_es: str | None = None

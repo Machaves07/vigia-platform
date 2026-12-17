@@ -162,6 +162,13 @@ VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "compensatory_measure": "Vigilancia peatonal permanente durante el turno de carga",
         "professional_license": "LIC-SST-0001",
     },
+    # A-143: el plazo, el detalle de «Otro», la evidencia y el control anterior son opcionales a
+    # nivel de esquema: quedan fuera.
+    ("POST", "/loop/actions/{action_id}/interim-controls"): {
+        "works_on_site": True,
+        "protection": "restricted_access",
+        "missing": "machine_stop",
+    },
     # ``new_review_due_at`` y ``action`` son opcionales a nivel de esquema (dependen del resultado):
     # quedan fuera.
     ("POST", "/loop/unclosable/{declaration_id}/reviews"): {
@@ -362,6 +369,8 @@ ROLE_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/loop/root-cause-analyses/{analysis_id}/signature"),
         ("POST", "/loop/findings/{finding_state_id}/closure"),
         ("POST", "/loop/findings/{finding_state_id}/reopening"),
+        # A-143: ``actions.manage`` (coordinación SST).
+        ("POST", "/loop/actions/{action_id}/interim-controls"),
         # TASK-312: ``findings.close_and_sign`` (coordinación SST).
         ("POST", "/loop/findings/{finding_state_id}/unclosable"),
         ("POST", "/loop/unclosable/{declaration_id}/reviews"),
@@ -390,8 +399,11 @@ ACCEPTED_STATUS: dict[tuple[str, str], int] = {
     ("POST", "/loop/root-cause-analyses/{analysis_id}/signature"): 404,
     ("POST", "/loop/findings/{finding_state_id}/closure"): 404,
     ("POST", "/loop/findings/{finding_state_id}/reopening"): 404,
-    # TASK-312 (``UnclosableDouble``): ni el hallazgo ni la declaración sintéticos existen.
-    ("POST", "/loop/findings/{finding_state_id}/unclosable"): 404,
+    # A-143 (``InterimControlsDouble``): la acción sintética no existe.
+    ("POST", "/loop/actions/{action_id}/interim-controls"): 404,
+    # A-143: declarar «sin alternativa segura» ya no se acepta, tampoco con un cuerpo válido.
+    ("POST", "/loop/findings/{finding_state_id}/unclosable"): 400,
+    # TASK-312 (``UnclosableDouble``): la declaración sintética no existe.
     ("POST", "/loop/unclosable/{declaration_id}/reviews"): 404,
     ("POST", "/accreditation/exports"): 404,
     ("POST", "/loop/review-queue/{detection_id}/resolution"): 404,

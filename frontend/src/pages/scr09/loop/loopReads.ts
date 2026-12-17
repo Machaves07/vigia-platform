@@ -1,6 +1,6 @@
 /**
  * Lo que los pasos del lazo leen además del hallazgo, y las reglas que comparten con las pantallas de
- * SCR-09: la configuración de la planta, su política, el expediente y la última acción de la zona. El
+ * SCR-09: la configuración de la planta, el expediente y la última acción de la zona. El
  * puerto es de SCR-09 y solo lo toca este lado (BR-APP-62).
  */
 import type { LoopContext } from '../classify/common';
@@ -8,13 +8,22 @@ import { classifyPort, type FindingDetail, type LoopConfiguration } from '@/port
 import { closurePort, readHistory, recordContent, type LedgerRecord } from '@/ports/scr09Closure';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 
-export { ACTION_TYPES, closureClock, closureNotice, type LedgerRecord } from '@/ports/scr09Closure';
+export {
+  ACTION_TYPES,
+  closureClock,
+  closureNotice,
+  INTERIM_PROTECTIONS,
+  recordContent,
+  SOLUTION_MISSING,
+  stringField,
+  type InterimControlBody,
+  type LedgerRecord,
+} from '@/ports/scr09Closure';
 export type { LoopConfiguration } from '@/ports/scr09Classify';
 
 type Reading = Pick<LoopContext, 'scope' | 'concession' | 'permissions'>;
 
 const CONFIGURATION = 'GET /loop/plants/{plant_id}/configuration';
-const POLICY = 'GET /plants/{plant_id}/policy';
 const RECORDS = 'GET /ledger/records';
 
 /** El plazo por defecto, sus límites y el calendario laboral de la planta. */
@@ -30,22 +39,6 @@ export function useLoopConfiguration(context: Reading, plantId: string) {
     policy: policyFor(CONFIGURATION),
     enabled: context.permissions.includes('hierarchy.read') && plantId !== '',
     read: ({ signal }) => classifyPort.configuration.read({ path: { plant_id: plantId } }, signal),
-  });
-}
-
-/** La política de la planta para lo que no se puede cerrar; `loaded` dice si la hay. */
-export function usePlantPolicy(context: Reading, plantId: string) {
-  return useScreenQuery({
-    key: screenKey({
-      screen: 'scr09',
-      operation: POLICY,
-      scope: context.scope,
-      concession: context.concession,
-      params: { plant_id: plantId },
-    }),
-    policy: policyFor(POLICY),
-    enabled: context.permissions.includes('hierarchy.read'),
-    read: ({ signal }) => closurePort.policy.read({ path: { plant_id: plantId } }, signal),
   });
 }
 
