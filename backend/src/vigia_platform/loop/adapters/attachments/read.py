@@ -10,7 +10,8 @@ Mismo patrón que la lectura de un clip (``ledger.application.evidence_read``, B
   el navegador;
 - el nombre va **dentro de la dirección** (``response-content-disposition``) y la dirección queda en
   los registros de acceso del depósito. Por eso es ``evidencia_<suma>``: el que escribió quien lo
-  subió puede llevar el nombre de una persona, y solo está en el expediente y en la consola;
+  subió puede llevar el nombre de una persona. Se conserva en el expediente, y en la consola solo
+  se ve al subirlo;
 - se firma **una clave concreta**: no hay listado de objetos ni URL permanente sobre
   ``closure/`` (BR-LAZ-45).
 

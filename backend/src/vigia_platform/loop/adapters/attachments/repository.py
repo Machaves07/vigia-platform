@@ -40,7 +40,8 @@ class ActionPlace:
 @dataclass(frozen=True, slots=True)
 class StoredAttachment:
     """La ficha de un adjunto aceptado que hace falta para leerlo. Sin su ``filename``, que no tiene
-    que llegar a la dirección de descarga: lo enseña el detalle de la observación."""
+    que llegar a la dirección de descarga: se conserva en el expediente, y en la consola solo se ve
+    al subirlo."""
 
     organization_id: uuid.UUID
     plant_id: uuid.UUID
