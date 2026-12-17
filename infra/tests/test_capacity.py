@@ -137,7 +137,8 @@ def test_staging_rehearses_the_shape_that_will_be_deployed() -> None:
 
 # --- Garantías: lo único que cambia entre modalidades --------------------------------------
 
-# Pila → tipo → propiedades que pueden cambiar. ``None``: el recurso puede faltar o cambiar.
+# Pila → tipo → propiedades que pueden cambiar. ``None``: el recurso puede faltar, pero si sigue es
+# idéntico (la conexión privada de S3 conserva su política y sus rutas).
 ECONOMY_DIFFERENCES: Mapping[str, Mapping[str, frozenset[str] | None]] = {
     "foundation": {
         "AWS::Budgets::Budget": frozenset({"Budget", "NotificationsWithSubscribers"}),
@@ -171,6 +172,27 @@ ECONOMY_DIFFERENCES: Mapping[str, Mapping[str, frozenset[str] | None]] = {
     },
     "datasets": {},
 }
+# Alarmas que siguen con otro valor: el umbral va con el tamaño de la base, y la del trabajador usa
+# una métrica gratuita en vez de Container Insights.
+ECONOMY_ALARM_CHANGES: Mapping[str, frozenset[str]] = {
+    "worker-absent": frozenset({"MetricName", "Namespace", "Statistic"}),
+    "rds-storage-low": frozenset({"Threshold"}),
+    "rds-connections-high": frozenset({"Threshold", "AlarmDescription"}),
+}
+
+
+def _permitted_changes(
+    permitted: frozenset[str] | None, resource: Mapping[str, Any]
+) -> frozenset[str]:
+    if permitted is not None:
+        return permitted
+    if resource["Type"] != ALARM:
+        return frozenset()
+    name = str(properties(resource)["AlarmName"])
+    (found,) = [v for k, v in ECONOMY_ALARM_CHANGES.items() if name.endswith(f"-{k}")] or [
+        frozenset()
+    ]
+    return found
 
 
 @pytest.mark.parametrize("key", sorted(ECONOMY_DIFFERENCES))
@@ -194,7 +216,7 @@ def test_the_economy_only_differs_where_it_is_declared(
         }
         outer = {name for name in {*resource, *other} if resource.get(name) != other.get(name)}
         assert outer <= {"Properties"}, (logical_id, outer)
-        assert permitted is None or changed <= permitted, (resource["Type"], logical_id, changed)
+        assert changed <= _permitted_changes(permitted, resource), (logical_id, changed)
 
 
 def test_containers_only_change_the_collector_configuration(
@@ -254,11 +276,17 @@ def test_locks_and_monthly_copies_stay_in_the_economy(economy: Synthesized) -> N
 
 
 def test_the_economy_has_no_interface_endpoint_and_keeps_the_free_one(
-    economy: Synthesized,
+    full: Synthesized, economy: Synthesized
 ) -> None:
     (gateway,) = [properties(r) for r in _all(economy, "AWS::EC2::VPCEndpoint")]
     assert gateway["VpcEndpointType"] == "Gateway"
     assert gateway["PolicyDocument"]["Statement"]
+    (before,) = [
+        properties(r)
+        for r in _all(full, "AWS::EC2::VPCEndpoint")
+        if properties(r).get("VpcEndpointType") == "Gateway"
+    ]
+    assert gateway == before
     names = {
         properties(r)["GroupName"]
         for _, r in _of_type(_stack(economy, "foundation"), SECURITY_GROUP)
@@ -345,6 +373,7 @@ def test_the_economy_creates_exactly_the_essential_alarms(name: str) -> None:
         "node-permanent-reject-rate",
         "periodic-task-stale-archive-audit-partitions",
         "periodic-task-stale-evidence-sample",
+        "periodic-task-stale-review-reminders",
         "restore-drill-overdue",
         "rds-storage-low",
         "worker-absent",
@@ -616,6 +645,32 @@ def test_8443_stays_closed_until_its_listener_exists() -> None:
 
 def test_the_shared_entry_opens_only_443_and_8443(shared: Synthesized) -> None:
     assert _public_ports(shared) == {443, 8443}
+
+
+def test_the_shared_load_balancer_reaches_only_the_api(shared: Synthesized) -> None:
+    """La garantía de ``test_load_balancer_groups_reach_only_sg_api`` con un solo balanceador: sale
+    solo hacia ``sg-api`` en 8000, y ``sg-api`` no admite a nadie más."""
+    template = _stack(shared, "edge")
+    ((group_id, group),) = _of_type(template, SECURITY_GROUP)
+    assert properties(group)["GroupName"] == "sg-alb-app"
+    ((_, balancer),) = _of_type(template, LOAD_BALANCER)
+    assert [reference_target(g) for g in properties(balancer)["SecurityGroups"]] == [group_id]
+    (out,) = [properties(r) for _, r in _of_type(template, "AWS::EC2::SecurityGroupEgress")]
+    (into,) = [properties(r) for _, r in _of_type(template, "AWS::EC2::SecurityGroupIngress")]
+    for rule in (out, into):
+        assert (rule["IpProtocol"], rule["FromPort"], rule["ToPort"]) == ("tcp", 8000, 8000)
+        assert not {"CidrIp", "CidrIpv6"} & set(rule)
+    assert reference_target(out["GroupId"]) == group_id
+    assert reference_target(into["SourceSecurityGroupId"]) == group_id
+    foundation = _stack(shared, "foundation")
+    (api_id,) = [
+        logical_id
+        for logical_id, r in _of_type(foundation, SECURITY_GROUP)
+        if properties(r)["GroupName"] == "sg-api"
+    ]
+    assert into["GroupId"] == out["DestinationSecurityGroupId"]
+    assert api_id in str(into["GroupId"])
+    assert not properties(group).get("SecurityGroupEgress")
 
 
 def test_8443_without_mutual_tls_breaks_the_security_rule() -> None:

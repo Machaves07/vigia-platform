@@ -49,6 +49,7 @@ ESSENTIAL_ALARMS: Final[frozenset[str]] = frozenset(
         "export-failed",
         "periodic-task-stale-verify-loop-projection",
         "periodic-task-stale-evaluate-deadlines",
+        "periodic-task-stale-review-reminders",
         "periodic-task-stale-monthly-package",
         "periodic-task-stale-email-delivery-events-poll",
         "periodic-task-stale-email-grouping",

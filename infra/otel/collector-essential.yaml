@@ -118,7 +118,7 @@ exporters:
           - "^loop_periodic_task_last_success_age_seconds$"
         label_matchers:
           - label_names: [task]
-            regex: "^(verify_loop_projection|evaluate_deadlines|monthly_package|email_delivery_events_poll|email_grouping)$"
+            regex: "^(verify_loop_projection|evaluate_deadlines|review_reminders|monthly_package|email_delivery_events_poll|email_grouping)$"
       - dimensions:
           - [service, environment, route]
         metric_name_selectors:
