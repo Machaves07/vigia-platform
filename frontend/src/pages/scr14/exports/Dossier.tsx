@@ -43,6 +43,7 @@ import {
 import styles from './dossier.module.css';
 
 const PAGE = 20;
+const DAY = 86_400_000;
 /** Las zonas de una solicitud, como mucho. */
 const MAX_ZONES = 20;
 const RANGES: readonly Range[] = ['month', 'quarter', 'custom'];
@@ -94,25 +95,36 @@ function IntegrityLine({
   });
   const now = exportsClock().now();
   const timeZone = zoneOf(plants[0]);
+  // El sitio de la frase más larga, desde el principio: si la línea creciera al llegar, movería el
+  // formulario de debajo y en una tableta se perdería la pulsación (Safari no ancla la página).
+  const reserve = [
+    `${text('scr14_dossier.integrity.old')} ${fill('scr14_dossier.integrity.last', { moment: momentName(new Date(now - 2 * DAY).toISOString(), timeZone, dayAt(now, timeZone)) })}`,
+    text('scr14_dossier.integrity.unknown'),
+  ].reduce((longest, each) => (each.length > longest.length ? each : longest));
+  const line = { className: styles.integrity, 'data-part': 'integrity', 'data-reserve': reserve };
   if (results.error === null && results.data === undefined)
-    return <p className={styles.muted}>{text('scr14_dossier.integrity.checking')}</p>;
+    return (
+      <p {...line} role="status">
+        <span className={styles.muted}>{text('scr14_dossier.integrity.checking')}</span>
+      </p>
+    );
   const found =
     results.error !== null || results.data === undefined
       ? ({ kind: 'unknown' } as const)
       : integrityOf(results.data.results, plants, now);
-  const at = 'at' in found ? found.at : null;
+  const checkedAt = 'at' in found ? found.at : null;
   return (
-    <p
-      className={styles.integrity}
-      data-integrity={found.kind}
-      role={found.kind === 'broken' ? 'alert' : 'status'}
-    >
-      <b>{text(`scr14_dossier.integrity.${found.kind}`)}</b>{' '}
-      {at !== null &&
-        fill(
-          found.kind === 'old' ? 'scr14_dossier.integrity.last' : 'scr14_dossier.integrity.checked',
-          { moment: momentName(at, timeZone, dayAt(now, timeZone)) },
-        )}
+    <p {...line} data-integrity={found.kind} role={found.kind === 'broken' ? 'alert' : 'status'}>
+      <span>
+        <b>{text(`scr14_dossier.integrity.${found.kind}`)}</b>{' '}
+        {checkedAt !== null &&
+          fill(
+            found.kind === 'old'
+              ? 'scr14_dossier.integrity.last'
+              : 'scr14_dossier.integrity.checked',
+            { moment: momentName(checkedAt, timeZone, dayAt(now, timeZone)) },
+          )}
+      </span>
     </p>
   );
 }
