@@ -34,8 +34,9 @@ const METRICS_SHARED_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]shared[\\/]/;
 const METRICS_WORDS_MODULE =
   /[\\/]src[\\/](?:pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|gaps|JustRegistered|location|marks|Notices|periods|useToldOnce|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)|ports[\\/]scr13Measured\.ts)$/;
 
-/** «Pendientes» e «Historial», y lo que comparten con el resto de SCR-08. */
-const LISTS_MODULE = /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations)[\\/]/;
+/** «Pendientes», «Historial» y «Soluciones en curso», y lo que comparten con el resto de SCR-08. */
+const LISTS_MODULE =
+  /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations|solutions)[\\/]/;
 const LISTS_SHARED_MODULE =
   /[\\/]src[\\/]pages[\\/]scr08[\\/](?:shared|inbox[\\/]FindingNotices)\.tsx$/;
 

@@ -51,9 +51,12 @@
       <tr><td>{{ row.label }}</td><td>{{ row.count }}</td></tr>
     {% endfor %}
     <tr><th>Total</th><td>{{ counts.finding_count }}</td></tr>
+    <tr><th>Abiertos</th><td>{{ counts.open_count }}; de ellos, con control temporal: {{ counts.open_with_control_count }}</td></tr>
+    <tr><th>Vencidos, dentro de los abiertos</th><td>{{ counts.overdue_count }}; de ellos, con control temporal: {{ counts.overdue_with_control_count }}</td></tr>
     <tr><th>Con evidencia marcada</th><td>{{ counts.evidence_flagged_count }}</td></tr>
     </tbody>
   </table>
+  {% if interim_control_notice_es %}<p class="note">{{ interim_control_notice_es }}</p>{% endif %}
   {% if evidence_flagged_notice_es %}<p class="note">{{ evidence_flagged_notice_es }}</p>{% endif %}
 
   {% elif numeral == "III" %}
@@ -103,8 +106,21 @@
   </table>
 
   {% elif numeral == "V" %}
+  {% if without_agreement_notice_es %}<p class="note">{{ without_agreement_notice_es }}</p>{% endif %}
   {% for zone in agreements %}
   <h3>Acuerdos de uso: {{ zone.zone.name }} ({{ zone.zone.code }})</h3>
+  {% if zone.without_agreement %}
+  <table class="grid">
+    <thead><tr><th>Sin acuerdo firmado</th><th>Desde</th><th>Hasta</th><th>Motivo</th></tr></thead>
+    <tbody>
+    {% for row in zone.without_agreement %}
+      <tr><td>{{ row.basis_es }}</td><td>{{ row.from }}</td><td>{{ row.until }}</td>
+      <td class="text">{{ row.reason_es }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if zone.agreements %}
   <table class="grid">
     <thead><tr><th>Estado</th><th>Aprobado el</th><th>Firmantes</th></tr></thead>
     <tbody>
@@ -120,6 +136,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% endif %}
   {% endfor %}
   {% if regression_notice_es %}
   <p class="note">{{ regression_notice_es }}</p>

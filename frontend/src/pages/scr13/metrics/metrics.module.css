@@ -12,6 +12,7 @@
   --measure-machine: var(--brand-accent);
 
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
 }
@@ -118,6 +119,21 @@
   align-items: center;
 }
 
+/* El nombre del periodo cede antes que sacar sus flechas de la pantalla. */
+.days .segmented {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+
+.days .segmented button {
+  flex: none;
+}
+
+.days .date {
+  flex: 0 1 13.5rem;
+  min-width: 0;
+}
+
 .days .jump {
   display: inline-flex;
   flex-flow: row nowrap;
@@ -139,7 +155,7 @@
 }
 
 .picker {
-  max-width: 22rem;
+  max-width: min(22rem, 100%);
   padding: 0 var(--space-3);
   border-radius: var(--radius-card);
   font-weight: 600;

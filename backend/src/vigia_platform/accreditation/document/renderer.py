@@ -52,15 +52,18 @@ from weasyprint import CSS, HTML
 from weasyprint.text.fonts import FontConfiguration
 from weasyprint.urls import FatalURLFetchingError, URLFetcher, URLFetcherResponse
 
+from vigia_platform.accreditation.manifest.build import OPEN_STATES
 from vigia_platform.accreditation.manifest.model import (
     AGGREGATION_NOTICE_ES,
     ANONYMIZATION_STATEMENT_ES,
     COVERAGE_NOTICE_ES,
     EVIDENCE_FLAGGED_NOTICE_ES,
+    INTERIM_CONTROL_NOTICE_ES,
     REGRESSION_NOTICE_ES,
     REVOCATION_NOTICE_ES,
     VERIFIER_ABSENT_ES,
     WITH_CLIPS_NOTICE_ES,
+    WITHOUT_AGREEMENT_NOTICE_ES,
     WITHOUT_CLIPS_NOTICE_ES,
     ManifestInputs,
     ZoneEntry,
@@ -105,6 +108,11 @@ FONT_FILES: Final = ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf")
 
 NULL_TEXT: Final = "—"
 """Lo que muestra el documento para un valor nulo."""
+_WITHOUT_AGREEMENT_ES: Final[Mapping[str, str]] = {
+    "without_agreement": "Aprobada sin acuerdo",
+    "unrecorded": "No consta quién la aprobó",
+}
+"""Cómo se lee un intervalo de uso sin acuerdo firmado (A-144)."""
 
 
 class DocumentRenderFailed(Exception):
@@ -262,7 +270,23 @@ def document_content(inputs: ManifestInputs, labels: PlatformLabels) -> dict[str
     revoked_sorted = sorted(
         inputs.revoked_gates, key=lambda item: (zones_by_id[item.zone_id].code, item.since)
     )
-    agreement_zones = [zone for zone in zones_sorted if zone.agreements]
+    without_agreement = {
+        zone.zone_id: [
+            entry
+            for entry in sorted(zone.gate_intervals, key=lambda entry: entry.effective_from)
+            if entry.usage_basis in _WITHOUT_AGREEMENT_ES
+        ]
+        for zone in zones_sorted
+    }
+    agreement_zones = [
+        zone for zone in zones_sorted if zone.agreements or without_agreement[zone.zone_id]
+    ]
+    reasons = {
+        entry.approval_id: entry.reason_es
+        for zone in zones_sorted
+        for entry in zone.approvals_without_agreement
+    }
+    controlled = [finding for finding in inputs.findings if finding.interim_control]
     checkpoints_sorted = sorted(
         inputs.checkpoints, key=lambda item: (item.kind, str(item.plant_id or ""))
     )
@@ -289,7 +313,19 @@ def document_content(inputs: ManifestInputs, labels: PlatformLabels) -> dict[str
             "finding_count": len(inputs.findings),
             "evidence_flagged_count": sum(1 for f in inputs.findings if f.evidence_flagged),
             "by_state": _by_state(labels, total_by_state),
+            "open_count": sum(total_by_state[state.value] for state in OPEN_STATES),
+            "open_with_control_count": len(controlled),
+            "overdue_count": total_by_state[FindingLifecycleState.OVERDUE.value],
+            "overdue_with_control_count": sum(
+                1
+                for finding in controlled
+                if finding.lifecycle_state == FindingLifecycleState.OVERDUE.value
+            ),
         },
+        "interim_control_notice_es": INTERIM_CONTROL_NOTICE_ES if controlled else None,
+        "without_agreement_notice_es": (
+            WITHOUT_AGREEMENT_NOTICE_ES if any(without_agreement.values()) else None
+        ),
         "zone_findings": [
             {
                 "zone": _zone_ref(zone),
@@ -327,6 +363,23 @@ def document_content(inputs: ManifestInputs, labels: PlatformLabels) -> dict[str
         "agreements": [
             {
                 "zone": _zone_ref(zone),
+                "without_agreement": [
+                    {
+                        "from": format_timestamp(entry.effective_from),
+                        "until": (
+                            NULL_TEXT
+                            if entry.effective_until is None
+                            else format_timestamp(entry.effective_until)
+                        ),
+                        "basis_es": _WITHOUT_AGREEMENT_ES[str(entry.usage_basis)],
+                        "reason_es": (
+                            NULL_TEXT
+                            if entry.record_id is None
+                            else reasons.get(entry.record_id, NULL_TEXT)
+                        ),
+                    }
+                    for entry in without_agreement[zone.zone_id]
+                ],
                 "agreements": [
                     {
                         "status_label": _label(labels, "agreement_status", agreement.status),

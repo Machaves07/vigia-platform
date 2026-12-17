@@ -121,29 +121,25 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
   await expect(page.getByRole('table', { name: 'Resumen del periodo' })).toBeVisible();
   await expect(page.getByLabel(/usuario|equipo|turno/i)).toHaveCount(0);
   await page.goto('/exports');
-  const hierarchy = await prepare<{ plants: { plant_id: string; zones: { zone_id: string }[] }[] }>(
-    page,
-    '/hierarchy',
-    undefined,
-    'GET',
-  );
-  const zoneIndex = required(
-    hierarchy.plants.find((entry) => entry.plant_id === plant),
-  ).zones.findIndex((entry) => entry.zone_id === zone);
+  const hierarchy = await prepare<{
+    plants: { plant_id: string; timezone: string; zones: { zone_id: string }[] }[];
+  }>(page, '/hierarchy', undefined, 'GET');
+  const own = required(hierarchy.plants.find((entry) => entry.plant_id === plant));
+  const zoneIndex = own.zones.findIndex((entry) => entry.zone_id === zone);
   expect(zoneIndex).toBeGreaterThanOrEqual(0);
   const form = page.getByRole('form', { name: 'Solicitar exportación' });
   await form.getByRole('combobox', { name: 'Planta', exact: true }).selectOption(plant);
   await form.getByRole('checkbox').nth(zoneIndex).check();
-  const now = new Date(systemClock.now());
-  const from = new Date(now.getTime() - 86400_000).toISOString().slice(0, 16);
-  const to = now.toISOString().slice(0, 16);
+  // Las últimas 24 horas, en la hora de la planta: es la que piden los dos campos.
+  const now = systemClock.now();
+  const inPlant = (moment: number) => formatInTimeZone(moment, own.timezone, "yyyy-MM-dd'T'HH:mm");
   await fillDateTime(
     form.getByRole('textbox', { name: 'Desde (hora de la planta)', exact: true }),
-    from,
+    inPlant(now - 86_400_000),
   );
   await fillDateTime(
     form.getByRole('textbox', { name: 'Hasta, sin incluir (hora de la planta)', exact: true }),
-    to,
+    inPlant(now),
   );
   await form.getByLabel('Forma del paquete').selectOption('without_clips');
   const requested = page.waitForResponse(

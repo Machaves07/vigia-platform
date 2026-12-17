@@ -358,6 +358,32 @@ svg.around {
   text-decoration: underline;
 }
 
+/* Qué hizo dudosa a una dudosa: antes de las respuestas, sin parecer un error. */
+.doubt {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-action);
+  background: var(--color-surface);
+}
+
+.doubt p {
+  margin: 0;
+}
+
+.no_photos {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-control, 6px);
+}
+
+.no_photos :is(h3, p) {
+  margin: 0;
+}
+
 .quote {
   margin: 0;
   padding: var(--space-2) var(--space-3);

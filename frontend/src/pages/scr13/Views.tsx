@@ -246,6 +246,15 @@ export function OverdueView({
       <p>
         {text('scr13.highlight_threshold').replace('{days}', String(data.highlight_threshold_days))}
       </p>
+      {data.late_reviews > 0 && (
+        <p role="note" data-part="late_reviews">
+          <strong>
+            {text(
+              data.late_reviews === 1 ? 'scr13.late_reviews_one' : 'scr13.late_reviews_other',
+            ).replace('{count}', String(data.late_reviews))}
+          </strong>
+        </p>
+      )}
       {data.zones.map((zone) => (
         <section key={zone.zone_id} aria-label={`${text('scr13.overdue')}: ${zoneName}`}>
           <h3>{zoneName}</h3>
@@ -254,6 +263,9 @@ export function OverdueView({
             <dd>{zone.overdue_count}</dd>
             <dt>{text('scr13.highlighted_count')}</dt>
             <dd>{zone.highlighted_count}</dd>
+            {/* Una parte de las vencidas: un control temporal no las quita de aquí (A-143). */}
+            <dt>{text('scr13.with_control_count')}</dt>
+            <dd data-part="with_control">{zone.with_control_count}</dd>
           </dl>
         </section>
       ))}

@@ -96,6 +96,7 @@ __all__ = [
     "ROLE_MAX_CHARS",
     "VERIFICATION_NOTE_MAX_CHARS",
     "AttachmentVerifier",
+    "EvidenceEntry",
     "EvidenceResult",
     "EvidenceService",
 ]
@@ -175,6 +176,17 @@ class AttachmentVerifier(Protocol):
     async def verify(
         self, subject: AttachmentSubject, claims: object, *, already_accepted: object = 0
     ) -> tuple[VerifiedAttachment, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceEntry:
+    """Una entrada comprobada y lista para escribirse."""
+
+    description: str
+    performed_by_role: str
+    verification_note: str | None
+    performed_at: datetime
+    attachments: tuple[VerifiedAttachment, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,13 +274,16 @@ class EvidenceService:
         """Añade la entrada; ``verifier`` es el puerto de adjuntos (solo con adjuntos)."""
         authorized, place = await self._authorized(context, action_id)
         at = to_millisecond(self._clock.now())
-        entry_text = _text(description, _DESCRIPTION, required=True)
-        note = _text(verification_note, _NOTE, required=False)
-        role = _text(performed_by_role, _ROLE, required=True)
-        performed = _performed_at(performed_at, at)
-        if entry_text is None or role is None:  # pragma: no cover - required
-            raise ActionRequestInvalid("descripción incompleta")
-        verified = await self._verified(authorized, place, attachments, verifier)
+        entry = await self.prepared(
+            authorized,
+            place,
+            description=description,
+            performed_by_role=performed_by_role,
+            performed_at=_performed_at(performed_at, at),
+            verification_note=verification_note,
+            attachments=attachments,
+            verifier=verifier,
+        )
         writer_context = with_unit(authorized, ActorUnit.U04)
         async with self._database.transaction(writer_context) as transaction:
             await lock_finding(transaction, place.organization_id, place.subject_id)
@@ -287,106 +302,146 @@ class EvidenceService:
                 or action.state not in LIVE_ACTION_STATES
             ):
                 raise ActionRejected(LoopDetailCode.TRANSITION_NOT_ALLOWED)
-            await self._within_limits(transaction, current, action_id, verified)
-            await self._checked(transaction)
-            entry_id = uuid7(self._clock, self._random_bytes)
-            record_id = uuid7(self._clock, self._random_bytes)
-            signer = actor_snapshot(writer_context)
-            content: dict[str, Any] = {
-                "evidence_entry_id": str(entry_id),
-                "action_id": str(action_id),
-                "subject_id": str(current.subject_id),
-                "description": entry_text,
-                "performed_at": format_timestamp(performed),
-                "performed_by_role": role,
-                "attachments": [
-                    {
-                        "attachment_id": str(item.attachment_id),
-                        "sha256": item.sha256,
-                        "content_type": item.content_type.value,
-                        "size_bytes": item.size_bytes,
-                        "filename": item.filename,
-                        "no_identifiable_person_declared": True,
-                    }
-                    for item in verified
-                ],
-                "added_by": signer,
-                "added_at": format_timestamp(at),
-            }
-            if note is not None:
-                content["verification_note"] = note
-            event = NewEvent(
-                event_name=ACTION_EVIDENCE_ADDED,
-                payload={
-                    "zone_id": str(current.zone_id),
-                    "subject_id": str(current.subject_id),
-                    "action_id": str(action_id),
-                    "evidence_entry_id": str(entry_id),
-                    "record_id": str(record_id),
-                    "attachment_count": len(verified),
-                },
-            )
-            result, _step = await self._store.write_and_apply(
-                transaction,
-                self._writer,
-                writer_context,
-                ACTION_EVIDENCE_ADDED,
-                content,
-                scope=current.scope,
-                events=(event,),
-                occurred_at=at,
-                record_id=record_id,
-            )
-            receipt = written(result)
-            for item in verified:
-                await transaction.execute(
-                    _INSERT_ATTACHMENT,
-                    {
-                        "attachment_id": item.attachment_id,
-                        "organization_id": current.organization_id,
-                        "plant_id": current.plant_id,
-                        "zone_id": current.zone_id,
-                        "subject_id": current.subject_id,
-                        "content_type": item.content_type.value,
-                        "size_bytes": item.size_bytes,
-                        "sha256": item.sha256,
-                        "filename": item.filename,
-                        "storage_key": item.storage_key,
-                        "declared_by": json.dumps(signer),
-                        "at": at,
-                    },
-                )
-            await transaction.execute(
-                _INSERT_ENTRY,
-                {
-                    "evidence_entry_id": entry_id,
-                    "organization_id": current.organization_id,
-                    "plant_id": current.plant_id,
-                    "zone_id": current.zone_id,
-                    "action_id": action_id,
-                    "record_id": receipt.record_id,
-                    "description": entry_text,
-                    "verification_note": note,
-                    "performed_at": performed,
-                    "performed_by_role": role,
-                    "attachment_ids": [item.attachment_id for item in verified],
-                    "added_by": json.dumps(signer),
-                    "added_at": at,
-                },
+            entry_id, record = await self.write_in(
+                transaction, writer_context, current, action_id, entry, at
             )
         return EvidenceResult(
             finding_state_id=current.finding_state_id,
             action_id=action_id,
             evidence_entry_id=entry_id,
-            record_id=receipt.record_id,
-            attachment_ids=tuple(item.attachment_id for item in verified),
+            record_id=record,
+            attachment_ids=tuple(item.attachment_id for item in entry.attachments),
             lifecycle_state=current.state,
             added_at=at,
             presented_at=current.presented(at),
-            performed_at=performed,
-            presented_performed_at=current.presented(performed),
+            performed_at=entry.performed_at,
+            presented_performed_at=current.presented(entry.performed_at),
             time_aggregated=current.single_occupancy_zone,
         )
+
+    async def prepared(
+        self,
+        authorized: ScopeContext,
+        place: LoopFinding,
+        *,
+        description: object,
+        performed_by_role: object,
+        performed_at: datetime,
+        verification_note: object = None,
+        attachments: Sequence[AttachmentClaim] = (),
+        verifier: AttachmentVerifier | None = None,
+    ) -> EvidenceEntry:
+        """Pasos 2 y 3: los textos y los adjuntos comprobados, sin escribir nada."""
+        entry_text = _text(description, _DESCRIPTION, required=True)
+        note = _text(verification_note, _NOTE, required=False)
+        role = _text(performed_by_role, _ROLE, required=True)
+        if entry_text is None or role is None:  # pragma: no cover - required
+            raise ActionRequestInvalid("descripción incompleta")
+        verified = await self._verified(authorized, place, attachments, verifier)
+        return EvidenceEntry(entry_text, role, note, performed_at, verified)
+
+    async def write_in(
+        self,
+        transaction: Transaction,
+        writer_context: ScopeContext,
+        current: LoopFinding,
+        action_id: uuid.UUID,
+        entry: EvidenceEntry,
+        at: datetime,
+        *,
+        of_control: bool = False,
+    ) -> tuple[uuid.UUID, uuid.UUID]:
+        """Paso 5 en la transacción de quien llama, que ya tiene los candados y comprobó la acción:
+        la entrada queda con lo demás que él escriba, o no queda. Devuelve la entrada y su
+        registro. La foto de un control temporal (``of_control``) no se avisa como evidencia."""
+        await self._within_limits(transaction, current, action_id, entry.attachments)
+        await self._checked(transaction)
+        entry_id = uuid7(self._clock, self._random_bytes)
+        record_id = uuid7(self._clock, self._random_bytes)
+        signer = actor_snapshot(writer_context)
+        content: dict[str, Any] = {
+            "evidence_entry_id": str(entry_id),
+            "action_id": str(action_id),
+            "subject_id": str(current.subject_id),
+            "description": entry.description,
+            "performed_at": format_timestamp(entry.performed_at),
+            "performed_by_role": entry.performed_by_role,
+            "attachments": [
+                {
+                    "attachment_id": str(item.attachment_id),
+                    "sha256": item.sha256,
+                    "content_type": item.content_type.value,
+                    "size_bytes": item.size_bytes,
+                    "filename": item.filename,
+                    "no_identifiable_person_declared": True,
+                }
+                for item in entry.attachments
+            ],
+            "added_by": signer,
+            "added_at": format_timestamp(at),
+        }
+        if entry.verification_note is not None:
+            content["verification_note"] = entry.verification_note
+        event = NewEvent(
+            event_name=ACTION_EVIDENCE_ADDED,
+            payload={
+                "zone_id": str(current.zone_id),
+                "subject_id": str(current.subject_id),
+                "action_id": str(action_id),
+                "evidence_entry_id": str(entry_id),
+                "record_id": str(record_id),
+                "attachment_count": len(entry.attachments),
+            },
+        )
+        result, _step = await self._store.write_and_apply(
+            transaction,
+            self._writer,
+            writer_context,
+            ACTION_EVIDENCE_ADDED,
+            content,
+            scope=current.scope,
+            events=() if of_control else (event,),
+            occurred_at=at,
+            record_id=record_id,
+        )
+        receipt = written(result)
+        for item in entry.attachments:
+            await transaction.execute(
+                _INSERT_ATTACHMENT,
+                {
+                    "attachment_id": item.attachment_id,
+                    "organization_id": current.organization_id,
+                    "plant_id": current.plant_id,
+                    "zone_id": current.zone_id,
+                    "subject_id": current.subject_id,
+                    "content_type": item.content_type.value,
+                    "size_bytes": item.size_bytes,
+                    "sha256": item.sha256,
+                    "filename": item.filename,
+                    "storage_key": item.storage_key,
+                    "declared_by": json.dumps(signer),
+                    "at": at,
+                },
+            )
+        await transaction.execute(
+            _INSERT_ENTRY,
+            {
+                "evidence_entry_id": entry_id,
+                "organization_id": current.organization_id,
+                "plant_id": current.plant_id,
+                "zone_id": current.zone_id,
+                "action_id": action_id,
+                "record_id": receipt.record_id,
+                "description": entry.description,
+                "verification_note": entry.verification_note,
+                "performed_at": entry.performed_at,
+                "performed_by_role": entry.performed_by_role,
+                "attachment_ids": [item.attachment_id for item in entry.attachments],
+                "added_by": json.dumps(signer),
+                "added_at": at,
+            },
+        )
+        return entry_id, receipt.record_id
 
     async def _checked(self, transaction: Transaction) -> None:
         """Con los candados tomados y el estado y los topes ya comprobados, antes de escribir

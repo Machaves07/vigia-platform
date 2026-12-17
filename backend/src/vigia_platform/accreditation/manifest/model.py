@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
@@ -47,6 +47,7 @@ __all__ = [
     "DOCUMENT_ABSENT_ES",
     "EVIDENCE_FLAGGED_NOTICE_ES",
     "FIXED_TEXTS_ES",
+    "INTERIM_CONTROL_NOTICE_ES",
     "MANIFEST_VERSION",
     "NOT_ELAPSED_CAUSE",
     "PHOTOS_NOTICE_ES",
@@ -55,6 +56,7 @@ __all__ = [
     "REVOCATION_NOTICE_ES",
     "VERIFIER_ABSENT_ES",
     "VERIFIER_VERSION_ABSENT",
+    "WITHOUT_AGREEMENT_NOTICE_ES",
     "WITHOUT_CLIPS_NOTICE_ES",
     "WITH_CLIPS_NOTICE_ES",
     "AbsentEntry",
@@ -79,11 +81,14 @@ __all__ = [
     "StandardCited",
     "StateCounts",
     "UnrecoverableDeclaration",
+    "UsageApprovalEntry",
     "ZoneEntry",
 ]
 
-MANIFEST_VERSION: Final = 3
-"""3 desde la entrega 7 (7C): ``photos``, las fotos difuminadas de los hallazgos.
+MANIFEST_VERSION: Final = 4
+"""4 desde la entrega 7 (7D): ``usage_basis`` de cada intervalo de uso, las aprobaciones sin acuerdo
+y los abiertos con control temporal (A-143, A-144).
+3 desde la entrega 7 (7C): ``photos``, las fotos difuminadas de los hallazgos.
 2 desde VIG-274: cada adjunto declara ``available`` y, si no lo está, su declaración
 ``unrecoverable`` con ``path`` nulo (DR-LAZ-04). El verificador lee también las anteriores."""
 
@@ -172,6 +177,20 @@ ATTACHMENT_UNRECOVERABLE_ES: Final = (
 )
 """Runbook 7.3, paso 4 (DR-LAZ-04, VIG-274): en cada adjunto declarado no recuperable."""
 
+WITHOUT_AGREEMENT_NOTICE_ES: Final = (
+    "Sin acuerdo firmado: en los intervalos de uso con usage_basis distinto de agreement, la zona "
+    "estuvo activa sin un acuerdo de uso firmado con el COPASST. Con without_agreement, una "
+    "persona lo aprobó y consta quién, por qué y cuándo. Con unrecorded, no consta ninguna."
+)
+"""A-144, punto 3: cuando algún intervalo del periodo no tiene acuerdo."""
+
+INTERIM_CONTROL_NOTICE_ES: Final = (
+    "Un control temporal dice qué protege a las personas mientras llega la solución definitiva. No "
+    "cierra el hallazgo ni cambia la fecha de su acción: los que lo tienen se cuentan dentro de "
+    "los abiertos y de los vencidos."
+)
+"""A-143, punto 6: en todo paquete que lleve alguno."""
+
 PHOTOS_NOTICE_ES: Final = (
     "Los artefactos de tipo photo son las fotos de los hallazgos, difuminadas por el nodo antes de "
     "enviarlas. La plataforma las guarda fuera de la cadena del expediente: las ata al paquete el "
@@ -212,6 +231,8 @@ FIXED_TEXTS_ES: Final = (
     VERIFIER_ABSENT_ES,
     ASSIGNMENT_HISTORY_UNAVAILABLE_ES,
     ATTACHMENT_UNRECOVERABLE_ES,
+    WITHOUT_AGREEMENT_NOTICE_ES,
+    INTERIM_CONTROL_NOTICE_ES,
     PHOTOS_NOTICE_ES,
     *PHOTO_ABSENT_REASONS_ES.values(),
 )
@@ -257,6 +278,21 @@ class GateIntervalEntry:
     decided_by: uuid.UUID
     reason_es: str | None
     record_id: uuid.UUID | None
+    usage_basis: str | None = None
+    """En un intervalo de uso aprobado, qué lo respalda: ``agreement``, ``without_agreement`` o
+    ``unrecorded``; ``None`` en los demás (A-144)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageApprovalEntry:
+    """Una aprobación del uso sin acuerdo firmado: quién, por qué y cuándo (A-144, punto 3)."""
+
+    approval_id: uuid.UUID
+    record_id: uuid.UUID
+    reason_es: str
+    approved_by: uuid.UUID
+    approved_at: datetime
+    commissioning_record_id: uuid.UUID
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -301,6 +337,7 @@ class ZoneEntry:
     name: str
     gate_intervals: tuple[GateIntervalEntry, ...]
     agreements: tuple[AgreementEntry, ...]
+    approvals_without_agreement: tuple[UsageApprovalEntry, ...] = field(default=(), kw_only=True)
     node_assignments: tuple[AssignmentEntry, ...] | None
     """``None`` si la historia no estaba disponible: se declara ausente con su motivo."""
     single_occupancy: bool
@@ -443,6 +480,8 @@ class FindingSummary:
     zone_id: uuid.UUID
     lifecycle_state: str
     evidence_flagged: bool
+    interim_control: bool = False
+    """Su acción vigente tiene un control temporal; sigue abierto o vencido igual (A-143)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -485,6 +524,10 @@ class StateCounts:
     discarded_count: int
     suspended_count: int
     evidence_flagged_count: int
+    open_with_interim_control_count: int
+    """De ``open_finding_count``, los que tienen un control temporal: nunca se suman aparte."""
+    overdue_with_interim_control_count: int
+    """De los vencidos, los que tienen un control temporal."""
     by_state: Mapping[str, int]
 
 
@@ -549,5 +592,7 @@ class ExportManifest:
     evidence_flagged_notice_es: str = EVIDENCE_FLAGGED_NOTICE_ES
     regression_notice_es: str = REGRESSION_NOTICE_ES
     photos_notice_es: str = PHOTOS_NOTICE_ES
+    without_agreement_notice_es: str | None = None
+    interim_control_notice_es: str | None = None
     aggregation_notice_es: str | None = None
     revocation_notice_es: str | None = None

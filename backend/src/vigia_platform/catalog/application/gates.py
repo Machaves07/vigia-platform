@@ -87,7 +87,10 @@ from vigia_platform.catalog.domain.gates import (
     GateInterval,
     GateRuleViolated,
     GateViolation,
+    UsageBacking,
+    UsageBasis,
     ZoneGateState,
+    backing_key,
     gate_state_payload,
     plan_transition,
 )
@@ -303,6 +306,8 @@ class GateService:
         status: GateStatus,
         record_id: uuid.UUID | None,
         reason_es: str | None = None,
+        *,
+        agreement_backed: bool = True,
     ) -> PreparedTransition:
         """Candado, plan y sobre firmado de la transición; aún no escribe nada.
 
@@ -338,6 +343,7 @@ class GateService:
             decided_by=uuid.UUID(str(context.actor.id)),
             record_id=record_id,
             reason_es=reason_es,
+            agreement_backed=agreement_backed,
         )
         state = dataclasses.replace(plan.state, issued_at=at, envelope=None)
         envelope = await self._sign(gate_state_payload(state, at))
@@ -370,10 +376,12 @@ class GateService:
             "gate": gate.value,
             "status": decision.status.value,
             "resulting_mode": state.resulting_mode.value,
-            ("record_id" if gate is GateKind.MOUNTING else "agreement_id"): str(record_id),
+            backing_key(gate, agreement_backed=decision.agreement_backed): str(record_id),
         }
         if reason is not None:
             content["reason_es"] = reason
+        # También al revocarla: el aviso no puede decir que se revocó un acuerdo que no había.
+        without_agreement = gate is GateKind.USAGE and not decision.agreement_backed
         written = await self._writer.write(
             context,
             GATE_STATE_CHANGED,
@@ -389,6 +397,11 @@ class GateService:
                         "resulting_mode": state.resulting_mode.value,
                         "record_id": str(record_id),
                         "reason_es_present": reason is not None,
+                        **(
+                            {"usage_basis": UsageBasis.WITHOUT_AGREEMENT.value}
+                            if without_agreement
+                            else {}
+                        ),
                     },
                 ),
             ),
@@ -446,7 +459,7 @@ class GateService:
         self, context: ScopeContext, zone_id: uuid.UUID, gate: GateKind, reason_es: str
     ) -> GateTransition:
         """Revoca ``gate`` con motivo (BR-GOB-33); devuelve la transición tras confirmar."""
-        reason = self._reason(reason_es)
+        reason = self.reason(reason_es)
         zone, authorized = await self.zone(context, zone_id, PermissionKey.COMMISSIONING_RUN)
         if authorized.actor.role_in_use is None:  # ``authorize`` siempre lo fija.
             raise ResourceNotFound()
@@ -488,6 +501,18 @@ class GateService:
         state = await self._repository.state(transaction, zone.zone_id)
         return state or ZoneGateState.initial(zone.organization_id, zone.plant_id, zone.zone_id)
 
+    async def usage_backing(
+        self, transaction: Transaction, state: ZoneGateState
+    ) -> UsageBacking | None:
+        """Qué respalda la compuerta de uso, comprobado contra sus filas; ``None`` si nunca se
+        decidió. Un identificador sin fila es ``unrecorded``."""
+        return await self._repository.usage_backing(transaction, state)
+
+    async def backing_of(self, context: ScopeContext, state: ZoneGateState) -> UsageBacking | None:
+        """``usage_backing`` en su propia lectura: el llamador ya autorizó la zona de ``state``."""
+        async with self._database.transaction(context) as transaction:
+            return await self._repository.usage_backing(transaction, state)
+
     async def run[T](self, context: ScopeContext, body: Callable[[Transaction], Awaitable[T]]) -> T:
         """``body(transaction)`` en una transacción; traduce carreras y reglas a sus errores."""
         try:
@@ -504,7 +529,8 @@ class GateService:
             # (respaldo del candado). Nada queda escrito.
             raise GateUnavailable("gate_race") from None
 
-    def _reason(self, value: object) -> str:
+    def reason(self, value: object) -> str:
+        """El motivo escrito de una decisión sobre una compuerta (10 a 500, texto libre)."""
         if not isinstance(value, str):
             raise GateRequestInvalid("reason_es debe ser texto")
         try:

@@ -11,6 +11,7 @@ Funciones **puras** sobre el calendario declarado de la planta y el reloj inyect
   creciente en ``n``;
 - ``business_deadline``: el fin (exclusivo) del día ``n`` hábil contado desde la fecha local de un
   instante, en la zona de la planta y devuelto en UTC;
+- ``last_day``: ese día ``n``, a partir del fin exclusivo: el que se enseña;
 - ``month_bounds``: ``[inicio, fin)`` en UTC del mes ``AAAA-MM`` en la zona de la planta, también
   cuando el mes empieza o acaba en un cambio de horario; ``period_of`` es su inversa;
 - ``today``: la fecha local de la planta según el ``Clock`` inyectado (ningún módulo lee la hora
@@ -50,6 +51,7 @@ __all__ = [
     "add_business_days",
     "business_deadline",
     "is_business_day",
+    "last_day",
     "local_date",
     "month_bounds",
     "parse_date",
@@ -273,6 +275,18 @@ def business_deadline(
     except OverflowError:
         raise CalendarInvalid("el plazo sale del calendario representable") from None
     return _local_midnight_utc(following, tz)
+
+
+def last_day(deadline: datetime, zone: ZoneInfo | str) -> date:
+    """El día en que vence un plazo, como se le dice a una persona: el último dentro de él.
+
+    ``business_deadline`` da el **fin exclusivo**, la medianoche que le sigue; decir esa fecha es
+    decir un día de más. La única cuenta: la usan las listas, los avisos y los correos, y la consola
+    hace la misma (``components/DueDay/lastMoment.ts``)."""
+    try:
+        return local_date(deadline - timedelta(microseconds=1), zone)
+    except OverflowError:
+        raise CalendarInvalid("el plazo sale del calendario representable") from None
 
 
 def _period(period: object) -> tuple[int, int]:

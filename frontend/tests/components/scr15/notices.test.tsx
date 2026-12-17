@@ -126,7 +126,9 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
      unclosable_review_due unclosable_reviewed finding_reopened finding_overdue finding_escalated
      root_cause_analysis_signed export_available monthly_package_available commitments_recorded
      adoption_low vocabulary_list_changed late_segment_attached zone_activated catalog_updated
-     gate_state_changed gate_state_changed_revoked regression_marked regression_cleared
+     gate_state_changed gate_state_changed_revoked gate_state_changed_without_agreement
+     zone_activated_without_agreement interim_control_review_due regression_marked
+     regression_cleared
      node_enrolled node_revoked node_decommissioned target_version_published
      update_result_received user_activated user_deactivated role_assignment_changed
      concession_granted concession_revoked concession_expired integrity_compromised`.split(/\s+/),
@@ -330,13 +332,36 @@ describe('SCR-15 · los avisos del coordinador', { timeout: 60_000 }, () => {
   it('una aprobación retirada no dice cuál: puede ser la del montaje o la del uso', async () => {
     await setup({
       ...COORDINATOR,
-      items: [notice(1, { event_name: 'gate_state_changed', urgency: 'immediate' })],
+      items: [
+        notice(1, {
+          event_name: 'gate_state_changed',
+          urgency: 'immediate',
+          fact: { gate_change: 'revoked' },
+        }),
+      ],
     });
     await ready();
     expect(titles('asks')).toEqual([
       'Zona sintética 1, hoy 07:00: se retiró una aprobación de la zona',
     ]);
     expect(part('asks').textContent).not.toContain('acuerdo');
+  });
+
+  it('m_retirada_confundida: activar sin acuerdo no se dice como una retirada, ni como si lo hubiera', async () => {
+    const without = { fact: { gate_change: 'without_agreement' } } as const;
+    await setup({
+      ...COORDINATOR,
+      items: [
+        notice(1, { event_name: 'gate_state_changed', urgency: 'immediate', ...without }),
+        notice(2, { event_name: 'zone_activated', ...without }),
+      ],
+    });
+    await ready();
+    expect(titles('asks')).toEqual([
+      'Zona sintética 1, hoy 07:00: se activó sin acuerdo firmado',
+      'Zona sintética 1, hoy 07:00: se aprobó el uso de la zona, sin acuerdo firmado',
+    ]);
+    expect(part('asks').textContent).not.toMatch(/retir|está aprobado/u);
   });
 
   it('m_pide_lo_respondido: si ya tiene respuesta, lo dice en vez de pedirla', async () => {

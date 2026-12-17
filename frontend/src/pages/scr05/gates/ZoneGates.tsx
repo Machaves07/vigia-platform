@@ -1,7 +1,6 @@
 /**
  * SCR-05, `/zones/{zone_id}/gates` (IF-11): estado de compuertas de la zona (UI-17 con montaje,
- * uso y modo resultante), aviso informativo de planta sin política de incerrables, acuerdo vigente
- * con sus firmas, «confirmar mi firma» cuando el servidor la pide para la persona autenticada,
+ * uso y modo resultante), la aprobación del uso sin acuerdo firmado (A-144), acuerdo vigente con sus firmas, «confirmar mi firma» cuando el servidor la pide para la persona autenticada,
  * acta de alcance, acuerdo de uso, aprobación y revocación de compuerta.
  *
  * Los formularios se pintan según las claves de permiso del `Principal` (`commissioning.run`,
@@ -13,19 +12,13 @@ import { Link } from 'react-router';
 import { catalogCameras, gatesPort, type Agreement, type Confirmation } from '@/ports/scr05Gates';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import {
-  findZone,
-  GatesRefresh,
-  GatesResult,
-  PlantPolicyNotice,
-  usePlantPolicy,
-  useGatesContext,
-} from '../shared';
+import { findZone, GatesRefresh, GatesResult, useGatesContext } from '../shared';
 import { AgreementView, GateStatePanel } from '../views';
 import { AgreementForm, ApprovalSection } from './Agreement';
 import { ConfirmReceipt, ConfirmSignature } from './ConfirmSignature';
 import { Revocation } from './Revocation';
 import { ScopeRecordWizard } from './ScopeRecordWizard';
+import { WithoutAgreementApproval } from './WithoutAgreementApproval';
 import styles from '../scr05.module.css';
 
 const GATES = 'GET /zones/{zone_id}/gates';
@@ -77,7 +70,6 @@ export function ZoneGates({ zoneId }: { readonly zoneId: string }) {
     read: ({ signal }) => gatesPort.catalog.read({ path: { zone_id: zoneId } }, signal),
   });
   const plantId = gates.data?.plant_id ?? plant?.plant_id;
-  const plantPolicy = usePlantPolicy(context, plantId);
   const signatories = useScreenQuery({
     key: screenKey({
       screen: 'scr05',
@@ -109,9 +101,6 @@ export function ZoneGates({ zoneId }: { readonly zoneId: string }) {
         <p data-part="zone">
           {text('scr05.zone')} {zone.name}
         </p>
-      )}
-      {plantId === undefined ? null : (
-        <PlantPolicyNotice policy={plantPolicy.data} plantId={plantId} />
       )}
       <section className={styles.section} aria-labelledby="scr05-gates">
         <h2 id="scr05-gates">{text('scr05.gates.title')}</h2>
@@ -164,6 +153,10 @@ export function ZoneGates({ zoneId }: { readonly zoneId: string }) {
                 }
                 onCreated={setCreated}
               />
+            ) : null}
+            {/* También si está aprobado y no consta por qué: aprobarlo aquí lo deja registrado. */}
+            {canRun && (data.usage.status !== 'approved' || data.usage.basis === 'unrecorded') ? (
+              <WithoutAgreementApproval zoneId={zoneId} inUse={data.usage.status === 'approved'} />
             ) : null}
             {canRun && approvable !== null ? (
               <ApprovalSection

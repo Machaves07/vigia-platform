@@ -20,7 +20,7 @@
  * - `X-Vigia-Concession` en toda petición si y solo si el proveedor inyectado (lo conecta
  *   `state.concession`, VIG-301) devuelve una concesión (BR-APP-67, 69). Un `not_found` a una
  *   petición enviada con la cabecera se entrega a `onConcessionNotFound` con esa concesión
- *   (IF-06 paso 4).
+ *   (IF-06 paso 4), que decide si se perdió.
  * - `X-Vigia-Api-Version` de cada respuesta se entrega al observador inyectado (`app.version`,
  *   VIG-302).
  * - Toda respuesta no 2xx se traduce con `behaviourFor` (`ports.errors`); `unauthenticated` y

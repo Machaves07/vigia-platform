@@ -2,10 +2,9 @@
 LC-LAZ-09; TASK-312).
 
 - ``POST /loop/findings/{finding_state_id}/unclosable`` (``findings.close_and_sign`` sobre la zona
-  del hallazgo): los **cinco campos** (``evaluated_alternative``, ``rejection_reason``,
-  ``responsible_user_id``, ``decision_date`` y ``compensatory_measure``), la ``review_due_at``
-  (opcional: 6 meses por defecto, máximo 12, de la configuración de la planta) y
-  ``professional_license``. ``201`` con la declaración y la política con la que se declaró.
+  del hallazgo): **retirada** (A-143). Con alcance responde siempre ``invalid_request`` con
+  ``loop_unclosable_no_longer_accepted`` y no escribe nada; la acción lleva un control temporal
+  (``interim_control_routes``). La ruta y su cuerpo se conservan para quien aún la llame.
 - ``POST /loop/unclosable/{declaration_id}/reviews`` (``findings.close_and_sign`` sobre la zona de
   la declaración; con ``converted_to_action``, además ``actions.manage``): ``outcome``
   (``renewed`` o ``converted_to_action``), ``review_note`` (20 a 2000 caracteres, validada),
@@ -67,17 +66,7 @@ __all__ = [
 DECLARE_PATH: Final = "/loop/findings/{finding_state_id}/unclosable"
 REVIEW_PATH: Final = "/loop/unclosable/{declaration_id}/reviews"
 _CLOSE_AND_SIGN: Final = PermissionKey.FINDINGS_CLOSE_AND_SIGN.value
-_DECLARE_CODES: Final = (
-    LoopDetailCode.UNCLOSABLE_FIELDS_INCOMPLETE.value,
-    LoopDetailCode.UNCLOSABLE_POLICY_NOT_SIGNED.value,
-    LoopDetailCode.UNCLOSABLE_POLICY_UNAVAILABLE.value,
-    LoopDetailCode.UNCLOSABLE_POLICY_REVOKED.value,
-    LoopDetailCode.UNCLOSABLE_REVIEW_DATE_OUT_OF_RANGE.value,
-    LoopDetailCode.SIGNER_LICENSE_MISSING.value,
-    LoopDetailCode.BLOCKED_VOCABULARY_TERM.value,
-    LoopDetailCode.PERSON_ATTRIBUTION_DETECTED.value,
-    LoopDetailCode.TRANSITION_NOT_ALLOWED.value,
-)
+_DECLARE_CODES: Final = (LoopDetailCode.UNCLOSABLE_NO_LONGER_ACCEPTED.value,)
 _REVIEW_CODES: Final = (
     # La nota que falta o no cabe en su esquema (20 a 2000 caracteres), como un campo de §2.7.
     LoopDetailCode.UNCLOSABLE_FIELDS_INCOMPLETE.value,
@@ -234,7 +223,7 @@ def unclosable_router() -> APIRouter:
             requires(_CLOSE_AND_SIGN, detail_codes=_DECLARE_CODES),
             Depends(exact_query()),
         ],
-        summary="Declara SIN ALTERNATIVA SEGURA DISPONIBLE con los cinco campos y la política",
+        summary="Retirada (A-143): ya no se declara; la acción lleva un control temporal",
     )
     async def declare(
         finding_state_id: uuid.UUID,

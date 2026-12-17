@@ -84,6 +84,9 @@ from vigia_platform.catalog.adapters.postgres.regression_repository import (
 from vigia_platform.catalog.adapters.postgres.scope_record_repository import (
     PostgresScopeRecordRepository,
 )
+from vigia_platform.catalog.adapters.postgres.usage_approval_repository import (
+    PostgresUsageApprovalRepository,
+)
 from vigia_platform.catalog.adapters.postgres.walk_test_repository import (
     PostgresWalkTestRepository,
 )
@@ -106,6 +109,9 @@ from vigia_platform.catalog.application.regression_rerun import RegressionRerunS
 from vigia_platform.catalog.application.scope_record import ScopeRecordService
 from vigia_platform.catalog.application.signatory_policy import SignatoryPolicyService
 from vigia_platform.catalog.application.transparency import TransparencyService
+from vigia_platform.catalog.application.usage_without_agreement import (
+    UsageWithoutAgreementService,
+)
 from vigia_platform.catalog.application.walk_test import WalkTestService
 from vigia_platform.catalog.application.zone_standing import ZoneStandingService
 from vigia_platform.catalog.detail_codes import (
@@ -744,6 +750,14 @@ def _catalog_state(services: UnitServices) -> Mapping[str, object]:
             ),
             catalog=publication,
             regression=regression,
+            # A-144: el uso aprobado sin acuerdo firmado, con su motivo.
+            usage_without_agreement=UsageWithoutAgreementService(
+                repository=PostgresUsageApprovalRepository(),
+                agreements=agreements,
+                gates=gates,
+                writer=services.writer,
+                clock=services.clock,
+            ),
             # LC-GOB-04 (VIG-149): firmantes, acuerdo de uso y transparencia.
             signatory_policies=SignatoryPolicyService(
                 repository=agreements,
@@ -756,7 +770,6 @@ def _catalog_state(services: UnitServices) -> Mapping[str, object]:
             agreements=AgreementService(
                 repository=agreements,
                 gates=gates,
-                policies=policies,
                 documents=documents,
                 identity=hierarchy,
                 database=services.database,

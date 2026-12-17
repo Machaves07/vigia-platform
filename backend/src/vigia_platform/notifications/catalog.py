@@ -116,6 +116,13 @@ class ImmediateWhen:
 
     field: str
     values: frozenset[str]
+    other: ImmediateWhen | None = None
+    """Otra condición que también la sube."""
+
+    def met(self, payload: Mapping[str, object]) -> bool:
+        return payload.get(self.field) in self.values or (
+            self.other is not None and self.other.met(payload)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +145,7 @@ class CatalogEntry:
 
     def urgency_for(self, payload: Mapping[str, object]) -> NotificationUrgency:
         rule = self.immediate_when
-        if rule is not None and payload.get(rule.field) in rule.values:
+        if rule is not None and rule.met(payload):
             return NotificationUrgency.IMMEDIATE
         return self.urgency
 
@@ -267,6 +274,14 @@ _ENTRIES: Final = (
         "Revisión de un incerrable pendiente",
     ),
     _entry(
+        "interim_control_review_due",
+        _U04,
+        _U.IMMEDIATE,
+        WITH_EMAIL,
+        RecipientRule(client=(COORDINATOR,)),
+        "Toca revisar un control temporal",
+    ),
+    _entry(
         "unclosable_reviewed",
         _U04,
         _U.NORMAL,
@@ -387,7 +402,12 @@ _ENTRIES: Final = (
         WITH_EMAIL,
         RecipientRule(client=(COORDINATOR, PLANT_MANAGER, ADMINISTRATOR)),
         "Compuerta de la zona cambiada",
-        immediate_when=ImmediateWhen("status", frozenset({"revoked"})),
+        immediate_when=ImmediateWhen(
+            "status",
+            frozenset({"revoked"}),
+            # A-144: la planta asume el riesgo de activar sin acuerdo; que no pase inadvertido.
+            other=ImmediateWhen("usage_basis", frozenset({"without_agreement"})),
+        ),
         hypothesis=True,
     ),
     _entry(
@@ -611,6 +631,7 @@ ASKS_COORDINATOR: Final = frozenset(
         "finding_overdue",
         "finding_escalated",
         "unclosable_review_due",
+        "interim_control_review_due",
         "adoption_low",
         "export_available",
         "action_assigned",
@@ -649,6 +670,7 @@ OBSERVATION_EVENTS: Final = frozenset(
         "finding_unclosable",
         "unclosable_review_due",
         "unclosable_reviewed",
+        "interim_control_review_due",
         "finding_reopened",
         "finding_overdue",
         "finding_escalated",

@@ -102,7 +102,7 @@ export async function renderClosure(
     now = START,
     license = LICENSE,
     entryState = null,
-    detail: shown = detail,
+    detail: shown = route === 'unclosable' ? { ...detail, lifecycle_state: 'unclosable' } : detail,
     assignees = [SESSION_ASSIGNEE],
   }: {
     permissions?: string[];
@@ -217,6 +217,7 @@ export async function renderClosure(
             <Reopening />
           ),
       },
+      { path: '/findings/:finding_state_id', element: <p data-part="observation" /> },
     ],
     { initialEntries: [{ pathname: path, state: entryState }] },
   );

@@ -120,6 +120,7 @@ export const DECLARED_ROUTES: readonly string[] = [
   '/zones/:zone_id/gates',
   '/zones/:zone_id/monthly/:period',
   '/zones/:zone_id/parameters',
+  '/zones/:zone_id/solutions',
   '/zones/:zone_id/standards',
   '/zones/monthly',
 ];
@@ -164,6 +165,8 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     o: /^largo$/,
     obs: UUID,
     ver: UUID,
+    // Una dudosa: no está en el día medido (7E).
+    dudosa: /^1$/,
   },
   '/pending': {
     t: /^(?:overdue|to_review|doubtful|without_action|in_progress)$/,
@@ -171,6 +174,8 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     obs: UUID,
   },
   '/zones': { z: UUID },
+  // La exportación que abre su aviso: un identificador opaco, que la pantalla valida igual.
+  '/exports': { export_id: UUID },
   '/reports/month': { m: /^\d{4}-(?:0[1-9]|1[0-2])$/ },
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
@@ -183,9 +188,26 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
   },
 };
 
-function searchProblem(url: URL): boolean {
+const templateOf = (pathname: string): string | undefined =>
+  [...DECLARED_ROUTES, ...API_DOCUMENTS].find((template) =>
+    matches(pathname.split('/').slice(1), template),
+  );
+
+/**
+ * El nombre de los parámetros no admitidos y la plantilla de la ruta; nunca un valor, que podría ser lo
+ * que escribió la persona. Un nombre que no parece de campo tampoco se copia.
+ */
+function searchProblem(url: URL): string | null {
   const forms = SEARCH_FORMS[url.pathname] ?? {};
-  return [...url.searchParams].some(([name, value]) => forms[name]?.test(value) !== true);
+  const names = [...url.searchParams]
+    .filter(([name, value]) => forms[name]?.test(value) !== true)
+    .map(([name]) => {
+      const said = /^[a-z][a-z0-9_-]{0,39}$/i.test(name) ? name : '…';
+      return Object.hasOwn(forms, name) ? `${said} (otra forma)` : said;
+    });
+  if (names.length === 0) return null;
+  const route = url.pathname === '/' ? '/' : (templateOf(url.pathname) ?? 'ruta sin declarar');
+  return `consulta en la URL: ${[...new Set(names)].join(', ')} en ${route}`;
 }
 
 /**
@@ -194,14 +216,11 @@ function searchProblem(url: URL): boolean {
  * (A-139 y A-141), y como mucho el ancla de un elemento.
  */
 export function urlProblem(url: URL): string | null {
-  if (searchProblem(url)) return 'consulta en la URL';
+  const search = searchProblem(url);
+  if (search !== null) return search;
   if (!/^(?:#[A-Za-z0-9_-]{1,80})?$/.test(url.hash)) return 'fragmento con datos en la URL';
   if (url.pathname === '/') return null;
-  const segments = url.pathname.split('/').slice(1);
-  const known = [...DECLARED_ROUTES, ...API_DOCUMENTS].some((template) =>
-    matches(segments, template),
-  );
-  return known ? null : 'texto libre en la ruta';
+  return templateOf(url.pathname) === undefined ? 'texto libre en la ruta' : null;
 }
 
 /**
@@ -221,6 +240,20 @@ function storeDirectivesProblem(policy: readonly string[], storeOrigin: string):
 }
 
 /**
+ * El módulo del que Firefox avisa que no terminó de bajar, o `null`. Es un aviso suyo, no una escritura
+ * de la aplicación: sale cuando se cambia de documento con una descarga a medias (las pantallas
+ * enlazadas se adelantan), y lleva el prefijo con que Playwright marca lo que no pasó por `console`.
+ * Chromium y WebKit no lo dicen.
+ */
+function unfinishedModule(text: string): string | null {
+  return (
+    /^\[JavaScript Warning: "Loading failed for the module with source “([^”]+)”\."/.exec(
+      text,
+    )?.[1] ?? null
+  );
+}
+
+/**
  * Cubre páginas, marcos, ventanas nuevas y navegación, antes del primer guion de la app. Con
  * `origin`, además exige la política de producción en cada documento de ese origen (con
  * `storeOrigin`, también `media-src` y `connect-src` con el depósito), rechaza las URL con texto
@@ -234,6 +267,9 @@ export async function watchPolicy(
 ): Promise<() => void> {
   const violations: string[] = [];
   const clientData: string[] = [];
+  /** Módulos que el navegador dejó a medias, y los que de verdad no se pudieron traer. */
+  const unfinished = new Set<string>();
+  const broken = new Set<string>();
   totals.contexts += 1;
   await context.exposeBinding('__vigiaPolicyViolation', (_source, directive: string) => {
     violations.push(directive);
@@ -275,6 +311,12 @@ export async function watchPolicy(
         // No copiar el mensaje: podría contener entradas o URL con credenciales.
         violations.push('console: CSP/Trusted Types');
       } else if (origin !== undefined && message.location().url.startsWith(`${origin}/assets/`)) {
+        const module = unfinishedModule(text);
+        if (module !== null) {
+          // Se decide al comprobar: solo vale si nadie respondió mal por él.
+          unfinished.add(module);
+          return;
+        }
         // La consola de producción está vacía (NFR-APP-32): ni el tipo ni el texto se copian.
         clientData.push('consola: escritura de la aplicación');
       }
@@ -285,7 +327,12 @@ export async function watchPolicy(
       }
     });
     if (origin === undefined) return;
+    page.on('requestfailed', (request) => {
+      // Cortada al salir (`NS_BINDING_ABORTED`) no es un fallo; cualquier otra cosa, sí.
+      if (!/abort|cancel/i.test(request.failure()?.errorText ?? '')) broken.add(request.url());
+    });
     page.on('response', (response) => {
+      if (response.status() >= 400) broken.add(response.url());
       const request = response.request();
       if (request.resourceType() !== 'document' || !response.url().startsWith(`${origin}/`)) {
         return;
@@ -318,6 +365,11 @@ export async function watchPolicy(
   // La comprobación se repite (por prueba y al cerrar el worker): el agregado cuenta cada una vez.
   const counted = { violations: 0, clientData: 0 };
   return () => {
+    for (const module of unfinished)
+      if (broken.has(module)) {
+        unfinished.delete(module);
+        clientData.push('consola: un módulo de la aplicación no se pudo cargar');
+      }
     totals.violations += violations.length - counted.violations;
     totals.clientDataIssues += clientData.length - counted.clientData;
     counted.violations = violations.length;

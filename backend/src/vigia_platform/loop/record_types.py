@@ -72,10 +72,12 @@ from vigia_platform.loop.domain.enums import (
     BlockedTermForm,
     CauseCategory,
     DeclaredNameKind,
+    DefinitiveSolutionMissing,
     EffectOnLoop,
     EscalationLevel,
     EvidenceRefKind,
     FindingLifecycleState,
+    InterimProtection,
     ReasonCategoryAuthorized,
     ReasonCategoryConfirmed,
     ReasonCategoryFalsePositive,
@@ -164,6 +166,8 @@ ChangeReason = Annotated[StrictStr, Field(min_length=10, max_length=500)]
 # --- textos de instantánea (no narrativos) --------------------------------------------------
 
 DisplayName = Annotated[StrictStr, Field(min_length=1, max_length=120)]
+InterimDetail = Annotated[StrictStr, Field(min_length=5, max_length=200)]
+"""El texto corto de «Otro» en un control temporal (A-143)."""
 """Nombre del usuario de la plataforma en el instante (instantánea): nunca una persona
 observada."""
 ProfessionalLicense = Annotated[StrictStr, Field(min_length=1, max_length=64)]
@@ -703,6 +707,38 @@ class ControlledRiskClassification(ContentModel):
     classified_at: Timestamp
 
 
+class InterimControlRecorded(ContentModel):
+    """Control temporal de la acción vigente de un hallazgo, o su revisión (A-143).
+
+    Cada revisión es un registro nuevo que cita al anterior. **No cambia** el estado del hallazgo ni
+    la fecha de la acción: el caso sigue abierto y puede vencer. ``works_on_site`` solo admite
+    ``true``: sin un control que funcione no hay nada que registrar."""
+
+    control_id: UUIDv7
+    subject_kind: SubjectKind
+    subject_id: UUID
+    action_id: UUIDv7
+    previous_control_id: UUIDv7 | None = None
+    protection: InterimProtection
+    protection_detail: InterimDetail | None = None
+    works_on_site: Literal[True]
+    missing: DefinitiveSolutionMissing
+    missing_detail: InterimDetail | None = None
+    evidence_entry_id: UUIDv7 | None = None
+    """La entrada de evidencia de la misma acción con su foto o documento, si la hay."""
+    verified_by: UserSnapshot
+    verified_at: Timestamp
+    review_due_at: Timestamp
+
+    @model_validator(mode="after")
+    def _coherent(self) -> Self:
+        if (self.protection is InterimProtection.OTHER) != (self.protection_detail is not None):
+            raise ValueError("protection_detail va si y solo si protection es other")
+        if (self.missing is DefinitiveSolutionMissing.OTHER) != (self.missing_detail is not None):
+            raise ValueError("missing_detail va si y solo si missing es other")
+        return self
+
+
 # --- registro -------------------------------------------------------------------------------
 
 NARRATIVE_FREE_TEXT_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
@@ -732,6 +768,7 @@ NARRATIVE_FREE_TEXT_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
     "closure_attachment_unrecoverable": (),
     "standard_treatment_set": ("/reason",),
     "controlled_risk_classification": (),
+    "interim_control_recorded": ("/protection_detail", "/missing_detail"),
 }
 """La columna «Rutas de texto libre» de §5.1 para los tipos del lazo, exactamente (más
 ``closure_attachment_unrecoverable``, VIG-274, sin texto libre)."""
@@ -770,6 +807,7 @@ SNAPSHOT_TEXT_PATHS: Final[Mapping[str, tuple[str, ...]]] = {
     "closure_attachment_unrecoverable": (),
     "standard_treatment_set": ("/set_by/display_name",),
     "controlled_risk_classification": (),
+    "interim_control_recorded": ("/verified_by/display_name",),
 }
 """Cadenas de instantánea y de términos que la metapropiedad de U-02 cuenta como texto libre."""
 
@@ -928,6 +966,9 @@ LOOP_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         "/subject_id",
         (),
     ),
+    # A-143: en lugar de declarar «incerrable». Sin evento: quien lo registra ya lo sabe, y la
+    # revisión que llega a su fecha la avisa la tarea diaria.
+    _u04("interim_control_recorded", InterimControlRecorded, "/control_id", ()),
 )
 """Los trece tipos del lazo, en el orden de §5.1, cada uno con todas sus versiones en orden: todos
 en la 1 y ``vocabulary_list_changed`` también en la 2 (TASK-350); detrás,

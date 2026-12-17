@@ -134,6 +134,7 @@ U04_RECORD_TYPES: Final = frozenset(
         "late_segment_attached",
         "closure_attachment_unrecoverable",
         "standard_treatment_set",
+        "interim_control_recorded",
         "controlled_risk_classification",
     }
 )
@@ -155,6 +156,8 @@ _NO_SUBJECT_EFFECT: Final = frozenset(
         "loop_configuration_changed",
         # El hallazgo y su cierre no se alteran (P4, P5; runbook 7.3, paso 4).
         "closure_attachment_unrecoverable",
+        # El control temporal no cambia el estado ni la fecha de la acción (A-143).
+        "interim_control_recorded",
         # El tratamiento vale para hallazgos nuevos: no altera ninguno ya recibido (TASK-619).
         "standard_treatment_set",
     }

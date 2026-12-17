@@ -1,21 +1,12 @@
 /** Integración de SCR-05 con los proveedores de sesión y consulta del armazón (VIG-320). */
 import { useId, type ReactNode } from 'react';
-import { Link } from 'react-router';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { FieldNotice } from '@/components/NoticeStack/NoticeStack';
-import {
-  gatesClock,
-  gatesFailure,
-  gatesNotice,
-  gatesPort,
-  localFailure,
-  type PlantPolicy,
-} from '@/ports/scr05Gates';
+import { gatesClock, gatesFailure, gatesNotice, gatesPort, localFailure } from '@/ports/scr05Gates';
 import { policyFor, screenKey, useScreenQuery, type ReadOperation } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { text } from '@/texts';
-import styles from './scr05.module.css';
 
 export function useGatesContext() {
   const { principal } = useUiSession();
@@ -39,7 +30,7 @@ export function useGatesContext() {
 
 export type GatesContext = ReturnType<typeof useGatesContext>;
 
-/** Política de incerrables de la planta (aviso informativo de la zona y de la planta). */
+/** La política de incerrables de la planta, para quien la conserva (SCR-05 `policy`). */
 export function usePlantPolicy(context: GatesContext, plantId: string | undefined) {
   return useScreenQuery({
     key: screenKey({
@@ -53,31 +44,6 @@ export function usePlantPolicy(context: GatesContext, plantId: string | undefine
     enabled: plantId !== undefined,
     read: ({ signal }) => gatesPort.plantPolicy.read({ path: { plant_id: plantId ?? '' } }, signal),
   });
-}
-
-/**
- * Aviso informativo «planta sin política de incerrables» (IF-11 paso 3, respuesta 4 = A de U-03):
- * se muestra desde el inicio y no deshabilita ni oculta ninguna acción; la política bloquea solo
- * la aprobación del uso, y eso lo responde el servidor (`catalog_plant_policy_missing`).
- */
-export function PlantPolicyNotice({
-  policy,
-  plantId,
-}: {
-  readonly policy: PlantPolicy | undefined;
-  readonly plantId: string;
-}) {
-  if (policy === undefined || policy.loaded) return null;
-  return (
-    <aside
-      className={styles.notice}
-      aria-label={text('scr05.policy_notice.title')}
-      data-part="policy_notice"
-    >
-      <p>{text('scr05.policy_notice.body')}</p>
-      <Link to={`/plants/${plantId}/policy`}>{text('scr05.policy_notice.link')}</Link>
-    </aside>
-  );
 }
 
 /** «Actualizado hace X» con el refresco que declara la política de la operación. */

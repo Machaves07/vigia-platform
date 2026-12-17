@@ -75,6 +75,8 @@ const NOT_CONSUMED: Readonly<Record<string, string>> = {
   'GET /api/nodes/zones/{zone_id}/catalog': NODES,
   'GET /plants/{plant_id}/shift-schedule': SHIFTS,
   'PUT /plants/{plant_id}/shift-schedule': SHIFTS,
+  'POST /loop/findings/{finding_state_id}/unclosable':
+    'ya no se declara (A-143): el servidor responde siempre que no; en su lugar, el control temporal',
 };
 
 function files(dir: string): string[] {
@@ -142,9 +144,9 @@ describe('hito U-05: pantallas', () => {
       ),
     );
     // 48 grupos de U-05, `episodes` de SCR-06 (TASK-574, A-112), `timeline` (TASK-585) e
-    // `history` (TASK-586) de SCR-08, `process` de SCR-13 (TASK-625) y las cuatro páginas del menú
+    // `history` (TASK-586) y `solutions` (A-143) de SCR-08, `process` de SCR-13 (TASK-625) y las cuatro páginas del menú
     // del coordinador (A-141).
-    expect(groups).toHaveLength(57);
+    expect(groups).toHaveLength(58);
     const relays = groups.filter((file) => {
       const source = read(file);
       return /\bRelayPage\b/.test(source) || /\brelevo de VIG-290\b/.test(source);

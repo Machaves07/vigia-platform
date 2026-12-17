@@ -95,6 +95,9 @@ RECORD_ENUMERATIONS: Final = frozenset(
         # TASK-619: el tratamiento por estándar y la categoría de «Riesgo controlado».
         "standard_treatment",
         "reason_category_controlled_risk",
+        # A-143: el control temporal de una acción.
+        "interim_protection",
+        "definitive_solution_missing",
     }
 )
 """``package_form`` (U04-H-03), las listas que cierran los tipos de registro (§2, §5.2), los

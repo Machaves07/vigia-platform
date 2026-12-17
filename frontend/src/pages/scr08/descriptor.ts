@@ -41,6 +41,15 @@ export const descriptor: ScreenDescriptor = {
       load: () => import('./record'),
     },
     {
+      // «Soluciones en curso» de la zona elegida (A-143): se llega desde «Zonas».
+      id: 'solutions',
+      paths: ['/zones/:zone_id/solutions'],
+      access: 'permission',
+      required_permissions: ['findings.read'],
+      for_role: 'coordinator_sst',
+      load: () => import('./solutions'),
+    },
+    {
       id: 'inbox',
       paths: ['/findings'],
       access: 'permission',
@@ -88,6 +97,7 @@ export const descriptor: ScreenDescriptor = {
   ],
   sections: [
     { id: 'pending', group: 'pending', required_permissions: ['findings.read'] },
+    { id: 'solutions', group: 'solutions', required_permissions: ['findings.read'] },
     { id: 'inbox', group: 'inbox', required_permissions: ['findings.read'] },
     { id: 'finding', group: 'detail', required_permissions: ['findings.read'] },
     { id: 'clips', group: 'detail', required_permissions: ['evidence.read'] },

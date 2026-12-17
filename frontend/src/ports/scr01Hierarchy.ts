@@ -247,6 +247,8 @@ export const LOOP_FIELDS = [
   'manager_highlight_overdue_days',
   'unclosable_review_default_months',
   'unclosable_review_max_months',
+  'interim_control_review_default_days',
+  'interim_control_review_max_days',
   'monthly_package_generation_day',
   'sample_percent',
   'sample_min',

@@ -32,9 +32,9 @@ sobre la zona), en una transacción y **bajo la exclusión de la proyección de 
 
 1. un acuerdo ya ``approved`` devuelve el estado actual sin ningún efecto; ``superseded`` o
    ``revoked``, ``AgreementConflict``;
-2. las cuatro guardas de BR-GOB-29 en orden (``first_missing``): montaje ``approved``, acta de
-   comisionamiento cerrada de la zona, confirmaciones completas y política de planta vigente; la
-   primera que falta es el error y nada queda escrito;
+2. las tres guardas de BR-GOB-29 en orden (``first_missing``): montaje ``approved``, acta de
+   comisionamiento cerrada de la zona y confirmaciones completas; la primera que falta es el error y
+   nada queda escrito. La política de planta dejó de exigirse (A-143, punto 5);
 3. el acuerdo citado en ``replaces_agreement_id`` tiene que seguir siendo el vigente (si no,
    ``AgreementConflict``);
 4. ``prepare_transition`` (sobre ``GateState`` firmado), ``use_agreement_signed`` (``source_key =
@@ -60,9 +60,6 @@ from vigia_contracts.models.enumerations import GateStatus, ZoneMode
 from vigia_platform.catalog.adapters.postgres.agreement_repository import (
     AgreementWriteConflict,
     PostgresAgreementRepository,
-)
-from vigia_platform.catalog.adapters.postgres.plant_policy_repository import (
-    PostgresPlantPolicyRepository,
 )
 from vigia_platform.catalog.application.admission import CatalogRejected
 from vigia_platform.catalog.application.documents import DocumentService, VerifiedDocuments
@@ -198,7 +195,6 @@ class AgreementService:
         *,
         repository: PostgresAgreementRepository,
         gates: GateService,
-        policies: PostgresPlantPolicyRepository,
         documents: DocumentService,
         identity: SignatoryLookup,
         database: LedgerDatabase,
@@ -209,7 +205,6 @@ class AgreementService:
     ) -> None:
         self._repository = repository
         self._gates = gates
-        self._policies = policies
         self._documents = documents
         self._identity = identity
         self._database = database
@@ -376,7 +371,7 @@ class AgreementService:
     async def approve(self, context: ScopeContext, agreement_id: uuid.UUID) -> AgreementApproval:
         """Aprueba el acuerdo y abre la compuerta de uso; repetida, devuelve el estado actual.
 
-        ``ResourceNotFound``, ``CatalogRejected`` (las cuatro guardas de BR-GOB-29),
+        ``ResourceNotFound``, ``CatalogRejected`` (las tres guardas de BR-GOB-29),
         ``AgreementConflict``, ``GateUnavailable`` o ``AgreementUnavailable``; en todos, nada
         queda escrito.
         """
@@ -405,7 +400,6 @@ class AgreementService:
                     mounting_approved=state.mounting.status is GateStatus.APPROVED,
                     commissioning_record_closed=record_id is not None,
                     signatures_complete=signatures_complete(current.signatories, confirmations),
-                    plant_policy_loaded=await self._policies.loaded(transaction, zone.plant_id),
                 )
             )
             if missing is not None or record_id is None:

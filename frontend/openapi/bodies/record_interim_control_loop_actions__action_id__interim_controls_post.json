@@ -1,0 +1,66 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "record_interim_control_loop_actions__action_id__interim_controls_post",
+  "method": "post",
+  "path": "/loop/actions/{action_id}/interim-controls",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InterimControlBody",
+    "$defs": {
+      "ControlPhotoBody": {
+        "properties": {
+          "attachment": { "$ref": "#/$defs/EvidenceAttachmentBody" },
+          "description": { "type": "string", "maxLength": 2000, "minLength": 20 },
+          "performed_by_role": { "type": "string", "maxLength": 64, "minLength": 1 }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["attachment", "description", "performed_by_role"]
+      },
+      "DefinitiveSolutionMissing": {
+        "type": "string",
+        "enum": ["machine_stop", "purchase", "design", "permit", "other"]
+      },
+      "EvidenceAttachmentBody": {
+        "properties": {
+          "attachment_id": { "type": "string", "format": "uuid" },
+          "content_type": { "type": "string", "maxLength": 255, "minLength": 1 },
+          "size_bytes": { "type": "integer", "minimum": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "filename": { "type": "string", "maxLength": 128, "minLength": 1 },
+          "no_identifiable_person_declared": { "type": "boolean" }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["attachment_id", "content_type", "size_bytes", "sha256", "filename"]
+      },
+      "InterimControlBody": {
+        "properties": {
+          "works_on_site": { "type": "boolean" },
+          "protection": { "$ref": "#/$defs/InterimProtection" },
+          "protection_detail": {
+            "anyOf": [{ "type": "string", "maxLength": 200, "minLength": 5 }, { "type": "null" }]
+          },
+          "missing": { "$ref": "#/$defs/DefinitiveSolutionMissing" },
+          "missing_detail": {
+            "anyOf": [{ "type": "string", "maxLength": 200, "minLength": 5 }, { "type": "null" }]
+          },
+          "review_days": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+          "photo": { "anyOf": [{ "$ref": "#/$defs/ControlPhotoBody" }, { "type": "null" }] },
+          "previous_control_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["works_on_site", "protection", "missing"]
+      },
+      "InterimProtection": {
+        "type": "string",
+        "enum": ["restricted_access", "work_only_when_stopped", "provisional_guard", "other"]
+      }
+    }
+  },
+  "query": null
+}

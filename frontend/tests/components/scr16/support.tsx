@@ -83,7 +83,14 @@ export function transparency(overrides: Partial<Transparency> = {}): Transparenc
     },
     gates: {
       mounting: { status: 'approved', decided_at: INSTANT, record_id: null, decided_by: null },
-      usage: { status: 'approved', decided_at: INSTANT, agreement_id: AGREEMENT, decided_by: null },
+      usage: {
+        status: 'approved',
+        decided_at: INSTANT,
+        agreement_id: AGREEMENT,
+        decided_by: null,
+        basis: 'agreement',
+        without_agreement_reason_es: null,
+      },
       resulting_mode: 'productive',
     },
     pending_confirmation_for_me: null,

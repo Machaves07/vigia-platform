@@ -86,6 +86,7 @@ EXPECTED: Final[dict[str, Row]] = {
     "finding_closed": _row("U-04", N, True, (C, PM)),
     "finding_unclosable": _row("U-04", IM, True, (C, PM)),
     "unclosable_review_due": _row("U-04", IM, True, (C, PM)),
+    "interim_control_review_due": _row("U-04", IM, True, (C,)),
     "unclosable_reviewed": _row("U-04", N, False, (C, PM)),
     "finding_reopened": _row("U-04", N, True, (C,), (ASSIGNEE,)),
     "finding_overdue": _row("U-04", IM, True, (C,), (ASSIGNEE,)),
@@ -161,7 +162,7 @@ def _actual(event_name: str) -> Row:
 
 def test_the_catalog_has_exactly_the_events_of_the_table() -> None:
     assert set(CATALOG) == set(EXPECTED)
-    assert len(CATALOG) == 51
+    assert len(CATALOG) == 52
     assert subscribed_events() == tuple(CATALOG)
     assert len(subscribed_events()) <= MAX_SUBSCRIPTIONS
 
@@ -187,6 +188,11 @@ def test_fleet_alarms_go_only_to_the_provider(event_name: str) -> None:
 def test_the_conditional_urgencies_follow_the_table() -> None:
     gate = CATALOG["gate_state_changed"]
     assert gate.urgency_for({"status": "revoked"}) is NotificationUrgency.IMMEDIATE
+    # A-144: activar sin acuerdo firmado no pasa inadvertido para quien asume el riesgo.
+    without = {"status": "approved", "usage_basis": "without_agreement"}
+    assert gate.urgency_for(without) is NotificationUrgency.IMMEDIATE
+    assert gate.silenceable(without) is False
+    assert gate.recipients.client == (C, PM, AD)
     for status in ("approved", "pending", "suspended", ""):
         assert gate.urgency_for({"status": status}) is NotificationUrgency.NORMAL
     alarm = CATALOG["fleet_alarm_raised"]

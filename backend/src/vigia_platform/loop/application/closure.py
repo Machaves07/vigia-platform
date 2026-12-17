@@ -21,8 +21,8 @@
    (``lifecycle.transition``, ``Close``):
 
    - desde ``action_assigned`` u ``overdue``, sin ninguna entrada de evidencia de la acción
-     vigente, ``closure_evidence_missing`` (F04); sin licencia, ``signer_license_missing`` (F04);
-     con las dos, T09;
+     vigente, o solo con la de un control temporal (A-143), ``closure_evidence_missing`` (F04);
+     sin licencia, ``signer_license_missing`` (F04); con las dos, T09;
    - desde ``received``, ``in_review``, ``open`` o ``discarded``,
      ``closure_requires_assigned_action`` (F02, F03);
    - desde cualquier otro estado (``closed``, ``unclosable``, ``suspended_by_reclassification``),
@@ -71,6 +71,7 @@ from vigia_platform.loop.application.locks import lock_actions, lock_finding
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.lifecycle import Accepted, Close, Rejected, transition
+from vigia_platform.loop.domain.solution_evidence import CONTROL_PHOTO_SQL
 from vigia_platform.loop.projection.store import LoopProjectionStore
 from vigia_platform.shared.api.errors import ApiErrorCode, ExternalDependencyDown
 from vigia_platform.shared.clock import Clock
@@ -107,14 +108,21 @@ _NOTE_FIELD: Final = FreeTextField(CLOSURE, "/verification_note", 1, VERIFICATIO
 _LICENSE_FIELD: Final = FreeTextField(CLOSURE, "/signer/professional_license", 1, LICENSE_MAX_CHARS)
 
 _ENTRIES_OF_ACTION: Final = text(
-    "SELECT evidence_entry_id FROM loop.action_evidence_entry"
-    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
-    " AND action_id = :action_id ORDER BY added_at, evidence_entry_id"
+    "SELECT v.evidence_entry_id FROM loop.action_evidence_entry v"
+    " WHERE v.organization_id = :organization_id AND v.plant_id = :plant_id"
+    " AND v.action_id = :action_id AND NOT @CONTROL_PHOTO@"
+    " ORDER BY v.added_at, v.evidence_entry_id".replace("@CONTROL_PHOTO@", CONTROL_PHOTO_SQL)
 )
+"""Las evidencias de la solución. La foto de un control temporal (A-143) prueba qué protege mientras
+tanto: ni basta para cerrar ni la cita el cierre."""
 _ATTACHMENT_DIGESTS: Final = text(
-    "SELECT sha256 FROM loop.closure_attachment"
-    " WHERE organization_id = :organization_id AND plant_id = :plant_id"
-    " AND zone_id = :zone_id AND subject_id = :subject_id ORDER BY attachment_id"
+    "SELECT t.sha256 FROM loop.closure_attachment t"
+    " WHERE t.organization_id = :organization_id AND t.plant_id = :plant_id"
+    " AND t.zone_id = :zone_id AND t.subject_id = :subject_id"
+    " AND NOT EXISTS (SELECT 1 FROM loop.action_evidence_entry v"
+    " WHERE v.organization_id = t.organization_id AND v.plant_id = t.plant_id"
+    " AND t.attachment_id = ANY(v.attachment_ids) AND @CONTROL_PHOTO@)"
+    " ORDER BY t.attachment_id".replace("@CONTROL_PHOTO@", CONTROL_PHOTO_SQL)
 )
 
 
@@ -278,7 +286,8 @@ class ClosureService:
                     "action_id": action_id,
                 },
             )
-            entry_ids = tuple(uuid.UUID(str(row.evidence_entry_id)) for row in rows.all())
+            entries = rows.all()
+            entry_ids = tuple(uuid.UUID(str(row.evidence_entry_id)) for row in entries)
             entry_count = len(entry_ids)
         accepted = transition(current.snapshot, Close(entry_count, license_ is not None))
         if isinstance(accepted, Rejected):

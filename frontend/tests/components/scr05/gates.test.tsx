@@ -2,17 +2,18 @@
  * SCR-05 · estado de compuertas (IF-11 pasos 1, 3 y 6; RV-08; BR-APP-31, 43):
  *
  * - Zona y planta pintan montaje, uso, modo resultante y «actualizado hace X» con `GateStateChip`.
- * - El aviso «planta sin política de incerrables» es informativo: el árbol de controles (nombre,
- *   tipo y si está deshabilitado) es idéntico con y sin política cargada.
+ * - El uso se puede aprobar sin acuerdo firmado, con motivo y en dos pasos, y lo dice hasta que se
+ *   firme (A-144).
  * - La revocación exige motivo (10 a 500) y una confirmación explícita aparte; nada se envía sin las
  *   dos, y `axe` no encuentra violaciones en ninguna de las dos fases.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import Gates from '@/pages/scr05/gates';
 import { text } from '@/texts';
+import { label } from '@/texts/labels';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -23,11 +24,8 @@ import {
   ORIGIN,
   part,
   OTHER_ZONE,
-  PENDING,
   PLANT,
-  plantPolicy,
   serveReads,
-  transparency,
   WAIT,
   ZONE,
   type Mode,
@@ -41,23 +39,6 @@ async function renderAt(path: string, permissions: readonly string[] = INSTALLER
   const fixture = await gatesFixture(path, permissions);
   return { ...fixture, ...render(<Gates />, { wrapper: fixture.Wrapper }) };
 }
-
-/** Nombre accesible simple de un control: su etiqueta, su `aria-label` o su texto. */
-function controlName(element: Element): string {
-  const labelled = (element as HTMLInputElement).labels?.[0]?.textContent;
-  return (labelled ?? element.getAttribute('aria-label') ?? element.textContent).trim();
-}
-
-/** El árbol de controles de la pantalla: qué acción es y si se puede usar. */
-function controls(root: HTMLElement): string[] {
-  return [...root.querySelectorAll('button, input, select, textarea, a[href]')].map((element) => {
-    const disabled =
-      (element as HTMLButtonElement).disabled || element.closest('fieldset:disabled') !== null;
-    return `${element.tagName}:${element.getAttribute('type') ?? ''}:${controlName(element)}:${String(disabled)}`;
-  });
-}
-
-const notice = (root: HTMLElement) => root.querySelector('[data-part="policy_notice"]');
 
 describe('SCR-05 estado de compuertas', { timeout: 40_000 }, () => {
   it('la zona pinta montaje, uso, modo resultante y «actualizado hace X» sin violaciones de axe', async () => {
@@ -110,45 +91,139 @@ describe('SCR-05 estado de compuertas', { timeout: 40_000 }, () => {
   });
 });
 
-describe('SCR-05 aviso de planta sin política (informativo)', { timeout: 60_000 }, () => {
-  it.each([
-    ['zona', ZONE_PATH],
-    ['planta', PLANT_PATH],
-  ])(
-    'en la %s el aviso aparece y no deshabilita ni oculta ninguna acción',
-    async (_where, path) => {
-      const tree = async (loaded: boolean) => {
-        serveReads({ policy: plantPolicy(loaded), transparency: () => transparency(PENDING) });
-        const view = await renderAt(path);
-        const { container } = view;
-        await waitFor(() => {
-          expect(container.querySelector('[data-part="gate_state"]')).not.toBeNull();
-          if (path === ZONE_PATH) {
-            expect(container.querySelector('[data-part="agreement_form"]')).not.toBeNull();
-            expect(container.querySelector('[data-part="confirm"]')).not.toBeNull();
-            expect(container.querySelector('[data-part="approval"]')).not.toBeNull();
-          } else {
-            expect(container.querySelector('[data-part="signatory_form"]')).not.toBeNull();
-          }
-          expect(notice(container) === null).toBe(loaded);
-        }, WAIT);
-        // La política ya llegó en los dos casos: el aviso está o no está por la respuesta.
-        const result = { controls: controls(container), notice: notice(container) };
-        const noticeLinks = result.notice === null ? [] : controls(result.notice as HTMLElement);
-        view.unmount();
-        return { ...result, noticeLinks };
-      };
-      const without = await tree(false);
-      const withPolicy = await tree(true);
-      expect(without.notice).not.toBeNull();
-      expect(without.notice?.getAttribute('role')).toBeNull();
-      // El aviso solo añade su enlace a la carga de la política; el resto del árbol es idéntico.
-      expect(without.noticeLinks).toEqual([`A::${text('scr05.policy_notice.link')}:false`]);
-      expect(without.controls.filter((control) => !without.noticeLinks.includes(control))).toEqual(
-        withPolicy.controls,
+describe('SCR-05 uso sin acuerdo firmado (A-144)', { timeout: 60_000 }, () => {
+  const REASON = 'La planta decide empezar mientras se firma el acuerdo';
+  const approval = (root: HTMLElement) => part(root, 'without_agreement_approval');
+  const withBasis = (basis: 'without_agreement' | 'unrecorded', reason: string | null) => {
+    const state = gateState('productive');
+    return {
+      ...state,
+      usage: {
+        ...state.usage,
+        agreement_id: null,
+        basis,
+        without_agreement_reason_es: reason,
+      },
+    };
+  };
+  const write = (root: HTMLElement, value: string) => {
+    const box = approval(root).querySelector('textarea');
+    if (box === null) throw new Error('falta el motivo');
+    fireEvent.change(box, { target: { value } });
+    fireEvent.click(
+      within(approval(root)).getByRole('button', { name: text('scr05.without.request') }),
+    );
+  };
+
+  it('m_sin_motivo: exige el motivo y un segundo paso antes de aprobar', async () => {
+    serveReads({ gates: () => gateState('commissioning') });
+    const sent: unknown[] = [];
+    server.use(
+      http.post(
+        `${ORIGIN}/zones/:zone_id/gates/usage/approval-without-agreement`,
+        async ({ request }) => {
+          sent.push(await request.json());
+          return apiError('conflict', 409, {
+            detailCode: 'catalog_commissioning_record_missing',
+          });
+        },
+      ),
+    );
+    const { container } = await renderAt(ZONE_PATH);
+    await waitFor(() => {
+      expect(container.querySelector('[data-part="without_agreement_approval"]')).not.toBeNull();
+    }, WAIT);
+    write(container, 'corto');
+    expect(container.querySelector('[data-part="without_agreement_confirm"]')).toBeNull();
+    write(container, REASON);
+    expect(sent).toEqual([]);
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(
+      within(part(container, 'without_agreement_confirm')).getByRole('button', {
+        name: text('scr05.without.confirm'),
+      }),
+    );
+    // Lo que falta en la zona lo dice el servidor, y el motivo escrito no se pierde.
+    await waitFor(() => {
+      expect(approval(container).textContent).toContain(
+        label('catalog_detail_code', 'catalog_commissioning_record_missing'),
       );
-    },
-  );
+    }, WAIT);
+    expect(sent).toEqual([{ reason_es: REASON }]);
+    expect(approval(container).querySelector('textarea')?.value).toBe(REASON);
+  });
+
+  it('m_sesion_vencida_a_la_mitad: al volver a entrar, el motivo sigue escrito y nada se envió solo', async () => {
+    serveReads({ gates: () => gateState('commissioning') });
+    const sent: unknown[] = [];
+    server.use(
+      http.post(`${ORIGIN}/zones/:zone_id/gates/usage/approval-without-agreement`, () => {
+        sent.push(1);
+        return HttpResponse.json({});
+      }),
+    );
+    const { session, Wrapper } = await gatesFixture(ZONE_PATH);
+    const first = render(<Gates />, { wrapper: Wrapper });
+    await waitFor(() => {
+      expect(
+        first.container.querySelector('[data-part="without_agreement_approval"]'),
+      ).not.toBeNull();
+    }, WAIT);
+    write(first.container, REASON);
+    // El servidor dice que la sesión ya no vale: el armazón retira la pantalla.
+    act(() => {
+      session.transportHooks.onSessionEvent('unauthenticated');
+    });
+    first.unmount();
+    await act(async () => {
+      await session.load();
+    });
+    const { container } = render(<Gates />, { wrapper: Wrapper });
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLTextAreaElement>(
+          '[data-part="without_agreement_approval"] textarea',
+        )?.value,
+      ).toBe(REASON);
+    }, WAIT);
+    expect(container.querySelector('[data-part="without_agreement_confirm"]')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('m_sin_marca: en uso sin acuerdo lo dice, con su motivo, y ya no ofrece aprobarlo', async () => {
+    serveReads({ gates: () => withBasis('without_agreement', REASON) });
+    const { container } = await renderAt(ZONE_PATH);
+    await waitFor(() => {
+      expect(part(container, 'without_agreement').textContent).toBe(
+        `Sin acuerdo firmado. Se aprobó sin él: «${REASON}»`,
+      );
+    }, WAIT);
+    expect(container.querySelector('[data-part="without_agreement_approval"]')).toBeNull();
+  });
+
+  it('m_ensayo_como_aprobada: lo que no consta no se presenta como aprobado por alguien', async () => {
+    serveReads({ gates: () => withBasis('unrecorded', null) });
+    const { container } = await renderAt(ZONE_PATH);
+    await waitFor(() => {
+      expect(part(container, 'without_agreement').textContent).toContain(
+        text('scr05.gates.without_agreement.unrecorded'),
+      );
+    }, WAIT);
+    // Aprobarlo por su ruta es lo que lo deja registrado.
+    expect(approval(container).querySelector('textarea')).not.toBeNull();
+    // Ya está en uso: no se dice que empieza ni que quedará en uso.
+    expect(approval(container).textContent).toContain(text('scr05.without.intro_in_use'));
+    expect(approval(container).textContent).not.toContain(text('scr05.without.intro'));
+  });
+
+  it('con acuerdo no dice nada', async () => {
+    serveReads({ gates: () => gateState('productive') });
+    const { container } = await renderAt(ZONE_PATH);
+    await waitFor(() => {
+      expect(chips(container)).toEqual(['productive']);
+    }, WAIT);
+    expect(container.querySelector('[data-part="without_agreement"]')).toBeNull();
+  });
 });
 
 describe('SCR-05 revocación de compuerta', { timeout: 40_000 }, () => {

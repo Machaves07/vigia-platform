@@ -68,12 +68,16 @@ const ProgramPage = lazy(async () => ({
 
 /** La observación llega con las fotos y la clasificación al abrir la primera. */
 const Review = lazy(() => import('./review/Review'));
+const Doubtful = lazy(() => import('./review/Doubtful'));
 
 /**
  * Con más zonas, los botones no caben: van en botones solo las que tienen datos ese día, si son
  * pocas, y las demás en una lista agrupada por área.
  */
 const MOST_BUTTONS = 4;
+
+/** De dónde viene una dudosa que se abre sin decirlo: de su lista, y a ella se vuelve. */
+const DOUBTFUL_ORIGIN: Origin = { from: 'pending', view: 't=doubtful' };
 
 /** Las listas que, al volver, dicen lo último que quedó registrado; en las demás se calla al salir. */
 const TELLS: ReadonlySet<Origin['from']> = new Set(['pending', 'notices', 'search', 'loops']);
@@ -261,10 +265,12 @@ function Metrics(): ReactNode {
   const canClassify = permissions.includes('findings.classify');
   const location = useLocation();
   const { search } = location;
-  const origin = readOrigin(location.state);
   const navigate = useNavigate();
   const read = readPlace(new URLSearchParams(search));
   const place: Place = canMeasure ? read : { ...read, view: 'month' };
+  // Una dudosa no está en el día medido (7E): ni se pide, ni se vuelve a él.
+  const doubtful = place.view === 'day' && place.review !== null && place.doubtful === true;
+  const origin = readOrigin(location.state) ?? (doubtful ? DOUBTFUL_ORIGIN : null);
 
   const hierarchy = useScreenQuery({
     key: screenKey({
@@ -294,7 +300,7 @@ function Metrics(): ReactNode {
       params: { day, zone_id: zoneId },
     }),
     policy: policyFor('GET /accreditation/measured-exposure'),
-    enabled: enabled && place.view === 'day',
+    enabled: enabled && place.view === 'day' && !doubtful,
     read: ({ signal }: { readonly signal: AbortSignal }) => readDay(day, zoneId, signal),
   });
   const measured = useScreenQuery(request(place.zoneId, zones.length > 0));
@@ -359,7 +365,7 @@ function Metrics(): ReactNode {
   const [settled, setSettled] = useState<Settled>({ data: undefined, states: new Map() });
 
   const pathOf = (next: Partial<Place>) =>
-    `/metrics?${writePlace({ ...place, day, observation: null, review: null, ...next }).toString()}`;
+    `/metrics?${writePlace({ ...place, day, observation: null, review: null, doubtful: false, ...next }).toString()}`;
   /** Cambiar de zona, periodo o día entra en el historial; filtrar u ordenar, no. */
   const go = (next: Partial<Place>, replace = false) => {
     void navigate(pathOf(next), { replace, preventScrollReset: replace });
@@ -381,9 +387,13 @@ function Metrics(): ReactNode {
     setAdjusting(false);
   };
   /** Pasar de una a otra no entra en el historial: «atrás» vuelve al día desde cualquiera. */
-  const review = (id: string, adjust = false, at: Partial<Pick<Place, 'zoneId' | 'day'>> = {}) => {
-    const { zoneId = place.zoneId, day: its = day } = at;
-    void navigate(pathOf({ review: id, zoneId, day: its }), {
+  const review = (
+    id: string,
+    adjust = false,
+    at: Partial<Pick<Place, 'zoneId' | 'day' | 'doubtful'>> = {},
+  ) => {
+    const { zoneId = place.zoneId, day: its = day, doubtful: alone = false } = at;
+    void navigate(pathOf({ review: id, zoneId, day: its, doubtful: alone }), {
       // A la de otro sitio se va: «atrás» vuelve a donde se estaba.
       replace: zoneId === place.zoneId && its === day,
       ...(origin === null ? {} : { state: { origin } }),
@@ -530,7 +540,8 @@ function Metrics(): ReactNode {
     known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
   const reviewed = place.review === null ? undefined : entry;
   const scope = scopeOf(principal);
-  const pathBack = ({ id, zoneId, day: its }: Unsaved) => pathOf({ zoneId, day: its, review: id });
+  const pathBack = ({ id, zoneId, day: its, doubtful: alone }: Unsaved) =>
+    pathOf({ zoneId, day: its, review: id, doubtful: alone === true });
   // Terminado el día de la zona, las que quedan en los demás. Registrar ya volvió a contarlas; si el
   // recuento aún trae la recién registrada, no se ofrece volver a ella.
   const elsewhereLeft = ({ kind, id, left: remaining }: Landed) => {
@@ -552,7 +563,9 @@ function Metrics(): ReactNode {
       current={place.review}
       pathBack={pathBack}
       replace={place.review !== null}
-      elsewhere={(last) => last.zoneId !== place.zoneId || last.day !== day}
+      elsewhere={(last) =>
+        last.doubtful === true || last.zoneId !== place.zoneId || last.day !== day
+      }
       timeZoneOf={() => timeZone}
       scope={scope}
       concession={concession}
@@ -563,6 +576,60 @@ function Metrics(): ReactNode {
       }}
     />
   );
+  if (doubtful && origin !== null) {
+    const id = place.review;
+    return (
+      <main className={styles.page}>
+        <h1 className={styles.hidden}>
+          {fill('scr13_day.heading', { place: where, day: longDay(day) })}
+        </h1>
+        {notes}
+        {hierarchy.data === undefined ? (
+          <ScreenState state={hierarchy.error === null ? 'loading' : failureOf(hierarchy.error)} />
+        ) : (
+          <Suspense fallback={<ScreenState state="loading" />}>
+            <Doubtful
+              id={id}
+              place={{
+                name: where,
+                zone: {
+                  zone_id: place.zoneId ?? '',
+                  timezone: timeZone,
+                  standard_es: null,
+                  single_occupancy: false,
+                },
+                day: { day },
+              }}
+              origin={origin}
+              scope={scope}
+              concession={concession}
+              permissions={permissions}
+              code={zones.find((zone) => zone.zone_id === place.zoneId)?.code ?? null}
+              back={text(originName(origin))}
+              adjusting={adjusting}
+              timeZoneOf={(plantId) =>
+                plants.find((plant) => plant.plant_id === plantId)?.timezone ?? 'UTC'
+              }
+              onFollow={follow}
+              onMisplaced={(stop) => {
+                void navigate(observationPath(stop), { replace: true, state: { origin } });
+              }}
+              onClose={() => {
+                work.tell(null);
+                close(id);
+              }}
+              onLanded={(written, more) => {
+                work.tell(written);
+                if (more) return;
+                telling.current = TELLS.has(origin.from);
+                close(id);
+              }}
+            />
+          </Suspense>
+        )}
+      </main>
+    );
+  }
   if (place.review !== null && reviewed !== undefined) {
     const id = place.review;
     const stops = origin?.queue?.stops;
@@ -589,6 +656,7 @@ function Metrics(): ReactNode {
           <Review
             key={id}
             entry={reviewed}
+            measured={reviewed}
             id={id}
             scope={scope}
             concession={concession}

@@ -90,7 +90,7 @@ MISSING: Final[tuple[tuple[str, str], ...]] = (
     *(("consumer", name) for name in sorted(U04_CONSUMERS)),
     *(("free_text_validator", name) for name in sorted(U04_FREE_TEXT_VALIDATORS)),
 )
-"""Cada una de las 17 + 27 + ``len(U04_TASKS)`` + ``len(U04_CONSUMERS)`` +
+"""Cada una de las 17 + 28 + ``len(U04_TASKS)`` + ``len(U04_CONSUMERS)`` +
 ``len(U04_FREE_TEXT_VALIDATORS)`` cosas que U-04 exige."""
 
 SUBSCRIBERS: Final = {
@@ -204,7 +204,7 @@ def test_the_three_processes_compose_and_list_u04_besides_u02_and_u03(tmp_path: 
         by_unit.setdefault(compiled.writer_unit, set()).add(compiled.record_type)
     assert by_unit[ActorUnit.U04] == U04_RECORD_TYPES
     # U-02: 14 del registro inicial y 6 del nivel área de TASK-620.
-    assert len(by_unit[ActorUnit.U02]) == 20 and len(by_unit[ActorUnit.U03]) == 27
+    assert len(by_unit[ActorUnit.U02]) == 20 and len(by_unit[ActorUnit.U03]) == 28
     vocabulary = record_type_registry(units).get("vocabulary_list_changed")
     assert vocabulary.chain_level is ChainLevel.ORGANIZATION
     published = {

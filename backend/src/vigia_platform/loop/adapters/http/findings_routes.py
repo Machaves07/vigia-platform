@@ -65,6 +65,7 @@ from vigia_platform.ledger.adapters.http.services import (
     no_store,
     parse_instant,
 )
+from vigia_platform.loop.adapters.http.doubt_view import DoubtOut, doubt_view
 from vigia_platform.loop.adapters.http.services import LoopHttp, installed, loop_http
 from vigia_platform.loop.adapters.postgres.inbox_query import (
     INBOX_STATES,
@@ -167,6 +168,8 @@ class ListedActionOut(_Strict):
     esta lista no deja auditoría de consulta (BR-LAZ-09)."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
+    control_review_due_at: str | None
+    """Cuándo se revisa su control temporal; ``null`` si no tiene. La acción vence igual."""
 
 
 class InboxItemOut(_Strict):
@@ -259,6 +262,11 @@ def listed_action_out(action: ListedAction | None) -> ListedActionOut | None:
         summary=action.summary,
         assignee_role=action.assignee_role,
         has_evidence=action.has_evidence,
+        control_review_due_at=(
+            None
+            if action.control_review_due_at is None
+            else format_timestamp(action.control_review_due_at)
+        ),
     )
 
 
@@ -567,6 +575,8 @@ class FindingDetailOut(_Strict):
     applied_treatment: AppliedTreatmentOut | None = None
     """Solo en ``controlled_risk``: el tratamiento del estándar aplicado y su versión
     (TASK-619)."""
+    doubt: DoubtOut | None = None
+    """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E, O-99)."""
 
 
 class ReviewResolutionItemOut(_Strict):
@@ -813,6 +823,7 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
                 record_id=detail.applied_treatment.record_id,
             )
         ),
+        doubt=doubt_view(detail.doubt),
     )
 
 

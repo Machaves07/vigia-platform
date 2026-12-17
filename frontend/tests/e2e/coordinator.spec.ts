@@ -10,9 +10,7 @@ import {
   expectStep,
   expectSteps,
   fillDateTime,
-  spanishDate,
   logout,
-  nextSteps,
   openFromInbox,
   openInbox,
   reopenFromInbox,
@@ -144,56 +142,39 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     }
   });
 
-  await test.step('de la bandeja a la cola: la detección se resuelve junto a su fila', async () => {
-    const reason = 'Coexistencia sintética confirmada al revisar el clip de la detección';
+  await test.step('de la bandeja a una dudosa: se responde en los mismos cuatro pasos', async () => {
+    const reason = 'Coexistencia sintética confirmada al revisar las fotos de la detección';
+    const panel = page.locator('[data-part="panel"]');
     await openInbox(page);
-    await page
-      .locator('tbody tr')
-      .filter({ has: page.locator('a[data-access="review_queue"]') })
-      .first()
-      .locator('td a')
-      .first()
-      .click();
-    await expect(nextSteps(page)).toBeVisible();
-    await nextSteps(page)
-      .getByRole('link', { name: 'Revisar en la cola de revisión', exact: true })
-      .click();
-    // Sin consulta en la URL: la detección viaja en el estado de la navegación.
-    await expect(page).toHaveURL(/\/review-queue$/);
-    const target = page.locator('tbody tr[aria-current="true"]');
-    await expect(target).toHaveCount(1);
-    await expect(target.getByRole('rowheader')).toBeFocused();
-    const resolve = target.getByRole('button', { name: 'Resolver', exact: true });
-    await resolve.click();
-    await expect(resolve).toHaveAttribute('aria-expanded', 'true');
-    // El panel se abre en la fila siguiente a la de su detección, con el foco en su encabezado.
-    const panel = page.locator('tbody tr[aria-current="true"] + tr [data-part="panel"]');
-    await expect(panel.getByRole('heading', { level: 2 }).first()).toBeFocused();
-    const form = panel.getByRole('form', { name: 'Registrar resolución individual' });
-    await form.getByRole('radio', { name: 'Confirmado en revisión', exact: true }).check();
-    await form.getByLabel('Categoría del motivo').selectOption('real_coexistence');
-    await form.getByLabel('Motivo de la decisión (Obligatorio)', { exact: true }).fill(reason);
+    await page.locator('tbody a[data-access="review_queue"]').first().click();
+    // No está en el día medido: se abre con su detalle, y la dirección lo dice.
+    await expect(page).toHaveURL(/[?&]dudosa=1$/);
+    await expectStep(page, 'answer');
+    await expect(panel.locator('[data-part="doubt"]')).toContainText(
+      'No suma tiempo de exposición',
+    );
+    await expect(
+      page.locator('[data-part="no_photos"], [data-part="finding_photo"]').first(),
+    ).toBeVisible();
+    await expect(page.locator('[data-fact="exposure"]')).toHaveCount(0);
+    await panel.locator('[data-answer="confirmed"]').click();
+    await panel.locator('[data-help="other"]').click();
+    await panel.locator('textarea[name="reason_text"]').fill(reason);
     const written = page.waitForResponse(
       (response) =>
         response.url().endsWith('/resolution') && response.request().method() === 'POST',
       { timeout: 60_000 },
     );
-    await form.getByRole('button', { name: 'Registrar resolución', exact: true }).click();
+    await panel.locator('button[type="submit"]').click();
     expect((await written).status()).toBe(201);
-    await expect(page.getByText('Resolución registrada', { exact: true })).toBeVisible();
-    // De vuelta al detalle: la resolución está en el historial y el hallazgo ya tiene lazo.
-    await page.goBack();
-    await expect(nextSteps(page)).toBeVisible();
-    const resolution = page
-      .getByRole('region', { name: 'Historial completo de clasificaciones' })
-      .getByRole('region', { name: 'Resolución de la cola de revisión' });
+    // Confirmada, sigue con su acción sin cambiar de pantalla, y su respuesta queda en el historial.
+    await expectStep(page, 'action');
+    await expect(page).toHaveURL(/[?&]dudosa=1$/);
+    const resolution = (await technical(page)).getByRole('region', {
+      name: 'Resolución de la cola de revisión',
+    });
     await expect(resolution).toContainText(reason);
-    await expect(resolution).toContainText('Confirmado en revisión');
     await expect(resolution).toContainText('Coordinador SST');
-    await page.locator('main [data-part="loop_link"]').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      'Lazo de cierre de la observación',
-    );
   });
 
   await test.step('acción, PNG declarado sin personas y cierre firmado, en la misma pantalla', async () => {
@@ -258,7 +239,8 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     await expectSteps(page, selected.closure);
   });
 
-  await test.step('incerrable con política real y fecha de revisión', async () => {
+  await test.step('control temporal: el caso sigue abierto y con su fecha, y la zona lo dice', async () => {
+    const panel = page.locator('[data-part="panel"]');
     await reopenFromInbox(page, selected.unclosable);
     await confirmFinding(
       page,
@@ -273,62 +255,37 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     );
     await reopenFromInbox(page, selected.unclosable);
     await expectStep(page, 'evidence');
-    await page.locator('[data-part="cannot_close_open"]').click();
-    await expect(page.getByRole('region', { name: 'Política de planta' })).toContainText(
-      'Criterios sintéticos de hallazgos sin alternativa segura',
-    );
-    const declaration = page.getByRole('region', {
-      name: 'No se puede cerrar todavía',
-      exact: true,
-    });
-    await declaration
-      .getByLabel('Alternativa evaluada (Obligatorio)', { exact: true })
-      .fill('Resguardo fijo evaluado en el acceso de la zona sintética');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Motivo de descarte (Obligatorio)', { exact: true })
-      .fill('La geometría del acceso no permite instalar el resguardo fijo');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Fecha de la decisión', { exact: true })
-      .fill(spanishDate(world.journeys.today));
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Medida compensatoria (Obligatorio)', { exact: true })
-      .fill('Delimitar el acceso con una barrera física temporal en la zona');
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    await declaration
-      .getByLabel('Fecha de revisión en la planta', { exact: true })
-      .fill(spanishDate(world.journeys.review_date));
-    await declaration.getByRole('button', { name: 'Firmar', exact: true }).click();
-    await declaration.getByRole('button', { name: 'Siguiente', exact: true }).click();
-    const declared = page.waitForResponse(
+    const owed = await panel.locator('[data-part="owed"]').textContent();
+    await panel.locator('[data-part="control_open"]').click();
+    const form = panel.locator('[data-part="control_form"]');
+    await form.locator('[data-option="restricted_access"]').click();
+    // Sin uno que funcione no hay nada que enviar.
+    await form.locator('[data-option="no"]').click();
+    await expect(form.locator('[data-part="unsafe"]')).toContainText('para la máquina');
+    await expect(form.locator('button[type="submit"]')).toHaveCount(0);
+    await form.locator('[data-option="yes"]').click();
+    await form.locator('[data-option="machine_stop"]').click();
+    const recorded = page.waitForResponse(
       (response) =>
-        response.url().endsWith('/unclosable') && response.request().method() === 'POST',
+        response.url().endsWith('/interim-controls') && response.request().method() === 'POST',
     );
-    await declaration.getByRole('button', { name: 'Enviar', exact: true }).click();
-    const response = await declared;
+    await form.locator('button[type="submit"]').click();
+    const response = await recorded;
     expect(response.status()).toBe(201);
-    expect(await response.json()).toMatchObject({ lifecycle_state: 'unclosable' });
-    // Declarada, en su paso están la medida y el día en que se vuelve a mirar.
-    const read = page.locator('[data-part="unclosable_read"]');
-    await expect(read).toContainText(
-      'Delimitar el acceso con una barrera física temporal en la zona',
-    );
-    await expect(read.locator('dd time')).toHaveCount(1);
-    await expect(read.locator('[data-part="unclosable_reopen"]')).toBeVisible();
-    await expect(
-      (await technical(page)).getByRole('region', {
-        name: 'Historial de evidencia, cierres y declaraciones',
-      }),
-    ).toContainText('Declaración de hallazgo incerrable');
-    await read.locator('[data-part="unclosable_review"]').click();
-    await expect(page).toHaveURL(new RegExp(`/findings/${selected.unclosable}/loop/unclosable$`));
-    await page.getByRole('button', { name: 'Consultar el expediente de cierre' }).click();
-    await expect(
-      page.getByRole('region', { name: 'Revisar una declaración', exact: true }),
-    ).toBeVisible();
+    expect(await response.json()).toMatchObject({ lifecycle_state: 'action_assigned' });
+    await expect(panel.locator('[data-part="protects"]')).toContainText('Acceso restringido');
+    await expectStep(page, 'evidence');
+    await expect(panel.locator('[data-part="owed"]')).toHaveText(owed ?? '');
+    // «Soluciones en curso» de su zona lo enseña, y de él se vuelve aquí.
+    const zone = new URL(page.url()).searchParams.get('z') ?? '';
+    await page.goto(`/zones/${zone}/solutions`);
+    // La suya, por su identificador: los tres motores comparten el mundo y cada uno deja una igual.
+    const solution = page
+      .locator('[data-part="solution"]')
+      .filter({ has: page.locator(`a[href$="ver=${selected.unclosable}"]`) });
+    await expect(solution.locator('[data-part="protects"]')).toContainText('Acceso restringido');
+    await solution.locator('[data-part="control"]').click();
+    await expect(panel.locator('[data-part="control_form"]')).toBeVisible();
   });
 
   await test.step('causa raíz guardada en servidor y borrador del asistente marcado', async () => {
@@ -401,30 +358,62 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
   });
 
   await test.step('notificación leída y cierre de sesión sin almacenamiento residual', async () => {
-    const notifications = page.getByRole('list', { name: 'Avisos', exact: true });
-    const mark = notifications.getByRole('button', { name: 'Marcar leída', exact: true }).first();
-    await expect(mark).toBeVisible();
-    const read = notifications.getByText('Leída', { exact: true });
-    const before = await read.count();
+    // A-141, 7A: los avisos se leen abriéndolos. Los repetidos van juntos, en una fila que los enseña.
+    await expect(page.locator('[data-part="asks"]')).toBeVisible();
+    const others = page.locator('[data-part="asks"], [data-part="know"]');
+    const own = page.locator('[data-part="own"]');
+    // Los motores comparten el mundo: si otro ya leyó lo que pedía algo, quedan los de este recorrido.
+    const left = (await others.locator('li[data-read="false"]').count()) > 0;
+    const list = left ? others : own;
+    if (!left) await own.locator('> summary').click();
+    const waiting = list.locator('li[data-read="false"]').first();
+    await expect(waiting).toBeVisible();
+    const group = waiting.locator('> button[data-part="group"]');
+    if ((await group.count()) > 0) await group.click();
+    const notice = list.locator('li[data-notice][data-read="false"]').first();
+    const id = (await notice.getAttribute('data-notice')) ?? '';
+    expect(id).not.toBe('');
     const marked = page.waitForResponse(
       (response) =>
-        /\/notifications\/[^/]+\/read$/.test(response.url()) &&
+        response.url().endsWith(`/notifications/${id}/read`) &&
         response.request().method() === 'POST',
     );
-    await mark.click();
+    const opener = notice.locator('[data-part="open"]');
+    const leads = (await opener.getAttribute('href')) !== null;
+    await opener.click();
     expect((await marked).status()).toBe(204);
-    await expect(read).toHaveCount(before + 1);
+    // Abrirlo lleva a su sitio; «atrás» vuelve a ese mismo aviso, ya leído. Se espera al cambio: si la
+    // pantalla aún se está trayendo, la dirección sigue siendo la de «Avisos».
+    if (leads) {
+      await expect(page).not.toHaveURL(/\/notifications$/);
+      await page.goBack();
+    }
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(list.locator(`li[data-notice="${id}"]`)).toHaveAttribute('data-read', 'true');
     await logout(page);
   });
 });
 
-// A-139, entrega 3: la Semana y el Mes caben a 390 y a 1366 px. Nada de lo que pintan es más ancho
+// A-139, entrega 3: la Semana y el Mes caben a 360, 390 y 1366 px. Nada de lo que pintan es más ancho
 // que la caja que lo recorta (la de desplazamiento propio, o la página), y la página no desborda.
 test('la Semana y el Mes caben en el teléfono y en el portátil', async ({
   authenticatedPage: page,
 }) => {
-  test.setTimeout(120_000);
-  for (const width of [390, 1366]) {
+  test.setTimeout(180_000);
+  // Una planta con los nombres de zona largos, como los de verdad: la lista mide lo que el más largo.
+  await page.route('**/hierarchy', async (route) => {
+    const response = await route.fetch();
+    if (response.headers()['content-type']?.includes('json') !== true) {
+      await route.fulfill({ response });
+      return;
+    }
+    const body = (await response.json()) as { plants: { zones: { name: string }[] }[] };
+    for (const plant of body.plants)
+      for (const zone of plant.zones)
+        zone.name = `${zone.name} del acceso lateral de alimentación de la línea sintética`;
+    await route.fulfill({ response, json: body });
+  });
+  for (const width of [360, 390, 1366]) {
     await page.setViewportSize({ width, height: 900 });
     for (const view of ['semana', 'mes']) {
       await page.goto(`/metrics?v=${view}`);

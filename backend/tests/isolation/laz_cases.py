@@ -79,10 +79,12 @@ from vigia_platform.loop.application.evidence import EvidenceService
 from vigia_platform.loop.application.finding_photo import FindingPhotoReader
 from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.application.interim_control import InterimControlService
 from vigia_platform.loop.application.pending import PendingService
 from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
+from vigia_platform.loop.application.solutions import SolutionService
 from vigia_platform.loop.application.timeline import FindingTimelineService
 from vigia_platform.loop.application.treatment import StandardTreatmentService
 from vigia_platform.loop.application.unclosable import UnclosableService
@@ -272,6 +274,15 @@ def _loop(services: LazServices) -> Mapping[str, object]:
                 writer=services.writer,
                 authorizer=services.authorizer,
                 clock=services.clock,
+            ),
+            interim_controls=InterimControlService(  # A-143
+                database=database,
+                writer=services.writer,
+                authorizer=services.authorizer,
+                clock=services.clock,
+            ),
+            solutions=SolutionService(  # A-143
+                database=database, authorizer=services.authorizer, clock=services.clock
             ),
             unclosable=UnclosableService(  # TASK-312
                 database=database,
@@ -598,6 +609,27 @@ LAZ_CASES: list[tuple[tuple[str, str], Case]] = [
                 },
             ),
         ),
+    ),
+    # A-143: el control temporal de una acción de B responde como el de una inexistente, sin decir
+    # si la acción sigue viva ni si ya tiene un control; nada se escribe en B.
+    (
+        ("POST", "/loop/actions/{action_id}/interim-controls"),
+        Case(
+            Kind.RESOURCE,
+            lambda i: Call(
+                "POST",
+                f"/loop/actions/{i.action}/interim-controls",
+                json={
+                    "works_on_site": True,
+                    "protection": "restricted_access",
+                    "missing": "machine_stop",
+                },
+            ),
+        ),
+    ),
+    (
+        ("GET", "/loop/zones/{zone_id}/solutions"),
+        Case(Kind.RESOURCE, lambda i: Call("GET", f"/loop/zones/{i.zone}/solutions")),
     ),
     # VIG-233 (TASK-343): cerrar o reabrir un hallazgo de B responde igual que uno inexistente
     # (not_found, nunca transition_not_allowed ni un detail_code); nada se escribe en B.
@@ -1058,11 +1090,11 @@ LAZ_OWN_BUSINESS_RESPONSES: Final = {
         "conflict",
         "loop_transition_not_allowed",
     ),
-    # No se declara una política firmada ni se mueve el hallazgo a incerrable en esta siembra.
+    # Ya no se declara (A-143): con alcance se dice por qué, y nada se escribe.
     ("POST", "/loop/findings/{finding_state_id}/unclosable"): (
         400,
         "invalid_request",
-        "loop_unclosable_policy_not_signed",
+        "loop_unclosable_no_longer_accepted",
     ),
     ("POST", "/loop/unclosable/{declaration_id}/reviews"): (
         409,
@@ -1097,6 +1129,7 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
             ("GET", "/loop/closed-findings"),
             ("GET", "/loop/closed-findings/summary"),
             ("GET", "/loop/pending"),
+            ("GET", "/loop/zones/{zone_id}/solutions"),
         }
     ),
     # TASK-585: la ficha de vida es otra lectura del mismo detalle (ver_detalle_hallazgo).
@@ -1118,6 +1151,7 @@ LAZ_OPERATION_CASES: Final[Mapping[str, frozenset[tuple[str, str]]]] = {
         {
             ("POST", "/loop/findings/{finding_state_id}/actions"),
             ("GET", "/loop/findings/{finding_state_id}/assignees"),
+            ("POST", "/loop/actions/{action_id}/interim-controls"),
         }
     ),
     "SUP-U05-08": frozenset({("POST", "/loop/actions/{action_id}/evidence")}),

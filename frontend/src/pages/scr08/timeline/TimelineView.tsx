@@ -30,6 +30,7 @@ import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPrev
 import { AttachmentReadLink } from '@/components/DirectUploadField/AttachmentReadLink';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { missingText, protectionText } from '@/pages/shared/controlText';
 import { ProcessSummary } from '@/pages/shared/ProcessValues';
 import { reasonList } from '@/ports/scr08Detail';
 import type {
@@ -88,6 +89,8 @@ const ICONS: Readonly<Record<MilestoneKind, string>> = {
   reopening: '↺',
   unclosable_state_declared: '⛔',
   unclosable_review: '⟳',
+  interim_control_recorded: '⚙',
+  interim_control_photo: '⚙',
   controlled_risk_classification: '◇',
   other: '•',
 };
@@ -114,22 +117,25 @@ function outcomeLabel(kind: MilestoneKind, outcome: string | null): string | nul
   return labelled(table, outcome);
 }
 
-/** La salida de la clasificación cuya lista de motivos usa una resolución de la cola. */
-const REVIEW_REASONS: Readonly<Record<string, string>> = {
-  review_confirmed: 'confirmed',
-  review_discarded: 'false_positive',
+/** Las salidas de la clasificación cuyas listas de motivos usa una resolución de la cola. */
+const REVIEW_REASONS: Readonly<Record<string, readonly string[]>> = {
+  review_confirmed: ['confirmed'],
+  review_discarded: ['false_positive', 'authorized_operation'],
 };
 
 function reasonCategory(details: Details): string | null {
-  if (details.reason_category === null) return null;
-  const outcome =
-    details.outcome !== null && Object.hasOwn(REVIEW_REASONS, details.outcome)
-      ? (REVIEW_REASONS[details.outcome] ?? null)
-      : details.outcome;
-  const list = outcome === null ? null : reasonList(outcome);
-  return list === null || !hasLabel(list, details.reason_category)
-    ? text('common.unknown')
-    : label(list, details.reason_category);
+  const { outcome, reason_category: category } = details;
+  if (category === null) return null;
+  const outcomes =
+    outcome === null
+      ? []
+      : Object.hasOwn(REVIEW_REASONS, outcome)
+        ? (REVIEW_REASONS[outcome] ?? [])
+        : [outcome];
+  const list = outcomes
+    .map((each) => reasonList(each))
+    .find((each) => each !== null && hasLabel(each, category));
+  return list == null ? text('common.unknown') : label(list, category);
 }
 
 /** «<categoría> · <texto>»: el motivo con su categoría etiquetada, o solo el texto. */
@@ -225,9 +231,27 @@ function MilestoneDetails({
   add(
     'review_due_at',
     text('scr08.timeline.review_due_at'),
-    details.review_due_at === null ? null : (
+    details.review_due_at === null ? null : kind === 'interim_control_recorded' ? (
+      // La de un control temporal es un día de la planta, sin hora (A-143).
+      new Intl.DateTimeFormat('es-CO', { dateStyle: 'full', timeZone }).format(
+        new Date(details.review_due_at),
+      )
+    ) : (
       <When instant={details.review_due_at} timeZone={timeZone} />
     ),
+  );
+  const { protection, missing } = details;
+  add(
+    'protection',
+    text('scr08.timeline.protection'),
+    protection == null
+      ? null
+      : protectionText({ protection, protectionDetail: details.protection_detail ?? '' }),
+  );
+  add(
+    'missing',
+    text('scr08.timeline.missing'),
+    missing == null ? null : missingText({ missing, missingDetail: details.missing_detail ?? '' }),
   );
   add('review_note', text('scr08.timeline.review_note'), details.review_note);
   // «Riesgo controlado» (TASK-623): el tratamiento que aplicó el sistema y su versión.

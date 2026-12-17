@@ -308,6 +308,16 @@ DOCUMENTED_EVENTS: Final[Mapping[str, str]] = {
 ``alarm_id``, ``since`` y ``cleared_at``)."""
 
 EVENT_DIFFERENCES: Final[Mapping[str, tuple[str, str]]] = {
+    "gate_state_changed": (
+        "zone_id, gate, status, resulting_mode, record_id, reason_es_present, usage_basis?",
+        "A-144: «usage_basis» dice que el uso se aprobó sin acuerdo firmado, para que el aviso lo "
+        "diga; posterior a la interfaz v1.5",
+    ),
+    "zone_activated": (
+        "zone_id, activated_at, agreement_id?, approval_id?, commissioning_record_id",
+        "A-144: una zona se activa con un acuerdo o con una aprobación sin acuerdo; nunca se pone "
+        "un identificador que parezca un acuerdo",
+    ),
     "target_version_published": (
         "node_id, target_version",
         "la fila de §2 es compartida: «result?» es del resultado de la actualización, que aún no "
@@ -460,7 +470,7 @@ DOCUMENTED_ROUTES: Final[Mapping[tuple[str, str], tuple[str, tuple[str, ...]]]] 
         "commissioning.run",
         (
             "signatures_incomplete",
-            "plant_policy_missing",
+            # plant_policy_missing: dejó de exigirse (A-143, punto 5); el código se conserva.
             "commissioning_record_missing",
             "mounting_gate_pending",
         ),
@@ -554,6 +564,11 @@ ROUTE_ADDITIONS: Final[Mapping[tuple[str, str], tuple[str, str]]] = {
         "commissioning.run",
         "A-112 (TASK-573, QF10): imagen difuminada del episodio, del mismo origen y auditada en "
         "cada petición; la interfaz no la lista",
+    ),
+    ("POST", "/zones/{zone_id}/gates/usage/approval-without-agreement"): (
+        "commissioning.run",
+        "A-144 (entrega 7, 7D): aprobar el uso sin acuerdo firmado, con motivo; operación propia, "
+        "posterior a la interfaz v1.5; la interfaz no la lista",
     ),
     ("GET", "/zones/standing"): (
         "catalog.read",

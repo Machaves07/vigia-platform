@@ -174,6 +174,7 @@ DEFAULT_ENUMERATIONS: Final[Mapping[str, tuple[str, ...]]] = {
         "evaluate_deadlines",
         "review_reminders",
         "unclosable_review_due",
+        "interim_control_review_due",
         "monthly_package",
         "metrics_materialize",
         "adoption_check",

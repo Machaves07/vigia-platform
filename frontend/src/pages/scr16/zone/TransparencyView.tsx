@@ -217,6 +217,16 @@ function GatesSection({
                   <Instant instant={gate.decided_at} timeZone={timeZone} />
                 </>
               )}
+              {'basis' in gate &&
+                (gate.basis === 'without_agreement' || gate.basis === 'unrecorded') && (
+                  <p data-part="without_agreement" data-basis={gate.basis}>
+                    <b>{text('scr16.gates.without_agreement')}</b>{' '}
+                    {gate.basis === 'unrecorded'
+                      ? text('scr16.gates.without_agreement.unrecorded')
+                      : gate.without_agreement_reason_es !== null &&
+                        `${text('scr16.gates.without_agreement.reason')} «${gate.without_agreement_reason_es}»`}
+                  </p>
+                )}
             </dd>
           </div>
         ))}

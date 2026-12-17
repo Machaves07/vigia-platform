@@ -349,6 +349,21 @@ def _findings_summary(records: Sequence[LedgerRecordView]) -> dict[str, int]:
     }
 
 
+def _at_period_end(metrics: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """Lo que seguía abierto al cierre del mes, con los que tienen un control temporal **dentro** de
+    los abiertos y de los vencidos (A-143). Sale de la métrica de vencidas, que pliega el expediente
+    hasta el cierre; sin ella no se dice nada, nunca un cero inventado."""
+    overdue = next((item for item in metrics if item["key"] == MetricKey.OVERDUE.value), None)
+    if overdue is None or overdue.get("open_count") is None or overdue.get("value") is None:
+        return {}
+    return {
+        "open_at_end": int(overdue["open_count"]),
+        "open_with_interim_control": int(overdue["open_with_interim_control_count"]),
+        "overdue_at_end": int(overdue["value"]),
+        "overdue_with_interim_control": int(overdue["with_interim_control_count"]),
+    }
+
+
 def _recurrence_summary(records: Sequence[LedgerRecordView]) -> list[dict[str, Any]]:
     """Reclasificaciones cerradas: cuenta por familia los episodios nuevos (no reclasificación)
     que enlazan con una clasificación previa (``[estimación propia simplificada]``: no se
@@ -485,9 +500,18 @@ def _render_document(
         f"Generado: {format_timestamp(generated_at)}",
         f"Clasificaciones: {findings['classified']}  Confirmadas: {findings['confirmed']}",
         f"Descartadas: {findings['discarded']}  Cerradas: {findings['closed']}",
-        f"Vencidas: {findings['overdue']}  Incerrables: {findings['unclosable']}",
-        f"Reabiertas: {findings['reopened']}",
+        f"Vencidas: {findings['overdue']}  Reabiertas: {findings['reopened']}",
     ]
+    if "open_at_end" in findings:
+        lines += [
+            f"Abiertas al cierre: {findings['open_at_end']}."
+            f" De ellas, con control temporal: {findings['open_with_interim_control']}",
+            f"Vencidas al cierre: {findings['overdue_at_end']}."
+            f" De ellas, con control temporal: {findings['overdue_with_interim_control']}",
+        ]
+    if findings["unclosable"]:
+        # Ya no se declaran (A-143); las de antes se siguen diciendo.
+        lines.append(f"Incerrables: {findings['unclosable']}")
     return _minimal_pdf(lines)
 
 
@@ -620,6 +644,7 @@ class MonthlyPackageComposer:
             if metric_snapshot is None
             else [metric.model_dump(mode="json") for metric in metric_snapshot.values]
         )
+        findings.update(_at_period_end(metric_values))
 
         zip_bytes = self._build_zip(
             package_id=package_id,

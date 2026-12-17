@@ -48,6 +48,7 @@ from tests.loop_actions_support import (
     production_free_text,
 )
 from tests.loop_actions_support import REASON as CLASSIFICATION_REASON
+from tests.unclosable_legacy import LegacyUnclosableService
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.catalog.domain.enums import GateKind
 from vigia_platform.catalog.domain.gates import GateInterval, ZoneGateState
@@ -64,6 +65,10 @@ from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.adapters.http.unclosable_routes import DECLARE_PATH, REVIEW_PATH
 from vigia_platform.loop.application.actions import ActionService
 from vigia_platform.loop.application.classification import ClassificationService
+from vigia_platform.loop.application.deadlines import OverdueService
+from vigia_platform.loop.application.interim_control import InterimControlService
+from vigia_platform.loop.application.pending import PendingService
+from vigia_platform.loop.application.solutions import SolutionService
 from vigia_platform.loop.application.unclosable import (
     SCHEDULE,
     TASK_NAME,
@@ -170,6 +175,7 @@ class UnclosableStack:
     gates: Gates
     client: httpx.AsyncClient
     app: Any
+    interim_controls: InterimControlService
 
     # --- utilidades ---------------------------------------------------------------------------
 
@@ -540,6 +546,30 @@ class UnclosableStack:
         response: httpx.Response = self.run(self.client.post(path, json=body, headers=headers))
         return response
 
+    def get(self, who: Who, path: str) -> httpx.Response:
+        cookie, concession = who
+        headers = {"Cookie": f"{SESSION_COOKIE_NAME}={cookie.value}"}
+        if concession is not None:
+            headers[CONCESSION_HEADER] = str(concession)
+        response: httpx.Response = self.run(self.client.get(path, headers=headers))
+        return response
+
+    def reassign(self, subject: IngestedSubject) -> None:
+        """Otra acción sustituye a la vigente (BR-LAZ-51)."""
+        current = self.world.finding_state(subject)
+        self.tick()
+        self.run(
+            self.actions.assign(
+                self.context(self.member(subject.organization)),
+                self.finding_state_id(subject),
+                action_type=str(self.action_rows(subject)[-1]["action_type"]),
+                action_description=DESCRIPTION,
+                expected_outcome=EXPECTED,
+                assignee_user_id=self.user(subject.organization),
+                supersedes_action_id=uuid.UUID(str(current["current_action_id"])),
+            )
+        )
+
     def declared_codes(self, template: str) -> frozenset[str]:
         """Los ``detail_code`` que declara la ruta ``POST template`` (``requires(...)``, A-68)."""
         return frozenset(
@@ -556,7 +586,10 @@ class UnclosableStack:
         if response.status_code >= 400:
             code = response.json().get("detail_code")
             if code in _LOOP_CODES:
-                assert code in self.declared_codes(template), (template, code)
+                # La ruta de declarar solo anuncia ya que se retiró (A-143); los rechazos de antes
+                # los da ``LegacyUnclosableService``, que escribe las declaraciones antiguas.
+                legacy = template == DECLARE_PATH
+                assert legacy or code in self.declared_codes(template), (template, code)
         return response
 
     def declaration_body(self, responsible: uuid.UUID, **changes: Any) -> dict[str, Any]:
@@ -791,13 +824,20 @@ def unclosable_stack(
             clock=clock,
         )
         gates = Gates(catalog_query_ports(database).gates)
-        service = UnclosableService(
+        service = LegacyUnclosableService(
             database=database,
             writer=writer,
             authorizer=authz.authorizer,
             clock=clock,
             gates=gates,
             configuration=PostgresLoopConfigurationRepository(database),
+            outbox=stack.outbox,
+        )
+        interim_controls = InterimControlService(
+            database=database,
+            writer=writer,
+            authorizer=authz.authorizer,
+            clock=clock,
             outbox=stack.outbox,
         )
         app = World(clock=clock).app(
@@ -809,14 +849,40 @@ def unclosable_stack(
                     provider_queries=LedgerProviderQueryLedger(writer),
                     clock=clock,
                 ),
-                "state": {LOOP_STATE_KEY: LoopHttp(unclosable=service)},
+                "state": {
+                    LOOP_STATE_KEY: LoopHttp(
+                        unclosable=service,
+                        interim_controls=interim_controls,
+                        solutions=SolutionService(
+                            database=database, authorizer=authz.authorizer, clock=clock
+                        ),
+                        pending=PendingService(
+                            database=database, authorizer=authz.authorizer, clock=clock
+                        ),
+                        overdue=OverdueService(
+                            database=database,
+                            authorizer=authz.authorizer,
+                            configuration=PostgresLoopConfigurationRepository(database),
+                            clock=clock,
+                        ),
+                    )
+                },
             },
         )
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver", timeout=60.0
         )
         built = UnclosableStack(
-            world, database, writer, service, classification, actions, gates, client, app
+            world,
+            database,
+            writer,
+            service,
+            classification,
+            actions,
+            gates,
+            client,
+            app,
+            interim_controls,
         )
         try:
             yield built

@@ -33,11 +33,13 @@ from vigia_platform.accreditation.manifest.model import (
     ASSIGNMENT_HISTORY_UNAVAILABLE_ES,
     ATTACHMENT_UNRECOVERABLE_ES,
     DOCUMENT_ABSENT_ES,
+    INTERIM_CONTROL_NOTICE_ES,
     MANIFEST_VERSION,
     PHOTO_ABSENT_REASONS_ES,
     REVOCATION_NOTICE_ES,
     VERIFIER_ABSENT_ES,
     WITH_CLIPS_NOTICE_ES,
+    WITHOUT_AGREEMENT_NOTICE_ES,
     WITHOUT_CLIPS_NOTICE_ES,
     AbsentEntry,
     AgreementEntry,
@@ -56,6 +58,7 @@ from vigia_platform.accreditation.manifest.model import (
     RevokedGate,
     StandardCited,
     StateCounts,
+    UsageApprovalEntry,
     ZoneEntry,
 )
 from vigia_platform.loop.domain.enums import FindingLifecycleState, PackageForm
@@ -114,10 +117,16 @@ def _id(value: uuid.UUID | None) -> str | None:
 def count_states(findings: Iterable[FindingSummary]) -> StateCounts:
     """Conteos por estado (BR-LAZ-89) y de evidencia marcada (BR-LAZ-94)."""
     by_state: Counter[str] = Counter()
-    flagged = 0
+    flagged = with_control = overdue_with_control = 0
     for finding in findings:
-        by_state[FindingLifecycleState(finding.lifecycle_state).value] += 1
+        state = FindingLifecycleState(finding.lifecycle_state)
+        by_state[state.value] += 1
         flagged += finding.evidence_flagged
+        if finding.interim_control:
+            if state not in (S.ACTION_ASSIGNED, S.OVERDUE):
+                raise ManifestInvalid("un control temporal es de una acción sin cerrar")
+            with_control += 1
+            overdue_with_control += state is S.OVERDUE
     total = sum(by_state.values())
     return StateCounts(
         finding_count=total,
@@ -127,6 +136,8 @@ def count_states(findings: Iterable[FindingSummary]) -> StateCounts:
         discarded_count=by_state[S.DISCARDED.value],
         suspended_count=by_state[S.SUSPENDED_BY_RECLASSIFICATION.value],
         evidence_flagged_count=flagged,
+        open_with_interim_control_count=with_control,
+        overdue_with_interim_control_count=overdue_with_control,
         by_state={state.value: by_state[state.value] for state in FindingLifecycleState},
     )
 
@@ -261,6 +272,20 @@ def build_manifest(inputs: ManifestInputs) -> ExportManifest:
         verifier_version=inputs.verifier_version,
         aggregation_notice_es=AGGREGATION_NOTICE_ES if aggregated else None,
         revocation_notice_es=REVOCATION_NOTICE_ES if revoked else None,
+        without_agreement_notice_es=(
+            WITHOUT_AGREEMENT_NOTICE_ES
+            if any(
+                entry.usage_basis in ("without_agreement", "unrecorded")
+                for zone in zones
+                for entry in zone.gate_intervals
+            )
+            else None
+        ),
+        interim_control_notice_es=(
+            INTERIM_CONTROL_NOTICE_ES
+            if any(finding.interim_control for finding in inputs.findings)
+            else None
+        ),
     )
 
 
@@ -276,6 +301,18 @@ def _gate(entry: GateIntervalEntry) -> dict[str, Any]:
         "decided_by": str(entry.decided_by),
         "reason_es": entry.reason_es,
         "record_id": _id(entry.record_id),
+        "usage_basis": entry.usage_basis,
+    }
+
+
+def _approval(entry: UsageApprovalEntry) -> dict[str, Any]:
+    return {
+        "approval_id": str(entry.approval_id),
+        "record_id": str(entry.record_id),
+        "reason_es": entry.reason_es,
+        "approved_by": str(entry.approved_by),
+        "approved_at": _stamp(entry.approved_at),
+        "commissioning_record_id": str(entry.commissioning_record_id),
     }
 
 
@@ -325,6 +362,12 @@ def _zone(zone: ZoneEntry) -> dict[str, Any]:
             _agreement(entry)
             for entry in sorted(
                 zone.agreements, key=lambda entry: (entry.approved_at, str(entry.agreement_id))
+            )
+        ],
+        "approvals_without_agreement": [
+            _approval(entry)
+            for entry in sorted(
+                zone.approvals_without_agreement, key=lambda entry: (entry.approved_at, str(entry))
             )
         ],
         "single_occupancy": zone.single_occupancy,
@@ -518,6 +561,8 @@ def manifest_json(manifest: ExportManifest) -> dict[str, Any]:
         "discarded_count": counts.discarded_count,
         "suspended_count": counts.suspended_count,
         "evidence_flagged_count": counts.evidence_flagged_count,
+        "open_with_interim_control_count": counts.open_with_interim_control_count,
+        "overdue_with_interim_control_count": counts.overdue_with_interim_control_count,
         "state_counts": dict(counts.by_state),
         "zones": [_zone(zone) for zone in manifest.zones],
         "coverage_summary": [_coverage(item) for item in manifest.coverage_summary],
@@ -543,4 +588,8 @@ def manifest_json(manifest: ExportManifest) -> dict[str, Any]:
         document["aggregation_notice_es"] = manifest.aggregation_notice_es
     if manifest.revocation_notice_es is not None:
         document["revocation_notice_es"] = manifest.revocation_notice_es
+    if manifest.without_agreement_notice_es is not None:
+        document["without_agreement_notice_es"] = manifest.without_agreement_notice_es
+    if manifest.interim_control_notice_es is not None:
+        document["interim_control_notice_es"] = manifest.interim_control_notice_es
     return document

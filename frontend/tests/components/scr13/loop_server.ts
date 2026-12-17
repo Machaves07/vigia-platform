@@ -53,7 +53,6 @@ export function loopServer(
     readonly user: { readonly id: string; readonly name: string };
     /** El estado del lazo que sale de la respuesta, si nada lo ha movido. */
     readonly lifecycleOf: (id: string) => string;
-    readonly policy: boolean;
   },
 ) {
   const states = new Map<string, string>();
@@ -67,6 +66,8 @@ export function loopServer(
   const asked = { records: 0, lastAction: 0 };
   let serial = 0;
   let untyped = false;
+  /** Un solo rechazo, del próximo envío de ese paso. */
+  const once = new Map<string, string>();
   const uid = () => `0190a1b2-aaaa-7000-8000-${String((serial += 1)).padStart(12, '0')}`;
   const stateOf = (id: string) => states.get(id) ?? options.lifecycleOf(id);
   const actionsOf = (id: string) => actions.get(id) ?? [];
@@ -154,6 +155,27 @@ export function loopServer(
     return declaration;
   };
 
+  /** Alguien registra un control temporal de la acción vigente: ni el estado ni la fecha cambian. */
+  const protect = (id: string, body: Record<string, unknown>, by = options.user.id) => {
+    const control = uid();
+    const { photo, ...rest } = body as { readonly photo?: Record<string, unknown> | null };
+    // El servidor escribe los dos a la vez: la foto queda con su control o no queda.
+    const entry =
+      photo == null
+        ? null
+        : prove(id, { description: photo.description, attachments: [photo.attachment] }, by);
+    write('interim_control_recorded', id, {
+      ...rest,
+      ...(entry === null ? {} : { evidence_entry_id: entry }),
+      action_id: actionsOf(id).at(-1)?.action_id,
+      control_id: control,
+      verified_by: who(by),
+      verified_at: body.verified_at ?? AT,
+      review_due_at: body.review_due_at ?? '2026-03-26T15:00:00.000Z',
+    });
+    return control;
+  };
+
   const ACTION_ACTIVE = new Set(['action_assigned', 'overdue']);
   const steps: Readonly<
     Record<
@@ -227,13 +249,19 @@ export function loopServer(
         };
       },
     },
-    unclosable: {
-      from: new Set(['open', 'action_assigned', 'overdue']),
+    control: {
+      from: ACTION_ACTIVE,
       run: (id, body) => ({
-        ...(exampleFor('declare_loop_findings__finding_state_id__unclosable_post') as object),
         finding_state_id: id,
-        declaration_id: declare(id, body),
-        lifecycle_state: 'unclosable',
+        action_id: actionsOf(id).at(-1)?.action_id,
+        control_id: protect(id, body),
+        previous_control_id: body.previous_control_id ?? null,
+        record_id: uid(),
+        lifecycle_state: stateOf(id),
+        due_at: DUE,
+        review_due_at: '2026-03-26T15:00:00.000Z',
+        verified_at: AT,
+        time_aggregated: false,
       }),
     },
   };
@@ -244,6 +272,11 @@ export function loopServer(
     const { lost, refuse, held } = trouble;
     if (held.posts !== null) await held.posts;
     if (untyped) return apiError('invalid_request', 400);
+    const refused = once.get(kind);
+    if (refused !== undefined) {
+      once.delete(kind);
+      return apiError('invalid_request', 400, { detailCode: refused });
+    }
     if (refuse.code !== null)
       return apiError('invalid_request', refuse.status, { detailCode: refuse.code });
     if (lost.how !== null && !lost.recorded) return noAnswer(lost.how);
@@ -259,7 +292,7 @@ export function loopServer(
     [...actions].find(([, list]) => list.some((each) => each.action_id === actionId))?.[0] ?? '';
 
   const handlers = [
-    ...(['reopening', 'closure', 'unclosable'] as const).map((kind) =>
+    ...(['reopening', 'closure'] as const).map((kind) =>
       http.post(`${API}/loop/findings/:id/${kind}`, ({ params, request }) =>
         post(kind, String(params.id), request),
       ),
@@ -269,6 +302,9 @@ export function loopServer(
     ),
     http.post(`${API}/loop/actions/:action/evidence`, ({ params, request }) =>
       post('evidence', ownerOf(String(params.action)), request),
+    ),
+    http.post(`${API}/loop/actions/:action/interim-controls`, ({ params, request }) =>
+      post('control', ownerOf(String(params.action)), request),
     ),
     http.get(`${API}/loop/findings/:id/assignees`, () =>
       HttpResponse.json({ items: ASSIGNEES, next_cursor: null }),
@@ -283,21 +319,11 @@ export function loopServer(
         action_deadline_default_days: 15,
         action_deadline_min_days: 5,
         action_deadline_max_days: 45,
+        interim_control_review_default_days: 15,
+        interim_control_review_max_days: 30,
         // Lunes a viernes, con un festivo el lunes 23 de marzo.
         business_calendar: { working_weekdays: [1, 2, 3, 4, 5], non_working_dates: ['2026-03-23'] },
       }),
-    ),
-    http.get(`${API}/plants/:plant/policy`, () =>
-      HttpResponse.json(
-        options.policy
-          ? {
-              loaded: true,
-              version: 1,
-              criteria_summary_es: 'Política sintética de planta',
-              signed_by_display_name: 'Firmante sintético',
-            }
-          : { loaded: false },
-      ),
     ),
     http.get(`${API}/ledger/records`, async ({ request }) => {
       const types = new URL(request.url).searchParams.getAll('record_type');
@@ -324,9 +350,13 @@ export function loopServer(
     prove,
     close,
     declare,
+    protect,
     /** Un 400 sin más detalle, como el de un adjunto que ya está en otra evidencia. */
     refuseUntyped: () => {
       untyped = true;
+    },
+    refuseOnce: (kind: string, code: string) => {
+      once.set(kind, code);
     },
     /** Solo lo que se envió de este paso. */
     sentOf: (kind: string) => posted.filter((each) => each.kind === kind),

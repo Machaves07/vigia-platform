@@ -17,3 +17,8 @@ export function isCoordinator(principal: NavigationPrincipal | null): boolean {
   const home = homeScreen(principal.assignments, new Set(principal.effective_permissions));
   return home?.role === 'coordinator_sst';
 }
+
+/** El coordinador que no instala: lee las compuertas, pero no las mueve (SCR-05). */
+export const readsOnly = (principal: Parameters<typeof isCoordinator>[0]): boolean =>
+  isCoordinator(principal) &&
+  principal?.effective_permissions.includes('commissioning.run') !== true;

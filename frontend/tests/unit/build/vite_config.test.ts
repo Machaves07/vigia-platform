@@ -95,6 +95,7 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/pages/scr13/metrics/review/queue.ts', 'metrics-words'],
     ['/repo/frontend/src/pages/scr08/pending/index.tsx', 'observation-lists'],
     ['/repo/frontend/src/pages/scr08/observations/rows.ts', 'observation-lists'],
+    ['/repo/frontend/src/pages/scr08/solutions/SolutionItem.tsx', 'observation-lists'],
     ['/repo/frontend/src/pages/scr08/shared.tsx', 'observation-lists-shared'],
     ['/repo/frontend/src/pages/scr08/inbox/FindingsView.tsx', 'scr08'],
     ['/repo/frontend/src/pages/scr13/ProgramPage.tsx', 'scr13'],

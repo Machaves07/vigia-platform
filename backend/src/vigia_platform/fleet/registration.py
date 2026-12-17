@@ -148,9 +148,11 @@ U03_RECORD_TYPES: Final = frozenset(
         "ingest_rejected",
         # TASK-618: el horario de turnos de la planta.
         "plant_shift_schedule_set",
+        # A-144: el uso de una zona aprobado sin acuerdo firmado.
+        "usage_approved_without_agreement",
     }
 )
-"""Los 27 tipos de registro de U-03 (domain-entities §5; VIG-139; TASK-618)."""
+"""Los 28 tipos de registro de U-03 (domain-entities §5; VIG-139; TASK-618; A-144)."""
 
 U03_EVENT_TYPES: Final = frozenset(
     {

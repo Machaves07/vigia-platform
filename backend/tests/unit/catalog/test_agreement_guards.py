@@ -1,6 +1,6 @@
 """Guardas puras del acuerdo de uso (TASK-212; BR-GOB-25 a 29; ``catalog.domain.agreements``).
 
-- **BR-GOB-29**: para cada una de las 15 combinaciones no vacías de guardas que faltan, la primera
+- **BR-GOB-29**: para cada una de las 7 combinaciones no vacías de guardas que faltan, la primera
   en el orden montaje, acta, firmas y política de planta determina el error (tabla y propiedad).
 - **BR-GOB-25**: política con ``minimum`` en sus bordes (2, 3, 32, 33) y sin ``copasst``.
 - **Firmantes** (BR-GOB-26, 31): cada guarda del alta en su orden, con el borde de cada una.
@@ -48,7 +48,6 @@ GUARDS: Final = (
     ("mounting_approved", AgreementViolation.MOUNTING_GATE_PENDING),
     ("commissioning_record_closed", AgreementViolation.COMMISSIONING_RECORD_MISSING),
     ("signatures_complete", AgreementViolation.SIGNATURES_INCOMPLETE),
-    ("plant_policy_loaded", AgreementViolation.PLANT_POLICY_MISSING),
 )
 MISSING_COMBINATIONS: Final = [
     frozenset(combo)
@@ -73,9 +72,9 @@ def _violation(error: pytest.ExceptionInfo[AgreementRuleViolated]) -> AgreementV
 # --- BR-GOB-29 ----------------------------------------------------------------------------------
 
 
-def test_there_are_exactly_15_non_empty_combinations() -> None:
-    assert len(MISSING_COMBINATIONS) == 15
-    assert len(set(MISSING_COMBINATIONS)) == 15
+def test_there_are_exactly_7_non_empty_combinations() -> None:
+    assert len(MISSING_COMBINATIONS) == 7
+    assert len(set(MISSING_COMBINATIONS)) == 7
 
 
 @pytest.mark.parametrize(
@@ -86,12 +85,12 @@ def test_the_first_missing_guard_in_br_gob_29_order_decides(missing: frozenset[i
     assert first_missing(_facts(missing)) is expected
 
 
-def test_with_the_four_guards_nothing_is_missing() -> None:
+def test_with_the_three_guards_nothing_is_missing() -> None:
     assert first_missing(_facts(frozenset())) is None
 
 
-@given(st.tuples(st.booleans(), st.booleans(), st.booleans(), st.booleans()))
-def test_first_missing_is_the_first_false_in_order(values: tuple[bool, bool, bool, bool]) -> None:
+@given(st.tuples(st.booleans(), st.booleans(), st.booleans()))
+def test_first_missing_is_the_first_false_in_order(values: tuple[bool, bool, bool]) -> None:
     facts = ApprovalFacts(*values)
     falses = [violation for (_, violation), ok in zip(GUARDS, values, strict=True) if not ok]
     assert first_missing(facts) == (falses[0] if falses else None)
@@ -99,7 +98,7 @@ def test_first_missing_is_the_first_false_in_order(values: tuple[bool, bool, boo
 
 def test_only_a_true_bool_satisfies_a_guard() -> None:
     # Un valor «verdadero» que no es True (1, "sí") no abre la compuerta: fallo cerrado.
-    assert first_missing(ApprovalFacts(1, True, True, True)) is (  # type: ignore[arg-type]
+    assert first_missing(ApprovalFacts(1, True, True)) is (  # type: ignore[arg-type]
         AgreementViolation.MOUNTING_GATE_PENDING
     )
 

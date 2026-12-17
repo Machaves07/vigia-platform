@@ -41,7 +41,7 @@ import contextlib
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Final, Protocol
 
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, narrowed
@@ -59,6 +59,7 @@ from vigia_platform.loop.calendar import (
     CalendarInvalid,
     add_business_days,
     age_in_days,
+    last_day,
     local_date,
 )
 from vigia_platform.loop.config.classification_deadline import ClassificationDeadlineRule
@@ -270,7 +271,10 @@ def _answer_last_day(
     review_due_at = _optional_instant(row.get("review_due_at"))
     if review_due_at is not None:
         shown = presented(review_due_at, single_occupancy=single, window_minutes=window)
-        return _day(shown - timedelta(microseconds=1), timezone)
+        try:
+            return None if timezone is None else last_day(shown, timezone)
+        except CalendarInvalid:
+            return None
     reception = row.get("reception")
     if reception is None or timezone is None:
         return None
