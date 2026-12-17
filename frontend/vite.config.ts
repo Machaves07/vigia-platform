@@ -34,6 +34,7 @@ import {
   resolveAppVersion,
   screenChunkName,
   screenTextsChunkName,
+  validatorsChunkName,
   vendorChunkName,
 } from './config/build.ts';
 import { brandDirectory, brandHelps, brandIcon, helpsFile } from './config/marca.ts';
@@ -129,6 +130,7 @@ export default defineConfig(({ mode }) => {
               { name: screenChunkName, debugName: 'screens' },
               { name: screenTextsChunkName, debugName: 'screen-texts' },
               { name: vendorChunkName, debugName: 'vendor' },
+              { name: validatorsChunkName, debugName: 'body-validators' },
             ],
           },
         },

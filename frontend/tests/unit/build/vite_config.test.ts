@@ -11,6 +11,7 @@ import {
   parseApiMode,
   screenChunkName,
   screenTextsChunkName,
+  validatorsChunkName,
   vendorChunkName,
 } from '../../../config/build';
 import { NUM_RUNS, parseSeed, resolveProfile } from '../../../config/fastCheckProfile';
@@ -73,7 +74,9 @@ describe('porciones y modo de API', () => {
     ['C:\\repo\\frontend\\src\\pages\\scr01\\login\\LoginForm.tsx', null],
     ['/repo/frontend/src/pages/scr01/scr01.module.css', null],
     ['/repo/frontend/src/pages/scr15/Bell.tsx', null],
-    ['/repo/frontend/src/pages/scr01/login/index.tsx', 'scr01'],
+    ['/repo/frontend/src/pages/scr01/login/index.tsx', 'sign-in'],
+    ['C:\\repo\\frontend\\src\\pages\\scr01\\EnrollmentSecrets.tsx', 'sign-in'],
+    ['/repo/frontend/src/pages/scr01/invitation/index.tsx', 'invitation'],
     ['/repo/frontend/src/pages/scr01/users/UsersView.tsx', 'scr01'],
     ['/repo/frontend/src/pages/scr15/list/index.tsx', 'scr15'],
     // Métricas abre sin la biblioteca de gráficos de las vistas mensuales (A-139).
@@ -136,6 +139,15 @@ describe('porciones y modo de API', () => {
     ['/repo/frontend/src/pages/scr01/Login.tsx', null],
   ])('%s → porción %s', (id, chunk) => {
     expect(vendorChunkName(id)).toBe(chunk);
+  });
+
+  it.each([
+    ['/repo/frontend/src/client/validators.js', 'body-validators'],
+    ['C:\\repo\\frontend\\src\\ports\\validation\\bodies.ts', 'body-validators'],
+    ['/repo/frontend/src/ports/validation/index.ts', null],
+    ['/repo/frontend/src/client/index.ts', null],
+  ])('%s → esquemas de los cuerpos %s', (id, chunk) => {
+    expect(validatorsChunkName(id)).toBe(chunk);
   });
 
   it('VITE_API_MODE es mock o real; sin valor, real; otro valor detiene', () => {

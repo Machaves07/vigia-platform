@@ -1,23 +1,21 @@
 /**
  * `ports.validation` (LC-APP-16, PAT-APP-SEG-05, BR-APP-42 y 64, NFR-APP-20).
  *
- * - Al enviar: `validateBody` y `validateQuery` con los esquemas espejo que `npm run generate`
+ * - Al enviar: `validateBody` (y `validateQuery`, en `queries.ts`) con los esquemas espejo que `npm run generate`
  *   deriva de `backend/openapi/app.yaml` (`openapi/bodies/`), compilados por el Ajv del contrato
  *   en código autónomo (`src/client/validators.js`): mismas longitudes, formatos, patrones y
  *   obligatoriedad que Pydantic, y ningún campo fuera del tipo (`additionalProperties: false`).
  *   Cada problema llega como `{field, key}`, con la clave del catálogo de textos, nunca con el
  *   mensaje de Ajv. Nunca es la barrera: el servidor valida todo y su mensaje prevalece.
+ * - Esos esquemas compilados pesan cientos de KB y la pantalla de entrada no los usa: llegan después,
+ *   en su porción (`loadBodies`), con el primer gesto de la persona. Un envío no los espera: si
+ *   todavía no están, sale sin esta comprobación y decide el servidor.
  * - Texto libre: `checkFreeText` (`freeText.ts`), espejo de la política base de U-02.
  * - Al recibir: `validateContractFinding` y `validateContractHeartbeat` (`contract.ts`).
  */
 import type { ErrorObject } from 'ajv';
 
-import {
-  bodies,
-  queries,
-  type BodyOperationId,
-  type QueryOperationId,
-} from '@/client/validators.js';
+import type { BodyOperationId, bodies } from '@/client/validators.js';
 import { errorField, type CompiledValidator } from '@/contracts';
 
 export { checkFreeText, type FreeTextLimits, type FreeTextVerdict } from './freeText';
@@ -26,7 +24,7 @@ export {
   validateContractHeartbeat,
   type ContractViolation,
 } from './contract';
-export type { BodyOperationId, QueryOperationId } from '@/client/validators.js';
+export type { BodyOperationId } from '@/client/validators.js';
 
 /** Un problema estructural: el campo (ruta del contrato) y la clave de su texto. */
 export interface ValidationIssue {
@@ -80,16 +78,55 @@ function issues(validator: CompiledValidator): ValidationIssue[] {
   return [...byField.values()];
 }
 
-function run(validator: CompiledValidator, data: unknown): ValidationResult {
+/** El resultado de un validador compilado. */
+export function run(validator: CompiledValidator, data: unknown): ValidationResult {
   return validator(data) ? { ok: true } : { ok: false, issues: issues(validator) };
+}
+
+let compiled: typeof bodies | null = null;
+let arriving: Promise<void> | null = null;
+
+/** ¿Se están trayendo? Que no lleguen no es una versión antigua (`chunkLoadGuard`). */
+export const bodiesArriving = (): boolean => arriving !== null;
+
+/** Trae los esquemas compilados, una sola vez a la vez. Nunca falla: si no llegan, se vuelve a pedir
+ * la próxima vez y mientras tanto decide el servidor. */
+export function loadBodies(): Promise<void> {
+  if (compiled !== null) return Promise.resolve();
+  arriving ??= import('./bodies')
+    .then(
+      (loaded) => {
+        compiled = loaded.bodies;
+      },
+      () => undefined,
+    )
+    .finally(() => {
+      arriving = null;
+    });
+  return arriving;
+}
+
+/** Los adelanta al primer toque o tecla: la página ya se usa, y todavía no se ha enviado nada. */
+export function loadBodiesOnFirstGesture(target: Window = window): () => void {
+  const gestures = ['pointerdown', 'keydown'] as const;
+  const stop = () => {
+    for (const gesture of gestures) target.removeEventListener(gesture, first, true);
+  };
+  const first = () => {
+    stop();
+    void loadBodies();
+  };
+  for (const gesture of gestures)
+    target.addEventListener(gesture, first, { capture: true, passive: true });
+  return stop;
+}
+
+/** ¿Lleva cuerpo esta operación? Sin los esquemas no se sabe. */
+export function isBodyOperation(operationId: string): operationId is BodyOperationId {
+  return compiled !== null && Object.hasOwn(compiled, operationId);
 }
 
 /** Valida el cuerpo JSON que un puerto va a enviar a `operationId`. */
 export function validateBody(operationId: BodyOperationId, body: unknown): ValidationResult {
-  return run(bodies[operationId], body);
-}
-
-/** Valida los parámetros de consulta que un puerto va a enviar a `operationId`. */
-export function validateQuery(operationId: QueryOperationId, query: unknown): ValidationResult {
-  return run(queries[operationId], query);
+  return compiled === null ? { ok: true } : run(compiled[operationId], body);
 }
