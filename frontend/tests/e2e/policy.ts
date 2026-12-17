@@ -223,6 +223,20 @@ function storeDirectivesProblem(policy: readonly string[], storeOrigin: string):
 }
 
 /**
+ * El módulo del que Firefox avisa que no terminó de bajar, o `null`. Es un aviso suyo, no una escritura
+ * de la aplicación: sale cuando se cambia de documento con una descarga a medias (las pantallas
+ * enlazadas se adelantan), y lleva el prefijo con que Playwright marca lo que no pasó por `console`.
+ * Chromium y WebKit no lo dicen.
+ */
+function unfinishedModule(text: string): string | null {
+  return (
+    /^\[JavaScript Warning: "Loading failed for the module with source “([^”]+)”\."/.exec(
+      text,
+    )?.[1] ?? null
+  );
+}
+
+/**
  * Cubre páginas, marcos, ventanas nuevas y navegación, antes del primer guion de la app. Con
  * `origin`, además exige la política de producción en cada documento de ese origen (con
  * `storeOrigin`, también `media-src` y `connect-src` con el depósito), rechaza las URL con texto
@@ -236,6 +250,9 @@ export async function watchPolicy(
 ): Promise<() => void> {
   const violations: string[] = [];
   const clientData: string[] = [];
+  /** Módulos que el navegador dejó a medias, y los que de verdad no se pudieron traer. */
+  const unfinished = new Set<string>();
+  const broken = new Set<string>();
   totals.contexts += 1;
   await context.exposeBinding('__vigiaPolicyViolation', (_source, directive: string) => {
     violations.push(directive);
@@ -277,6 +294,12 @@ export async function watchPolicy(
         // No copiar el mensaje: podría contener entradas o URL con credenciales.
         violations.push('console: CSP/Trusted Types');
       } else if (origin !== undefined && message.location().url.startsWith(`${origin}/assets/`)) {
+        const module = unfinishedModule(text);
+        if (module !== null) {
+          // Se decide al comprobar: solo vale si nadie respondió mal por él.
+          unfinished.add(module);
+          return;
+        }
         // La consola de producción está vacía (NFR-APP-32): ni el tipo ni el texto se copian.
         clientData.push('consola: escritura de la aplicación');
       }
@@ -287,7 +310,12 @@ export async function watchPolicy(
       }
     });
     if (origin === undefined) return;
+    page.on('requestfailed', (request) => {
+      // Cortada al salir (`NS_BINDING_ABORTED`) no es un fallo; cualquier otra cosa, sí.
+      if (!/abort|cancel/i.test(request.failure()?.errorText ?? '')) broken.add(request.url());
+    });
     page.on('response', (response) => {
+      if (response.status() >= 400) broken.add(response.url());
       const request = response.request();
       if (request.resourceType() !== 'document' || !response.url().startsWith(`${origin}/`)) {
         return;
@@ -320,6 +348,11 @@ export async function watchPolicy(
   // La comprobación se repite (por prueba y al cerrar el worker): el agregado cuenta cada una vez.
   const counted = { violations: 0, clientData: 0 };
   return () => {
+    for (const module of unfinished)
+      if (broken.has(module)) {
+        unfinished.delete(module);
+        clientData.push('consola: un módulo de la aplicación no se pudo cargar');
+      }
     totals.violations += violations.length - counted.violations;
     totals.clientDataIssues += clientData.length - counted.clientData;
     counted.violations = violations.length;

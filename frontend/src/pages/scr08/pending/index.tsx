@@ -393,18 +393,21 @@ export default function Page(): ReactNode {
           ))}
         </section>
       </Result>
-      <footer className={styles.foot}>
-        <Link to="/findings" data-part="all">
-          {text('scr08_lists.search_pending')} ›
-        </Link>
-        <PageRefresh
-          screen="scr08"
-          reads={[
-            { fetchedAt: context.hierarchy.fetchedAt, operation: 'GET /hierarchy' },
-            { fetchedAt: query.fetchedAt, operation: INBOX },
-          ]}
-        />
-      </footer>
+      {/* Debajo de la lista: antes de que llegue, se movería bajo el dedo. */}
+      {(query.data !== undefined || query.error !== null) && (
+        <footer className={styles.foot}>
+          <Link to="/findings" data-part="all">
+            {text('scr08_lists.search_pending')} ›
+          </Link>
+          <PageRefresh
+            screen="scr08"
+            reads={[
+              { fetchedAt: context.hierarchy.fetchedAt, operation: 'GET /hierarchy' },
+              { fetchedAt: query.fetchedAt, operation: INBOX },
+            ]}
+          />
+        </footer>
+      )}
     </main>
   );
 }

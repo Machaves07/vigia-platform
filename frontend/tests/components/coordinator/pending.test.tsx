@@ -104,6 +104,13 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(view.where()).toBe('/pending?t=without_action');
   });
 
+  it('m_enlace_que_se_mueve: lo de debajo de la lista sale cuando la lista ya está', async () => {
+    const view = await lists({ route: '/pending', items: ITEMS });
+    expect(view.one('[data-part="all"]')).toBeNull();
+    await view.loaded();
+    expect(view.one('[data-part="all"]')?.getAttribute('href')).toBe('/findings');
+  });
+
   it('m_fila_muda: zona, hora, exposición y plazo; sin medir, lo dice', async () => {
     const view = await lists({ route: '/pending', items: ITEMS });
     await view.loaded();
