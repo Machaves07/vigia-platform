@@ -16,8 +16,9 @@ Variables (``infra/stacks/compute.py``; las de tamaño, pendiente nº 17 de U-03
   comprobación de arranque, NFR-GOB-20; TASK-227), opcional en ``vigia-admin``;
 - opcionales: ``VIGIA_EDGE_BUCKET``, ``VIGIA_CRL_KEY``,
   ``VIGIA_NODE_TRUST_STORE_ARN``; ``PGSSLMODE`` y ``PGSSLROOTCERT`` (TLS de la base, como en
-  ``vigia-migrate``; por defecto ``verify-full``); ``VIGIA_BREACH_LIST_PATH`` (respaldo local de
-  contraseñas filtradas de ``vigia-api``; por defecto ``resources/pwned-top100k.txt``);
+  ``vigia-migrate``; por defecto ``verify-full``, el único que vale fuera de local, y la autoridad
+  de la imagen); ``VIGIA_BREACH_LIST_PATH`` (respaldo local de contraseñas filtradas de
+  ``vigia-api``; por defecto ``resources/pwned-top100k.txt``);
 - tamaños, con el valor del diseño por defecto: ``VIGIA_DB_POOL_NODE`` (10),
   ``VIGIA_DB_POOL_PERSON`` (5), ``VIGIA_DB_MAX_OVERFLOW`` (0: el único admitido),
   ``VIGIA_DB_POOL_TIMEOUT_SECONDS`` (5), ``VIGIA_DB_STATEMENT_TIMEOUT_MS`` (por defecto el del
@@ -84,6 +85,7 @@ from vigia_platform.shared.bulkheads import (
     BulkheadSettings,
     reserve_problem,
 )
+from vigia_platform.shared.database_ca import DEFAULT_DATABASE_CA_PATH, UNVERIFIED_TLS_ENVIRONMENTS
 from vigia_platform.shared.db import SslMode
 
 __all__ = [
@@ -433,6 +435,14 @@ class RuntimeConfig(BaseModel):
         return BulkheadSettings(node=self.bulkhead_node, person=self.bulkhead_person)
 
     @property
+    def database_ca(self) -> str | None:
+        """La autoridad del certificado de la base: ``PGSSLROOTCERT`` o la de la imagen. ``None``
+        sin comprobación (solo en local), donde no se lee ningún archivo."""
+        if self.db_sslmode in (SslMode.DISABLE, SslMode.REQUIRE):
+            return self.db_ssl_root_cert
+        return self.db_ssl_root_cert or str(DEFAULT_DATABASE_CA_PATH)
+
+    @property
     def stores_node_clips(self) -> bool:
         """Si el despliegue guarda clips del nodo (``POST clip-uploads``; A-108).
 
@@ -477,6 +487,13 @@ class RuntimeConfig(BaseModel):
         if "aws_endpoint_url" in values and environment not in ENDPOINT_ENVIRONMENTS:
             raise RuntimeConfigInvalid(
                 "VIGIA_AWS_ENDPOINT_URL", "solo se admite en los entornos local, test e integration"
+            )
+        if (
+            environment not in UNVERIFIED_TLS_ENVIRONMENTS
+            and values.get("db_sslmode", SslMode.VERIFY_FULL) is not SslMode.VERIFY_FULL
+        ):
+            raise RuntimeConfigInvalid(
+                "PGSSLMODE", "solo verify-full fuera de los entornos local, test e integration"
             )
         if values.get("node_ca_backend") == NODE_CA_BACKEND_FILE:
             if environment not in NODE_CA_FILE_ENVIRONMENTS:

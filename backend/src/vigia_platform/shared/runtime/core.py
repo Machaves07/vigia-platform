@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ssl
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -258,14 +259,19 @@ def open_database(
         url=database_url(secret),
         process=process,
         sslmode=config.db_sslmode,
-        ssl_root_cert=config.db_ssl_root_cert,
+        ssl_root_cert=config.database_ca,
         statement_timeout_ms=config.db_statement_timeout_ms,
         pool_timeout_seconds=float(config.db_pool_timeout_seconds),
         node_pool_size=config.db_pool_node,
         person_pool_size=config.db_pool_person,
         **({} if worker_pool_size is None else {"worker_pool_size": worker_pool_size}),
     )
-    return Database.create(settings, metrics=metrics, credentials=credentials)
+    try:
+        return Database.create(settings, metrics=metrics, credentials=credentials)
+    except (OSError, ssl.SSLError):
+        raise RuntimeConfigInvalid(
+            "PGSSLROOTCERT", "no permite leer la autoridad del certificado de la base"
+        ) from None
 
 
 class _NoEvidence:

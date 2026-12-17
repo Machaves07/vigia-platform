@@ -44,7 +44,10 @@ SECRETS = {
     APP_ID: json.dumps({**MIGRATE_SECRET, "username": "vigia_app", "password": APP_VALUE}),
     MASTER_ID: json.dumps({"username": "vigia_owner", "password": MASTER_VALUE}),
 }
+# Sin TLS: aquí se prueban los secretos; el certificado, en ``test_database_ca.py``.
+LOCAL = {"VIGIA_ENVIRONMENT": "test"}
 FIRST_DEPLOY = {
+    **LOCAL,
     MIGRATE_SECRET_VARIABLE: MIGRATE_ID,
     APP_SECRET_VARIABLE: APP_ID,
     MASTER_SECRET_VARIABLE: MASTER_ID,
@@ -96,7 +99,9 @@ def test_first_deploy_logs_in_as_master_and_gets_both_role_passwords() -> None:
 
 def test_later_deploys_log_in_as_vigia_migrate() -> None:
     fetch = RecordingFetcher(SECRETS)
-    credentials = resolve_migration_credentials({MIGRATE_SECRET_VARIABLE: MIGRATE_ID}, fetch)
+    credentials = resolve_migration_credentials(
+        {**LOCAL, MIGRATE_SECRET_VARIABLE: MIGRATE_ID}, fetch
+    )
     assert (credentials.url.username, credentials.url.password) == ("vigia_migrate", MIGRATE_VALUE)
     assert credentials.role_passwords == {"vigia_migrate": MIGRATE_VALUE}
     assert fetch.calls == [MIGRATE_ID]
@@ -123,7 +128,7 @@ def test_malformed_migrate_secret_is_rejected_without_values(
 ) -> None:
     fetch = RecordingFetcher({"m": json.dumps(secret)})
     with pytest.raises(MigrationCredentialsError) as caught:
-        resolve_migration_credentials({MIGRATE_SECRET_VARIABLE: "m"}, fetch)
+        resolve_migration_credentials({**LOCAL, MIGRATE_SECRET_VARIABLE: "m"}, fetch)
     assert missing in str(caught.value)
     assert MIGRATE_VALUE not in str(caught.value)
 
@@ -131,14 +136,16 @@ def test_malformed_migrate_secret_is_rejected_without_values(
 @pytest.mark.parametrize("raw", ["", "not json", "[1, 2]", '"text"', "null"])
 def test_secret_that_is_not_a_json_object_is_rejected(raw: str) -> None:
     with pytest.raises(MigrationCredentialsError, match="no es un objeto JSON"):
-        resolve_migration_credentials({MIGRATE_SECRET_VARIABLE: "m"}, RecordingFetcher({"m": raw}))
+        resolve_migration_credentials(
+            {**LOCAL, MIGRATE_SECRET_VARIABLE: "m"}, RecordingFetcher({"m": raw})
+        )
 
 
 @pytest.mark.parametrize("port", [0, 65536, "70000"])
 def test_port_out_of_range_is_rejected(port: object) -> None:
     fetch = RecordingFetcher({"m": json.dumps({**MIGRATE_SECRET, "port": port})})
     with pytest.raises(MigrationCredentialsError, match="puerto fuera de rango"):
-        resolve_migration_credentials({MIGRATE_SECRET_VARIABLE: "m"}, fetch)
+        resolve_migration_credentials({**LOCAL, MIGRATE_SECRET_VARIABLE: "m"}, fetch)
 
 
 def test_fetch_errors_are_reported_by_type_only() -> None:
@@ -155,5 +162,7 @@ def test_fetch_errors_are_reported_by_type_only() -> None:
 def test_secret_values_never_appear_in_errors_or_repr(value: str) -> None:
     secrets = {"m": json.dumps({**MIGRATE_SECRET, "password": value, "port": "x"})}
     with pytest.raises(MigrationCredentialsError) as caught:
-        resolve_migration_credentials({MIGRATE_SECRET_VARIABLE: "m"}, RecordingFetcher(secrets))
+        resolve_migration_credentials(
+            {**LOCAL, MIGRATE_SECRET_VARIABLE: "m"}, RecordingFetcher(secrets)
+        )
     assert value not in str(caught.value)

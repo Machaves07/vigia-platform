@@ -16,6 +16,9 @@ Comprueba, sin arrancar la imagen, lo que la construcción promete:
   el mismo SHA-256, y ningún archivo de ninguna capa vive en ``/usr/share/fonts`` ni en
   ``/usr/local/share/fonts``: el documento solo puede usar las fuentes empaquetadas.
 
+- **Archivos de terceros** (A-147): la autoridad del certificado de la base es la de
+  ``tools/image_inputs.json`` y la lista de contraseñas filtradas trae sus 100 000 entradas.
+
 El material de ``--needle-file`` es la propia clave de despliegue que usó la construcción: se
 buscan sus líneas de base64 (de 16 caracteres o más), no la cabecera, que también aparece como
 constante en bibliotecas de criptografía. Las líneas nunca se imprimen.
@@ -57,6 +60,11 @@ __all__ = [
 PACKAGED_FONTS: Final = Path(__file__).resolve().parents[1] / "resources" / "fonts"
 """``backend/resources/fonts``: lo que la imagen debe llevar en ``/app/resources/fonts``."""
 IMAGE_FONTS: Final = PurePosixPath("app/resources/fonts")
+IMAGE_DATABASE_CA: Final = PurePosixPath("app/resources/rds/us-east-1-bundle.pem")
+IMAGE_BREACH_LIST: Final = PurePosixPath("app/resources/pwned-top100k.txt")
+BREACH_LIST_ENTRIES: Final = 100_000
+_BREACH_LIST: Final = re.compile(rb"(?:[0-9A-F]{40}\n)+")
+INPUTS_MANIFEST: Final = Path(__file__).resolve().with_name("image_inputs.json")
 SYSTEM_FONT_DIRECTORIES: Final = (
     PurePosixPath("usr/share/fonts"),
     PurePosixPath("usr/local/share/fonts"),
@@ -159,6 +167,43 @@ def packaged_fonts(directory: Path = PACKAGED_FONTS) -> dict[PurePosixPath, str]
     }
 
 
+@dataclass(slots=True)
+class ThirdParty:
+    """Lo que la imagen debe llevar de terceros y lo que se encontró en sus capas."""
+
+    database_ca_sha256: str | None
+    found_ca: str | None = None
+    breach_entries: int = 0
+
+    def read(self, path: PurePosixPath, data: bytes) -> None:
+        """Anota ``data``; la última capa es la que vale."""
+        if path == IMAGE_DATABASE_CA:
+            self.found_ca = hashlib.sha256(data).hexdigest()
+        elif path == IMAGE_BREACH_LIST:
+            valid = _BREACH_LIST.fullmatch(data) is not None
+            self.breach_entries = len(set(data.splitlines())) if valid else 0
+
+    def findings(self) -> Iterator[Finding]:
+        if self.database_ca_sha256 is None or self.found_ca != self.database_ca_sha256:
+            yield Finding(
+                f"/{IMAGE_DATABASE_CA}", "falta o no es la autoridad fijada del certificado de RDS"
+            )
+        if self.breach_entries < BREACH_LIST_ENTRIES:
+            yield Finding(
+                f"/{IMAGE_BREACH_LIST}",
+                f"falta o no trae las {BREACH_LIST_ENTRIES} contraseñas filtradas",
+            )
+
+
+def third_party(manifest: Path = INPUTS_MANIFEST) -> ThirdParty:
+    """Lo que exige el manifiesto (``AuditError`` si no se puede leer)."""
+    try:
+        entries = json.loads(manifest.read_text(encoding="utf-8"))
+        return ThirdParty(entries["rds-ca-us-east-1"]["sha256"])
+    except (OSError, ValueError, KeyError, TypeError):
+        raise AuditError(f"no se pudo leer {manifest.name}") from None
+
+
 def _system_font(path: PurePosixPath) -> bool:
     return any(path.is_relative_to(directory) for directory in SYSTEM_FONT_DIRECTORIES)
 
@@ -169,9 +214,12 @@ def _layer_findings(
     needles: Sequence[bytes],
     watched: Iterable[PurePosixPath] = (),
     digests: dict[PurePosixPath, str] | None = None,
+    inputs: ThirdParty | None = None,
 ) -> Iterator[Finding]:
-    """Hallazgos de la capa; anota en ``digests`` el SHA-256 de los archivos de ``watched``."""
+    """Hallazgos de la capa; anota en ``digests`` el SHA-256 de los archivos de ``watched`` y en
+    ``inputs`` lo que trae de terceros."""
     wanted = frozenset(watched)
+    third = {IMAGE_DATABASE_CA, IMAGE_BREACH_LIST} if inputs is not None else set()
     for member in layer:
         path = PurePosixPath(member.name.removeprefix("./"))
         if path.name.startswith(".wh."):
@@ -191,6 +239,10 @@ def _layer_findings(
             if path in wanted and digests is not None:
                 data = handle.read(MAX_SCANNED_BYTES)
                 digests[path] = hashlib.sha256(data).hexdigest()
+                problem = _scan_bytes(data, needles)
+            elif path in third and inputs is not None:
+                data = handle.read(MAX_SCANNED_BYTES)
+                inputs.read(path, data)
                 problem = _scan_bytes(data, needles)
             else:
                 problem = _scan_stream(handle, needles)
@@ -252,6 +304,7 @@ def _audit_archive(
     archive: tarfile.TarFile,
     needles: Sequence[bytes],
     fonts: Mapping[PurePosixPath, str] | None,
+    inputs: ThirdParty | None,
 ) -> list[Finding]:
     manifest = _read_json(archive, "manifest.json")
     if not isinstance(manifest, list) or len(manifest) != 1:
@@ -274,9 +327,13 @@ def _audit_archive(
         if handle is None:
             raise AuditError(f"la capa {name} no es un archivo")
         with handle, tarfile.open(fileobj=handle, mode="r|*") as layer:
-            findings.extend(_layer_findings(layer, f"capa {number}", needles, fonts or {}, digests))
+            findings.extend(
+                _layer_findings(layer, f"capa {number}", needles, fonts or {}, digests, inputs)
+            )
     if fonts is not None:
         findings.extend(_font_findings(fonts, digests))
+    if inputs is not None:
+        findings.extend(inputs.findings())
     return findings
 
 
@@ -284,14 +341,16 @@ def audit_image(
     path: Path,
     needles: Sequence[bytes] = (),
     fonts: Mapping[PurePosixPath, str] | None = None,
+    inputs: ThirdParty | None = None,
 ) -> list[Finding]:
     """Hallazgos de la imagen guardada en ``path`` (vacío si cumple).
 
-    Con ``fonts`` (``packaged_fonts()``), exige además esas fuentes con ese SHA-256.
+    Con ``fonts`` (``packaged_fonts()``), exige además esas fuentes con ese SHA-256; con
+    ``inputs`` (``third_party()``), los archivos de terceros.
     """
     try:
         with tarfile.open(path, mode="r:*") as archive:
-            return _audit_archive(archive, needles, fonts)
+            return _audit_archive(archive, needles, fonts, inputs)
     except (OSError, tarfile.TarError) as error:
         raise AuditError(f"no se pudo leer {path}: {error}") from None
 
@@ -323,6 +382,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="CARPETA",
         help="fuentes empaquetadas que la imagen debe llevar (backend/resources/fonts)",
     )
+    parser.add_argument(
+        "--inputs-manifest",
+        type=Path,
+        default=INPUTS_MANIFEST,
+        metavar="ARCHIVO",
+        help="manifiesto de los archivos de terceros (backend/tools/image_inputs.json)",
+    )
     args = parser.parse_args(argv)
     try:
         keys = [key.read_text(encoding="ascii", errors="ignore") for key in args.needle_file]
@@ -334,7 +400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if keys and not needles:
             raise AuditError("la clave no tiene material que buscar")
         fonts = packaged_fonts(args.fonts_dir)
-        findings = audit_image(args.image, needles, fonts)
+        findings = audit_image(args.image, needles, fonts, third_party(args.inputs_manifest))
     except (AuditError, OSError) as error:
         print(f"image_audit: {error}", file=sys.stderr)
         return 2
