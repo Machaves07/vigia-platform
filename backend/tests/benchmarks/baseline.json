@@ -961,8 +961,8 @@
       "label": "laz_inbox_200 [objetivo propio]",
       "kind": "latency",
       "unit": "ms",
-      "median": 30.326,
-      "p95": 33.334,
+      "median": 39.742,
+      "p95": 45.941,
       "objective": 700,
       "regression_factor": 1.5,
       "details": {
@@ -977,20 +977,21 @@
         "selected_zones": 3,
         "trace_segments": {
           "projection_page": {
-            "median_ms": 30.254434,
-            "p95_ms": 35.553191,
+            "median_ms": 39.673053,
+            "p95_ms": 47.890787,
             "samples": 23
           },
           "total": {
-            "median_ms": 30.409396,
-            "p95_ms": 35.722499,
+            "median_ms": 39.793124,
+            "p95_ms": 48.024197,
             "samples": 23
           }
-        }
+        },
+        "why": "Sube de 30,3 ms: desde A-141 cada fila dice además la exposición, la acción, la recepción y su fecha de revisión. En el PC tarda 46 ms con todo y 33 sin lo añadido; la recepción y la revisión ponen unos 13. Se toma la noche cuya máquina se parecía más a la de esta línea base (mediana de los 67 bancos, 0,91)."
       },
       "runner_class": "github-hosted:Linux:X64:ubuntu24:4",
-      "measured_at": "2026-10-21",
-      "runner": "GitHub Actions 1000008921"
+      "measured_at": "2026-12-17",
+      "runner": "GitHub Actions 1000025192"
     },
     "laz_metrics_materialize": {
       "label": "laz_metrics_materialize [objetivo propio]",
