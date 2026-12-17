@@ -8,6 +8,10 @@
 !backend/resources/
 !backend/migrations/
 !backend/tools/vigia_verify.py
+# Etapa `inputs` (A-147): archivos de terceros con fuente y suma fijadas.
+!backend/tools/image_inputs.py
+!backend/tools/image_inputs.json
+!backend/tools/build_pwned_top100k.py
 # Etapa `frontend-build` (VIG-288): la aplicación y la especificación de `generate --check`, sin
 # dependencias instaladas ni salidas locales (la etapa hace su propio `npm ci` y su `vite build`).
 !backend/openapi/app.yaml

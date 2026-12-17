@@ -603,6 +603,7 @@ def test_aws_mode_reads_the_secrets_the_migrate_task_receives(
         "AWS_SECRET_ACCESS_KEY": "test",
         "PGUSER": "nobody",
         "PGPASSWORD": "wrong",
+        "VIGIA_ENVIRONMENT": "test",  # el contenedor no tiene TLS; en AWS se exige verify-full
         MIGRATE_SECRET_VARIABLE: f"{prefix}/db/migrate",
     }
     try:

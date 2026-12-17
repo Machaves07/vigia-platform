@@ -19,7 +19,9 @@ contraseñas y un volcado de SQL las dejaría escritas.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from logging.config import fileConfig
+from typing import Any
 
 from alembic import context
 from sqlalchemy import URL, pool
@@ -48,8 +50,8 @@ def _run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 
-async def _run_online(url: URL) -> None:
-    engine = create_async_engine(url, poolclass=pool.NullPool)
+async def _run_online(url: URL, connect_args: Mapping[str, Any]) -> None:
+    engine = create_async_engine(url, poolclass=pool.NullPool, connect_args=dict(connect_args))
     try:
         async with engine.connect() as connection:
             await connection.run_sync(_run_migrations)
@@ -64,4 +66,4 @@ if context.is_offline_mode():
     )
 credentials = resolve_migration_credentials()
 config.attributes["role_passwords"] = credentials.role_passwords
-asyncio.run(_run_online(credentials.url))
+asyncio.run(_run_online(credentials.url, credentials.connect_args))

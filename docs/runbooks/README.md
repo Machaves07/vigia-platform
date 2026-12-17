@@ -71,8 +71,7 @@ python .github/scripts/staging.py run-task --environment pilot --task migrate   
   - Si falta una variable o el secreto no existe, la API y el worker salen con código 3, y `vigia-admin` con 1 y `config_invalid`. La salida de errores nombra la variable, nunca su valor.
 - **`VIGIA_PROVIDER_ORGANIZATION_ID` llega con un contexto de CDK.** La API y el worker la exigen, igual que `vigia-admin`. La organización proveedora no existe hasta `vigia-admin bootstrap`, así que la variable entra en las tres definiciones de tarea solo con `--context provider_organization_id=<UUID que imprime bootstrap>`. Sin ese contexto, la API y el worker no arrancan. El orden de pasos lo fija el primer despliegue (VIG-98).
 - **Precondiciones del primer despliegue que deja la raíz** (VIG-98):
-  - la imagen no trae `resources/pwned-top100k.txt`: la API no arranca sin ese respaldo (`VIGIA_BREACH_LIST_PATH`);
-  - la imagen no trae el certificado raíz de RDS. Con `PGSSLMODE=verify-full`, que es el valor por defecto, hace falta `PGSSLROOTCERT`.
+  - **Archivos de terceros** (A-147): la construcción de la imagen genera el respaldo de contraseñas filtradas y comprueba la autoridad del certificado de RDS. Se detiene mientras falte una suma en `backend/tools/image_inputs.json` ([cómo se incorpora](../../backend/resources/README.md)). Fuera de `local`, `test` e `integration`, ningún proceso arranca con una lista incompleta ni se conecta a la base sin `verify-full`.
 - `staging.py run-task` acepta `--environment pilot` o `staging-<n>`. Una instancia dedicada (`instance=<cliente>`) todavía no tiene entrada en el guion.
 
 ## Firmante de `vigia-node-ca` por archivo (solo integración)

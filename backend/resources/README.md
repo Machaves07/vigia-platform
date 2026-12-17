@@ -2,8 +2,10 @@
 
 - `pwned-top100k.txt`: respaldo local de contraseñas filtradas (NFR-NUC-26, riesgo R8). Es el SHA-1 en
   hexadecimal en mayúsculas de las 100 000 contraseñas más filtradas, uno por línea y ordenados, sin
-  ninguna contraseña en claro. **No se guarda en el repositorio**: se genera en cada construcción de la
-  imagen con `tools/build_pwned_top100k.py` y se copia con `backend/`. Sin él,
+  ninguna contraseña en claro. **No se guarda en el repositorio**: la genera la etapa `inputs` del
+  `Dockerfile` con `tools/build_pwned_top100k.py`, desde la lista de SecLists que fija
+  `tools/image_inputs.json` (commit, tamaño y suma), y junto a ella queda su licencia MIT
+  (`pwned-top100k.LICENSE`). Fuera de los entornos de desarrollo, `vigia-api` exige las 100 000. Sin él,
   `identity.adapters.hibp.LocalBreachList.from_file()` lanza y el servicio no arranca.
 
   ```text
@@ -22,6 +24,16 @@
     se conserva junto al archivo generado en la imagen.
 
   Consulta la ayuda del guion (`--help`).
+
+- `rds/us-east-1-bundle.pem`: las autoridades con las que AWS firma el certificado de la base en
+  `us-east-1` (RDS no usa las del sistema). Son certificados públicos de
+  <https://truststore.pki.rds.amazonaws.com>. Se guarda en el repositorio porque esa dirección no
+  tiene versiones; `tools/image_inputs.json` fija su suma y la construcción la comprueba. Lo leen
+  `vigia-api`, `vigia-worker`, `vigia-admin` y `vigia-migrate` (`shared/database_ca.py`).
+
+  **Para incorporar o renovar un archivo de terceros**, con autorización del dueño:
+  `python tools/image_inputs.py pin <nombre>` descarga, comprueba e imprime la suma que va en el
+  manifiesto. Mientras falte, la imagen no se construye.
 
 - `fonts/noto-sans/`: las únicas fuentes del documento legible del acta (TASK-217, A-53,
   NFR-GOB-32). `NotoSans-Regular.ttf` y `NotoSans-Bold.ttf` son Noto Sans 2.015, estáticas y sin

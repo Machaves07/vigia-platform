@@ -81,7 +81,9 @@ USER_AGENT: Final = "vigia-platform"
 identificar al cliente. No lleva versión ni nada del despliegue."""
 
 DEFAULT_LOCAL_LIST_PATH: Final = Path(__file__).resolve().parents[4] / "resources/pwned-top100k.txt"
-"""``backend/resources/pwned-top100k.txt`` (copiado a la imagen con ``backend/``)."""
+"""``backend/resources/pwned-top100k.txt`` (lo genera la construcción de la imagen)."""
+MINIMUM_DEPLOYED_ENTRIES: Final = 100_000
+"""Lo que exige NFR-NUC-26 fuera de los entornos de desarrollo."""
 
 _SHA1_HEX: Final = re.compile(r"[0-9A-F]{40}")
 _RANGE_LINE: Final = re.compile(r"([0-9A-F]{35}):([0-9]{1,12})")

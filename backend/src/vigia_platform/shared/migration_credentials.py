@@ -14,8 +14,11 @@ Dos orígenes, elegidos por el entorno:
   por sí mismo, y las contraseñas de rol de ``VIGIA_DB_APP_PASSWORD`` y
   ``VIGIA_DB_MIGRATE_PASSWORD``.
 
-En los dos, el modo TLS lo fijan ``PGSSLMODE`` y ``PGSSLROOTCERT`` (asyncpg los lee). Ningún
-mensaje de error contiene un valor de secreto.
+**TLS.** En local lo fijan ``PGSSLMODE`` y ``PGSSLROOTCERT``, que asyncpg lee. En AWS lo fija este
+módulo: siempre ``verify-full``, con ``PGSSLROOTCERT`` o la autoridad de la imagen. asyncpg, sin
+``PGSSLMODE``, cifra pero acepta cualquier certificado, y por aquí pasa la contraseña maestra. Solo
+``VIGIA_ENVIRONMENT`` ``local``, ``test`` o ``integration`` deja el modo en manos de asyncpg.
+Ningún mensaje de error contiene un valor de secreto.
 """
 
 from __future__ import annotations
@@ -27,6 +30,12 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from sqlalchemy import URL
+
+from vigia_platform.shared.database_ca import (
+    UNVERIFIED_TLS_ENVIRONMENTS,
+    DatabaseCaUnreadable,
+    verified_tls_context,
+)
 
 __all__ = [
     "APP_PASSWORD_VARIABLE",
@@ -70,6 +79,8 @@ class MigrationCredentials:
     role_passwords: Mapping[str, str] = field(repr=False)
     source: str
     """``aws`` o ``local``."""
+    connect_args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    """Los de asyncpg: en AWS, el contexto TLS que comprueba el certificado."""
 
 
 def _secrets_manager_fetcher() -> SecretFetcher:
@@ -120,7 +131,17 @@ def _port(value: object) -> int:
     return port
 
 
+def _tls(environ: Mapping[str, str]) -> Mapping[str, Any]:
+    if environ.get("VIGIA_ENVIRONMENT") in UNVERIFIED_TLS_ENVIRONMENTS:
+        return {}
+    try:
+        return {"ssl": verified_tls_context(environ.get("PGSSLROOTCERT"))}
+    except DatabaseCaUnreadable as error:
+        raise MigrationCredentialsError(str(error)) from None
+
+
 def _from_aws(environ: Mapping[str, str], fetch: SecretFetcher) -> MigrationCredentials:
+    connect_args = _tls(environ)  # antes de pedir ningún secreto
     migrate_id = environ[MIGRATE_SECRET_VARIABLE]
     target = _secret_fields(fetch, migrate_id, ("host", "port", "dbname", "username", "password"))
     passwords = {MIGRATE_ROLE: str(target["password"])}
@@ -137,7 +158,9 @@ def _from_aws(environ: Mapping[str, str], fetch: SecretFetcher) -> MigrationCred
         port=_port(target["port"]),
         database=str(target["dbname"]),
     )
-    return MigrationCredentials(url=url, role_passwords=passwords, source="aws")
+    return MigrationCredentials(
+        url=url, role_passwords=passwords, source="aws", connect_args=connect_args
+    )
 
 
 def _from_local(environ: Mapping[str, str]) -> MigrationCredentials:

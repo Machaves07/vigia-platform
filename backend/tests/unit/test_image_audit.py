@@ -10,10 +10,11 @@ en el árbol.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -248,9 +249,10 @@ def test_the_packaged_fonts_of_the_repository_are_required() -> None:
 
 def test_an_image_with_its_packaged_fonts_passes(tmp_path: Path) -> None:
     fonts = image_audit.packaged_fonts(_fonts_dir(tmp_path))
-    image = _image(tmp_path, [_CLEAN, _with_fonts()])
+    image = _image(tmp_path, [_CLEAN, _with_fonts(), _THIRD_PARTY])
     assert audit_image(image, fonts=fonts) == []
-    assert main([str(image), "--fonts-dir", str(tmp_path / "fonts")]) == 0
+    manifest = ["--inputs-manifest", str(_inputs_manifest(tmp_path))]
+    assert main([str(image), "--fonts-dir", str(tmp_path / "fonts"), *manifest]) == 0
 
 
 def test_a_missing_or_different_font_fails(tmp_path: Path) -> None:
@@ -280,3 +282,62 @@ def test_a_system_font_in_any_layer_fails(tmp_path: Path, system_font: str) -> N
 
 def test_by_default_the_command_requires_the_repository_fonts(tmp_path: Path) -> None:
     assert main([str(_image(tmp_path, [_CLEAN]))]) == 1
+
+
+# --- Archivos de terceros (A-147) -----------------------------------------------------------------
+
+_CA = b"autoridad sintetica\n"
+_LIST = b"".join(b"%040X\n" % n for n in range(image_audit.BREACH_LIST_ENTRIES))
+_THIRD_PARTY = {str(image_audit.IMAGE_DATABASE_CA): _CA, str(image_audit.IMAGE_BREACH_LIST): _LIST}
+
+
+def _inputs(digest: str | None = hashlib.sha256(_CA).hexdigest()) -> image_audit.ThirdParty:
+    return image_audit.ThirdParty(digest)
+
+
+def _inputs_manifest(tmp_path: Path) -> Path:
+    path = tmp_path / "entradas.json"
+    path.write_text(json.dumps({"rds-ca-us-east-1": {"sha256": hashlib.sha256(_CA).hexdigest()}}))
+    return path
+
+
+def test_an_image_with_its_third_party_files_passes(tmp_path: Path) -> None:
+    assert audit_image(_image(tmp_path, [_CLEAN, _THIRD_PARTY]), inputs=_inputs()) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "path"),
+    [
+        ({str(image_audit.IMAGE_DATABASE_CA): b"otra"}, image_audit.IMAGE_DATABASE_CA),
+        ({str(image_audit.IMAGE_BREACH_LIST): b""}, image_audit.IMAGE_BREACH_LIST),
+        # La sintética de las pruebas, una entrada de menos, una repetida y una con basura.
+        ({str(image_audit.IMAGE_BREACH_LIST): _LIST[:123]}, image_audit.IMAGE_BREACH_LIST),
+        ({str(image_audit.IMAGE_BREACH_LIST): _LIST[41:]}, image_audit.IMAGE_BREACH_LIST),
+        (
+            {str(image_audit.IMAGE_BREACH_LIST): _LIST[41:] + _LIST[-41:]},
+            image_audit.IMAGE_BREACH_LIST,
+        ),
+        (
+            {str(image_audit.IMAGE_BREACH_LIST): _LIST + b"password\n"},
+            image_audit.IMAGE_BREACH_LIST,
+        ),
+    ],
+)
+def test_a_missing_or_changed_third_party_file_fails(
+    tmp_path: Path, changes: dict[str, bytes], path: PurePosixPath
+) -> None:
+    """También si una capa posterior tapa el bueno."""
+    image = _image(tmp_path, [_CLEAN, _THIRD_PARTY, changes])
+    assert [f.where for f in audit_image(image, inputs=_inputs())] == [f"/{path}"]
+
+
+def test_an_authority_without_an_authorized_sum_fails(tmp_path: Path) -> None:
+    image = _image(tmp_path, [_CLEAN, _THIRD_PARTY])
+    assert len(audit_image(image, inputs=_inputs(None))) == 1
+
+
+def test_by_default_the_command_requires_the_third_party_files(tmp_path: Path) -> None:
+    image = _image(tmp_path, [_CLEAN, _with_fonts()])
+    fonts = ["--fonts-dir", str(_fonts_dir(tmp_path))]
+    assert main([str(image), *fonts]) == 1
+    assert main([str(image), *fonts, "--inputs-manifest", str(tmp_path / "nada")]) == 2

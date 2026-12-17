@@ -1,0 +1,26 @@
+{
+  "breach-list-source": {
+    "url": "https://raw.githubusercontent.com/danielmiessler/SecLists/145f1f45ba7bc5fd6b3966d3a79bf95654deb20e/Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt",
+    "version": "SecLists 2026.2",
+    "size_bytes": 835538,
+    "git_blob_sha1": "38eb37702244f55fda75cab281eb2145cd7685b6",
+    "sha256": null,
+    "license": "MIT"
+  },
+  "breach-list-license": {
+    "url": "https://raw.githubusercontent.com/danielmiessler/SecLists/145f1f45ba7bc5fd6b3966d3a79bf95654deb20e/LICENSE",
+    "version": "SecLists 2026.2",
+    "size_bytes": 1072,
+    "git_blob_sha1": "fbd3be5da1b5c7363ab6d581e4cc6a22a8893683",
+    "sha256": null,
+    "license": "MIT"
+  },
+  "rds-ca-us-east-1": {
+    "url": "https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem",
+    "version": "2024-09-11",
+    "size_bytes": 4576,
+    "git_blob_sha1": null,
+    "sha256": null,
+    "license": "Certificados públicos de AWS; sin licencia declarada"
+  }
+}

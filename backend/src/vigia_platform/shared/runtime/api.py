@@ -43,6 +43,7 @@ from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedg
 from vigia_platform.identity.adapters.concession_store import PostgresConcessionStore
 from vigia_platform.identity.adapters.hibp import (
     DEFAULT_LOCAL_LIST_PATH,
+    MINIMUM_DEPLOYED_ENTRIES,
     HibpBreachChecker,
     LocalBreachList,
 )
@@ -82,7 +83,11 @@ from vigia_platform.shared.db import ProcessKind
 from vigia_platform.shared.observability.metrics import PlatformMetrics, get_metrics
 from vigia_platform.shared.outbox.replay import DeadLetterReplay
 from vigia_platform.shared.ratelimit import RateLimiter
-from vigia_platform.shared.runtime.config import RuntimeConfig, RuntimeConfigInvalid
+from vigia_platform.shared.runtime.config import (
+    ENDPOINT_ENVIRONMENTS,
+    RuntimeConfig,
+    RuntimeConfigInvalid,
+)
 from vigia_platform.shared.runtime.core import (
     BinarySecretReader,
     aws_settings,
@@ -118,12 +123,22 @@ async def build_api_runtime(config: AppConfig) -> AppRuntime:
 def _breach_list(runtime: RuntimeConfig) -> LocalBreachList:
     path = Path(runtime.breach_list_path) if runtime.breach_list_path else DEFAULT_LOCAL_LIST_PATH
     try:
-        return LocalBreachList.from_file(path)
+        breach_list = LocalBreachList.from_file(path)
     except (OSError, ValueError):
         raise RuntimeConfigInvalid(
             "VIGIA_BREACH_LIST_PATH",
             "no permite leer el respaldo local de contraseñas filtradas",
         ) from None
+    if (
+        runtime.environment not in ENDPOINT_ENVIRONMENTS
+        and len(breach_list) < MINIMUM_DEPLOYED_ENTRIES
+    ):
+        # La lista sintética de las pruebas (tres entradas) no protege a nadie real.
+        raise RuntimeConfigInvalid(
+            "VIGIA_BREACH_LIST_PATH",
+            f"trae menos de {MINIMUM_DEPLOYED_ENTRIES} contraseñas filtradas",
+        )
+    return breach_list
 
 
 async def compose_api_runtime(

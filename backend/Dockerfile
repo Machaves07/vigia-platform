@@ -28,6 +28,10 @@
 #   `.gz` junto a cada recurso, falla sin el marcador `vigia-app` y escribe los mapas de fuente
 #   fuera de `dist/` (se quedan en la etapa: nunca llegan a la imagen; NFR-APP-24). Sin trabajador
 #   de servicio (PAT-APP-MAN-06) y sin secretos en las variables de construcción (NFR-APP-21).
+# - Archivos de terceros (etapa `inputs`, A-147): la lista de contraseñas filtradas y la autoridad
+#   del certificado de RDS. `tools/image_inputs.json` fija fuente, versión, tamaño y suma; si
+#   falta uno, si su suma no está autorizada o si llega otra cosa, la construcción se detiene.
+#   Sin la primera `vigia-api` no arranca; sin la segunda, nadie se conecta a la base.
 # - Ejecución: usuario `vigia` (10001) sin privilegios, sin binarios setuid ni setgid, código
 #   propiedad de root y de solo lectura, bytecode precompilado: la imagen arranca con la raíz de
 #   solo lectura y `/tmp` montado aparte (infrastructure-design.md §5.3 y su nota de 2026-09-23:
@@ -82,6 +86,20 @@ RUN npm run generate:check \
     && test -f dist/version.json \
     && test -z "$(find dist -name '*.map')"
 
+# --- Archivos de terceros ----------------------------------------------------------------------
+
+FROM ${PYTHON_IMAGE} AS inputs
+
+WORKDIR /inputs
+COPY backend/tools/image_inputs.py backend/tools/image_inputs.json \
+     backend/tools/build_pwned_top100k.py ./
+COPY backend/resources/ ./resources/
+RUN python image_inputs.py verify rds-ca-us-east-1 resources/rds/us-east-1-bundle.pem \
+    && python image_inputs.py fetch breach-list-source /tmp/breach-source.txt \
+    && python image_inputs.py fetch breach-list-license /out/pwned-top100k.LICENSE \
+    && python build_pwned_top100k.py --source /tmp/breach-source.txt --format plaintext \
+       --output /out/pwned-top100k.txt
+
 # --- Construcción ------------------------------------------------------------------------------
 
 FROM ${PYTHON_IMAGE} AS build
@@ -118,6 +136,8 @@ RUN --mount=type=ssh \
 # árbol (`resources/`, `tools/vigia_verify.py`), igual que en el repositorio.
 COPY backend/src ./src
 COPY backend/resources ./resources
+# La lista generada y su aviso de licencia (MIT); la fuente en claro se queda en la etapa.
+COPY --from=inputs /out/ ./resources/
 COPY backend/migrations ./migrations
 COPY backend/alembic.ini ./alembic.ini
 COPY backend/tools/vigia_verify.py ./tools/vigia_verify.py
