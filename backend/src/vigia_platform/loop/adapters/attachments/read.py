@@ -6,8 +6,11 @@ Mismo patrón que la lectura de un clip (``ledger.application.evidence_read``, B
   SHA-256 de objeto entero y su tamaño son los del registro; si falta, si no coincide o si el
   almacén no da ``version_id``, ``AttachmentUnreadable`` y no hay URL: nunca sirve otros bytes;
 - la URL vale como mucho 15 minutos del ``Clock`` inyectado y se sirve como **descarga**
-  (``Content-Disposition: attachment`` con su nombre saneado, tipo opaco), nunca para mostrarse en
+  (``Content-Disposition: attachment`` con un nombre neutro, tipo opaco), nunca para mostrarse en
   el navegador;
+- el nombre va **dentro de la dirección** (``response-content-disposition``) y la dirección queda en
+  los registros de acceso del depósito. Por eso es ``evidencia_<suma>``: el que escribió quien lo
+  subió puede llevar el nombre de una persona, y solo está en el expediente y en la consola;
 - se firma **una clave concreta**: no hay listado de objetos ni URL permanente sobre
   ``closure/`` (BR-LAZ-45).
 
@@ -16,7 +19,6 @@ Ambas llamadas al almacén pasan por el cortacircuito.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -28,14 +30,19 @@ from vigia_platform.shared.storage import (
     PresignedRequest,
 )
 
-__all__ = ["READ_URL_TTL", "AttachmentUnreadable", "ClosureAttachmentReader"]
+__all__ = ["READ_URL_TTL", "AttachmentUnreadable", "ClosureAttachmentReader", "download_name"]
 
 READ_URL_TTL: Final = PRESIGN_ATTACHMENT_GET_MAX_TTL
 """Vigencia de la URL de lectura de un adjunto: 15 minutos (SUP-U05-10)."""
 
+_SUM_CHARS: Final = 8
+"""Lo justo para distinguir dos descargas y encontrar el adjunto en el expediente por su suma."""
 
-_KNOWN_SUFFIX: Final = re.compile(r"\.(?:jpe?g|png|pdf)$", re.IGNORECASE)
-"""Lo que dice ser quien lo subió: «foto.jpeg» se guarda «foto.jpg», no «foto.jpeg.jpg»."""
+
+def download_name(storage_key: str, sha256: str) -> str:
+    """``evidencia_1a2b3c4d.jpg``: sin nada de lo que escribió quien lo subió. La extensión es la de
+    la clave, la del tipo verificado al subirlo (O-98)."""
+    return file_name(f"evidencia_{sha256[:_SUM_CHARS]}", storage_key.rpartition(".")[2])
 
 
 class AttachmentUnreadable(Exception):
@@ -49,12 +56,8 @@ class ClosureAttachmentReader:
     storage: ClosureObjectStorage = field(repr=False)
     circuit: StoreCircuit
 
-    async def read_url(
-        self, storage_key: str, *, sha256: str, size_bytes: int, filename: str
-    ) -> PresignedRequest:
-        # La extensión es la de la clave: la del tipo verificado al subirlo, no la que escribió
-        # quien lo subió (O-98).
-        name = file_name(_KNOWN_SUFFIX.sub("", filename), storage_key.rpartition(".")[2])
+    async def read_url(self, storage_key: str, *, sha256: str, size_bytes: int) -> PresignedRequest:
+        name = download_name(storage_key, sha256)
 
         async def head() -> ObjectHead | None:
             return await self.storage.head_object(storage_key)

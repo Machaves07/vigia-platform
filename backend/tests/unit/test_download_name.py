@@ -14,7 +14,9 @@ import asyncio
 import base64
 import json
 import re
+from dataclasses import fields
 from datetime import UTC, datetime
+from inspect import signature
 from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -27,6 +29,7 @@ from tests.store_relay_support import FakeS3, attachment_key, relay_storage
 from tests.unit.test_storage import KEY, _storage
 from tests.unit.test_storage_relay_token import clock, token_of
 from vigia_platform.loop.adapters.attachments.read import ClosureAttachmentReader
+from vigia_platform.loop.adapters.attachments.repository import StoredAttachment
 from vigia_platform.loop.adapters.attachments.store import StoreCircuit
 from vigia_platform.shared.download_name import (
     MAX_STEM_CHARS,
@@ -171,26 +174,24 @@ def test_the_longest_name_fits_in_the_token() -> None:
     assert relay.tokens.verify(token_of(url), RelayMethod.GET).disposition is not None
 
 
-@pytest.mark.parametrize(
-    ("uploaded", "expected"),
-    [
-        ("factura.exe", "factura.exe.pdf"),
-        ("Foto.PDF", "Foto.pdf"),
-        ("plano.jpeg", "plano.pdf"),
-        ("../x", "x.pdf"),
-    ],
-)
-def test_m_extension_de_quien_sube_the_extension_is_the_verified_type(
-    uploaded: str, expected: str
-) -> None:
-    """La de la clave, que fijó el tipo verificado al subirlo; nunca la que escribió la persona."""
+def test_m_nombre_de_quien_sube_the_url_never_carries_what_the_uploader_wrote() -> None:
+    """El nombre va en la dirección, y la dirección, en los registros de acceso del depósito: ni la
+    ficha que se lee ni quien firma reciben el ``filename`` original."""
+    assert "filename" not in {f.name for f in fields(StoredAttachment)}
+    assert "filename" not in signature(ClosureAttachmentReader.read_url).parameters
+
+
+@pytest.mark.parametrize("extension", ["jpg", "png", "pdf"])
+def test_m_extension_de_quien_sube_the_extension_is_the_verified_type(extension: str) -> None:
+    """La de la clave, que fijó el tipo verificado al subirlo; y la suma dice cuál es."""
+    digest = "1a2b3c4d" + "0" * 56
     names: list[str] = []
 
     class Store:
         async def head_object(self, key: str) -> ObjectHead:
             return cast(
                 ObjectHead,
-                SimpleNamespace(version_id="v1", full_object_sha256_hex="ab", size_bytes=3),
+                SimpleNamespace(version_id="v1", full_object_sha256_hex=digest, size_bytes=3),
             )
 
         async def presign_attachment_get(self, *_: Any, filename: str, **__: Any) -> Any:
@@ -198,6 +199,7 @@ def test_m_extension_de_quien_sube_the_extension_is_the_verified_type(
             return SimpleNamespace()
 
     reader = ClosureAttachmentReader(cast(Any, Store()), StoreCircuit(clock()))
-    key = attachment_key(extension="pdf")
-    asyncio.run(reader.read_url(key, sha256="ab", size_bytes=3, filename=uploaded))
-    assert names == [expected]
+    key = attachment_key(extension=extension)
+    asyncio.run(reader.read_url(key, sha256=digest, size_bytes=3))
+    assert names == [f"evidencia_1a2b3c4d.{extension}"]
+    assert attachment_disposition(names[0])
