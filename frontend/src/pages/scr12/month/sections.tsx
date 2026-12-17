@@ -408,10 +408,13 @@ export function Corrected({
   closed,
   zones,
   period,
+  waits,
 }: {
   readonly closed: ReturnType<typeof useClosedInMonth>;
   readonly zones: readonly MeetingZone[];
   readonly period: string;
+  /** Lo de arriba todavía está llegando. */
+  readonly waits: boolean;
 }): ReactNode {
   const zoneOf = (id: string) => zones.find((zone) => zone.zone_id === id);
   const items = closed.data?.items ?? [];
@@ -420,8 +423,8 @@ export function Corrected({
   return (
     <section className={shared.card} aria-labelledby="scr12-month-corrected" data-part="corrected">
       <h2 id="scr12-month-corrected">{text('scr12_month.corrected')}</h2>
-      {closed.data === undefined ? (
-        closed.error === null ? (
+      {waits || closed.data === undefined ? (
+        waits || closed.error === null ? (
           <ScreenState state="loading" />
         ) : (
           <p role="status">{text('scr12_month.corrected.unknown')}</p>
@@ -471,18 +474,21 @@ export function OpenActions({
   actions,
   zones,
   now,
+  waits,
 }: {
   readonly actions: ReturnType<typeof useOpenActions>;
   readonly zones: readonly MeetingZone[];
   readonly now: number;
+  /** Lo de arriba todavía está llegando. */
+  readonly waits: boolean;
 }): ReactNode {
   const items = actions.data?.items ?? [];
   const partial = actions.data?.partial ?? false;
   return (
     <section className={shared.card} aria-labelledby="scr12-month-open" data-part="open_actions">
       <h2 id="scr12-month-open">{text('scr12_month.open')}</h2>
-      {actions.data === undefined ? (
-        actions.error === null ? (
+      {waits || actions.data === undefined ? (
+        waits || actions.error === null ? (
           <ScreenState state="loading" />
         ) : (
           <p role="status">{text('scr12_month.open.unknown')}</p>

@@ -2,7 +2,7 @@
  * «Informes» y «Reunión del mes» del coordinador SST (R-16). Datos sintéticos: cinco zonas, dos en
  * uso, y meses con y sin informe sellado.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -153,6 +153,8 @@ interface Options {
   readonly truncated?: boolean;
   /** Las zonas de la organización; las cinco de siempre si no se dice. */
   readonly all?: readonly string[];
+  /** Lecturas que esperan a que se resuelva su promesa. */
+  readonly held?: Partial<Record<'pending' | 'exposure' | 'actions', Promise<void>>>;
   /** El resumen que pide esta zona no llega. */
   readonly unreadable?: string;
 }
@@ -181,6 +183,7 @@ async function open({
   partitions = false,
   truncated = false,
   all = ZONES,
+  held = {},
   unreadable,
 }: Options = {}) {
   const unread = partitions ? [{ plant_id: PLANT, notice: 'projection_rebuilding' }] : [];
@@ -212,13 +215,15 @@ async function open({
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings }),
     ),
-    http.get(`${API}/loop/pending`, () =>
-      work === 'fails' ? apiError('internal_error', 500) : HttpResponse.json(work),
-    ),
+    http.get(`${API}/loop/pending`, async () => {
+      await held.pending;
+      return work === 'fails' ? apiError('internal_error', 500) : HttpResponse.json(work);
+    }),
     http.get(`${API}/accreditation/monthly-reviews`, () =>
       failing.now ? apiError('internal_error', 500) : HttpResponse.json(reviews),
     ),
-    http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
+    http.get(`${API}/accreditation/measured-exposure/summary`, async ({ request }) => {
+      await held.exposure;
       const { searchParams } = new URL(request.url);
       const [from, to] = [searchParams.get('from') ?? '', searchParams.get('to') ?? ''];
       const wanted = searchParams.getAll('zone_id');
@@ -275,7 +280,8 @@ async function open({
         next_cursor: null,
       });
     }),
-    http.get(`${API}/loop/findings`, ({ request }) => {
+    http.get(`${API}/loop/findings`, async ({ request }) => {
+      await held.actions;
       const states = new URL(request.url).searchParams.getAll('lifecycle_state');
       return HttpResponse.json({
         items: (partitions
@@ -547,6 +553,7 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
         sealedMonth(FIRST, '2026-01'),
       ],
     });
+    await view.shown('where_to_commit');
     const part = await view.shown('commitments');
     expect(part.querySelector('form')).toBeNull();
     expect(
@@ -815,6 +822,77 @@ describe(
   },
 );
 
+describe('Reunión del mes · lo que se toca no se mueve', { timeout: 60_000 }, () => {
+  const holding = () => {
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    return {
+      held,
+      arrive: () => {
+        act(() => {
+          arrive();
+        });
+      },
+    };
+  };
+  const soon = () => new Promise((done) => setTimeout(done, 80));
+
+  it('m_formulario_que_baja: sale cuando lo de arriba ya está, y por encima de la lista', async () => {
+    const actions = holding();
+    const view = await open({
+      route: '/reports/month?m=2026-01',
+      reviews: [sealedMonth(FIRST, '2026-01'), sealedMonth(SECOND, '2026-01')],
+      held: { actions: actions.held },
+    });
+    const own = await view.shown('commitments');
+    await act(soon);
+    // El apartado está y dice que espera; lo demás de la página ya se ve.
+    expect(own.querySelector('h2')).not.toBeNull();
+    expect(own.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(own.querySelector('form')).toBeNull();
+    expect(view.part('sealed')).not.toBeNull();
+    actions.arrive();
+    const form = await screen.findByRole('form', { name: text('scr12_month.commit.add') }, WAIT);
+    const list = await view.shown('zone_commitments');
+    expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(own.querySelectorAll('[data-part="zone_commitments"]')).toHaveLength(2);
+  });
+
+  it('m_en_orden: con la exposición en camino, lo de abajo espera y lo primero ya está', async () => {
+    const exposure = holding();
+    const view = await open({
+      held: { exposure: exposure.held },
+      reviews: [sealedMonth(FIRST, '2026-02')],
+    });
+    const corrected = await view.shown('corrected');
+    await act(soon);
+    expect(view.part('first')?.querySelector('h2')?.textContent).toContain('17');
+    expect(view.part('figures')).not.toBeNull();
+    for (const each of [corrected, view.part('open_actions'), view.part('commitments')]) {
+      expect(each?.querySelector('h2')).not.toBeNull();
+      expect(each?.querySelector('a')).toBeNull();
+    }
+    exposure.arrive();
+    await waitFor(() => {
+      for (const name of ['corrected', 'open_actions', 'commitments'])
+        expect(view.part(name)?.querySelector('a')).not.toBeNull();
+    }, WAIT);
+  });
+
+  it('m_lo_primero_despues: no se abre sin saber lo primero, y si no se pudo leer lo dice', async () => {
+    const pending = holding();
+    const view = await open({ held: { pending: pending.held }, work: 'fails' });
+    await act(soon);
+    expect(view.part('first')).toBeNull();
+    expect(view.part('figures')).toBeNull();
+    pending.arrive();
+    await view.shown('first_unknown');
+    await view.shown('figures');
+  });
+});
+
 describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () => {
   const rows = [sealedMonth(FIRST, '2026-01'), sealedMonth(FIRST, '2025-12')];
   const route = '/reports/month?m=2026-01';
@@ -839,6 +917,26 @@ describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () 
     expect(area.isConnected).toBe(true);
     expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
     expect(view.part('sealed')).not.toBeNull();
+  });
+
+  it('m_compromiso_que_desaparece: si lo de arriba se vuelve a pedir, el formulario no se va', async () => {
+    const view = await open({ route, reviews: rows });
+    let asked = 0;
+    // Las acciones abiertas no llegan; al repetirlas, no contestan.
+    server.use(
+      http.get(`${API}/loop/findings`, () => {
+        asked += 1;
+        return asked === 1 ? apiError('not_found', 404) : new Promise<never>(() => undefined);
+      }),
+    );
+    const area = await write('Instalar el tope de la guarda');
+    expect(view.part('open_actions')?.textContent).toContain(text('scr12_month.open.unknown'));
+    refresh();
+    await waitFor(() => {
+      expect(view.part('open_actions')?.querySelector('[aria-busy="true"]')).not.toBeNull();
+    }, WAIT);
+    expect(area.isConnected).toBe(true);
+    expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
   });
 
   it('m_guardado_callado: si falla leer justo después de guardar, «Compromiso guardado» sigue a la vista', async () => {

@@ -74,6 +74,8 @@ export interface World {
   readonly work?: PendingWork | 'fails';
   readonly route?: string;
   readonly standings?: readonly (Standing | 'fails')[];
+  /** La comprobación de cada zona espera a que se resuelva. */
+  readonly held?: Promise<void>;
   readonly seen?: readonly Seen[];
 }
 
@@ -95,6 +97,7 @@ export async function world({
   work = workOf(),
   route = '/metrics',
   standings = STANDINGS,
+  held = Promise.resolve(),
   seen = [{ at: 43, state: 'confirmed', seconds: 6 }],
 }: World = {}) {
   const f = await fixture([...permissions], {
@@ -130,9 +133,10 @@ export async function world({
     }),
     // Cuáles están en uso no se sabe aquí: se enseñan todas (`zones.test.tsx` lo prueba).
     http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: [] })),
-    http.get(`${API}/zones/:zone/coverage/at`, ({ params, request }) => {
+    http.get(`${API}/zones/:zone/coverage/at`, async ({ params, request }) => {
       const zone = String(params.zone);
       asked.coverage.push(zone);
+      await held;
       const standing = standings[ZONES.indexOf(zone)];
       if (standing === undefined || standing === 'fails')
         return HttpResponse.json({}, { status: 500 });

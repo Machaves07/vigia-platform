@@ -100,6 +100,13 @@ const kept = (query: {
   readonly error: Error | null;
 }) => (query.data === undefined ? query : { status: 'success', error: null });
 
+/** Ya se sabe, no se pudo leer o la sesión no lo pide: no hay nada más que esperar. */
+const arrived = (query: {
+  readonly data: unknown;
+  readonly error: Error | null;
+  readonly isFetching: boolean;
+}) => query.data !== undefined || query.error !== null || !query.isFetching;
+
 export default function Page(): ReactNode {
   const context = useMonthlyContext();
   const [params, setParams] = useSearchParams();
@@ -162,10 +169,22 @@ export default function Page(): ReactNode {
   const stale = [hierarchy, standings, ...reads].some(
     ({ data, error }) => data !== undefined && error !== null,
   );
+  // Lo primero de la reunión va arriba del todo: se espera a saberlo para no empujar lo demás.
+  const loading = asking || (before.data === undefined && before.isFetching) || !arrived(pending);
   // Una vez abierta no vuelve a «cargando»: se perdería lo que se esté escribiendo.
-  const loading = asking || (before.data === undefined && before.isFetching);
   const [opened, setOpened] = useState(false);
   if (!opened && !loading && month !== undefined && zones.length > 0) setOpened(true);
+  // Lo de abajo sale cuando lo de arriba ya está: al llegar no mueve lo que se toca o se escribe.
+  const steps = [...(live ? [exposure, closed] : []), actions];
+  const pace = steps.findIndex((each) => !arrived(each));
+  const reached = pace === -1 ? steps.length : pace;
+  const [placed, setPlaced] = useState({ period: '', count: 0 });
+  // Lo que ya salió no se quita si una lectura vuelve a empezar: se perdería lo escrito.
+  const count = placed.period === month?.period ? Math.max(placed.count, reached) : reached;
+  const changed = placed.period !== month?.period || placed.count !== count;
+  if (!loading && zones.length > 0 && month !== undefined && changed)
+    setPlaced({ period: month.period, count });
+  const ready = count >= steps.length;
   const [draft, setDraft] = useState(false);
   const [next, setNext] = useState<string | null>(null);
   const goTo = (period: string) => {
@@ -279,16 +298,17 @@ export default function Page(): ReactNode {
               exposure={exposure}
               closed={closed}
             />
-            <Corrected closed={closed} zones={zones} period={month.period} />
+            <Corrected closed={closed} zones={zones} period={month.period} waits={count < 1} />
           </>
         )}
-        <OpenActions actions={actions} zones={zones} now={now} />
+        <OpenActions actions={actions} zones={zones} now={now} waits={count < steps.length - 1} />
         {month.kind === 'sealed' ? (
           <Commitments
             key={month.period}
             context={context}
             rows={rows}
             nameOf={nameOf}
+            waits={!ready}
             month={month.period}
             onDraft={setDraft}
             onSaved={() => {
@@ -296,7 +316,7 @@ export default function Page(): ReactNode {
             }}
           />
         ) : (
-          <OpenCommitments rows={sealed} />
+          <OpenCommitments rows={sealed} waits={!ready} />
         )}
       </>
     );
