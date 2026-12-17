@@ -45,7 +45,10 @@ __all__ = [
     "GateInterval",
     "GateRuleViolated",
     "GateViolation",
+    "UsageBacking",
+    "UsageBasis",
     "ZoneGateState",
+    "backing_key",
     "gate_state_payload",
     "mode_rank",
     "plan_transition",
@@ -80,6 +83,27 @@ def mode_rank(mode: ZoneMode) -> int:
     return _MODE_RANK[ZoneMode(mode)]
 
 
+class UsageBasis(enum.StrEnum):
+    """Qué respalda la compuerta de uso aprobada (A-144, punto 3)."""
+
+    AGREEMENT = "agreement"
+    """Un acuerdo firmado de la zona."""
+    WITHOUT_AGREEMENT = "without_agreement"
+    """Una persona la aprobó sin acuerdo, con su motivo, y consta."""
+    UNRECORDED = "unrecorded"
+    """Está aprobada y no consta ni acuerdo ni aprobación: nunca se lee como aprobada por alguien
+    que no lo hizo. Se deduce de lo que falta; no se rellena hacia atrás."""
+
+
+@dataclass(frozen=True, slots=True)
+class UsageBacking:
+    """El respaldo de la compuerta de uso, comprobado contra sus filas."""
+
+    basis: UsageBasis
+    reason_es: str | None = None
+    """El motivo escrito, solo en ``without_agreement``."""
+
+
 class GateViolation(enum.StrEnum):
     """Por qué el dominio rechaza una transición."""
 
@@ -95,6 +119,12 @@ class GateRuleViolated(Exception):
         self.violation = violation
 
 
+def backing_key(gate: GateKind, *, agreement_backed: bool) -> str:
+    """Con qué nombre se escribe el respaldo de la compuerta en la proyección y en el registro."""
+    usage = GateKind(gate) is GateKind.USAGE
+    return "agreement_id" if usage and agreement_backed else "record_id"
+
+
 @dataclass(frozen=True, slots=True)
 class GateDecision:
     """Una compuerta en la proyección: ``{status, decided_at?, record_id?, decided_by?}``.
@@ -107,6 +137,9 @@ class GateDecision:
     decided_at: datetime | None = None
     record_id: uuid.UUID | None = None
     decided_by: uuid.UUID | None = None
+    agreement_backed: bool = True
+    """En la compuerta de uso, ``record_id`` es un ``agreement_id``; ``False`` si es el de una
+    aprobación sin acuerdo. El montaje no lo usa."""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", GateStatus(self.status))
@@ -128,8 +161,11 @@ class GateDecision:
         if self.decided_at is not None:
             value["decided_at"] = format_timestamp(self.decided_at)
         if self.record_id is not None:
-            key = "record_id" if GateKind(gate) is GateKind.MOUNTING else "agreement_id"
-            value[key] = str(self.record_id)
+            key = backing_key(gate, agreement_backed=self.agreement_backed)
+            # El contrato solo admite ``agreement_id`` en el uso, y es opcional: sin acuerdo, el
+            # sobre lo omite. Un identificador ahí diría que hay un acuerdo que no existe.
+            if with_author or key == "agreement_id" or GateKind(gate) is GateKind.MOUNTING:
+                value[key] = str(self.record_id)
         if with_author and self.decided_by is not None:
             value["decided_by"] = str(self.decided_by)
         return value
@@ -217,6 +253,7 @@ def plan_transition(
     decided_by: uuid.UUID,
     record_id: uuid.UUID | None,
     reason_es: str | None,
+    agreement_backed: bool = True,
 ) -> TransitionPlan:
     """La transición de ``gate`` a ``status`` en ``at``: puro, sin escribir nada.
 
@@ -239,7 +276,8 @@ def plan_transition(
         if previous.status is not GateStatus.APPROVED:
             raise GateRuleViolated(GateViolation.NOT_APPROVED)
         record_id = previous.record_id if record_id is None else record_id
-    decision = GateDecision(status, utc_instant(at), record_id, decided_by)
+        agreement_backed = previous.agreement_backed  # se revoca lo que había, con su respaldo
+    decision = GateDecision(status, utc_instant(at), record_id, decided_by, agreement_backed)
     return TransitionPlan(
         state=current.with_decision(gate, decision),
         decision=decision,

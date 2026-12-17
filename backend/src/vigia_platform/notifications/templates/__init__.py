@@ -20,7 +20,7 @@ import hashlib
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Final
@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import jinja2
 
 from vigia_platform.ledger.free_text import FreeTextField, FreeTextPolicyRegistry
+from vigia_platform.loop.calendar import last_day
 
 __all__ = [
     "BODY_FIELD",
@@ -73,8 +74,9 @@ _DATES: Final = {
 """Marcas de la carga que una plantilla cita como fecha UTC ``AAAA-MM-DD``. ``review_due_at`` es el
 inicio del día que eligió la persona, no un fin: no se le resta nada."""
 _COUNT_MAX: Final = 1_000_000
-_FLAGS: Final = ("revoked", "manager_weekly")
-FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", *_DATES.values(), *_FLAGS})
+_FLAGS: Final = ("revoked", "manager_weekly", "without_agreement")
+_REVIEW_DAY: Final = "review_day"
+FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", _REVIEW_DAY, *_DATES.values(), *_FLAGS})
 """Las únicas variables que una plantilla puede usar."""
 
 
@@ -140,24 +142,33 @@ def _date(value: object) -> str | None:
 def _last_day(due_at: object, timezone: str | None) -> str | None:
     """El último día del plazo en la hora de la planta, ``DD/MM/AAAA`` como en la consola (A-141).
 
-    ``due_at`` es el **fin exclusivo** (``loop.calendar.business_deadline``): la medianoche que
-    sigue al último día. Sin la zona horaria de la planta no hay fecha: mejor ninguna que una
-    equivocada.
+    La cuenta es la de ``loop.calendar.last_day``, la misma de las pantallas. Sin la zona horaria
+    de la planta no hay fecha: mejor ninguna que una equivocada.
     """
     moment = _moment(due_at)
     if moment is None or timezone is None:
         return None
     try:
-        last = (moment - timedelta(microseconds=1)).astimezone(ZoneInfo(timezone))
+        return last_day(moment, timezone).strftime("%d/%m/%Y")
+    except ValueError:  # zona horaria desconocida o fuera del calendario
+        return None
+
+
+def _plant_day(starts_at: object, timezone: str | None) -> str | None:
+    """El día de la planta que empieza en ``starts_at``, ``DD/MM/AAAA`` (A-143)."""
+    moment = _moment(starts_at)
+    if moment is None or timezone is None:
+        return None
+    try:
+        return moment.astimezone(ZoneInfo(timezone)).strftime("%d/%m/%Y")
     except (ValueError, OverflowError, ZoneInfoNotFoundError):
         return None
-    return last.strftime("%d/%m/%Y")
 
 
 def facts_for(
     event_name: str, payload: Mapping[str, object], *, timezone: str | None = None
 ) -> dict[str, object]:
-    """Los hechos que la plantilla puede citar: números y fechas de la carga, y dos marcas.
+    """Los hechos que la plantilla puede citar: números y fechas de la carga, y tres marcas.
 
     Un valor que falta o no tiene la forma esperada queda en ``None`` y la plantilla lo omite;
     ninguna cadena de la carga llega a la plantilla. ``timezone``: la de la planta del evento, para
@@ -167,8 +178,14 @@ def facts_for(
     for source, name in _DATES.items():
         facts[name] = _date(payload.get(source))
     facts["due_date"] = _last_day(payload.get(_DUE), timezone)
+    facts[_REVIEW_DAY] = (
+        _plant_day(payload.get("review_due_at"), timezone)
+        if event_name == "interim_control_review_due"
+        else None
+    )
     facts[_FLAGS[0]] = event_name == "gate_state_changed" and payload.get("status") == "revoked"
     facts[_FLAGS[1]] = payload.get("escalation_level") == "manager_weekly"
+    facts[_FLAGS[2]] = payload.get("usage_basis") == "without_agreement"
     return facts
 
 

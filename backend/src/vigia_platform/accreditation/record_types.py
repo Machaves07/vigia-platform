@@ -155,6 +155,30 @@ class FindingsSummary(ContentModel):
     reopened: Count
 
 
+class FindingsSummaryV2(FindingsSummary):
+    """Desde la versión 2 (A-143): cuántas seguían abiertas al cierre del mes. Las que tienen un
+    control temporal van **dentro** de las abiertas y de las vencidas. Sin la métrica del mes, no
+    van: nunca un cero inventado."""
+
+    open_at_end: Count | None = None
+    open_with_interim_control: Count | None = None
+    overdue_at_end: Count | None = None
+    overdue_with_interim_control: Count | None = None
+
+    @model_validator(mode="after")
+    def _inside(self) -> Self:
+        for part, whole in (
+            (self.open_with_interim_control, self.open_at_end),
+            (self.overdue_with_interim_control, self.overdue_at_end),
+            (self.overdue_at_end, self.open_at_end),
+        ):
+            if (part is None) != (whole is None) or (
+                part is not None and whole is not None and part > whole
+            ):
+                raise ValueError("un subconjunto no pasa de su total")
+        return self
+
+
 class RecurrenceEntry(ContentModel):
     family: PredicateFamily
     episodes_after_closure: Count
@@ -241,6 +265,12 @@ class MonthlyPackageProduced(ContentModel):
     package_sha256: Sha256Hex
     sealed_checkpoint_record_id: UUID
     generated_at: Timestamp
+
+
+class MonthlyPackageProducedV2(MonthlyPackageProduced):
+    """Versión 2 (A-143): ``findings_summary`` con lo que seguía abierto al cierre del mes."""
+
+    findings_summary: FindingsSummaryV2
 
 
 # --- auditoría por muestra y compromisos ----------------------------------------------------
@@ -380,6 +410,13 @@ ACCREDITATION_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
         "/package_id",
         ("monthly_package_available",),
     ),
+    _u04(
+        "monthly_package_produced",
+        MonthlyPackageProducedV2,
+        "/package_id",
+        ("monthly_package_available",),
+        schema_version=2,
+    ),
     _u04("sample_audit_result", SampleAuditResult, "/sample_item_id", ()),
     _u04(
         "commitments_recorded",
@@ -397,7 +434,8 @@ ACCREDITATION_RECORD_TYPES: Final[tuple[RecordType, ...]] = (
     ),
 )
 """Los cuatro tipos de la acreditación, en el orden de §5.1, cada uno con todas sus versiones en
-orden: todos en la 1 y ``commitments_recorded`` también en la 2 (TASK-347)."""
+orden: todos en la 1; ``commitments_recorded`` (TASK-347) y ``monthly_package_produced`` (A-143),
+también en la 2."""
 
 
 def register_accreditation_record_types(registry: RecordTypeRegistry) -> None:

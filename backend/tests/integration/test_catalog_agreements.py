@@ -524,6 +524,7 @@ def test_the_approval_opens_usage_in_one_transaction(world: AgreementsWorld) -> 
         "zone_id": str(ready.zone),
         "activated_at": activated["payload"]["activated_at"],
         "agreement_id": str(agreement_id),
+        "approval_id": None,
         "commissioning_record_id": str(ready.commissioning_record_id),
     }
     projection = world.g.projection(ready.zone)
@@ -758,14 +759,13 @@ def test_signatory_candidates_bounds(world: AgreementsWorld) -> None:
         world.run(candidates(installer, zone, [Role.COPASST], [str(uuid.uuid4())]))  # type: ignore[list-item]
 
 
-_GUARDS: Final = ("mounted", "record", "signatures", "plant_policy")
+_GUARDS: Final = ("mounted", "record", "signatures")
 _EXPECTED: Final = (
     CatalogDetailCode.MOUNTING_GATE_PENDING,
     CatalogDetailCode.COMMISSIONING_RECORD_MISSING,
     CatalogDetailCode.SIGNATURES_INCOMPLETE,
-    CatalogDetailCode.PLANT_POLICY_MISSING,
 )
-_COMBINATIONS: Final = [frozenset(i for i in range(4) if mask >> i & 1) for mask in range(1, 16)]
+_COMBINATIONS: Final = [frozenset(i for i in range(3) if mask >> i & 1) for mask in range(1, 8)]
 
 
 @pytest.mark.parametrize(
@@ -778,7 +778,7 @@ def test_each_combination_of_missing_guards_answers_the_first_and_writes_nothing
         mounted=0 not in missing,
         record=1 not in missing,
         confirm=SIGNER_ROLES[:2] if 2 in missing else SIGNER_ROLES,
-        plant_policy=3 not in missing,
+        plant_policy=False,  # ya no se exige (A-143, punto 5)
     )
     assert ready.agreement is not None
     before = world.written(ready.plant, ready.zone)

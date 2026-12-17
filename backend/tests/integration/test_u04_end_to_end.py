@@ -21,9 +21,8 @@ Pasos, cada uno por la ruta HTTP real detrás de ``app.`` con la sesión de una 
 3. **Cola** (SUP-U05-05 y 06): una detección de la cola se resuelve como confirmada.
 4. **Lazo de cierre** (SUP-U05-03, 07, 08 y 11): un hallazgo se clasifica, se le asigna una
    acción, se añade su evidencia y se cierra con firma.
-5. **Incerrable** (SUP-U05-12): con la política de la planta cargada por las rutas de U-03
-   (``POST /documents``, subida a LocalStack y ``POST /plants/{plant_id}/policy``), otro hallazgo
-   se declara sin alternativa segura.
+5. **Control temporal** (A-143): otro hallazgo no se puede declarar sin alternativa segura; su
+   acción lleva un control temporal y el caso sigue abierto.
 6. **Asistente** (SUP-U05-16, 19 y 20): sobre el análisis de causa raíz de un hallazgo, la
    solicitud la atiende el consumidor ``assistant_worker`` con el doble y deja un borrador marcado
    como tal, con citas.
@@ -45,7 +44,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
-import hashlib
 import io
 import json
 import os
@@ -103,12 +101,10 @@ HTTP_SECONDS: Final = 60.0
 WORKER_START_SECONDS: Final = 180.0
 SETTLE_SECONDS: Final = 600.0
 """Tope de las esperas por condición (proyección, borrador, paquete): nunca decide un resultado."""
-CONCESSION_HEADER: Final = "X-Vigia-Concession"
 REASON_TEXT: Final = "Coexistencia real observada en el acceso de la zona durante la carga"
 ACTION_DESCRIPTION: Final = "Instalar un resguardo fijo en el acceso a la zona de carga"
 EVIDENCE_DESCRIPTION: Final = "Resguardo fijo instalado y anclado al piso en el acceso"
 CLOSURE_DESCRIPTION: Final = "Resguardo fijo verificado y anclado en el acceso de la zona"
-POLICY_PDF: Final = b"%PDF-1.7 politica de hallazgos incerrables sintetica"
 
 
 def e2e_profile() -> LoadProfile:
@@ -209,12 +205,8 @@ class Console:
         return document
 
 
-def _console(
-    target: LoadTarget, user: uuid.UUID, cookie: str, concession: uuid.UUID | None = None
-) -> Console:
+def _console(target: LoadTarget, user: uuid.UUID, cookie: str) -> Console:
     headers = {"Cookie": f"{SESSION_COOKIE_NAME}={cookie}", "Sec-Fetch-Site": "same-origin"}
-    if concession is not None:
-        headers[CONCESSION_HEADER] = str(concession)
     verify = ssl.create_default_context(cafile=str(target.tls.ca_file))
     client = httpx.Client(
         base_url=target.app.url, headers=headers, verify=verify, timeout=HTTP_SECONDS
@@ -230,24 +222,6 @@ def _coordinator(target: LoadTarget, organization: uuid.UUID) -> tuple[uuid.UUID
     user, statements = provisioner._user(organization, Role.COORDINATOR_SST)
     cookie, session = provisioner._session(organization, user)
     target.stack.admin([*statements, session])
-    return user, cookie.value
-
-
-def _installer_session(target: LoadTarget, concession: uuid.UUID) -> tuple[uuid.UUID, str]:
-    """Una sesión **nueva** del instalador de la concesión de la flota.
-
-    La que abre el aprovisionamiento lleva sin uso lo que dure la carga: a ritmo real (30 min)
-    supera ``IDLE_TIMEOUT`` y responde 401, como debe; la consola real abre otra."""
-    provisioner = Provisioner(
-        target.stack, target.api, target.app.url, target.tls.ca_file, target.directory
-    )
-    (row,) = target.stack.fetch(
-        "SELECT provider_user_id FROM identity.provider_concession WHERE concession_id = $1",
-        concession,
-    )
-    user = uuid.UUID(str(row["provider_user_id"]))
-    cookie, session = provisioner._session(target.stack.provider_organization_id, user)
-    target.stack.admin([session])
     return user, cookie.value
 
 
@@ -382,67 +356,44 @@ def _close_the_loop(console: Console, finding_state_id: str) -> dict[str, Any]:
     }
 
 
-def _load_plant_policy(installer: Console, plant_id: uuid.UUID) -> dict[str, Any]:
-    """La política de hallazgos incerrables de la planta por las rutas de U-03 (§3.2)."""
-    grant = installer.ok(
-        installer.post(
-            "/documents",
-            {
-                "plant_id": str(plant_id),
-                "kind": "plant_policy",
-                "content_type": "application/pdf",
-                "size_bytes": len(POLICY_PDF),
-                "sha256": hashlib.sha256(POLICY_PDF).hexdigest(),
-            },
-        ),
-        201,
-    )
-    upload = grant["upload"]
-    stored = httpx.request(
-        upload["method"],
-        upload["url"],
-        content=POLICY_PDF,
-        headers=upload["required_headers"],
-        verify=installer.verify,
-        timeout=HTTP_SECONDS,
-    )
-    assert stored.status_code in (200, 201), stored.text
-    return installer.ok(
-        installer.post(
-            f"/plants/{plant_id}/policy",
-            {
-                "version": 1,
-                "signed_at": _stamp(WALL.now() - dt.timedelta(days=1)),
-                "signed_by_display_name": "Gerencia de planta sintética",
-                "legal_opinion_reference": "CONCEPTO-JURIDICO-SINTETICO-1",
-                "criteria_summary_es": "Criterios sintéticos de hallazgos sin alternativa segura",
-                "document_ref": grant["document_ref"],
-            },
-        ),
-        201,
-    )
-
-
-def _declare_unclosable(console: Console, finding_state_id: str) -> dict[str, Any]:
+def _protect_meanwhile(console: Console, finding_state_id: str) -> dict[str, Any]:
+    """Una acción con control temporal (A-143); declarar «sin alternativa segura» ya no se puede."""
     classification = _classify(console, finding_state_id)
     assert classification["lifecycle_state"] == "open", classification
-    declaration = console.ok(
+    refused = console.post(
+        f"/loop/findings/{finding_state_id}/unclosable",
+        {
+            "evaluated_alternative": ALTERNATIVE,
+            "rejection_reason": REJECTION_REASON,
+            "responsible_user_id": str(console.user_id),
+            "decision_date": (WALL.now() - dt.timedelta(days=1)).date().isoformat(),
+            "compensatory_measure": COMPENSATORY,
+            "professional_license": LICENSE,
+        },
+    )
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail_code"] == "loop_unclosable_no_longer_accepted"
+    action = console.ok(
         console.post(
-            f"/loop/findings/{finding_state_id}/unclosable",
+            f"/loop/findings/{finding_state_id}/actions",
             {
-                "evaluated_alternative": ALTERNATIVE,
-                "rejection_reason": REJECTION_REASON,
-                "responsible_user_id": str(console.user_id),
-                "decision_date": (WALL.now() - dt.timedelta(days=1)).date().isoformat(),
-                "compensatory_measure": COMPENSATORY,
-                "professional_license": LICENSE,
+                "action_type": "engineering",
+                "action_description": ACTION_DESCRIPTION,
+                "assignee_user_id": str(console.user_id),
             },
         ),
         201,
     )
-    assert declaration["lifecycle_state"] == "unclosable", declaration
-    assert _state(console, finding_state_id) == "unclosable"
-    return {"declaration_id": declaration["declaration_id"]}
+    control = console.ok(
+        console.post(
+            f"/loop/actions/{action['action_id']}/interim-controls",
+            {"works_on_site": True, "protection": "restricted_access", "missing": "purchase"},
+        ),
+        201,
+    )
+    # El control no cierra el caso: sigue abierto, con su acción.
+    assert _state(console, finding_state_id) == "action_assigned"
+    return {"action_id": action["action_id"], "control_id": control["control_id"]}
 
 
 def _assistant_draft(console: Console, finding_state_id: str) -> dict[str, Any]:
@@ -599,12 +550,6 @@ def test_u04_inbox_loop_assistant_and_export_over_the_simulated_node(
         organization = fleet.organization_id
         user, cookie = _coordinator(load_target, organization)
         console = _console(load_target, user, cookie)
-        installer_user, installer_cookie = _installer_session(
-            load_target, fleet.console.concession_id
-        )
-        installer = _console(
-            load_target, installer_user, installer_cookie, fleet.console.concession_id
-        )
 
         # 2. La bandeja: un elemento por episodio y por detección a revisión, ninguno más.
         expected = _expected_subjects(load_target, organization)
@@ -646,11 +591,9 @@ def test_u04_inbox_loop_assistant_and_export_over_the_simulated_node(
         findings = sorted(
             by_kind["finding"], key=lambda item: (item["zone_id"], item["finding_state_id"])
         )
-        closed, unclosable, analysed = findings[0], findings[1], findings[2]
+        closed, protected, analysed = findings[0], findings[1], findings[2]
         steps["closure"] = _close_the_loop(console, closed["finding_state_id"])
-        policy = _load_plant_policy(installer, uuid.UUID(closed["plant_id"]))
-        steps["plant_policy"] = {"policy_id": policy["policy_id"], "version": policy["version"]}
-        steps["unclosable"] = _declare_unclosable(console, unclosable["finding_state_id"])
+        steps["interim_control"] = _protect_meanwhile(console, protected["finding_state_id"])
         steps["assistant"] = _assistant_draft(console, analysed["finding_state_id"])
         assert provider.call_count >= 1
 

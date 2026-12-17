@@ -48,6 +48,12 @@
           "unclosable_review_max_months": {
             "anyOf": [{ "type": "integer", "maximum": 12, "minimum": 1 }, { "type": "null" }]
           },
+          "interim_control_review_default_days": {
+            "anyOf": [{ "type": "integer", "maximum": 30, "minimum": 1 }, { "type": "null" }]
+          },
+          "interim_control_review_max_days": {
+            "anyOf": [{ "type": "integer", "maximum": 30, "minimum": 1 }, { "type": "null" }]
+          },
           "monthly_package_generation_day": {
             "anyOf": [{ "type": "integer", "maximum": 5, "minimum": 1 }, { "type": "null" }]
           },

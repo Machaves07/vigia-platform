@@ -30,6 +30,16 @@ from vigia_platform.loop.domain.enums import (
 )
 from vigia_platform.loop.projection.fold import PlantProjection, ProjectionInput
 
+OPEN_STATES = frozenset(
+    {
+        FindingLifecycleState.RECEIVED,
+        FindingLifecycleState.IN_REVIEW,
+        FindingLifecycleState.OPEN,
+        FindingLifecycleState.ACTION_ASSIGNED,
+        FindingLifecycleState.OVERDUE,
+    }
+)
+"""Los abiertos del manifiesto de la exportación (una prueba exige que coincidan)."""
 _TIMES = {
     "classification": "classified_at",
     "action_assigned": "assigned_at",
@@ -38,6 +48,7 @@ _TIMES = {
     "unclosable_state_declared": "declared_at",
     "unclosable_review": "reviewed_at",
     "reopening": "reopened_at",
+    "interim_control_recorded": "verified_at",
     "action_overdue": "declared_at",
     "loop_configuration_changed": "changed_at",
 }
@@ -104,6 +115,7 @@ def compute_metrics(
     engineering = 0
     closed_families: list[tuple[str, datetime]] = []
     evidence: set[str] = set()
+    controls: set[str] = set()
     for item in history:
         doc = item.document
         if item.record_type == "loop_configuration_changed":
@@ -126,6 +138,8 @@ def compute_metrics(
             subject = uuid.UUID(str(doc["subject_id"]))
             if subject not in first_flags:
                 controlled.add(subject)
+        if item.record_type == "interim_control_recorded":
+            controls.add(str(doc["action_id"]))
         if item.record_type == "action_evidence_added":
             evidence.add(str(doc["evidence_entry_id"]))
         if item.record_type == "closure":
@@ -149,6 +163,14 @@ def compute_metrics(
     findings = [f for f in projection.findings.values() if f.zone_id == zone_id]
     excluded = sum(f.state is FindingLifecycleState.UNCLOSABLE for f in findings)
     overdue = [f for f in findings if f.state is FindingLifecycleState.OVERDUE]
+    open_ = [f for f in findings if f.state in OPEN_STATES]
+    # Solo el de la acción vigente: si la sustituyó otra, hay que volver a comprobarlo (A-143).
+    protected = [
+        f
+        for f in open_
+        if f.state in (FindingLifecycleState.ACTION_ASSIGNED, FindingLifecycleState.OVERDUE)
+        and str(f.current_action_id) in controls
+    ]
     received = [
         f.subject_id
         for f in findings
@@ -220,7 +242,16 @@ def compute_metrics(
             sum(first_flags.get(s, False) for s in received),
             len(received),
         ),
-        count(MetricKey.OVERDUE, len(overdue)).model_copy(update={"over_30_days_count": older}),
+        count(MetricKey.OVERDUE, len(overdue)).model_copy(
+            update={
+                "over_30_days_count": older,
+                "with_interim_control_count": sum(
+                    f.state is FindingLifecycleState.OVERDUE for f in protected
+                ),
+                "open_count": len(open_),
+                "open_with_interim_control_count": len(protected),
+            }
+        ),
         count(MetricKey.RECURRENCE, recurrence),
         exposure.model_copy(update={"excluded_unclosable_count": excluded}),
     )

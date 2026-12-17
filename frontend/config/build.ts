@@ -34,10 +34,18 @@ const METRICS_SHARED_MODULE = /[\\/]src[\\/]pages[\\/]scr13[\\/]shared[\\/]/;
 const METRICS_WORDS_MODULE =
   /[\\/]src[\\/](?:pages[\\/]scr13[\\/]metrics[\\/](?:(?:format|gaps|JustRegistered|location|marks|Notices|periods|useToldOnce|work)\.tsx?|metrics\.module\.css|review[\\/]queue\.ts)|ports[\\/]scr13Measured\.ts)$/;
 
-/** «Pendientes» e «Historial», y lo que comparten con el resto de SCR-08. */
-const LISTS_MODULE = /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations)[\\/]/;
+/** «Pendientes», «Historial» y «Soluciones en curso», y lo que comparten con el resto de SCR-08. */
+const LISTS_MODULE =
+  /[\\/]src[\\/]pages[\\/]scr08[\\/](?:pending|record|observations|solutions)[\\/]/;
 const LISTS_SHARED_MODULE =
   /[\\/]src[\\/]pages[\\/]scr08[\\/](?:shared|inbox[\\/]FindingNotices)\.tsx$/;
+
+/**
+ * Entrar e ir a una invitación, aparte de la administración, que también es SCR-01: quien entra no la
+ * descarga. Lo que comparten las dos (el código QR y los de recuperación) va con la entrada.
+ */
+const SIGN_IN_MODULE = /[\\/]src[\\/]pages[\\/]scr01[\\/](?:login[\\/]|EnrollmentSecrets\.tsx$)/;
+const INVITATION_MODULE = /[\\/]src[\\/]pages[\\/]scr01[\\/]invitation[\\/]/;
 
 const SCREEN_MODULE = /[\\/]src[\\/]pages[\\/](scr\d{2})[\\/](?!descriptor\.ts$)/;
 
@@ -68,6 +76,8 @@ const SHELL_SCREEN_MODULE =
  */
 export function screenChunkName(moduleId: string): string | null {
   if (SHELL_SCREEN_MODULE.test(moduleId)) return null;
+  if (SIGN_IN_MODULE.test(moduleId)) return 'sign-in';
+  if (INVITATION_MODULE.test(moduleId)) return 'invitation';
   if (METRICS_SHARED_MODULE.test(moduleId)) return 'metrics-shared';
   if (METRICS_WORDS_MODULE.test(moduleId)) return 'metrics-words';
   if (LISTS_MODULE.test(moduleId)) return 'observation-lists';
@@ -110,6 +120,18 @@ const VENDOR_MODULE =
  */
 export function vendorChunkName(moduleId: string): string | null {
   return VENDOR_MODULE.test(moduleId) ? VENDOR_CHUNK : null;
+}
+
+/**
+ * Los esquemas compilados de los cuerpos (`ports/validation/bodies.ts`), en una porción con nombre:
+ * `chunkLoadGuard` la reconoce como opcional.
+ */
+export function validatorsChunkName(moduleId: string): string | null {
+  return /[\\/]src[\\/](?:client[\\/]validators\.js|ports[\\/]validation[\\/]bodies\.ts)$/.test(
+    moduleId,
+  )
+    ? 'body-validators'
+    : null;
 }
 
 type HeaderValue = string | readonly string[] | undefined;

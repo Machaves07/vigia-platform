@@ -112,7 +112,8 @@ def coordinator(stack: DetailStack) -> Who:
 
 
 def _node_record(subject: IngestedSubject) -> uuid.UUID:
-    return uuid.UUID(str(subject.document["finding_id"]))
+    key = "finding_id" if "finding_id" in subject.document else "detection_id"
+    return uuid.UUID(str(subject.document[key]))
 
 
 def _episode(subject: IngestedSubject) -> uuid.UUID:
@@ -420,6 +421,37 @@ def test_a_finding_and_a_detection_without_clips_show_with_no_clips(
         body = _ok(stack.detail(coordinator, stack.finding_state_id(subject)))
         (record,) = body["records"]
         assert record["clips"] == []
+
+
+def test_the_photos_of_a_doubtful_one_are_those_of_its_detection(
+    stack: DetailStack, coordinator: Who
+) -> None:
+    """7E (O-99): una dudosa trae sus fotos como cualquier observación, con los mismos pasos."""
+    detection = stack.in_review()
+    other = stack.in_review()
+    finding_state_id = stack.finding_state_id(detection)
+    record = _node_record(detection)
+    photos = [
+        _seed(
+            stack,
+            detection.organization,
+            record_id=record,
+            episode_id=_episode(detection),
+            photo_index=index,
+        )
+        for index in range(4)
+    ]
+    foreign = _seed(
+        stack, other.organization, record_id=_node_record(other), episode_id=_episode(other)
+    )
+    body = _ok(stack.detail(coordinator, finding_state_id))
+    (shown,) = [r["photos"] for r in body["records"]]
+    assert {p["photo_id"] for p in shown} == {str(photo.photo_id) for photo in photos}
+    served = _image(stack, coordinator, finding_state_id, photos[0].photo_id)
+    assert served.status_code == 200, served.text
+    assert served.headers["cache-control"] == "private, no-store"
+    _not_found(_image(stack, coordinator, finding_state_id, foreign.photo_id))
+    assert _ok(stack.detail(coordinator, finding_state_id))["lifecycle_state"] == "in_review"
 
 
 # --- hora agregada -------------------------------------------------------------------------------

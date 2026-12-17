@@ -21,6 +21,27 @@ function Instant({ instant, timeZone }: { readonly instant: string; readonly tim
   return <TimestampWithOffset instant={instant} timeZone={timeZone} />;
 }
 
+/**
+ * Un uso aprobado sin acuerdo lo dice hasta que se firme (A-144): quién asumió empezar sin él dejó su
+ * motivo, y lo que no consta tampoco se presenta como aprobado por alguien.
+ */
+function WithoutAgreement({
+  usage,
+}: {
+  readonly usage: Pick<GateState['usage'], 'basis' | 'without_agreement_reason_es'>;
+}) {
+  const { basis, without_agreement_reason_es: reason } = usage;
+  if (basis !== 'without_agreement' && basis !== 'unrecorded') return null;
+  return (
+    <p data-part="without_agreement" data-basis={basis}>
+      <b>{text('scr05.gates.without_agreement')}</b>{' '}
+      {basis === 'unrecorded'
+        ? text('scr05.gates.without_agreement.unrecorded')
+        : reason !== null && `${text('scr05.gates.without_agreement.reason')} «${reason}»`}
+    </p>
+  );
+}
+
 /** Montaje, uso, modo resultante y emisión del sobre de compuertas vigente. */
 export function GateStatePanel({
   gates,
@@ -51,6 +72,7 @@ export function GateStatePanel({
                   <Instant instant={gate.decided_at} timeZone={timeZone} />
                 </>
               )}
+              {'basis' in gate && <WithoutAgreement usage={gate} />}
             </dd>
           </div>
         ))}

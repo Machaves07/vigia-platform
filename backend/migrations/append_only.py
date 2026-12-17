@@ -51,6 +51,8 @@ APPEND_ONLY_TABLES: Final[frozenset[str]] = frozenset(
         "catalog.commissioning_record",
         # catalog (TASK-216, gob_0027): muestras de exposición del acta
         "catalog.exposure_sample",
+        # catalog (A-144, laz_0054): quién aprobó el uso de una zona sin acuerdo firmado
+        "catalog.usage_approval_without_agreement",
         # fleet (TASK-203, gob_0018); las tres primeras, particionadas por mes
         "fleet.enrollment_attempt",
         "fleet.heartbeat_history",

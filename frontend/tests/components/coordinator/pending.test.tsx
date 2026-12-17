@@ -104,6 +104,13 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(view.where()).toBe('/pending?t=without_action');
   });
 
+  it('m_enlace_que_se_mueve: lo de debajo de la lista sale cuando la lista ya está', async () => {
+    const view = await lists({ route: '/pending', items: ITEMS });
+    expect(view.one('[data-part="all"]')).toBeNull();
+    await view.loaded();
+    expect(view.one('[data-part="all"]')?.getAttribute('href')).toBe('/findings');
+  });
+
   it('m_fila_muda: zona, hora, exposición y plazo; sin medir, lo dice', async () => {
     const view = await lists({ route: '/pending', items: ITEMS });
     await view.loaded();
@@ -187,38 +194,39 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(scrolled).toContain(view.one(`[data-row="${findingId(3)}"]`));
   });
 
-  it('m_dudosa_al_dia: una dudosa va a su cola, señalada; una sin episodio, a su detalle', async () => {
+  it('m_dudosa_al_dia: una dudosa se abre en sus pasos, con las demás dudosas en cola', async () => {
+    const doubtful = { subject_kind: 'detection', lifecycle_state: 'in_review' } as const;
     const items = [
-      row(1, '2026-03-10T06:00', { subject_kind: 'detection', lifecycle_state: 'in_review' }),
+      row(1, '2026-03-10T06:00', doubtful),
+      // En zona unipersonal la lista no dice cuál es la detección (BR-LAZ-06): no hace falta.
+      row(3, '2026-03-10T08:00', { ...doubtful, subject_id: null }),
       row(2, '2026-03-10T07:00', {
         ...CONFIRMED,
         subject_kind: 'detection',
         lifecycle_state: 'open',
       }),
     ];
+    const at = (id: number) => `/metrics?z=${ZONE}&d=2026-03-10&ver=${findingId(id)}&dudosa=1`;
+    const stop = (id: number) => ({
+      id: findingId(id),
+      zoneId: ZONE,
+      day: '2026-03-10',
+      doubtful: true,
+    });
     const view = await lists({ route: '/pending?t=without_action', items });
     await view.loaded();
-    expect(view.one('[data-row] a')?.getAttribute('href')).toBe(`/findings/${findingId(2)}`);
+    expect(view.one('[data-row] a')?.getAttribute('href')).toBe(at(2));
     press(view, '[data-tab="doubtful"]');
-    press(view, '[data-row] a');
-    expect(view.where()).toBe('/review-queue');
-    expect(view.state()).toEqual({ detection: findingId(901) });
-    view.unmount();
-    // En zona unipersonal la lista no dice cuál es (BR-LAZ-06): se abre la cola.
-    const single = await lists({
-      route: '/pending',
-      items: [
-        row(1, '2026-03-10T06:00', {
-          subject_kind: 'detection',
-          subject_id: null,
-          lifecycle_state: 'in_review',
-        }),
-      ],
+    expect(view.one('[data-part="start"]')?.textContent).toBe('Revisar las 2 ›');
+    press(view, `[data-row="${findingId(3)}"] a`);
+    expect(view.where()).toBe(at(3));
+    expect(view.state()).toEqual({
+      origin: {
+        from: 'pending',
+        view: 't=doubtful',
+        queue: { kind: 'doubtful', stops: [stop(1), stop(3)] },
+      },
     });
-    await single.loaded();
-    press(single, '[data-row] a');
-    expect(single.where()).toBe('/review-queue');
-    expect(single.state()).toBeNull();
   });
 
   it('m_en_curso_revuelto: por lo que falta, con responsable y el último día', async () => {
@@ -279,6 +287,51 @@ describe('la lista', { timeout: 40_000 }, () => {
     press(view, '[data-tab="overdue"]');
     expect(note(5)).toContain('venció el viernes 6 de marzo');
     expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('m_revision_callada: dice hasta cuándo vale el control temporal, y destaca el atrasado', async () => {
+    const live = {
+      ...CONFIRMED,
+      lifecycle_state: 'action_assigned',
+      due_at: '2026-03-28T05:00:00.000Z',
+    } as const;
+    const view = await lists({
+      route: '/pending?t=in_progress',
+      items: [
+        row(1, '2026-03-09T06:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-20T15:00:00.000Z' },
+        }),
+        row(2, '2026-03-09T07:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-10T15:00:00.000Z' },
+        }),
+        row(3, '2026-03-09T08:00', { ...live, action: ACTION }),
+        row(4, '2026-03-09T09:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-11T05:00:00.000Z' },
+        }),
+      ],
+    });
+    await view.loaded();
+    const review = (index: number) =>
+      view.one(`[data-row="${findingId(index)}"] [data-part="control_review"]`);
+    expect(review(1)?.getAttribute('data-late')).toBe('false');
+    expect(review(1)?.textContent).toContain('se revisa el viernes 20 de marzo');
+    expect(review(2)?.getAttribute('data-late')).toBe('true');
+    expect(review(2)?.textContent).toContain('Había que revisar su control temporal el martes 10');
+    expect(review(3)).toBeNull();
+    expect(review(4)?.textContent.trim()).toBe('Hoy toca revisar su control temporal.');
+    // Ese día todavía está a tiempo.
+    expect(review(4)?.getAttribute('data-late')).toBe('false');
+    // Si toca revisarlo, el botón lo dice y lleva a él; si no, lo que falta es la evidencia.
+    const button = (index: number) => view.one(`[data-row="${findingId(index)}"] a`);
+    expect([1, 2, 3, 4].map((index) => button(index)?.textContent)).toEqual([
+      expect.stringContaining('Registrar'),
+      expect.stringContaining('Revisar el control'),
+      expect.stringContaining('Registrar'),
+      expect.stringContaining('Revisar el control'),
+    ]);
   });
 
   it('m_vacia_es_segura: sin ninguna, no dice que no haya riesgo y lleva a lo siguiente', async () => {

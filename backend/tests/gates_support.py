@@ -90,6 +90,7 @@ GATE_TYPES: Final = (
     "mounting_gate_record",
     "plant_policy_signed",
     "use_agreement_signed",
+    "usage_approved_without_agreement",
     "commissioning_step",
 )
 HOUR: Final = timedelta(hours=1)

@@ -25,6 +25,7 @@ En `loop/registration.py`:
 | evaluate_deadlines | cada hora | organización |
 | review_reminders | cada hora; ventana interna configurada | organización |
 | unclosable_review_due | diaria 06:00 | organización |
+| interim_control_review_due | diaria 06:00 | organización |
 | monthly_package | diaria 04:00; periodos locales pendientes | organización |
 | metrics_materialize | diaria 03:00 | organización |
 | adoption_check | diaria 05:00 | organización |

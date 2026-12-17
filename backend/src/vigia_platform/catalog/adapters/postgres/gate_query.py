@@ -192,6 +192,7 @@ def _decision(value: Mapping[str, Any]) -> GateDecision:
         None if decided_at is None else datetime.fromisoformat(decided_at),
         _optional_uuid(record),
         _optional_uuid(value.get("decided_by")),
+        agreement_backed="record_id" not in value,
     )
 
 

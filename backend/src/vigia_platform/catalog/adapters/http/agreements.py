@@ -17,8 +17,8 @@
   esperado, ``catalog_signatory_not_expected``; bajo concesión de proveedor, ``not_found``.
 - ``POST /use-agreements/{agreement_id}/approval`` (``commissioning.run`` sobre la zona del
   acuerdo): ``200`` con el acuerdo y las compuertas; la primera guarda de BR-GOB-29 que falta:
-  ``catalog_mounting_gate_pending``, ``catalog_commissioning_record_missing``,
-  ``catalog_signatures_incomplete`` o ``catalog_plant_policy_missing``. Aprobar otra vez devuelve
+  ``catalog_mounting_gate_pending``, ``catalog_commissioning_record_missing`` o
+  ``catalog_signatures_incomplete`` (la política de planta ya no, A-143). Aprobar otra vez devuelve
   el estado actual; un acuerdo ``superseded`` o ``revoked``, ``conflict`` sin ``detail_code``.
 
 Un recurso inexistente, de otra organización o fuera del alcance responde ``not_found``.
@@ -81,7 +81,6 @@ _APPROVAL_DETAIL_CODES: Final = (
     CatalogDetailCode.MOUNTING_GATE_PENDING.value,
     CatalogDetailCode.COMMISSIONING_RECORD_MISSING.value,
     CatalogDetailCode.SIGNATURES_INCOMPLETE.value,
-    CatalogDetailCode.PLANT_POLICY_MISSING.value,
 )
 
 Services = Annotated[CatalogHttp, Depends(catalog_http)]
@@ -334,7 +333,12 @@ def agreements_router() -> APIRouter:
             raise ApiError(ApiErrorCode.CONFLICT) from None
         return ApprovalOut(
             agreement=agreement_view(approval.agreement, approval.confirmations),
-            gates=state_view(approval.state),
+            gates=state_view(
+                approval.state,
+                await installed(services.gates).backing_of(
+                    request_context(request), approval.state
+                ),
+            ),
         )
 
     return router

@@ -117,6 +117,14 @@ export const gatesPort = defineScreenPort('SCR-05', {
     operationId: 'scope_record_zones__zone_id__gates_mounting_scope_record_post',
     permission: 'commissioning.run',
   },
+  /** `POST /zones/{zone_id}/gates/usage/approval-without-agreement`: el uso sin acuerdo (A-144). */
+  approveWithoutAgreement: {
+    kind: 'write',
+    status: 'fixed',
+    operationId:
+      'approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post',
+    permission: 'commissioning.run',
+  },
   /** `POST /zones/{zone_id}/use-agreements`: acuerdo en `pending_signatures`. */
   createAgreement: {
     kind: 'write',

@@ -92,6 +92,8 @@ NAME_PATHS: Final = frozenset(
         ("sample_audit_result", "/reviewed_by/display_name"),
         # TASK-619: el administrador que fijó el tratamiento del estándar.
         ("standard_treatment_set", "/set_by/display_name"),
+        # A-143: quien comprobó el control temporal en el sitio, un usuario de la plataforma.
+        ("interim_control_recorded", "/verified_by/display_name"),
         ("unclosable_review", "/reviewer/display_name"),
         ("unclosable_state_declared", "/responsible_display_name"),
         ("unclosable_state_declared", "/signer/display_name"),

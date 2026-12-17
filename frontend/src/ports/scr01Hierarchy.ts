@@ -116,8 +116,23 @@ export const concessionLimits = Object.fromEntries(
   }),
 ) as Record<(typeof CONCESSION_FIELDS)[number], { min: number; max: number }>;
 
-/** Solo validación estructural del espejo generado; no compara máximo y valor por defecto. */
+/**
+ * Los días y los plazos son enteros, y eso lo comprueba el propio formulario: un campo vaciado viajaría
+ * como `null`, que para el servidor es «déjalo como está», y la pantalla diría «Guardado» en falso.
+ */
+function notWhole<F extends string>(
+  body: Readonly<Partial<Record<F, unknown>>>,
+  fields: readonly F[],
+): ValidationIssue[] {
+  return fields
+    .filter((field) => Object.hasOwn(body, field) && !Number.isInteger(body[field]))
+    .map((field) => ({ field, key: 'validation.type' }));
+}
+
+/** Enteros y, además, el espejo generado; no compara máximo y valor por defecto. */
 export function settingsIssues(body: SettingsBody): readonly ValidationIssue[] {
+  const broken = notWhole(body, CONCESSION_FIELDS);
+  if (broken.length > 0) return broken;
   const verdict = validateBody('update_settings_organization_settings_patch', body);
   return verdict.ok ? [] : verdict.issues;
 }
@@ -175,6 +190,8 @@ export function deploymentDataRegion(): string | null {
 export function configurationIssues(body: ConfigurationChange): readonly ValidationIssue[] {
   if (typeof body.reason !== 'string' || body.reason.trim() === '')
     return [{ field: 'reason', key: 'validation.required' }];
+  const broken = notWhole(body, LOOP_FIELDS);
+  if (broken.length > 0) return broken;
   const verdict = validateBody(
     'change_configuration_loop_plants__plant_id__configuration_put',
     body,
@@ -247,6 +264,8 @@ export const LOOP_FIELDS = [
   'manager_highlight_overdue_days',
   'unclosable_review_default_months',
   'unclosable_review_max_months',
+  'interim_control_review_default_days',
+  'interim_control_review_max_days',
   'monthly_package_generation_day',
   'sample_percent',
   'sample_min',

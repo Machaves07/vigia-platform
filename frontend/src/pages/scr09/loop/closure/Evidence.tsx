@@ -32,13 +32,13 @@ import {
   closureClock,
   closureNotice,
   closurePort,
-  recordContent,
   type Detail,
   type EvidenceBody,
   type LedgerRecord,
 } from '@/ports/scr09Closure';
 import { useScreenMutation } from '@/state/query';
 import { text } from '@/texts';
+import { evidenceOf } from '../solutionEvidence';
 import { Failure } from './common';
 import { executionInstant } from './dates';
 import styles from './Closure.module.css';
@@ -74,32 +74,13 @@ interface EvidenceEntry {
   readonly addedAt: string;
 }
 
-function textOf(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
-
-/** La última evidencia de `actionId` en el expediente ya consultado, en el orden de la cadena. */
+/** La última evidencia de la solución de `actionId` en el expediente ya consultado. */
 function recordedEvidence(
   records: readonly LedgerRecord[],
   actionId: string,
 ): EvidenceEntry | null {
-  const last = records
-    .filter(
-      (record) =>
-        record.record_type === 'action_evidence_added' &&
-        recordContent(record).action_id === actionId,
-    )
-    .sort((a, b) => a.chain_sequence - b.chain_sequence)
-    .at(-1);
-  if (last === undefined) return null;
-  const content = recordContent(last);
-  return {
-    description: textOf(content.description),
-    performedAt: textOf(content.performed_at),
-    role: textOf(content.performed_by_role),
-    verification: typeof content.verification_note === 'string' ? content.verification_note : null,
-    addedAt: typeof content.added_at === 'string' ? content.added_at : last.received_at,
-  };
+  const last = evidenceOf(records, actionId).at(-1);
+  return last === undefined ? null : { ...last, verification: last.note };
 }
 
 /** `HH:mm` de `instant` en la planta; `null` si el instante no es válido. */

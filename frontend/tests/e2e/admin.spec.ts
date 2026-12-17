@@ -1,4 +1,5 @@
 import { authenticatedTest as test, expect } from './fixtures';
+import { describeScreen } from './screen';
 import {
   acknowledgeSecret,
   expectNoPageOverflow,
@@ -64,7 +65,10 @@ test('administrador: usuarios, jerarquía, catálogo, rechazo registrado, vocabu
     (response) => response.url().endsWith('/zones') && response.request().method() === 'POST',
   );
   await zoneForm.getByRole('button', { name: 'Crear zona', exact: true }).click();
-  expect((await created).ok()).toBe(true);
+  const creation = await created;
+  expect(creation.ok()).toBe(true);
+  // Recién creada: su uso no está aprobado.
+  const { zone_id: fresh } = (await creation.json()) as { zone_id: string };
   await expect(
     page.getByText(`E2E-${suffix.toUpperCase()} — Zona sintética ${suffix}`, { exact: true }),
   ).toBeVisible();
@@ -140,6 +144,54 @@ test('administrador: usuarios, jerarquía, catálogo, rechazo registrado, vocabu
       uploadStatuses.push(response.status());
   });
   try {
+    await test.step('uso sin acuerdo: lo aprueba el instalador, con motivo y con lo que exige la zona', async () => {
+      // Ni la administración ve la opción ni el servidor se la acepta.
+      await page.goto(`/zones/${fresh}/gates`);
+      await expect(page.locator('[data-part="gate_state"]')).toBeVisible();
+      await expect(page.locator('[data-part="without_agreement_approval"]')).toHaveCount(0);
+      const path = `/zones/${fresh}/gates/usage/approval-without-agreement`;
+      const reason = 'La operación empieza antes de la firma del acuerdo de uso';
+      const refused = await page.evaluate(
+        async ([url, reason_es]) =>
+          (
+            await fetch(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ reason_es }),
+            })
+          ).status,
+        [path, reason] as const,
+      );
+      expect([403, 404]).toContain(refused);
+
+      await installerRoute(installer, world, `/zones/${fresh}/gates`);
+      const approval = installer.locator('[data-part="without_agreement_approval"]');
+      try {
+        await expect(approval).toBeVisible();
+      } catch {
+        throw new Error(`Sin la opción de aprobar: ${await describeScreen(installer)}`);
+      }
+      const sent: string[] = [];
+      installer.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith(path)) sent.push(request.url());
+      });
+      const written = approval.locator('textarea[name="reason_es"]');
+      await approval.getByRole('button', { name: 'Aprobar sin acuerdo', exact: true }).click();
+      await expect(written).toHaveAttribute('aria-invalid', 'true');
+      await expect(approval.locator('[data-part="without_agreement_confirm"]')).toHaveCount(0);
+      expect(sent).toEqual([]);
+
+      await written.fill(reason);
+      await approval.getByRole('button', { name: 'Aprobar sin acuerdo', exact: true }).click();
+      const answered = installer.waitForResponse((response) => response.url().endsWith(path));
+      await approval.getByRole('button', { name: 'Sí, aprobar sin acuerdo', exact: true }).click();
+      const answer = await answered;
+      // Sin montaje aprobado no hay uso: la opción no se salta lo que la zona exige.
+      expect(answer.status()).toBe(409);
+      expect(await answer.json()).toMatchObject({ detail_code: 'catalog_mounting_gate_pending' });
+      await expect(approval.getByRole('alert')).toBeVisible();
+      await expect(written).toHaveValue(reason);
+    });
     await installerRoute(installer, world, '/fleet');
     await prepare(
       installer,
@@ -152,6 +204,10 @@ test('administrador: usuarios, jerarquía, catálogo, rechazo registrado, vocabu
       world.concession_id,
     );
     await installerRoute(installer, world, `/zones/${zone}/gates`);
+    // A-144: el mundo aprueba la zona sin acuerdo ni aprobación registrada, y la pantalla lo dice.
+    await expect(
+      installer.locator('[data-part="gate_state"] [data-part="without_agreement"]'),
+    ).toHaveAttribute('data-basis', 'unrecorded');
     const scope = installer.locator('[data-part="scope_record"]');
     await scope
       .getByLabel('Texto del alcance de la zona')

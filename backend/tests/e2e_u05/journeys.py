@@ -9,12 +9,7 @@ from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from tests.conformance.platform_target import WALL
-from tests.integration.test_u04_end_to_end import (
-    _console,
-    _installer_session,
-    _load_plant_policy,
-    _projection,
-)
+from tests.integration.test_u04_end_to_end import _projection
 from tests.load.conftest import LoadTarget
 from tests.load.provision import Fleet
 from vigia_platform.accreditation.monthly.package import MonthlyPackageComposer
@@ -48,7 +43,7 @@ def browser_store_cors(origin: str) -> dict[str, Any]:
 def prepare_journeys(
     target: LoadTarget, fleet: Fleet, users: dict[str, Any], *, profile: str, seed: int
 ) -> dict[str, Any]:
-    """Política por HTTP, paquete por su compositor y hallazgos distintos por motor.
+    """El paquete por su compositor y hallazgos distintos por motor.
 
     Solo la identidad de las cuentas se configura con el bootstrap del arnés. Ninguna
     clasificación, firma o compromiso del recorrido se siembra ni se sustituye su API.
@@ -67,14 +62,6 @@ def prepare_journeys(
             ),
         ]
     )
-    installer, cookie = _installer_session(target, fleet.console.concession_id)
-    console = _console(target, installer, cookie, fleet.console.concession_id)
-    try:
-        for plant in fleet.plant_ids:
-            _load_plant_policy(console, plant)
-    finally:
-        console.client.close()
-
     # Un mes ya vencido: ni adelantar el reloj de la plataforma ni sellar un mes incompleto.
     now = WALL.now().astimezone(ZoneInfo("America/Bogota"))
     previous_month = (now.date().replace(day=1) - dt.timedelta(days=1)).replace(day=1)

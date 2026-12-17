@@ -26,6 +26,7 @@ adjuntos y el almacén caído, ``503 storage_unavailable``; sin adjuntos el alma
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -72,9 +73,12 @@ __all__ = [
     "EVIDENCE_PATH",
     "CorrectiveActionBody",
     "CorrectiveActionOut",
+    "EvidenceAttachmentBody",
     "EvidenceEntryBody",
     "EvidenceEntryOut",
     "actions_router",
+    "attachment_claim",
+    "attachment_verifier",
 ]
 
 ACTIONS_PATH: Final = "/loop/findings/{finding_state_id}/actions"
@@ -230,10 +234,12 @@ def _rejected(error: ActionRejected) -> ApiError:
     return ApiError(code, detail_code=error.detail_code.value, rejection=error.hint)
 
 
-def _verifier(request: Request, body: EvidenceEntryBody) -> AttachmentVerifier | None:
+def attachment_verifier(
+    request: Request, attachments: Sequence[EvidenceAttachmentBody]
+) -> AttachmentVerifier | None:
     """``ClosureAttachmentPort`` de la aplicación (TASK-310), solo si hay adjuntos; sin él,
     ``internal_error`` (nunca se escribe una entrada con adjuntos sin verificar)."""
-    if not body.attachments:
+    if not attachments:
         return None
     port = getattr(request.app.state, ATTACHMENTS_STATE_KEY, None)
     if not isinstance(port, ClosureAttachmentService):
@@ -241,17 +247,14 @@ def _verifier(request: Request, body: EvidenceEntryBody) -> AttachmentVerifier |
     return port
 
 
-def _claims(body: EvidenceEntryBody) -> tuple[AttachmentClaim, ...]:
-    return tuple(
-        AttachmentClaim(
-            attachment_id=item.attachment_id,
-            content_type=item.content_type,
-            size_bytes=item.size_bytes,
-            sha256=item.sha256,
-            filename=item.filename,
-            no_identifiable_person_declared=item.no_identifiable_person_declared,
-        )
-        for item in body.attachments
+def attachment_claim(item: EvidenceAttachmentBody) -> AttachmentClaim:
+    return AttachmentClaim(
+        attachment_id=item.attachment_id,
+        content_type=item.content_type,
+        size_bytes=item.size_bytes,
+        sha256=item.sha256,
+        filename=item.filename,
+        no_identifiable_person_declared=item.no_identifiable_person_declared,
     )
 
 
@@ -312,8 +315,8 @@ def actions_router() -> APIRouter:
                 performed_at=body.performed_at,
                 performed_by_role=body.performed_by_role,
                 verification_note=body.verification_note,
-                attachments=_claims(body),
-                verifier=_verifier(request, body),
+                attachments=tuple(map(attachment_claim, body.attachments)),
+                verifier=attachment_verifier(request, body.attachments),
             )
         except ActionRejected as rejected:
             raise _rejected(rejected) from None

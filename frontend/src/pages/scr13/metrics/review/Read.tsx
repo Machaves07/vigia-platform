@@ -1,18 +1,18 @@
 /** Lo que ya está registrado en cada paso (A-141): se lee, y se dice qué sigue. */
-import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { DueDay } from '@/components/DueDay/DueDay';
+import { dueDayOf } from '@/components/DueDay/lastMoment';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
+import { answerOf } from '@/pages/scr09/classify/doubtful';
 import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { closureSignature, type UnclosableCommitment } from '@/pages/scr09/loop/loopAccess';
 import type { LedgerRecord } from '@/pages/scr09/loop/loopReads';
-import type { RecordedEvidence } from '@/pages/scr09/loop/loopWrites';
+import type { RecordedEvidence } from '@/pages/scr09/loop/solutionEvidence';
 import { assigneeName } from '@/pages/shared/actionState';
 import { personName } from '@/texts/labels';
-import { canTake } from '@/pages/shared/NextStepPanel';
 import type { Origin, Stop } from '@/pages/shared/observationOrigin';
 import { text } from '@/texts';
 import { counted, fill, longDay } from '../format';
@@ -35,24 +35,49 @@ function standingText(detail: FindingDetail, canClassify: boolean): string | nul
   return canClassify ? null : 'no_permission';
 }
 
+type Said = Pick<
+  FindingDetail['classifications'][number],
+  | 'classification_id'
+  | 'outcome'
+  | 'reason_category'
+  | 'reason_text'
+  | 'reinforced_reason'
+  | 'classified_at'
+>;
+
+/** Todas las respuestas; la de una dudosa no es una clasificación, pero es la primera que tuvo (7E). */
+function answersOf({ classifications, doubt }: FindingDetail): readonly Said[] {
+  const resolution = doubt?.resolution;
+  if (resolution == null) return classifications;
+  return [
+    {
+      classification_id: resolution.resolution_id,
+      outcome: answerOf(resolution),
+      reason_category: resolution.reason_category,
+      reason_text: resolution.reason_text,
+      reinforced_reason: false,
+      classified_at: resolution.resolved_at,
+    },
+    ...classifications,
+  ];
+}
+
 /** Paso 1: en qué quedó, con su frase, y qué sigue. */
 export function AnswerRead({
   detail,
   timeZone,
   canClassify,
-  permissions,
   onAction,
   onChange,
 }: {
   readonly detail: FindingDetail;
   readonly timeZone: string;
   readonly canClassify: boolean;
-  readonly permissions: readonly string[];
   readonly onAction: (() => void) | null;
   readonly onChange: (() => void) | null;
 }): ReactNode {
   const standing = standingText(detail, canClassify);
-  const last = detail.classifications.at(-1);
+  const last = answersOf(detail).at(-1);
   return (
     <div className={styles.read} data-part="read" data-standing={standing ?? ''}>
       {standing !== null && <p>{text(`scr13_review.read.${standing}`)}</p>}
@@ -71,19 +96,6 @@ export function AnswerRead({
             {text('scr13_steps.to_action')} ›
           </button>
         )}
-        {detail.lifecycle_state === 'in_review' &&
-          canTake('review_queue', new Set(permissions)) && (
-            <Link
-              className={metrics.primary}
-              to="/review-queue"
-              state={
-                detail.subject_kind === 'detection' ? { detection: detail.subject_id } : undefined
-              }
-              data-part="review_queue"
-            >
-              {text('scr13_review.read.queue')}
-            </Link>
-          )}
         {onChange !== null && (
           <button type="button" className={metrics.secondary} data-part="change" onClick={onChange}>
             {text('scr13_steps.answer.change')}
@@ -102,12 +114,13 @@ export function Answers({
   readonly detail: FindingDetail;
   readonly timeZone: string;
 }): ReactNode {
-  if (detail.classifications.length === 0) return null;
+  const answers = answersOf(detail);
+  if (answers.length === 0) return null;
   return (
     <div className={styles.history} data-part="history">
       <h3>{text('scr13_review.history')}</h3>
       <ol>
-        {detail.classifications.map((item) => {
+        {answers.map((item) => {
           const state = stateOfOutcome(item.outcome);
           return (
             <li key={item.classification_id}>
@@ -212,7 +225,7 @@ export function Owed({
             state === 'overdue' ? 'scr13_steps.action.owed_was' : 'scr13_steps.action.owed_is',
             // El plazo es el fin exclusivo: el último día es el de antes (`DueDay`).
             {
-              day: longDay(formatInTimeZone(Date.parse(action.due_at) - 1, timeZone, 'yyyy-MM-dd')),
+              day: longDay(dueDayOf(action.due_at, timeZone) ?? ''),
             },
           )}
         </span>

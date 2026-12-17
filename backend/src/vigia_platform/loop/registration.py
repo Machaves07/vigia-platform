@@ -75,6 +75,7 @@ from vigia_platform.loop.adapters.http.configuration_routes import configuration
 from vigia_platform.loop.adapters.http.finding_photo_routes import finding_photo_router
 from vigia_platform.loop.adapters.http.findings_routes import findings_router
 from vigia_platform.loop.adapters.http.history_routes import closed_findings_router
+from vigia_platform.loop.adapters.http.interim_control_routes import interim_control_router
 from vigia_platform.loop.adapters.http.overdue_routes import overdue_router
 from vigia_platform.loop.adapters.http.pending_routes import pending_router
 from vigia_platform.loop.adapters.http.review_routes import review_queue_router
@@ -93,6 +94,16 @@ from vigia_platform.loop.application.deadlines import (
     EVALUATE_DEADLINES_TASK,
     DeadlineEvaluator,
     register_evaluate_deadlines,
+)
+from vigia_platform.loop.application.interim_control import (
+    SCHEDULE as INTERIM_CONTROL_SCHEDULE,
+)
+from vigia_platform.loop.application.interim_control import (
+    TASK_NAME as INTERIM_CONTROL_REVIEW_DUE,
+)
+from vigia_platform.loop.application.interim_control import (
+    InterimControlService,
+    register_interim_control_review_due,
 )
 from vigia_platform.loop.application.review_queue import (
     REVIEW_QUEUE_CONSUMER,
@@ -238,6 +249,8 @@ U04_RECORD_TYPES: Final = frozenset(
         # loop, tratamiento por estándar y «Riesgo controlado» (TASK-619)
         "standard_treatment_set",
         "controlled_risk_classification",
+        # loop, en lugar de «incerrable» (A-143)
+        "interim_control_recorded",
         # accreditation (4)
         "export_produced",
         "monthly_package_produced",
@@ -272,6 +285,8 @@ U04_EVENT_TYPES: Final = frozenset(
         "vocabulary_list_changed",
         "late_segment_attached",
         "loop_projection_divergence",
+        # loop, la revisión de un control temporal (A-143)
+        "interim_control_review_due",
         # accreditation (4)
         "export_available",
         "monthly_package_available",
@@ -321,6 +336,7 @@ ROUTERS: Final[tuple[Callable[[], APIRouter], ...]] = (
     pending_router,  # lo que espera algo, contado (A-141)
     finding_photo_router,  # la imagen de la foto del hallazgo (A-128, TASK-589)
     treatment_router,  # el tratamiento por estándar de la zona (TASK-619)
+    interim_control_router,  # el control temporal y las soluciones en curso (A-143)
 )
 """Fábricas de los enrutadores de ``/loop/*``."""
 
@@ -361,6 +377,22 @@ def _register_unclosable_review_due(registry: PeriodicTaskRegistry, services: Un
             authorizer=services.authorizer,
             clock=services.clock,
             gates=catalog_query_ports(services.database).gates,
+            outbox=services.outbox,
+        ),
+    )
+
+
+def _register_interim_control_review_due(
+    registry: PeriodicTaskRegistry, services: UnitServices
+) -> None:
+    """``interim_control_review_due`` (A-143): avisa una vez de la revisión que llegó a su fecha."""
+    register_interim_control_review_due(
+        registry,
+        InterimControlService(
+            database=services.database,
+            writer=services.writer,
+            authorizer=services.authorizer,
+            clock=services.clock,
             outbox=services.outbox,
         ),
     )
@@ -457,6 +489,10 @@ LOOP_TASKS: Final[Mapping[str, tuple[Schedule, TaskIteration]]] = {
     REVIEW_REMINDERS_TASK: (REVIEW_REMINDERS_SCHEDULE, TaskIteration.PER_ORGANIZATION),  # TASK-309
     EVALUATE_DEADLINES_TASK: (EVALUATE_DEADLINES_SCHEDULE, TaskIteration.PER_ORGANIZATION),  # 313
     UNCLOSABLE_REVIEW_DUE: (UNCLOSABLE_SCHEDULE, TaskIteration.PER_ORGANIZATION),  # TASK-312
+    INTERIM_CONTROL_REVIEW_DUE: (
+        INTERIM_CONTROL_SCHEDULE,
+        TaskIteration.PER_ORGANIZATION,
+    ),  # A-143
 }
 """Tareas periódicas del lazo: nombre → (cadencia, iteración), todas con ``unit = U-04``.
 
@@ -466,6 +502,7 @@ TASK_REGISTRARS: Final[tuple[TaskRegistrar, ...]] = (
     _register_review_reminders,  # review_reminders (TASK-309)
     _register_evaluate_deadlines,  # evaluate_deadlines (TASK-313)
     _register_unclosable_review_due,  # unclosable_review_due (TASK-312)
+    _register_interim_control_review_due,  # interim_control_review_due (A-143)
 )
 
 

@@ -147,6 +147,16 @@ export async function readPending(signal: AbortSignal): Promise<{
   return { items, partitions, complete: next_cursor === null };
 }
 
+/** Las dudosas que esperan, de la más antigua a la más nueva: las 200 primeras. */
+export function readDoubtful(signal: AbortSignal): Promise<InboxPage> {
+  return readInbox(
+    { order: 'oldest_first', pending: true, lifecycle_state: ['in_review'] },
+    1,
+    signal,
+    200,
+  );
+}
+
 /** Usa los conteos completos del servidor, no la longitud de la página ni los filtros de bandeja. */
 export async function readOverdue(plantIds: readonly string[], signal: AbortSignal) {
   const summaries = [];

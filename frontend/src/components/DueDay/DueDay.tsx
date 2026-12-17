@@ -9,11 +9,7 @@
  */
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 
-/** El último instante dentro del plazo; un instante ilegible se devuelve igual, para que se diga. */
-function lastMoment(dueAt: string): string {
-  const due = Date.parse(dueAt);
-  return Number.isFinite(due) ? new Date(due - 1).toISOString() : dueAt;
-}
+import { lastMoment } from './lastMoment';
 
 /** El último día del plazo, en la zona horaria de la planta. */
 export function DueDay({

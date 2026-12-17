@@ -21,6 +21,7 @@ const ENTRIES: Readonly<Record<Origin['from'], CoordinatorEntryId>> = {
   loops: 'pending',
   history: 'history',
   closed: 'history',
+  solutions: 'zones',
 };
 
 function entryOfOrigin(state: unknown): CoordinatorEntryId | null {

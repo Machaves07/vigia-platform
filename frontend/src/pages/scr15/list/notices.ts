@@ -141,10 +141,15 @@ function dayName(day: string, today: string): string {
 
 /** Los textos de la clase del aviso; uno que esta versión no conoce se dice con palabras comunes. */
 function words(item: Notification, form: 'one' | 'many' | 'do'): string {
-  const revoked = item.event_name === 'gate_state_changed' && item.urgency === 'immediate';
-  const name = `scr15_notices.event.${item.event_name}${revoked ? '_revoked' : ''}`;
-  const base = hasText(`${name}.one`) ? name : 'scr15_notices.event.other';
-  return text(`${base}.${form}`);
+  // Retirar una aprobación y activar sin acuerdo llegan con la misma urgencia: lo dice el servidor.
+  const { gate_change: change } = item.fact;
+  const name = `scr15_notices.event.${item.event_name}`;
+  const base = [
+    change === null ? name : `${name}_${change}`,
+    name,
+    'scr15_notices.event.other',
+  ].find((each) => hasText(`${each}.one`));
+  return text(`${base ?? 'scr15_notices.event.other'}.${form}`);
 }
 
 function plural(item: Notification): string {

@@ -105,9 +105,9 @@ describe('SCR-01 configuración del lazo', { timeout: 60_000 }, () => {
         container,
       ),
     ).toEqual([]);
-    expect(container.querySelectorAll('dt')).toHaveLength(20);
+    expect(container.querySelectorAll('dt')).toHaveLength(22);
   });
-  it('consulta solo la planta abierta y presenta los 19 parámetros, calendario y zona horaria informativa', async () => {
+  it('consulta solo la planta abierta y presenta los 21 parámetros, calendario y zona horaria informativa', async () => {
     const view = await ready();
     const reads: string[] = [];
     server.use(
@@ -133,7 +133,7 @@ describe('SCR-01 configuración del lazo', { timeout: 60_000 }, () => {
       { selector: 'dt' },
       WAIT,
     );
-    expect(region.querySelectorAll('dt')).toHaveLength(20);
+    expect(region.querySelectorAll('dt')).toHaveLength(22);
     expect(region.querySelectorAll('input[name="timezone"],select[name="timezone"]')).toHaveLength(
       0,
     );

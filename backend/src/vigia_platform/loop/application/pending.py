@@ -14,7 +14,9 @@ viva queda sin contar:
 - ``in_progress``: con acción, en pausa por un cambio de respuesta o sin alternativa segura;
 - ``overdue``: pasó su plazo.
 
-``due_soon`` es la parte de ``in_progress`` cuyo plazo vence en los próximos siete días. Una planta
+``due_soon`` es la parte de ``in_progress`` cuyo plazo vence en los próximos siete días.
+``late_reviews`` son las que tienen un control temporal que no se revisó el día que tocaba (A-143):
+están **dentro** de ``in_progress`` o de ``overdue``, nunca se suman aparte. Una planta
 con la proyección en reconstrucción o divergente no se cuenta y se declara en ``partitions``: los
 números son entonces un mínimo, y la consola lo dice.
 """
@@ -104,11 +106,13 @@ class PendingWork:
     in_progress: int
     overdue: int
     due_soon: int
+    late_reviews: int
     zones: tuple[PendingZone, ...]
     """Solo las zonas que tienen alguna; entre todas suman cada grupo."""
     first_to_review: PendingFinding | None
     first_without_action: PendingFinding | None
     partitions: tuple[PartitionDeclaration, ...]
+    first_doubtful: PendingFinding | None = None
 
     @property
     def total(self) -> int:
@@ -179,16 +183,19 @@ class PendingService:
             await self._authorizer.deny(
                 context, _READ, Resource.organization(context.organization_id)
             )
+        now = self._clock.now()
         async with self._database.transaction(reduced) as transaction:
             rows = await self._query.read(
                 transaction,
                 organization_id=context.organization_id,
                 scope=session_scope(reduced),
-                due_before=self._clock.now() + DUE_SOON,
+                due_before=now + DUE_SOON,
+                now=now,
             )
         return PendingWork(
             **_grouped(rows.counts),
             due_soon=rows.due_soon,
+            late_reviews=rows.late_reviews,
             zones=_zones(rows.zones),
             first_to_review=_finding(rows.first.get(_S.RECEIVED.value)),
             first_without_action=_finding(rows.first.get(_S.OPEN.value)),
@@ -198,4 +205,5 @@ class PendingService:
                 )
                 for row in rows.partitions
             ),
+            first_doubtful=_finding(rows.first.get(_S.IN_REVIEW.value)),
         )

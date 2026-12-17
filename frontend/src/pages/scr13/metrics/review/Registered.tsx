@@ -128,17 +128,23 @@ function Receipt({
 }: Pick<RegisteredProps, 'scope' | 'concession'> & { readonly answer: Answered }): ReactNode {
   const opening = useOpening();
   const history = useFindingHistory({ scope, concession, findingId: answer.id }, opening);
-  const item = history.data?.classifications.find(
-    (each) => each.classification_id === answer.classificationId,
-  );
+  const { classifications = [], review_resolutions: resolutions = [] } = history.data ?? {};
+  const author =
+    classifications.find((each) => each.classification_id === answer.classificationId)
+      ?.classified_by ??
+    resolutions.find((each) => each.resolution_id === answer.classificationId)?.resolved_by;
   return (
     <Result query={history}>
       <WriteReceipt
-        record={fill('scr13_review.done.record', {
-          sequence: answer.sequence,
-          state: nameOf(answer),
-        })}
-        roleInUse={item?.classified_by.role_in_use ?? null}
+        record={
+          answer.sequence === 0
+            ? fill('scr13_doubt.record', { state: nameOf(answer) })
+            : fill('scr13_review.done.record', {
+                sequence: answer.sequence,
+                state: nameOf(answer),
+              })
+        }
+        roleInUse={author?.role_in_use ?? null}
       />
     </Result>
   );

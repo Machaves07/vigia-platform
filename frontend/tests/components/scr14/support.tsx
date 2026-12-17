@@ -226,7 +226,14 @@ export async function fixture(
   }
   const view = render(<Page />, { wrapper: Wrapper });
   await (options.ready?.() ?? screen.findByRole('option', { name: plant.name }, WAIT));
-  return { clock, cache, view };
+  return {
+    clock,
+    cache,
+    view,
+    session,
+    /** La pantalla otra vez, con la misma sesión y la misma memoria. */
+    again: () => render(<Page />, { wrapper: Wrapper }),
+  };
 }
 
 export function fillRequest(count = 1, to = '2026-01-02T00:00') {

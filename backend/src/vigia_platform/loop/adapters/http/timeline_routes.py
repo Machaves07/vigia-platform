@@ -104,6 +104,13 @@ class TimelineDetailsOut(_Strict):
     """En ``controlled_risk_classification``: el tratamiento aplicado (TASK-619)."""
     treatment_version: int | None = None
     """En ``controlled_risk_classification``: la versión del tratamiento aplicada (TASK-619)."""
+    protection: str | None = None
+    """En ``interim_control_recorded``: qué protege mientras tanto, y qué falta (A-143)."""
+    protection_detail: str | None = None
+    missing: str | None = None
+    missing_detail: str | None = None
+    is_review: bool | None = None
+    """``true`` si revisa un control anterior."""
 
 
 class TimelineAttachmentOut(_Strict):
@@ -202,6 +209,11 @@ def _details(details: MilestoneDetails) -> TimelineDetailsOut:
         review_note=details.review_note,
         treatment=details.treatment,
         treatment_version=details.treatment_version,
+        protection=details.protection,
+        protection_detail=details.protection_detail,
+        missing=details.missing,
+        missing_detail=details.missing_detail,
+        is_review=details.is_review,
     )
 
 

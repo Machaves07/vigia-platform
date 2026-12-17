@@ -122,6 +122,7 @@ describe('textos por ruta (VIG-364)', () => {
       './scr08_life.json',
       './scr08_lists.json',
       './scr08_next_step.json',
+      './scr08_solutions.json',
       './scr08_timeline.json',
     ]);
     expect(screenTextFiles(['SCR-09'])).toEqual([

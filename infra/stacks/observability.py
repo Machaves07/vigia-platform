@@ -276,8 +276,14 @@ LOOP_PANELS: Final = (
 )
 """Los cinco paneles de NFR-LAZ-44 en este tablero (nº 23, A-24): U-04 no crea tablero propio."""
 
-LOOP_STATE_TASKS: Final = ("evaluate_deadlines", "review_reminders", "unclosable_review_due")
-"""Las tareas del lazo que calculan vencidos, recordatorios y revisiones sin cierre posible."""
+LOOP_STATE_TASKS: Final = (
+    "evaluate_deadlines",
+    "review_reminders",
+    "unclosable_review_due",
+    "interim_control_review_due",
+)
+"""Las tareas del lazo que calculan vencidos, recordatorios y revisiones: las de antes sin cierre
+posible y las de un control temporal (A-143)."""
 
 LOOP_EMAIL_TASKS: Final = ("email_delivery_events_poll", "email_grouping", "digest_weekly")
 

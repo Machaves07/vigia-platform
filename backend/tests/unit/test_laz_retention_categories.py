@@ -211,6 +211,8 @@ def test_every_u04_table_declares_exactly_one_category(database: MigratedDatabas
         "loop.loop_projection_sample_run",
         # laz_0050 (TASK-619): una fila por versión del tratamiento, sin caducidad.
         "loop.standard_treatment",
+        # laz_0054 (A-143): el control temporal de una acción, sin caducidad.
+        "loop.interim_control",
     }
     assert {name for name in comments if name.startswith("notifications.")} == {
         f"notifications.{table}" for table in NOTIFICATIONS.TABLES

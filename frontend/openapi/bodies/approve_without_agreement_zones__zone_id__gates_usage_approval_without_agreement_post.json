@@ -1,0 +1,20 @@
+{
+  "$comment": "Generado por `npm run generate` (scripts/generate.mjs) desde backend/openapi/app.yaml: no se edita a mano; `npm run generate:check` exige diferencia vacía (NFR-APP-48).",
+  "operationId": "approve_without_agreement_zones__zone_id__gates_usage_approval_without_agreement_post",
+  "method": "post",
+  "path": "/zones/{zone_id}/gates/usage/approval-without-agreement",
+  "bodyRequired": true,
+  "body": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/WithoutAgreementBody",
+    "$defs": {
+      "WithoutAgreementBody": {
+        "properties": { "reason_es": { "type": "string", "maxLength": 2000 } },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reason_es"]
+      }
+    }
+  },
+  "query": null
+}

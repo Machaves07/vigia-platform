@@ -989,19 +989,6 @@ describe('Clasificar desde el día · solo consulta', { timeout: 60_000 }, () =>
     expect(asked).toEqual([]);
   });
 
-  it('en revisión, lleva a su cola con la detección señalada', async () => {
-    const view = await scene({
-      route: reviewing(1),
-      permissions: [...COORDINATOR, 'review_queue.read', 'review_queue.resolve'],
-      detail: { lifecycle_state: 'in_review', subject_kind: 'detection' },
-    });
-    await ready(view, 1);
-    expect(part(view, 'read')?.dataset.standing).toBe('in_review');
-    expect(view.container.querySelector('[data-answer]')).toBeNull();
-    fireEvent.click(need(part(view, 'review_queue')));
-    expect(screen.getByTestId('elsewhere').textContent).toContain('"detection":');
-  });
-
   it('m_sin_permiso: quien no clasifica la ve sin formulario', async () => {
     const view = await scene({
       route: reviewing(1),

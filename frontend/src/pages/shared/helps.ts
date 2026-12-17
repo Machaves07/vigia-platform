@@ -28,6 +28,8 @@ export interface Help<Outcome extends HelpOutcome = HelpOutcome> {
   /** La frase que queda en el expediente, de 20 letras o más. Nunca de una persona. */
   readonly sentence: string;
   readonly category: Categories[Outcome];
+  /** Queda escrita tal cual, sin poder cambiarla: después hay que reconocerla (7E). */
+  readonly fixed?: true;
 }
 
 export interface ZoneHelps {
@@ -63,6 +65,14 @@ export function helpsOf(zone: ZoneHelps, outcome: string): readonly Help[] {
     outcome === 'authorized_operation'
     ? zone[outcome]
     : [];
+}
+
+/** La ayuda elegida, si su frase no se puede cambiar; `null` si la frase es de la persona. */
+export function fixedHelp(
+  zone: ZoneHelps,
+  { outcome, help }: { readonly outcome: string; readonly help: string | null },
+): Help | null {
+  return helpsOf(zone, outcome).find(({ name, fixed }) => name === help && fixed === true) ?? null;
 }
 
 /** La categoría del contrato de «Otro». */

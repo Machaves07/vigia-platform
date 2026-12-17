@@ -21,13 +21,16 @@ política de texto libre de producción:
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any, Final
 
+import httpx
 import pytest
 
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject
 from tests.loop_actions_support import ActionsStack, Who, actions_stack
+from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
 
@@ -79,6 +82,139 @@ def test_close_without_evidence_rejects_with_closure_evidence_missing(
     response = stack.close(coordinator, finding, stack.closure_body())
     assert _error(response) == (400, "invalid_request", "loop_closure_evidence_missing")
     assert stack.untouched(finding) == before
+
+
+def _control(stack: ActionsStack, finding: IngestedSubject, **changes: Any) -> dict[str, Any]:
+    """Un control temporal con su foto, ya subida."""
+    return {
+        "works_on_site": True,
+        "protection": "restricted_access",
+        "missing": "purchase",
+        "photo": {
+            "attachment": stack.uploaded(finding),
+            "description": "Control temporal: acceso restringido en la entrada de la zona",
+            "performed_by_role": "Coordinación SST",
+        },
+        **changes,
+    }
+
+
+def _record_control(
+    stack: ActionsStack, who: Who, action_id: uuid.UUID, body: Mapping[str, Any]
+) -> httpx.Response:
+    return stack.post(who, f"/loop/actions/{action_id}/interim-controls", dict(body))
+
+
+def test_m_cerrar_con_la_foto_del_control_is_still_without_evidence(
+    stack: ActionsStack, coordinator: Who, assignee: uuid.UUID
+) -> None:
+    """A-143: la foto de un control temporal prueba qué protege hoy, no la solución definitiva."""
+    finding, action_id = stack.assigned(coordinator, assignee)
+    body = _control(stack, finding)
+    control = _record_control(stack, coordinator, action_id, body)
+    assert control.status_code == 201, control.text
+    # Van juntos: la foto es una entrada de la acción, con la hora del servidor, que él cita.
+    (entry,) = stack.entry_rows(action_id)
+    (record,) = stack.records_of(finding, "interim_control_recorded")
+    content = record["content"]
+    assert content["evidence_entry_id"] == str(entry["evidence_entry_id"])
+    assert entry["performed_at"] == entry["added_at"]
+    assert format_timestamp(entry["added_at"]) == content["verified_at"]
+    before = stack.untouched(finding)
+    response = stack.close(coordinator, finding, stack.closure_body())
+    assert _error(response) == (400, "invalid_request", "loop_closure_evidence_missing")
+    assert stack.untouched(finding) == before
+    # Repetir la misma petición (una respuesta perdida) no duplica nada.
+    assert _error(_record_control(stack, coordinator, action_id, body))[0] in (400, 409)
+    assert stack.untouched(finding) == before
+    # La foto no se avisa como evidencia de la acción: el aviso haría pensar que está resuelta.
+    (photo_record,) = stack.records_of(finding, "action_evidence_added")
+    assert stack.events(finding.organization, photo_record["record_id"]) == []
+    # Con la evidencia de la solución sí se cierra, y el cierre cita solo esa, con sus adjuntos.
+    proof = stack.uploaded(finding)
+    done = stack.add_evidence(
+        coordinator, action_id, stack.evidence_body(attachments=[proof])
+    ).json()
+    closed = stack.close(coordinator, finding, stack.closure_body())
+    assert closed.status_code == 201, closed.text
+    assert closed.json()["evidence_entry_ids"] == [done["evidence_entry_id"]]
+    (signed,) = stack.records_of(finding, "closure")
+    assert signed["content"]["attachment_digests"] == [proof["sha256"]]
+
+
+def _without_declaration(body: dict[str, Any]) -> None:
+    body["photo"]["attachment"]["no_identifiable_person_declared"] = False
+
+
+def _another_hash(body: dict[str, Any]) -> None:
+    body["photo"]["attachment"]["sha256"] = "0" * 64
+
+
+def _person_in_the_photo(body: dict[str, Any]) -> None:
+    body["photo"]["description"] = "El operario Pedro Gómez se queda fuera de la zona"
+
+
+_REFUSALS: Final[Mapping[str, tuple[Callable[[dict[str, Any]], None], int]]] = {
+    "persona en la protección": (
+        lambda body: body.update(
+            protection="other", protection_detail="El operario Pedro Gómez se queda fuera"
+        ),
+        400,
+    ),
+    "persona en lo que falta": (
+        lambda body: body.update(missing="other", missing_detail="Que Pedro Gómez la instale"),
+        400,
+    ),
+    "persona en la foto": (_person_in_the_photo, 400),
+    "no funciona": (lambda body: body.update(works_on_site=False), 400),
+    "revisión fuera de rango": (lambda body: body.update(review_days=31), 400),
+    "alguien se adelantó": (
+        lambda body: body.update(previous_control_id=str(uuid.uuid4())),
+        409,
+    ),
+    "foto sin declarar": (_without_declaration, 400),
+    "foto cambiada": (_another_hash, 400),
+}
+
+
+@pytest.mark.parametrize("cause", _REFUSALS)
+def test_m_foto_suelta_a_refused_control_leaves_no_photo_that_could_close(
+    stack: ActionsStack, coordinator: Who, assignee: uuid.UUID, cause: str
+) -> None:
+    """La foto queda con su control o no queda: suelta, valdría como evidencia de la solución."""
+    finding, action_id = stack.assigned(coordinator, assignee)
+    before = stack.untouched(finding)
+    body = _control(stack, finding)
+    change, status = _REFUSALS[cause]
+    change(body)
+    response = _record_control(stack, coordinator, action_id, body)
+    assert response.status_code == status, response.text
+    assert stack.untouched(finding) == before
+    assert stack.entry_rows(action_id) == [] and stack.attachment_rows(finding) == []
+    closing = stack.close(coordinator, finding, stack.closure_body())
+    assert _error(closing) == (400, "invalid_request", "loop_closure_evidence_missing")
+    # Corregido, con otra foto o sin ninguna, se registra una sola vez.
+    again = _control(stack, finding) if status == 409 else _control(stack, finding, photo=None)
+    assert _record_control(stack, coordinator, action_id, again).status_code == 201
+    assert len(stack.entry_rows(action_id)) == (1 if status == 409 else 0)
+
+
+def test_with_the_store_down_the_control_and_its_photo_wait_together(
+    stack: ActionsStack, coordinator: Who, assignee: uuid.UUID
+) -> None:
+    finding, action_id = stack.assigned(coordinator, assignee)
+    body = _control(stack, finding)
+    before = stack.untouched(finding)
+    stack.store.down = True
+    try:
+        response = _record_control(stack, coordinator, action_id, body)
+    finally:
+        stack.store.down = False
+    assert response.status_code == 503, response.text
+    assert stack.untouched(finding) == before
+    stack.tick(120)  # el almacén vuelve a consultarse pasada la pausa del circuito
+    assert _record_control(stack, coordinator, action_id, body).status_code == 201
+    assert len(stack.entry_rows(action_id)) == 1
 
 
 def test_close_without_license_rejects_with_signer_license_missing(

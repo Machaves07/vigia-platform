@@ -34,7 +34,16 @@ export default {
     data: readView('GateStateOut'),
     render: (data) =>
       createElement(GateStatePanel, { gates: data as unknown as GateState, timeZone: TIME_ZONE }),
-    allowedFields: ['mounting', 'usage', 'status', 'decided_at', 'resulting_mode', 'issued_at'],
+    allowedFields: [
+      'mounting',
+      'usage',
+      'status',
+      'basis',
+      'without_agreement_reason_es',
+      'decided_at',
+      'resulting_mode',
+      'issued_at',
+    ],
   },
   scr05_agreement: {
     screen: 'SCR-05',

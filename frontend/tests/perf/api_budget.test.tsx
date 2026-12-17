@@ -249,7 +249,8 @@ describe('NFR-APP-05: consumo de la API en reposo', { timeout: 120_000 }, () => 
     // cobertura, solo al abrir.
     { path: '/metrics', screenRead: '/loop/pending', unreadPages: 1 },
     { path: '/findings', screenRead: '/loop/findings', unreadPages: 1 },
-    { path: '/review-queue', screenRead: '/loop/review-queue', unreadPages: 1 },
+    // Las dudosas, que antes eran la cola de revisión (7E).
+    { path: '/pending?t=doubtful', screenRead: '/loop/findings', unreadPages: 1 },
     // Panel de salud de la flota (SCR-07).
     { path: '/fleet', screenRead: '/fleet/nodes', unreadPages: 1 },
     // Peor caso de la campana: 1 000 no leídas, cinco páginas por sondeo (VIG-318).
