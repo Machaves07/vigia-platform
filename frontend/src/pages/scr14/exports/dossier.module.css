@@ -47,12 +47,24 @@
 }
 
 .integrity {
+  display: grid;
   margin: 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-left: 4px solid var(--color-action);
   border-radius: 10px;
   background: var(--color-surface);
+}
+
+/* La frase y el sitio que se le guarda, uno encima del otro: mide lo que mida la más larga. */
+.integrity > span,
+.integrity::after {
+  grid-area: 1 / 1;
+}
+
+.integrity::after {
+  visibility: hidden;
+  content: attr(data-reserve);
 }
 
 /* Sin saberlo o con la comprobación vieja, señal de atención; rota, además todo el borde. */

@@ -1,4 +1,8 @@
 /** «Expediente para una auditoría» del coordinador SST (entrega 7, 7C). */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -57,12 +61,15 @@ async function dossier({
   results = [chain(), chain({ chain: audit, verified_at: '2026-03-16T10:36:00.000Z' })],
   path = '/exports',
   plants = [small],
+  held = Promise.resolve(),
 }: {
   readonly items?: OwnExport[];
   readonly clips?: string[];
   readonly results?: IntegrityResult[] | null;
   readonly path?: string;
   readonly plants?: Plant[];
+  /** La lectura de la integridad espera a que se resuelva. */
+  readonly held?: Promise<void>;
 } = {}) {
   const asked: ExportRequest[] = [];
   const lists: URL[] = [];
@@ -89,8 +96,9 @@ async function dossier({
           clip_zone_ids: clips,
         });
       }),
-      http.get(`${API}/integrity/results`, () =>
-        results === null
+      http.get(`${API}/integrity/results`, async () => {
+        await held;
+        return results === null
           ? HttpResponse.json(
               {
                 code: 'internal_error',
@@ -100,8 +108,8 @@ async function dossier({
               },
               { status: 500 },
             )
-          : HttpResponse.json({ results }),
-      ),
+          : HttpResponse.json({ results });
+      }),
       http.post(`${API}/accreditation/exports`, async ({ request }) => {
         asked.push((await request.json()) as ExportRequest);
         items.unshift(
@@ -355,6 +363,35 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
       expect(found.getAttribute('role')).toBe(kind === 'broken' ? 'alert' : 'status');
     },
   );
+
+  it('m_linea_que_empuja: la línea de integridad ocupa lo mismo antes y después de saberse', async () => {
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    const { view } = await dossier({ held });
+    const place = () => view.container.querySelector<HTMLElement>('[data-part="integrity"]');
+    const waiting = { box: place()?.className, reserve: place()?.dataset.reserve ?? '' };
+    expect(place()?.textContent).toBe(text('scr14_dossier.integrity.checking'));
+    act(() => {
+      arrive();
+    });
+    const found = await line();
+    expect({ box: found.className, reserve: found.dataset.reserve }).toEqual(waiting);
+    // Cabe lo que diga, menos una cadena rota: esa sí puede empujar.
+    expect(waiting.reserve.length).toBeGreaterThanOrEqual(found.textContent.length);
+    for (const kind of ['old', 'unknown'])
+      expect(waiting.reserve.length).toBeGreaterThanOrEqual(
+        text(`scr14_dossier.integrity.${kind}`).length,
+      );
+    // El sitio lo guarda la hoja de estilo, sin repetir la frase para quien la oye.
+    const here = dirname(fileURLToPath(import.meta.url));
+    const sheet = resolve(here, '../../../src/pages/scr14/exports/dossier.module.css');
+    const css = readFileSync(sheet, 'utf8');
+    expect(css).toMatch(
+      /\.integrity::after \{\s*visibility: hidden;\s*content: attr\(data-reserve\);/,
+    );
+  });
 
   it('lo técnico está plegado, y los textos no dicen los nombres técnicos', async () => {
     await dossier();
