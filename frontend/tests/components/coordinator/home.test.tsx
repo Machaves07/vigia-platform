@@ -6,13 +6,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { guideOf, startOf, tasksOf } from '@/pages/shared/pendingWork';
-import { mostSeen, standingOf } from '@/pages/shared/ZoneNow';
+import { BlindZones, mostSeen, standingOf } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 
 import { WAIT } from '../scr13/support';
@@ -226,7 +226,7 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
     );
     expect(standings).toEqual(['seen', 'partly', 'offline', 'unseen', 'inactive']);
     expect(view.part('blind_zones')?.textContent).toBe(
-      `A las 10:00 no estaba viendo: Zona sintética 3 y Zona sintética 4. ${text('coordinator.now.blind_rest')}`,
+      'No estoy viendo: Zona sintética 3 y Zona sintética 4. No sé qué pasa ahí. Comprobado a las 10:00.',
     );
     // Cada una, con icono y con la hora de la comprobación.
     const first = view.container.querySelector('[data-standing="offline"]');
@@ -292,6 +292,43 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
     expect(view.part('say')?.textContent).toMatch(/A las \d\d:\d\d no tenías pendientes\./);
     for (const name of ['zones_watch', 'say'])
       expect(view.part(name)?.textContent).not.toMatch(/\bahora\b/i);
+  });
+
+  it('m_cincuenta_callado: con más zonas de las que se comprueban, dice cuántas', () => {
+    const zones = Array.from({ length: 51 }, (_, index) => ({
+      zone_id: String(index),
+      name: `Zona sintética ${String(index + 1)}`,
+    }));
+    const coverage = (state: string) => ({
+      zone_id: OLDEST.zone_id,
+      instant: '2026-03-11T13:00:00.000Z',
+      state,
+      causes: [],
+      layer: 'node_report',
+      clock_basis: 'node',
+      source_record_ids: [],
+    });
+    const said = (first: string, count: number) => {
+      const own = zones.slice(0, count);
+      const now = new Map(
+        own
+          .slice(0, 50)
+          .map(({ zone_id }, index) => [zone_id, coverage(index === 0 ? first : 'observable')]),
+      );
+      const view = render(<BlindZones zones={own} now={now} timeZone="America/Bogota" />);
+      const found = view.container.textContent;
+      view.unmount();
+      return found;
+    };
+    expect(said('observable', 51)).toBe(
+      'Comprobado a las 08:00, de las 50 primeras: ninguna zona activa estaba sin ver.',
+    );
+    expect(said('not_observable', 51)).toBe(
+      'No estoy viendo: Zona sintética 1. No sé qué pasa ahí. Comprobado a las 08:00, de las 50 primeras.',
+    );
+    expect(said('observable', 50)).toBe(
+      'Comprobado a las 08:00: ninguna zona activa estaba sin ver.',
+    );
   });
 
   it('m_inactiva_cuenta: sin ninguna zona activa no dice que se vieran', async () => {

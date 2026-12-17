@@ -218,7 +218,7 @@ export default function Page(): ReactNode {
   const shown = late ? steps.length : reached;
   const count = placed.period === month?.period ? Math.max(placed.count, shown) : shown;
   const changed = placed.period !== month?.period || placed.count !== count;
-  if (!loading && zones.length > 0 && month !== undefined && changed)
+  if ((opened || !loading) && zones.length > 0 && month !== undefined && changed)
     setPlaced({ period: month.period, count });
   const ready = count >= steps.length;
   const [draft, setDraft] = useState(false);

@@ -380,7 +380,7 @@ async function open({
       return found;
     }, WAIT);
   const figure = (id: string) => view.container.querySelector(`[data-figure="${id}"]`)?.textContent;
-  return { ...view, asked, written, part, shown, figure, clock: f.clock };
+  return { ...view, asked, written, part, shown, figure, clock: f.clock, cache: f.cache };
 }
 
 const months = () =>
@@ -990,6 +990,42 @@ describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () 
     const area = await write('Instalar el tope de la guarda');
     expect(view.part('open_actions')?.textContent).toContain(text('scr12_month.open.unknown'));
     refresh();
+    await waitFor(() => {
+      expect(view.part('open_actions')?.querySelector('[aria-busy="true"]')).not.toBeNull();
+    }, WAIT);
+    expect(area.isConnected).toBe(true);
+    expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
+  });
+
+  it('m_formulario_sin_fijar: tampoco si se cambió de mes mientras se volvía a leer', async () => {
+    const view = await open({ reviews: [sealedMonth(FIRST, '2026-01')] });
+    const never = () => new Promise<never>(() => undefined);
+    let hangs = false;
+    const asked = { before: 0, actions: 0 };
+    server.use(
+      http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('from') !== '2026-02-01') return undefined;
+        asked.before += 1;
+        return asked.before === 1 ? apiError('not_found', 404) : never();
+      }),
+      http.get(`${API}/loop/findings`, () => {
+        asked.actions += 1;
+        return hangs ? never() : apiError('not_found', 404);
+      }),
+    );
+    await view.shown('ended_unknown');
+    await screen.findByText(text('scr12_month.open.unknown'), {}, WAIT);
+    refresh();
+    await waitFor(() => {
+      expect(asked).toEqual({ before: 2, actions: 2 });
+    }, WAIT);
+    fireEvent.change(screen.getByLabelText(text('scr12_month.month')), {
+      target: { value: '2026-01' },
+    });
+    const area = await write('Instalar el tope de la guarda');
+    hangs = true;
+    // «Actualizar» está ocupado con el mes que terminó: las vuelve a pedir otra cosa.
+    void view.cache.client.refetchQueries({ queryKey: ['scr08'], type: 'active' });
     await waitFor(() => {
       expect(view.part('open_actions')?.querySelector('[aria-busy="true"]')).not.toBeNull();
     }, WAIT);
