@@ -20,8 +20,9 @@ import asyncio
 import json
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -33,11 +34,13 @@ from vigia_platform.loop.adapters.http.interim_control_routes import INTERIM_CON
 from vigia_platform.loop.application.actions import ActionRejected
 from vigia_platform.loop.application.interim_control import InterimControlService
 from vigia_platform.loop.domain.enums import DefinitiveSolutionMissing, InterimProtection
+from vigia_platform.notifications.templates import facts_for
 from vigia_platform.shared.context import Role, ScopeLevel
 
 pytestmark = pytest.mark.integration
 
 DAY: Final = timedelta(days=1)
+PLANT_TIME: Final = ZoneInfo("America/Bogota")
 
 
 @pytest.fixture(scope="module")
@@ -98,6 +101,12 @@ def _instant(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def _review_of(verified_at: str, days: int) -> datetime:
+    """El inicio del día de la planta, ``days`` días después del de la comprobación."""
+    day = _instant(verified_at).astimezone(PLANT_TIME).date() + days * DAY
+    return datetime.combine(day, time.min, PLANT_TIME)
+
+
 def _controls(stack: UnclosableStack, subject: IngestedSubject) -> list[dict[str, Any]]:
     return [
         dict(row)
@@ -127,12 +136,12 @@ def test_m_cierra_o_aplaza_a_control_changes_neither_the_state_nor_the_date(
     assert content["action_id"] == str(before["current_action_id"])
     assert content["works_on_site"] is True and "previous_control_id" not in content
     assert content["verified_by"]["role_in_use"] == "coordinator_sst"
-    # La zona es unipersonal: la respuesta da las dos fechas agregadas; el expediente, las exactas.
+    # La zona es unipersonal: la respuesta da la comprobación agregada; el expediente, la exacta.
     assert body["time_aggregated"] is True
     assert _instant(body["verified_at"]) <= _instant(content["verified_at"])
-    assert _instant(content["review_due_at"]) - _instant(content["verified_at"]) == 15 * DAY
-    # 15 días naturales si no se dice otra cosa (A-143, punto 3).
-    assert _instant(body["review_due_at"]) - _instant(body["verified_at"]) == 15 * DAY
+    # 15 días naturales si no se dice otra cosa (A-143, punto 3): un día de la planta, sin hora.
+    assert body["review_due_at"] == content["review_due_at"]
+    assert _instant(content["review_due_at"]) == _review_of(content["verified_at"], 15)
     (row,) = _controls(stack, subject)
     assert (row["record_id"], row["notified_at"]) == (record["record_id"], None)
     assert stack.events(subject.organization, record["record_id"]) == []
@@ -167,7 +176,8 @@ def test_m_revision_larga_the_review_is_within_thirty_days(
     response = _record(stack, who, _action(stack, subject), review_days=days)
     if accepted:
         body = response.json()
-        assert _instant(body["review_due_at"]) - _instant(body["verified_at"]) == days * DAY
+        (record,) = stack.records_of(subject, "interim_control_recorded")
+        assert _instant(body["review_due_at"]) == _review_of(record["content"]["verified_at"], days)
     else:
         assert _rejected(response) == (
             400,
@@ -353,6 +363,60 @@ def test_m_aviso_repetido_a_review_that_is_due_is_told_once_and_stays_in_sight(
     assert item["control"]["review_late"] is False
     _mark(stack, subject)
     assert len(_due_events(stack, subject)) == 1
+
+
+@pytest.mark.parametrize("hour", [10, 20])
+def test_m_dia_equivocado_the_notice_goes_out_on_the_day_everyone_reads(
+    stack: UnclosableStack, hour: int
+) -> None:
+    """Comprobado a las 10:00 o a las 20:00 de la planta (ya otro día en UTC): se revisa el mismo
+    día, el aviso de la 01:00 sale ese día y todo lo que lo dice nombra ese."""
+    local = stack.now().astimezone(PLANT_TIME)
+    start = datetime.combine(local.date() + DAY, time(hour), PLANT_TIME)
+    stack.tick((start - stack.now()).total_seconds())
+    subject = stack.assigned()
+    who = stack.member(subject.organization, Role.COORDINATOR_SST)
+    start = stack.now()
+    response = _record(stack, who, _action(stack, subject), review_days=2)
+    assert response.status_code == 201, response.text
+    expected = start.astimezone(PLANT_TIME).date() + 2 * DAY
+    due_at = response.json()["review_due_at"]
+    assert _instant(due_at) == datetime.combine(expected, time.min, PLANT_TIME)
+    (item,) = _solutions(stack, who, subject)
+    assert item["control"]["review_day"] == expected.isoformat()
+    assert item["control"]["review_late"] is False
+
+    def task_of(day: date) -> None:
+        """La tarea, a su hora (06:00 UTC, la 01:00 de la planta)."""
+        moment = datetime.combine(day, time(1), PLANT_TIME)
+        stack.tick((moment - stack.now()).total_seconds())
+        _mark(stack, subject)
+
+    task_of(expected - DAY)
+    assert _due_events(stack, subject) == []
+    task_of(expected)
+    (event,) = _due_events(stack, subject)
+    assert event["review_due_at"] == due_at
+    said = facts_for("interim_control_review_due", event, timezone=str(PLANT_TIME))
+    assert said["review_day"] == expected.strftime("%d/%m/%Y")
+    who = stack.member(subject.organization, Role.COORDINATOR_SST)  # su sesión ya venció
+    (item,) = _solutions(stack, who, subject)
+    assert item["control"]["review_late"] is True
+
+
+def test_m_zona_sin_uso_what_the_inbox_hides_is_not_a_solution_in_progress(
+    stack: UnclosableStack,
+) -> None:
+    """Lo que ocurrió con la zona sin aprobar no está en la bandeja, y aquí tampoco."""
+    subject = stack.assigned()
+    who = stack.member(subject.organization, Role.COORDINATOR_SST)
+    assert len(_solutions(stack, who, subject)) == 1
+    stack.execute(
+        "UPDATE loop.finding_state SET zone_gate_status_at_event = 'pending'"
+        " WHERE finding_state_id = $1",
+        stack.finding_state_id(subject),
+    )
+    assert _solutions(stack, who, subject) == []
 
 
 def test_a_closed_case_has_nothing_to_review(stack: UnclosableStack) -> None:

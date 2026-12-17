@@ -575,7 +575,8 @@ def _details(item: TimelineSource, shown: _Shown) -> MilestoneDetails:
                 protection_detail=_text(doc, "protection_detail"),
                 missing=_text(doc, "missing"),
                 missing_detail=_text(doc, "missing_detail"),
-                review_due_at=shown.optional(doc.get("review_due_at")),
+                # El inicio de un día de la planta: no dice a qué hora se comprobó.
+                review_due_at=_instant(doc["review_due_at"]),
                 is_review=doc.get("previous_control_id") is not None,
             )
     return MilestoneDetails()

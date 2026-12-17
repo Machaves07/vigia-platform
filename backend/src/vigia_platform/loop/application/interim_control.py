@@ -14,9 +14,11 @@ personas mientras tanto**, quién lo comprobó, qué falta y cuándo se revisa.
    la máquina o restrinjas el acceso. Vigía no lo hace.
 3. **Lo que se dijo**: la protección y lo que falta, de dos listas cerradas; «Otro» y solo «Otro»
    lleva su texto corto, que pasa la política base y los dos validadores del expediente.
-4. **La revisión**: en ``review_days`` días naturales, de 1 al máximo de la planta
-   (``interim_control_review_max_days``, 30 como mucho); sin ellos, los de por defecto (15).
-   Fuera de rango, ``loop_interim_control_review_out_of_range``.
+4. **La revisión**: un **día** de la planta, ``review_days`` días naturales después del de hoy, de 1
+   al máximo de la planta (``interim_control_review_max_days``, 30 como mucho); sin ellos, los de
+   por defecto (15). Fuera de rango, ``loop_interim_control_review_out_of_range``. Se guarda el
+   inicio de ese día en la hora de la planta, sea cual sea la hora de la comprobación: el aviso
+   sale ese día y todo el que lo dice nombra el mismo.
 5. **En una sola transacción**, con los candados de la evidencia de la acción (el hallazgo y
    después sus acciones): la acción es la **vigente** y está viva; ``previous_control_id`` cita el
    último control de **esa** acción (nulo en el primero), y si otra persona registró uno entre
@@ -41,8 +43,9 @@ import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -176,14 +179,18 @@ def detail_of(value: object, field: FreeTextField, *, other: bool) -> str | None
     return normalized
 
 
-def review_due(value: object, at: datetime, *, default_days: int, max_days: int) -> datetime:
-    """Cuándo se revisa: ``value`` días naturales después de ``at``, de 1 a ``max_days``."""
+def review_due(
+    value: object, at: datetime, timezone: str, *, default_days: int, max_days: int
+) -> datetime:
+    """El inicio, en la planta, del día en que se revisa: ``value`` días después del de ``at``."""
     days = default_days if value is None else value
     if type(days) is not int:
         raise ActionRequestInvalid("review_days es un entero")
     if not 1 <= days <= max_days:
         raise ActionRejected(LoopDetailCode.INTERIM_CONTROL_REVIEW_OUT_OF_RANGE)
-    return at + timedelta(days=days)
+    place = ZoneInfo(timezone)
+    day = at.astimezone(place).date() + timedelta(days=days)
+    return datetime.combine(day, time.min, place).astimezone(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,11 +205,10 @@ class InterimControlResult:
     lifecycle_state: FindingLifecycleState
     due_at: datetime | None
     review_due_at: datetime
+    """El inicio de un día de la planta: no dice a qué hora se comprobó."""
     verified_at: datetime
     """La marca **exacta** del registro; a una persona se le devuelve ``presented_at``."""
     presented_at: datetime
-    presented_review_at: datetime
-    """La de la revisión, igual: en una zona unipersonal, restarle los días daría la exacta."""
     time_aggregated: bool
 
 
@@ -287,9 +293,13 @@ class InterimControlService:
             settings, _version = await self._configuration.settings_in(
                 transaction, current.plant_id
             )
+            timezone = await self._configuration.plant_timezone_in(transaction, current.plant_id)
+            if timezone is None:  # pragma: no cover - el hallazgo es de una planta que existe
+                raise ResourceNotFound()
             due_at = review_due(
                 review_days,
                 at,
+                timezone,
                 default_days=settings["interim_control_review_default_days"],
                 max_days=settings["interim_control_review_max_days"],
             )
@@ -356,7 +366,6 @@ class InterimControlService:
             review_due_at=due_at,
             verified_at=at,
             presented_at=current.presented(at),
-            presented_review_at=current.presented(due_at),
             time_aggregated=current.single_occupancy_zone,
         )
 

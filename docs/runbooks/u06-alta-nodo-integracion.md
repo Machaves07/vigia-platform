@@ -305,12 +305,19 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
   la imagen. Desde TASK-629 las lecturas filtran por las clases que la imagen conoce, así que las
   imágenes posteriores sí toleran clases nuevas.
 - **Instalar `laz_0054` (A-143 y A-144: control temporal y uso sin acuerdo firmado):**
-  1. Parar la ingesta (`nodes.`) y esperar a que no quede nada en curso. El nodo guarda lo suyo y lo
-     reenvía después.
+  1. Parar la ingesta (`nodes.`), la consola (`vigia-api`) y el trabajador (`vigia-worker`), en ese
+     orden, y esperar a que no quede nada en curso. Con la consola o el trabajador en marcha, lo que
+     alguien registre o firme una tarea después de la copia se perdería al volver atrás. El nodo
+     guarda lo suyo y lo reenvía después.
   2. Copiar la base entera y comprobar que la copia se puede leer.
   3. Migrar e instalar la imagen. La migración es aditiva y pide candados breves con un límite de
      5 s: si un escritor a medias los retiene, falla entera sin cambiar nada y se repite.
-  4. Abrir la consola y volver a admitir la ingesta.
+  4. Arrancar el trabajador y la consola, comprobarlos, y al final volver a admitir la ingesta.
+  5. Zonas aprobadas antes sin acuerdo ni registro (las del ensayo, o las que se aprobaron por la
+     base): la consola dice «No consta quién la aprobó», pero **el sobre que recibe el nodo sigue
+     llevando el `agreement_id` de entonces**, que no existe. Se corrige al aprobar su uso por la
+     ruta nueva, con el instalador y su motivo, o al firmar el acuerdo. Hacerlo zona por zona y
+     comprobar que el nodo recibe el sobre nuevo.
 - **Vuelta atrás (`laz_0054`):** es **restaurar esa copia y** la imagen anterior, las dos cosas. Con
   solo la imagen no arranca: la base ya tiene registrados tipos, eventos y una tarea que no conoce.
   Lo recibido o registrado después de la copia se pierde al restaurar; por eso la ingesta no se

@@ -74,7 +74,8 @@ _DATES: Final = {
 inicio del día que eligió la persona, no un fin: no se le resta nada."""
 _COUNT_MAX: Final = 1_000_000
 _FLAGS: Final = ("revoked", "manager_weekly", "without_agreement")
-FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", *_DATES.values(), *_FLAGS})
+_REVIEW_DAY: Final = "review_day"
+FACT_NAMES: Final = frozenset({*_COUNTS, "due_date", _REVIEW_DAY, *_DATES.values(), *_FLAGS})
 """Las únicas variables que una plantilla puede usar."""
 
 
@@ -154,6 +155,17 @@ def _last_day(due_at: object, timezone: str | None) -> str | None:
     return last.strftime("%d/%m/%Y")
 
 
+def _plant_day(starts_at: object, timezone: str | None) -> str | None:
+    """El día de la planta que empieza en ``starts_at``, ``DD/MM/AAAA`` (A-143)."""
+    moment = _moment(starts_at)
+    if moment is None or timezone is None:
+        return None
+    try:
+        return moment.astimezone(ZoneInfo(timezone)).strftime("%d/%m/%Y")
+    except (ValueError, OverflowError, ZoneInfoNotFoundError):
+        return None
+
+
 def facts_for(
     event_name: str, payload: Mapping[str, object], *, timezone: str | None = None
 ) -> dict[str, object]:
@@ -167,6 +179,11 @@ def facts_for(
     for source, name in _DATES.items():
         facts[name] = _date(payload.get(source))
     facts["due_date"] = _last_day(payload.get(_DUE), timezone)
+    facts[_REVIEW_DAY] = (
+        _plant_day(payload.get("review_due_at"), timezone)
+        if event_name == "interim_control_review_due"
+        else None
+    )
     facts[_FLAGS[0]] = event_name == "gate_state_changed" and payload.get("status") == "revoked"
     facts[_FLAGS[1]] = payload.get("escalation_level") == "manager_weekly"
     facts[_FLAGS[2]] = payload.get("usage_basis") == "without_agreement"

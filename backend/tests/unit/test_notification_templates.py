@@ -218,6 +218,24 @@ def test_a_deadline_is_said_by_its_last_day_in_the_plant(
         body = render(event_name, facts).body_es
         assert "(UTC)" not in body
         assert (expected is not None) == ("/20" in body)
+    # La de un control temporal es el inicio de un día de la planta: se dice ese día.
+    control = facts_for("interim_control_review_due", {"review_due_at": due_at}, timezone=timezone)
+    body = render("interim_control_review_due", control).body_es
+    assert "(UTC)" not in body and (control["review_day"] is not None) == ("/20" in body)
+    assert (control["review_day"] is None) == (expected is None)
     # La revisión de lo que no se puede cerrar es el inicio del día elegido: no se le resta nada.
     review = facts_for("unclosable_review_due", {"review_due_at": due_at}, timezone=timezone)
     assert review["review_due_date"] == (None if due_at == "ayer" else due_at[:10])
+
+
+def test_the_review_of_an_interim_control_is_said_by_its_plant_day() -> None:
+    """A-143: la medianoche de la planta es ya, o todavía, otro día en UTC."""
+    for due_at, timezone, expected in (
+        ("2026-12-23T05:00:00.000Z", "America/Bogota", "23/12/2026"),
+        ("2026-12-22T23:00:00.000Z", "Europe/Madrid", "23/12/2026"),
+    ):
+        facts = facts_for(
+            "interim_control_review_due", {"review_due_at": due_at}, timezone=timezone
+        )
+        assert facts["review_day"] == expected
+        assert expected in render("interim_control_review_due", facts).body_es

@@ -110,8 +110,9 @@ class InterimControlOut(_Strict):
     due_at: str | None
     """La fecha de la acción, la de antes."""
     review_due_at: str
+    """El inicio, en la planta, del día en que se revisa."""
     verified_at: str
-    """Las dos, exactas, o el inicio de la ventana de agregación si la zona es unipersonal."""
+    """Exacta, o el inicio de la ventana de agregación si la zona es unipersonal."""
     time_aggregated: bool
 
 
@@ -164,7 +165,7 @@ def control_view(result: InterimControlResult) -> InterimControlOut:
         record_id=result.record_id,
         lifecycle_state=result.lifecycle_state,
         due_at=None if result.due_at is None else format_timestamp(result.due_at),
-        review_due_at=format_timestamp(result.presented_review_at),
+        review_due_at=format_timestamp(result.review_due_at),
         verified_at=format_timestamp(result.presented_at),
         time_aggregated=result.time_aggregated,
     )

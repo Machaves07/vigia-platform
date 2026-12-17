@@ -70,7 +70,8 @@ _SOLUTIONS: Final = text(
     " LEFT JOIN identity.user_account AS u"
     " ON u.organization_id = a.organization_id AND u.user_id = a.assignee_user_id"
     " WHERE f.organization_id = :organization_id AND f.plant_id = :plant_id"
-    " AND f.zone_id = :zone_id AND f.lifecycle_state IN ('action_assigned', 'overdue')"
+    " AND f.zone_id = :zone_id AND f.zone_gate_status_at_event = 'approved'"
+    " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
     " ORDER BY (f.lifecycle_state = 'overdue' OR f.due_at <= :now) DESC, f.due_at,"
     " f.finding_state_id LIMIT :limit"
 )
