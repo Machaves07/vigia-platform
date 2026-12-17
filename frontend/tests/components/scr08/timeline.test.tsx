@@ -401,6 +401,41 @@ describe('SCR-08 ficha de vida del hallazgo (TASK-585)', { timeout: 60_000 }, ()
     ).toEqual(expected.map((m) => m.at));
   });
 
+  it('m_motivo_de_dudosa: la respuesta de una dudosa se lee entera, sea falsa alarma o autorizada', async () => {
+    const answers = [
+      [
+        'other_false_positive',
+        'reason_category_false_positive',
+        text('scr13_doubt.unseen_sentence'),
+      ],
+      [
+        'cleaning_or_setup',
+        'reason_category_authorized',
+        'Estaban limpiando, con la zona bloqueada.',
+      ],
+    ] as const;
+    const env = await fixture();
+    env.responses.timeline = () =>
+      HttpResponse.json(
+        timeline({
+          milestones: answers.map(([reason_category, , reason_text], index) =>
+            milestone(
+              index + 1,
+              'review_resolution',
+              index,
+              null,
+              { actor: ACTOR },
+              { outcome: 'review_discarded', reason_category, reason_text },
+            ),
+          ),
+        }),
+      );
+    await opened(env);
+    expect(items()).toHaveLength(2);
+    for (const [index, [category, list, sentence]] of answers.entries())
+      expect(items()[index]?.textContent).toContain(`${label(list, category)} · ${sentence}`);
+  });
+
   it('el plazo se dice con texto (a tiempo, fuera de plazo, en curso), no solo con color', async () => {
     const env = await fixture();
     await opened(env);

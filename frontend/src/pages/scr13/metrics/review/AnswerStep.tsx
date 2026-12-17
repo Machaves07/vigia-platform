@@ -9,7 +9,7 @@ import { ReasonField } from '@/components/ReasonField/ReasonField';
 import { TextNotice } from '@/components/ReasonField/TextNotice';
 import { CLASSIFICATION_REASON_LIMITS } from '@/pages/scr09/classify/findingReads';
 import type { ClassificationWrite, Standing } from '@/pages/scr09/classify/useClassification';
-import { helpsOf, OTHER_CATEGORY, type ZoneHelps } from '@/pages/shared/helps';
+import { fixedHelp, helpsOf, OTHER_CATEGORY, type ZoneHelps } from '@/pages/shared/helps';
 import { ANSWERS, type Answer } from '@/pages/shared/NextStepPanel';
 import { text } from '@/texts';
 import { fill } from '../format';
@@ -46,7 +46,8 @@ function chosen(draft: AnswerDraft, name: string, helps: ZoneHelps): AnswerDraft
     ...draft,
     help: name,
     category: help?.category ?? OTHER_CATEGORY[draft.outcome] ?? '',
-    reason: mine ? draft.reason : (help?.sentence ?? ''),
+    // Una frase fija no toca lo que la persona llevaba escrito: se enseña aparte.
+    reason: mine || help?.fixed === true ? draft.reason : (help?.sentence ?? ''),
   };
 }
 
@@ -107,6 +108,7 @@ export function AnswerStep({
     write.reset();
     onDraft(next);
   };
+  const fixed = fixedHelp(helps, draft);
   const missing = showErrors && draft.help === null;
   const formNotice = notice !== null && notice.field !== 'reason_text' ? notice : null;
   const why = text(
@@ -202,7 +204,11 @@ export function AnswerStep({
                 </p>
               )}
             </div>
-            {draft.help === null && draft.reason.trim() === '' ? (
+            {fixed !== null ? (
+              <blockquote className={styles.quote} data-part="fixed_reason">
+                «{fixed.sentence}»<small>{text('scr13_doubt.fixed')}</small>
+              </blockquote>
+            ) : draft.help === null && draft.reason.trim() === '' ? (
               <p className={metrics.muted}>{text('scr13_steps.answer.one_touch')}</p>
             ) : (
               <ReasonField

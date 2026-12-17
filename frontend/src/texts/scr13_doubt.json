@@ -9,6 +9,7 @@
   "scr13_doubt.not_measured": "No suma tiempo de exposición: es una duda, no algo medido.",
   "scr13_doubt.unseen": "No se alcanza a ver",
   "scr13_doubt.unseen_sentence": "En las fotos no se alcanza a ver si había una persona en la zona.",
+  "scr13_doubt.fixed": "Queda escrito así. Para contarlo con tus palabras, elige «Otro».",
   "scr13_doubt.unproven": "No hay fotos",
   "scr13_doubt.unproven_sentence": "No hay fotos con que comprobar si había una persona en la zona.",
   "scr13_doubt.queue": "Dudosas: {count}",

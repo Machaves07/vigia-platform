@@ -114,22 +114,25 @@ function outcomeLabel(kind: MilestoneKind, outcome: string | null): string | nul
   return labelled(table, outcome);
 }
 
-/** La salida de la clasificación cuya lista de motivos usa una resolución de la cola. */
-const REVIEW_REASONS: Readonly<Record<string, string>> = {
-  review_confirmed: 'confirmed',
-  review_discarded: 'false_positive',
+/** Las salidas de la clasificación cuyas listas de motivos usa una resolución de la cola. */
+const REVIEW_REASONS: Readonly<Record<string, readonly string[]>> = {
+  review_confirmed: ['confirmed'],
+  review_discarded: ['false_positive', 'authorized_operation'],
 };
 
 function reasonCategory(details: Details): string | null {
-  if (details.reason_category === null) return null;
-  const outcome =
-    details.outcome !== null && Object.hasOwn(REVIEW_REASONS, details.outcome)
-      ? (REVIEW_REASONS[details.outcome] ?? null)
-      : details.outcome;
-  const list = outcome === null ? null : reasonList(outcome);
-  return list === null || !hasLabel(list, details.reason_category)
-    ? text('common.unknown')
-    : label(list, details.reason_category);
+  const { outcome, reason_category: category } = details;
+  if (category === null) return null;
+  const outcomes =
+    outcome === null
+      ? []
+      : Object.hasOwn(REVIEW_REASONS, outcome)
+        ? (REVIEW_REASONS[outcome] ?? [])
+        : [outcome];
+  const list = outcomes
+    .map((each) => reasonList(each))
+    .find((each) => each !== null && hasLabel(each, category));
+  return list == null ? text('common.unknown') : label(list, category);
 }
 
 /** «<categoría> · <texto>»: el motivo con su categoría etiquetada, o solo el texto. */

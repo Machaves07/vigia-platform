@@ -517,6 +517,36 @@ describe('7E · responder y seguir', { timeout: 60_000 }, () => {
     expect(view.sent[0]?.body.reason_text).toBe(text('scr13_doubt.unproven_sentence'));
   });
 
+  // Las dos frases son constantes: con ellas se apartarán estas respuestas al medir el verificador.
+  // Cambiar una letra deja sin reconocer las que ya están en el expediente.
+  it.each([
+    [2, 'unseen', 'En las fotos no se alcanza a ver si había una persona en la zona.'],
+    [0, 'unproven', 'No hay fotos con que comprobar si había una persona en la zona.'],
+  ])(
+    'm_frase_cambiada: con %i fotos, «%s» queda escrita tal cual',
+    async (photos, key, sentence) => {
+      expect(text(`scr13_doubt.${key}_sentence`)).toBe(sentence);
+      const view = await doubts({ photos });
+      await asking(view, 501);
+      // Lo que la persona llevaba escrito no se mezcla ni se pierde.
+      fireEvent.click(one(view, '[data-answer="false_positive"]'));
+      fireEvent.click(one(view, '[data-help="other"]'));
+      fireEvent.change(textarea(view), { target: { value: SENTENCE } });
+      fireEvent.click(one(view, `[data-help="${text(`scr13_doubt.${key}`)}"]`));
+      expect(part(view, 'fixed_reason')?.textContent).toContain(sentence);
+      expect(view.container.querySelector('textarea')).toBeNull();
+      fireEvent.click(one(view, '[data-help="other"]'));
+      expect(textarea(view).value).toBe(SENTENCE);
+      answer(view, 'false_positive', text(`scr13_doubt.${key}`));
+      await asking(view, 502);
+      expect(view.sent[0]?.body).toEqual({
+        outcome: 'review_discarded',
+        reason_category: 'other_false_positive',
+        reason_text: sentence,
+      });
+    },
+  );
+
   it('m_video_callado: sin fotos pero con video, dice dónde está', async () => {
     const view = await doubts({ changes: { records: [{ ...record(0), clips: [CLIP] }] } });
     await asking(view, 501);

@@ -63,7 +63,7 @@ import {
 } from '@/pages/scr09/loop/loopWrites';
 import { currentAction } from '@/pages/shared/actionState';
 import { findingAccess } from '@/pages/shared/FindingActions';
-import { helpsFor, type ZoneHelps } from '@/pages/shared/helps';
+import { fixedHelp, helpsFor, type ZoneHelps } from '@/pages/shared/helps';
 import { ANSWERS } from '@/pages/shared/NextStepPanel';
 import { opensSteps, stopOf } from '@/pages/shared/observationDoor';
 import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
@@ -330,6 +330,13 @@ export default function Review(props: ReviewProps): ReactNode {
     (standing.resumes && written.outcome !== 'confirmed')
       ? { ...written, outcome: '', category: '', help: null }
       : written;
+  const helps =
+    measured !== null || found === undefined
+      ? helpsFor(props.code)
+      : withUnseen(helpsFor(props.code), hasPhotos(found));
+  const fixed = fixedHelp(helps, draft);
+  /** Lo que se registra: la frase fija de la ayuda elegida o, si no, la de la persona. */
+  const said: AnswerDraft = fixed === null ? draft : { ...draft, reason: fixed.sentence };
   const clashed = (what: Entry) => {
     const writes = {
       answer: classification,
@@ -354,7 +361,7 @@ export default function Review(props: ReviewProps): ReactNode {
     write: classification.write,
     find: (now: FindingDetail, sent) => recordedIn(now, sent, person.id),
     onDone: (done: Recorded, present, changed) => {
-      work.remember({ answer: { id, draft: { ...draft, outcome: done.outcome } } });
+      work.remember({ answer: { id, draft: { ...said, outcome: done.outcome } } });
       onLanded(
         {
           ...landing,
@@ -544,10 +551,6 @@ export default function Review(props: ReviewProps): ReactNode {
   // Quien la responde tiene aquí todo lo que había en la pantalla anterior (R-1).
   const steps = opensSteps(new Set(permissions));
   const [technical, setTechnical] = useState(false);
-  const helps =
-    measured !== null || found === undefined
-      ? helpsFor(props.code)
-      : withUnseen(helpsFor(props.code), hasPhotos(found));
   const canAct = permissions.includes('actions.manage');
   const canSign = permissions.includes('findings.close_and_sign');
   const canClassify = permissions.includes('findings.classify');
@@ -653,7 +656,7 @@ export default function Review(props: ReviewProps): ReactNode {
   };
 
   const submitAnswer = () => {
-    const body = bodyOf(draft);
+    const body = bodyOf(said);
     if (body !== null) answerEntry.submit(body, found?.classification_count ?? 0);
   };
   const actionBody = (from: ActionDraft) => ({
@@ -1395,7 +1398,9 @@ function shownTime(detail: FindingDetail, timeZone: string): string {
 
 /**
  * Por qué se descarta una dudosa que no se puede comprobar: no se alcanza a ver en sus fotos o no las
- * tiene. Queda en el expediente para siempre: nunca habla de unas fotos que no hay.
+ * tiene. Cuenta como falsa alarma (decisión del dueño), así que la frase es lo único que dice que no
+ * fue porque no hubiera nadie: es fija, una sola en el código (`scr13_doubt.json`), y después se
+ * apartará por ella al medir. Nunca habla de unas fotos que no hay.
  */
 function withUnseen(helps: ZoneHelps, photos: boolean): ZoneHelps {
   const key = photos ? 'scr13_doubt.unseen' : 'scr13_doubt.unproven';
@@ -1403,7 +1408,12 @@ function withUnseen(helps: ZoneHelps, photos: boolean): ZoneHelps {
     ...helps,
     false_positive: [
       ...helps.false_positive,
-      { name: text(key), sentence: text(`${key}_sentence`), category: 'other_false_positive' },
+      {
+        name: text(key),
+        sentence: text(`${key}_sentence`),
+        category: 'other_false_positive',
+        fixed: true,
+      },
     ],
   };
 }
