@@ -72,6 +72,21 @@ const queue = (...ids: readonly number[]) => ({
   },
 });
 
+const CLIP: FindingDetail['records'][number]['clips'][number] = {
+  evidence_id: findingId(830),
+  clip_id: findingId(831),
+  camera_id: findingId(832),
+  segment: 'single',
+  media_kind: 'video',
+  content_type: 'video/mp4',
+  size_bytes: 1_024,
+  sha256: 'b'.repeat(64),
+  duration_ms: 4_000,
+  starts_at: `${MEASURED_DAY}T13:20:00.000Z`,
+  ends_at: `${MEASURED_DAY}T13:20:04.000Z`,
+  read_url: null,
+};
+
 /** El registro de la detección, con su señal y sus fotos. */
 function record(photos: number): FindingDetail['records'][number] {
   const occurred = `${MEASURED_DAY}T13:20:00.000Z`;
@@ -490,6 +505,25 @@ describe('7E · responder y seguir', { timeout: 60_000 }, () => {
       expect(first?.body.reason_category).not.toBe('');
     },
   );
+
+  it('m_fotos_que_no_hay: sin fotos, la razón que queda escrita no habla de unas fotos', async () => {
+    const view = await doubts({ photos: 0 });
+    await asking(view, 501);
+    fireEvent.click(one(view, '[data-answer="false_positive"]'));
+    const offered = [...view.container.querySelectorAll<HTMLElement>('[data-help]')];
+    expect(offered.map((each) => each.dataset.help)).not.toContain(text('scr13_doubt.unseen'));
+    answer(view, 'false_positive', text('scr13_doubt.unproven'));
+    await asking(view, 502);
+    expect(view.sent[0]?.body.reason_text).toBe(text('scr13_doubt.unproven_sentence'));
+  });
+
+  it('m_video_callado: sin fotos pero con video, dice dónde está', async () => {
+    const view = await doubts({ changes: { records: [{ ...record(0), clips: [CLIP] }] } });
+    await asking(view, 501);
+    const note = need(part(view, 'no_photos')).textContent;
+    expect(note).toContain(text('scr13_doubt.photos.clip'));
+    expect(note).not.toContain(text('scr13_doubt.photos.without'));
+  });
 
   it('m_siguiente_sin_cola: abierta desde un aviso o el inicio, sigue con las que esperan', async () => {
     const view = await doubts({ state: { origin: { from: 'notices' } } });

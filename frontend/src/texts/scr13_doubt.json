@@ -9,6 +9,8 @@
   "scr13_doubt.not_measured": "No suma tiempo de exposición: es una duda, no algo medido.",
   "scr13_doubt.unseen": "No se alcanza a ver",
   "scr13_doubt.unseen_sentence": "En las fotos no se alcanza a ver si había una persona en la zona.",
+  "scr13_doubt.unproven": "No hay fotos",
+  "scr13_doubt.unproven_sentence": "No hay fotos con que comprobar si había una persona en la zona.",
   "scr13_doubt.queue": "Dudosas: {count}",
   "scr13_doubt.next": "Siguiente dudosa",
   "scr13_doubt.why": "Por qué dudé",
@@ -24,6 +26,7 @@
   "scr13_doubt.photos.expired": "Sus fotos ya se borraron: se cumplió el plazo para guardarlas.",
   "scr13_doubt.photos.missing": "Sus fotos no llegaron a la plataforma.",
   "scr13_doubt.photos.without": "Sin fotos no te puedo enseñar lo que vi. Responde solo si sabes qué pasó.",
+  "scr13_doubt.photos.clip": "Sí hay un video de ese momento, en «Datos técnicos y todo lo registrado».",
   "scr13_doubt.record": "Respuesta de la dudosa: {state}",
   "scr13_doubt.already": "Alguien la respondió antes. Esta es la respuesta registrada."
 }

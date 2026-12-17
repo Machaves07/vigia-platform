@@ -544,7 +544,10 @@ export default function Review(props: ReviewProps): ReactNode {
   // Quien la responde tiene aquí todo lo que había en la pantalla anterior (R-1).
   const steps = opensSteps(new Set(permissions));
   const [technical, setTechnical] = useState(false);
-  const helps = measured === null ? withUnseen(helpsFor(props.code)) : helpsFor(props.code);
+  const helps =
+    measured !== null || found === undefined
+      ? helpsFor(props.code)
+      : withUnseen(helpsFor(props.code), hasPhotos(found));
   const canAct = permissions.includes('actions.manage');
   const canSign = permissions.includes('findings.close_and_sign');
   const canClassify = permissions.includes('findings.classify');
@@ -1390,18 +1393,20 @@ function shownTime(detail: FindingDetail, timeZone: string): string {
     : clock(at);
 }
 
-/** «No se alcanza a ver», una razón más para descartar una dudosa; nadie la descarta sin decirla. */
-const withUnseen = (helps: ZoneHelps): ZoneHelps => ({
-  ...helps,
-  false_positive: [
-    ...helps.false_positive,
-    {
-      name: text('scr13_doubt.unseen'),
-      sentence: text('scr13_doubt.unseen_sentence'),
-      category: 'other_false_positive',
-    },
-  ],
-});
+/**
+ * Por qué se descarta una dudosa que no se puede comprobar: no se alcanza a ver en sus fotos o no las
+ * tiene. Queda en el expediente para siempre: nunca habla de unas fotos que no hay.
+ */
+function withUnseen(helps: ZoneHelps, photos: boolean): ZoneHelps {
+  const key = photos ? 'scr13_doubt.unseen' : 'scr13_doubt.unproven';
+  return {
+    ...helps,
+    false_positive: [
+      ...helps.false_positive,
+      { name: text(key), sentence: text(`${key}_sentence`), category: 'other_false_positive' },
+    ],
+  };
+}
 
 /** Lo escrito que ya no tiene dónde registrarse: se puede copiar, y descartarlo es cosa de la persona. */
 function Stranded({

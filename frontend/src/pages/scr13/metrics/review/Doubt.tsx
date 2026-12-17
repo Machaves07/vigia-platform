@@ -59,7 +59,13 @@ export function NoPhotos({
     <div className={styles.no_photos} data-part="no_photos" data-why={why}>
       <h3>{text('scr13_doubt.photos.title')}</h3>
       <p>{text(`scr13_doubt.photos.${why}`)}</p>
-      <p className={metrics.muted}>{text('scr13_doubt.photos.without')}</p>
+      <p className={metrics.muted}>
+        {text(
+          detail.records.some((record) => record.clips.length > 0)
+            ? 'scr13_doubt.photos.clip'
+            : 'scr13_doubt.photos.without',
+        )}
+      </p>
       {why === 'coming' && (
         <button type="button" className={metrics.secondary} onClick={onAgain}>
           {text('scr13_doubt.photos.again')}
