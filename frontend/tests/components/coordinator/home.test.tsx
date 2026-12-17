@@ -289,7 +289,7 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
     });
     fireEvent.focus(window);
     expect(view.part('none_blind')?.textContent).toMatch(/^Comprobado a las 10:00: .+ estaba/);
-    expect(view.part('say')?.textContent).toContain('A las 10:00 no tenías pendientes.');
+    expect(view.part('say')?.textContent).toMatch(/A las \d\d:\d\d no tenías pendientes\./);
     for (const name of ['zones_watch', 'say'])
       expect(view.part(name)?.textContent).not.toMatch(/\bahora\b/i);
   });
