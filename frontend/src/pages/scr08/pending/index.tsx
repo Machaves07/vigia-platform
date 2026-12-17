@@ -176,6 +176,8 @@ export default function Page(): ReactNode {
     'to_review';
   const shown = rows.filter(({ item }) => groupOf(item) === tab);
   const longest = longestOf(rows);
+  /** La lista se pinta cuando están las dos lecturas. */
+  const listed = query.data !== undefined && context.hierarchy.data !== undefined;
   const partial =
     query.data !== undefined && (query.data.partitions.length > 0 || !query.data.complete);
 
@@ -394,7 +396,7 @@ export default function Page(): ReactNode {
         </section>
       </Result>
       {/* Debajo de la lista: antes de que llegue, se movería bajo el dedo. */}
-      {(query.data !== undefined || query.error !== null) && (
+      {(listed || context.hierarchy.error !== null || query.error !== null) && (
         <footer className={styles.foot}>
           <Link to="/findings" data-part="all">
             {text('scr08_lists.search_pending')} ›
