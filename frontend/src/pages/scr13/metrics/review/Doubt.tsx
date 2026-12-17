@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { SignalReadings } from '@/pages/shared/SignalReadings';
 import { hasText, text } from '@/texts';
+import { label } from '@/texts/labels';
 import { decimal, fill } from '../format';
 import metrics from '../metrics.module.css';
 import styles from './review.module.css';
@@ -15,9 +16,9 @@ import styles from './review.module.css';
 /** Lo que pueden tardar las fotos en llegar después de la detección. */
 const ARRIVING_MS = 60 * 60_000;
 
-/** ¿Hay alguna foto que mirar? */
+/** ¿Hay alguna foto que mirar? Las que llegaron sin imagen se registran, pero no se ven. */
 export const hasPhotos = ({ records }: FindingDetail): boolean =>
-  records.some((record) => record.photos.length > 0);
+  records.some((record) => record.photos.some((photo) => photo.has_image));
 
 /** «No la vi con claridad.», y qué quiere decir. */
 export function WhyDoubtful({
@@ -49,8 +50,12 @@ export function NoPhotos({
   readonly onAgain: () => void;
 }): ReactNode {
   const received = Date.parse(detail.records[0]?.received_at ?? '');
-  const why =
-    detail.doubt?.photos_expired === true
+  const [blank] = detail.records.flatMap((record) => record.photos);
+  const registered = blank !== undefined;
+  const reason = blank?.image_absent_reason ?? '';
+  const why = registered
+    ? 'without_image'
+    : detail.doubt?.photos_expired === true
       ? 'expired'
       : classifyClock().now() - received < ARRIVING_MS
         ? 'coming'
@@ -58,7 +63,10 @@ export function NoPhotos({
   return (
     <div className={styles.no_photos} data-part="no_photos" data-why={why}>
       <h3>{text('scr13_doubt.photos.title')}</h3>
-      <p>{text(`scr13_doubt.photos.${why}`)}</p>
+      <p>
+        {text(`scr13_doubt.photos.${why}`)}
+        {registered && ` ${label('image_absent_reason', reason)}.`}
+      </p>
       <p className={metrics.muted}>
         {text(
           detail.records.some((record) => record.clips.length > 0)

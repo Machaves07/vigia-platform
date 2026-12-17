@@ -547,6 +547,25 @@ describe('7E · responder y seguir', { timeout: 60_000 }, () => {
     },
   );
 
+  it('m_foto_sin_imagen: si todas llegaron sin imagen, no hay fotos que mirar ni que citar', async () => {
+    const blank = record(2);
+    const photos = blank.photos.map((photo) => ({
+      ...photo,
+      has_image: false,
+      image_absent_reason: 'pending_cap',
+    }));
+    const view = await doubts({ changes: { records: [{ ...blank, photos }] } });
+    await asking(view, 501);
+    const note = need(part(view, 'no_photos'));
+    expect(note.dataset.why).toBe('without_image');
+    expect(note.textContent).toContain('El nodo había llegado al tope de fotos pendientes');
+    expect(view.container.textContent).not.toContain('Mira las fotos');
+    expect(view.calls.photos).toEqual([]);
+    answer(view, 'false_positive', text('scr13_doubt.unproven'));
+    await asking(view, 502);
+    expect(view.sent[0]?.body.reason_text).toBe(text('scr13_doubt.unproven_sentence'));
+  });
+
   it('m_video_callado: sin fotos pero con video, dice dónde está', async () => {
     const view = await doubts({ changes: { records: [{ ...record(0), clips: [CLIP] }] } });
     await asking(view, 501);
