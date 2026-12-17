@@ -70,7 +70,9 @@ export function readPlace(params: URLSearchParams): Place {
     order: params.get('o') === 'largo' ? 'longest' : 'hour',
     observation: identifier(params.get('obs')),
     review: identifier(params.get('ver')),
-    doubtful: params.get('dudosa') === '1' && identifier(params.get('ver')) !== null,
+    ...(params.get('dudosa') === '1' && identifier(params.get('ver')) !== null
+      ? { doubtful: true }
+      : {}),
   };
 }
 
