@@ -11,6 +11,7 @@
   "scr12_month.basis.sealed": "Informe definitivo: sus cifras quedaron selladas y ya no cambian.",
   "scr12_month.print": "Descargar en PDF",
   "scr12_month.partial": "No pude contarlo todo: puede haber más.",
+  "scr12_month.ended_unknown": "Todavía no sé si {month} tiene datos: por eso no sale en la lista de meses. Puedes volver a leerlo con «Actualizar».",
   "scr12_month.stale": "No pude volver a leer las cifras. Las que ves son del {day} a las {time}.",
   "scr12_month.cut": "Van {shown} de {total}.",
   "scr12_month.cut_of_more": "Van {shown} de más de {total}.",

@@ -154,7 +154,7 @@ interface Options {
   /** Las zonas de la organización; las cinco de siempre si no se dice. */
   readonly all?: readonly string[];
   /** Lecturas que esperan a que se resuelva su promesa. */
-  readonly held?: Partial<Record<'pending' | 'exposure' | 'actions', Promise<void>>>;
+  readonly held?: Partial<Record<'before' | 'pending' | 'exposure' | 'actions', Promise<void>>>;
   /** El resumen que pide esta zona no llega. */
   readonly unreadable?: string;
 }
@@ -224,6 +224,7 @@ async function open({
     ),
     http.get(`${API}/accreditation/measured-exposure/summary`, async ({ request }) => {
       await held.exposure;
+      if (new URL(request.url).searchParams.get('from') === '2026-02-01') await held.before;
       const { searchParams } = new URL(request.url);
       const [from, to] = [searchParams.get('from') ?? '', searchParams.get('to') ?? ''];
       const wanted = searchParams.getAll('zone_id');
@@ -379,7 +380,7 @@ async function open({
       return found;
     }, WAIT);
   const figure = (id: string) => view.container.querySelector(`[data-figure="${id}"]`)?.textContent;
-  return { ...view, asked, written, part, shown, figure };
+  return { ...view, asked, written, part, shown, figure, clock: f.clock };
 }
 
 const months = () =>
@@ -879,6 +880,63 @@ describe('Reunión del mes · lo que se toca no se mueve', { timeout: 60_000 }, 
       for (const name of ['corrected', 'open_actions', 'commitments'])
         expect(view.part(name)?.querySelector('a')).not.toBeNull();
     }, WAIT);
+  });
+
+  it('m_tope_de_espera: pasados 10 s enseña lo que ya está, aunque lo de arriba no llegue', async () => {
+    const never = new Promise<void>(() => undefined);
+    const view = await open({
+      held: { pending: never, exposure: never },
+      reviews: [sealedMonth(FIRST, '2026-02')],
+    });
+    const wait = async (ms: number) => {
+      await act(soon);
+      act(() => {
+        view.clock.advance(ms);
+      });
+      await act(soon);
+    };
+    await wait(9_000);
+    expect(view.part('open_actions')).toBeNull();
+    await wait(1_000);
+    // Lo que falta dice que se está leyendo; lo demás ya está.
+    expect(view.part('figures')).not.toBeNull();
+    for (const name of ['corrected', 'open_actions', 'commitments'])
+      expect(view.part(name)?.querySelector('a')).not.toBeNull();
+  });
+
+  it('m_mes_callado y m_mes_sin_repetir: si no sabe si el mes que terminó tiene datos, lo dice y «Actualizar» lo pide', async () => {
+    const view = await open({ measured: ['2026-02', '2026-03'] });
+    let fails = true;
+    server.use(
+      http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) =>
+        fails && new URL(request.url).searchParams.get('from') === '2026-02-01'
+          ? apiError('not_found', 404)
+          : undefined,
+      ),
+    );
+    const note = await view.shown('ended_unknown');
+    expect(note.textContent).toContain('Todavía no sé si febrero de 2026 tiene datos');
+    expect(months()).toEqual(['Marzo de 2026, en curso']);
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: text('components_status.refresh.button') }));
+    await waitFor(() => {
+      expect(months()).toEqual(['Marzo de 2026, en curso', 'Febrero de 2026']);
+    }, WAIT);
+    expect(view.part('ended_unknown')).toBeNull();
+  });
+
+  it('m_mes_a_medias: si falta una parte y lo leído no tiene datos, tampoco lo calla', async () => {
+    const all = Array.from(
+      { length: 7 },
+      (_, index) => `0190a1b2-0000-7000-8000-00000000004${String(index + 1)}`,
+    );
+    const view = await open({
+      all,
+      standings: all.map((id) => zoneOf(id)),
+      work: workOf({ zones: [] }),
+      unreadable: all[6] ?? '',
+    });
+    await view.shown('ended_unknown');
   });
 
   it('m_lo_primero_despues: no se abre sin saber lo primero, y si no se pudo leer lo dice', async () => {

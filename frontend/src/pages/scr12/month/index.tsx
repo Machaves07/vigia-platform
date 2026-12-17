@@ -107,6 +107,25 @@ const arrived = (query: {
   readonly isFetching: boolean;
 }) => query.data !== undefined || query.error !== null || !query.isFetching;
 
+/** Lo más que espera lo de abajo a lo de arriba. Una lectura puede tardar casi un minuto en rendirse. */
+const MOST_WAIT_MS = 10_000;
+
+/** ¿Se lleva esperando demasiado en ese mes? Entonces se enseña lo que ya está. */
+function useTooLong(period: string, waits: boolean): boolean {
+  const [late, setLate] = useState<string | null>(null);
+  const clock = monthlyClock();
+  useEffect(() => {
+    if (!waits) return undefined;
+    const handle = clock.setTimeout(() => {
+      setLate(period);
+    }, MOST_WAIT_MS);
+    return () => {
+      clock.clearTimeout(handle);
+    };
+  }, [clock, period, waits]);
+  return late === period;
+}
+
 export default function Page(): ReactNode {
   const context = useMonthlyContext();
   const [params, setParams] = useSearchParams();
@@ -148,13 +167,19 @@ export default function Page(): ReactNode {
     zones.length > 0 &&
     !sealed.some((row) => row.period === ended);
   const before = useMonthExposure(ended, measuredIds, unsealed);
-  const months = monthsOf(
-    current,
-    sealed,
+  const endedHasData =
     before.data?.zones.some(
       (zone) => zoneIds.includes(zone.zone_id) && zone.totals.minutes_received > 0,
-    ) ?? false,
-  );
+    ) ?? false;
+  // Sin `metrics.read` no se pide: no hay nada que volver a leer.
+  const askedBefore =
+    unsealed && (before.data !== undefined || before.error !== null || before.isFetching);
+  // No se sabe si ese mes tiene datos: no sale en la lista, y se dice.
+  const endedUnknown =
+    askedBefore &&
+    !endedHasData &&
+    (before.data === undefined || (before.data.unread?.length ?? 0) > 0);
+  const months = monthsOf(current, sealed, endedHasData);
   const month: Month | undefined = monthAt(params.get('m'), months);
   const rows = sealed.filter((row) => row.period === month?.period);
   const live = month !== undefined && month.kind !== 'sealed' && !asking && zones.length > 0;
@@ -162,6 +187,8 @@ export default function Page(): ReactNode {
   const closed = useClosedInMonth(month?.period ?? current, zoneIds, live);
   const actions = useOpenActions(asking ? [] : zoneIds);
   const reads = [reviews, pending, actions, ...(live ? [exposure, closed] : [])];
+  /** Lo que repite «Actualizar»: también si el mes que terminó tiene datos. */
+  const again = [...reads, ...(askedBefore ? [before] : [])];
   // De cuándo son las cifras: de la lectura más vieja, no de la hora de ahora, que sigue corriendo.
   const readAt = Math.min(now, ...reads.flatMap(({ fetchedAt: at }) => (at === null ? [] : [at])));
   const waiting = pending.data === undefined ? undefined : waitingIn(pending.data, zoneIds);
@@ -169,18 +196,27 @@ export default function Page(): ReactNode {
   const stale = [hierarchy, standings, ...reads].some(
     ({ data, error }) => data !== undefined && error !== null,
   );
-  // Lo primero de la reunión va arriba del todo: se espera a saberlo para no empujar lo demás.
-  const loading = asking || (before.data === undefined && before.isFetching) || !arrived(pending);
-  // Una vez abierta no vuelve a «cargando»: se perdería lo que se esté escribiendo.
-  const [opened, setOpened] = useState(false);
-  if (!opened && !loading && month !== undefined && zones.length > 0) setOpened(true);
   // Lo de abajo sale cuando lo de arriba ya está: al llegar no mueve lo que se toca o se escribe.
   const steps = [...(live ? [exposure, closed] : []), actions];
   const pace = steps.findIndex((each) => !arrived(each));
   const reached = pace === -1 ? steps.length : pace;
+  // Lo primero de la reunión va arriba del todo: se espera a saberlo para no empujar lo demás.
+  const opening = (before.data === undefined && before.isFetching) || !arrived(pending);
+  const late = useTooLong(
+    month?.period ?? '',
+    !asking &&
+      reviews.data !== undefined &&
+      zones.length > 0 &&
+      (opening || reached < steps.length),
+  );
+  const loading = asking || (opening && !late);
+  // Una vez abierta no vuelve a «cargando»: se perdería lo que se esté escribiendo.
+  const [opened, setOpened] = useState(false);
+  if (!opened && !loading && month !== undefined && zones.length > 0) setOpened(true);
   const [placed, setPlaced] = useState({ period: '', count: 0 });
   // Lo que ya salió no se quita si una lectura vuelve a empezar: se perdería lo escrito.
-  const count = placed.period === month?.period ? Math.max(placed.count, reached) : reached;
+  const shown = late ? steps.length : reached;
+  const count = placed.period === month?.period ? Math.max(placed.count, shown) : shown;
   const changed = placed.period !== month?.period || placed.count !== count;
   if (!loading && zones.length > 0 && month !== undefined && changed)
     setPlaced({ period: month.period, count });
@@ -270,6 +306,15 @@ export default function Page(): ReactNode {
             </p>
           </div>
         )}
+        {endedUnknown && (
+          <p
+            className={`${shared.alerts ?? ''} ${styles.noPrint ?? ''}`}
+            role="status"
+            data-part="ended_unknown"
+          >
+            {fill('scr12_month.ended_unknown', { month: monthName(ended) })}
+          </p>
+        )}
         {stale && (
           <p className={shared.alerts} role="status" data-part="stale">
             {fill('scr12_month.stale', {
@@ -344,9 +389,9 @@ export default function Page(): ReactNode {
             <MonthlyRefresh
               query={{
                 fetchedAt: reviews.fetchedAt === null ? null : readAt,
-                isFetching: reads.some(({ isFetching }) => isFetching),
+                isFetching: again.some(({ isFetching }) => isFetching),
                 refresh: async () => {
-                  await Promise.all(reads.map(({ refresh }) => refresh()));
+                  await Promise.all(again.map(({ refresh }) => refresh()));
                 },
               }}
             />

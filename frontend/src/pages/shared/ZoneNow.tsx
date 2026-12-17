@@ -14,7 +14,7 @@ import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useSessionMemory, useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
-import { counted } from '@/pages/scr13/metrics/format';
+import { fill } from '@/pages/scr13/metrics/format';
 import { scopeOf } from './sessionScope';
 import { validTimeZone } from './timeZone';
 import styles from './coordinator.module.css';
@@ -195,32 +195,38 @@ const NAMES = new Intl.ListFormat('es', { type: 'conjunction' });
 /** Con cuántos nombres se calcula el sitio del aviso: más zonas sin ver a la vez sería raro. */
 const MOST_NAMED = 5;
 
-const blindText = (names: readonly string[]) =>
-  `${text('coordinator.now.blind')} ${NAMES.format(names)}. ${text('coordinator.now.blind_rest')}`;
+/** Las que no se veían a esa hora; sin hora, es que no se pudo comprobar ninguna. */
+const blindLead = (time: string | null) =>
+  time === null ? text('coordinator.now.unchecked') : fill('coordinator.now.blind', { time });
 
 /**
- * Las zonas que ahora no se están viendo, dichas arriba: su tarjeta puede quedar lejos. El sitio se
- * guarda mientras se comprueba, así que el aviso sale en cuanto se sabe y no empuja lo de debajo. Si
- * se ven todas, también se dice: es lo que ocupa ese sitio.
+ * Las zonas que no se estaban viendo, dichas arriba: su tarjeta puede quedar lejos. Se comprueba una
+ * vez por apertura, así que todo va con su hora y en pasado: la página puede llevar horas abierta. El
+ * sitio se guarda mientras se comprueba, para que el aviso salga en cuanto se sabe sin empujar lo de
+ * debajo. Si no hay ninguna sin ver, también se dice: es lo que ocupa ese sitio.
  */
 export function BlindZones({
   zones,
   now,
+  timeZone,
 }: {
   readonly zones: readonly { readonly zone_id: string; readonly name: string }[];
   readonly now: ZonesNow | null | undefined;
+  readonly timeZone: string;
 }): ReactNode {
   if (now === null || zones.length === 0) return null;
+  const most = zones
+    .map(({ name }) => name)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MOST_NAMED);
   const line = {
     role: 'status',
     className: styles.reserve,
     'data-part': 'zones_watch',
-    'data-reserve': blindText(
-      zones
-        .map(({ name }) => name)
-        .sort((a, b) => b.length - a.length)
-        .slice(0, MOST_NAMED),
-    ),
+    'data-reserve': longest([
+      `${blindLead('00:00')} ${NAMES.format(most)}. ${text('coordinator.now.blind_rest')}`,
+      fill('coordinator.now.none_blind', { time: '00:00' }),
+    ]),
   };
   if (now === undefined)
     return (
@@ -228,23 +234,31 @@ export function BlindZones({
         <p className={styles.watch}>{text('coordinator.now.checking_all')}</p>
       </div>
     );
-  const blind = zones.filter(
-    ({ zone_id: id }) => now.has(id) && BLIND.has(standingOf(now.get(id) ?? null)),
+  const read = zones.flatMap((zone) => {
+    const coverage = now.get(zone.zone_id);
+    return coverage === undefined ? [] : [{ ...zone, coverage, standing: standingOf(coverage) }];
+  });
+  const instants = read.flatMap(({ coverage }) =>
+    coverage === null ? [] : [Date.parse(coverage.instant)],
   );
+  // De la comprobación más vieja, si alguna fuera de otro momento.
+  const oldest = Math.min(...instants.filter(Number.isFinite));
+  const time = Number.isFinite(oldest) ? formatInTimeZone(oldest, timeZone, 'HH:mm') : null;
+  const blind = read.filter(({ standing }) => BLIND.has(standing));
+  const active = read.some(({ standing }) => standing !== 'inactive');
   return (
     <div {...line}>
-      {blind.length === 0 ? (
-        <p className={styles.watch}>
-          {counted(
-            'coordinator.now.none_blind',
-            zones.filter((zone) => now.has(zone.zone_id)).length,
-          )}
-        </p>
-      ) : (
+      {blind.length > 0 ? (
         <p className={styles.blind} data-part="blind_zones">
-          <b>{text('coordinator.now.blind')}</b> {NAMES.format(blind.map(({ name }) => name))}.{' '}
+          <b>{blindLead(time)}</b> {NAMES.format(blind.map(({ name }) => name))}.{' '}
           {text('coordinator.now.blind_rest')}
         </p>
+      ) : (
+        time !== null && (
+          <p className={styles.watch} data-part="none_blind">
+            {fill(active ? 'coordinator.now.none_blind' : 'coordinator.now.none_active', { time })}
+          </p>
+        )
       )}
     </div>
   );
