@@ -186,11 +186,13 @@ def _queued(stack: DetailStack, subject: IngestedSubject, reason: str = "low_con
     now = stack.world.stack.now()
     stack.world.stack.execute(
         "INSERT INTO loop.review_queue_item (detection_id, source_event_id, organization_id,"
-        " plant_id, zone_id, anchor_record_id, family, standard_id, standard_version,"
-        " max_confidence, review_threshold, publication_threshold, review_reason,"
+        " plant_id, zone_id, node_id, clip_references, signals_summary, anchor_record_id, family,"
+        " standard_id, standard_version, max_confidence, review_threshold, publication_threshold,"
+        " review_reason,"
         " observability_state_at_event, occurred_at_exact, occurred_at_bucket, received_at,"
         " review_due_at, state, reminders_sent)"
-        " SELECT $1, gen_random_uuid(), $2, $3, $4, f.anchor_record_id, f.family, f.standard_id,"
+        " SELECT $1, gen_random_uuid(), $2, $3, $4, $7, '[]', '[]', f.anchor_record_id,"
+        " f.family, f.standard_id,"
         " f.standard_version, 0.41, 0.35, 0.6, $5, f.observability_state_at_event,"
         " f.occurred_at_exact, f.occurred_at_bucket, $6, $6, 'pending', 0"
         " FROM loop.finding_state AS f WHERE f.organization_id = $2 AND f.subject_id = $1",
@@ -200,6 +202,7 @@ def _queued(stack: DetailStack, subject: IngestedSubject, reason: str = "low_con
         site.zone_id,
         reason,
         now,
+        site.node_id,
     )
 
 
