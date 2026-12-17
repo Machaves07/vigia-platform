@@ -1,7 +1,8 @@
 """Ruta del resumen de la exposición medida: por día y por franja (A-139, entrega 3).
 
 ``GET /accreditation/measured-exposure/summary?from=AAAA-MM-DD&to=AAAA-MM-DD[&zone_id=…]``
-(``metrics.read``, zona): la Semana y el Mes de Métricas. Las mismas cifras que
+(``metrics.read``, zona; ``zone_id`` se puede repetir): la Semana y el Mes de Métricas, y la
+Reunión del mes, que pide solo las zonas en uso (O-101). Las mismas cifras que
 ``GET /accreditation/measured-exposure`` para los mismos días, sin lo que pesa:
 
 - ``200``: por zona, cada día con su exposición total, su desglose y sus observaciones por estado;
@@ -13,8 +14,8 @@
   ``aggregation_minutes``, y sin horas, franjas ni señales (``null``);
 - ``400 period_too_long`` con más de 31 días o de 155 zona-días (un mes de 5 zonas);
   ``400 invalid_request`` con un día mal escrito o ``to`` anterior a ``from``;
-- ``404 not_found`` si la zona no existe o está fuera del alcance (nunca ``403``), y si la sesión
-  no puede leer ninguna.
+- ``404 not_found`` si alguna de las zonas pedidas no existe o está fuera del alcance (nunca
+  ``403``), y si la sesión no puede leer ninguna.
 
 ``Cache-Control: no-store``. Ningún nombre de persona, cuadrilla ni turno.
 """
@@ -238,7 +239,7 @@ def measured_summary_router() -> APIRouter:
 
     @router.get(
         MEASURED_SUMMARY_PATH,
-        dependencies=[requires(_READ), Depends(exact_query("from", "to", "zone_id"))],
+        dependencies=[requires(_READ), Depends(exact_query("from", "to", repeatable=("zone_id",)))],
         response_model=MeasuredSummaryOut,
         summary="Exposición medida por día, hora y franja: la semana o el mes, sin minutos",
     )
@@ -247,7 +248,7 @@ def measured_summary_router() -> APIRouter:
         services: Services,
         from_: Annotated[str, Query(alias="from", pattern=_DAY_PATTERN)],
         to: Annotated[str, Query(pattern=_DAY_PATTERN)],
-        zone_id: uuid.UUID | None = None,
+        zone_id: Annotated[list[uuid.UUID] | None, Query()] = None,
     ) -> Response:
         measured = installed(services.measured)
         try:
@@ -255,7 +256,7 @@ def measured_summary_router() -> APIRouter:
                 request_context(request),
                 first_day=measured_date(from_),
                 last_day=measured_date(to),
-                zone_id=zone_id,
+                zone_ids=zone_id,
             )
         except MeasuredPeriodInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None

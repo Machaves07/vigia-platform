@@ -19,7 +19,12 @@ import coordinator from '@/pages/shared/coordinator.module.css';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
-import { useClosedInMonth, useMonthExposure, useOpenActions } from '@/pages/shared/useMonth';
+import {
+  SUMMARY_ZONES,
+  useClosedInMonth,
+  useMonthExposure,
+  useOpenActions,
+} from '@/pages/shared/useMonth';
 import { usePendingWork } from '@/pages/shared/usePendingWork';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import shared from '@/pages/shared/zone.module.css';
@@ -118,6 +123,8 @@ export default function Page(): ReactNode {
   const asking = standings.allowed && known === undefined && standings.error === null;
   const zones = meetingZones(all, known?.zones ?? null);
   const zoneIds = zones.map((zone) => zone.zone_id);
+  // Si caben todas, es la misma lectura que «Mes»; si no, solo las de la reunión (O-101).
+  const measuredIds = all.length <= SUMMARY_ZONES ? null : zoneIds;
   const plantTime = zones[0]?.timeZone;
   const timeZone = validTimeZone(plantTime) ? plantTime : 'UTC';
   const now = monthlyClock().now();
@@ -133,7 +140,7 @@ export default function Page(): ReactNode {
     reviews.data !== undefined &&
     zones.length > 0 &&
     !sealed.some((row) => row.period === ended);
-  const before = useMonthExposure(ended, unsealed);
+  const before = useMonthExposure(ended, measuredIds, unsealed);
   const months = monthsOf(
     current,
     sealed,
@@ -144,7 +151,7 @@ export default function Page(): ReactNode {
   const month: Month | undefined = monthAt(params.get('m'), months);
   const rows = sealed.filter((row) => row.period === month?.period);
   const live = month !== undefined && month.kind !== 'sealed' && !asking && zones.length > 0;
-  const exposure = useMonthExposure(month?.period ?? current, live);
+  const exposure = useMonthExposure(month?.period ?? current, measuredIds, live);
   const closed = useClosedInMonth(month?.period ?? current, zoneIds, live);
   const actions = useOpenActions(asking ? [] : zoneIds);
   const reads = [reviews, pending, actions, ...(live ? [exposure, closed] : [])];

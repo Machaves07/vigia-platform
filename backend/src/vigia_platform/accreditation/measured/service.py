@@ -481,17 +481,21 @@ class MeasuredExposure:
         *,
         first_day: date,
         last_day: date,
-        zone_id: uuid.UUID | None = None,
+        zone_ids: Sequence[uuid.UUID] | None = None,
     ) -> MeasuredSummary:
-        """El resumen por día, hora y franja de una zona, o de todas las que la sesión puede leer:
-        las mismas cifras que ``report``, sin minutos, señales al minuto ni observaciones."""
+        """El resumen por día, hora y franja de esas zonas, o de todas las que la sesión puede
+        leer: las mismas cifras que ``report``, sin minutos, señales al minuto ni
+        observaciones."""
         count = (last_day - first_day).days + 1
         if count < 1:
             raise MeasuredPeriodInvalid("to debe ser igual o posterior a from")
         if count > MAX_DAYS:
             raise MeasuredPeriodTooLong("31 días como mucho")
         queries = MeasuredQueries(context.organization_id)
-        places = await self._places(context, queries, zone_id)
+        chosen = None if zone_ids is None else tuple(dict.fromkeys(zone_ids))
+        if chosen is not None and len(chosen) * count > MAX_SUMMARY_ZONE_DAYS:
+            raise MeasuredPeriodTooLong("demasiadas zonas para ese periodo")
+        places = await self._chosen(context, queries, chosen)
         if len(places) * count > MAX_SUMMARY_ZONE_DAYS:
             raise MeasuredPeriodTooLong("demasiadas zonas para ese periodo")
         now = self._clock.now()
@@ -558,6 +562,24 @@ class MeasuredExposure:
             )
             await self._authorizer.deny(context, _READ, resource)
         return readable
+
+    async def _chosen(
+        self,
+        context: ScopeContext,
+        queries: MeasuredQueries,
+        zone_ids: tuple[uuid.UUID, ...] | None,
+    ) -> tuple[ZonePlace, ...]:
+        """Las zonas pedidas, en su orden. Con una sola fuera del alcance, ``not_found`` para
+        todas: nunca se sirve una parte como si fuera lo pedido."""
+        if zone_ids is None or len(zone_ids) == 1:
+            return await self._places(context, queries, None if zone_ids is None else zone_ids[0])
+        readable = {place.zone_id: place for place in await self._places(context, queries, None)}
+        for zone_id in zone_ids:
+            if zone_id not in readable:
+                await self._authorizer.deny(
+                    context, _READ, Resource(context.organization_id, "zone", zone_id)
+                )
+        return tuple(readable[zone_id] for zone_id in zone_ids)
 
     def _can(self, context: ScopeContext, key: PermissionKey, place: ZonePlace) -> bool:
         return decide(

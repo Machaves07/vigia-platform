@@ -5,7 +5,14 @@ import { Link } from 'react-router';
 
 import { roleOf } from '@/pages/scr08/observations/role';
 import { lastDay } from '@/pages/scr08/observations/rows';
-import { counted, duration, fill, longDay, percent } from '@/pages/scr13/metrics/format';
+import {
+  conjunction,
+  counted,
+  duration,
+  fill,
+  longDay,
+  percent,
+} from '@/pages/scr13/metrics/format';
 import { gapsOf } from '@/pages/scr13/metrics/gaps';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -164,17 +171,22 @@ interface Figure {
   readonly value: number | null;
   readonly to?: string;
   readonly note: string;
+  /** Qué sale al tocarla: en papel no se toca nada. */
+  readonly opens?: string;
 }
 
 function Figures({ figures }: { readonly figures: readonly Figure[] }): ReactNode {
   return (
     <ul className={styles.figures} data-part="figures">
-      {figures.map(({ id, value, to, note }) => {
+      {figures.map(({ id, value, to, note, opens }) => {
         const body = (
           <>
             <b data-figure={id}>{value ?? text('scr12_month.no_figure')}</b>
             <span>{text(`scr12_month.figure.${id}`)}</span>
-            <small>{note}</small>
+            <small>
+              {note}
+              {opens !== undefined && <span className={styles.noPrint}>. {opens}</span>}
+            </small>
           </>
         );
         return (
@@ -220,7 +232,10 @@ function Bands({
       <summary>{text('scr12_month.bands')}</summary>
       <ScrollBox label={text('scr12_month.bands')} className={styles.box}>
         <table className={styles.table}>
-          <caption>{text('scr12_month.bands.caption')}</caption>
+          {/* Dentro de la tabla: en papel, suelta en otra página no se sabe de qué habla. */}
+          <caption>
+            {text('scr12_month.bands.caption')} {text('scr12_month.bands.note')}
+          </caption>
           <thead>
             <tr>
               <th scope="col">{text('scr12_month.bands.band')}</th>
@@ -250,7 +265,6 @@ function Bands({
           </tbody>
         </table>
       </ScrollBox>
-      <p>{text('scr12_month.bands.note')}</p>
     </details>
   );
 }
@@ -277,6 +291,7 @@ export function Happened({
   const nameOf = (id: string) =>
     zones.find((zone) => zone.zone_id === id)?.name ?? text('common.unknown');
   const found = exposure.data === undefined ? undefined : measuredOf(exposure.data, ids);
+  const unread = exposure.data?.unread ?? [];
   const inMonth = `/metrics?v=mes&d=${month.kind === 'current' ? today : `${month.period}-01`}`;
   /** Con una lectura incompleta el número es un mínimo, y un cero no se sabe. */
   const atLeast = (value: number | undefined, partial: boolean) =>
@@ -292,20 +307,19 @@ export function Happened({
         figures={[
           {
             id: 'confirmed',
-            value: found === undefined ? null : confirmedIn(found),
+            value: atLeast(found === undefined ? undefined : confirmedIn(found), unread.length > 0),
             to: inMonth,
-            note: text('scr12_month.figure.in_month'),
+            note: noted(unread.length > 0, text('scr12_month.figure.in_month')),
           },
           {
             id: 'closed',
             value: atLeast(closed.data?.total, closed.data?.partial ?? false),
             to: closedPath(month.period, zones),
-            note: noted(
-              closed.data?.partial ?? false,
-              text(
-                zones.length > 1 ? 'scr12_month.figure.closed_all' : 'scr12_month.figure.in_month',
-              ),
-            ),
+            note: noted(closed.data?.partial ?? false, text('scr12_month.figure.in_month')),
+            // Al abrir, el Historial no sabe de varias zonas a la vez.
+            ...(zones.length > 1 && closed.data?.partial !== true
+              ? { opens: text('scr12_month.figure.closed_all') }
+              : {}),
           },
           {
             id: 'overdue',
@@ -362,6 +376,13 @@ export function Happened({
               </tbody>
             </table>
           </ScrollBox>
+          {unread.length > 0 && (
+            <p role="status" data-part="unread">
+              {counted('scr12_month.unread', unread.length, {
+                zones: conjunction(unread.map(nameOf)),
+              })}
+            </p>
+          )}
           {found.map((zone) => {
             const said = gapText(zone, nameOf(zone.zone_id));
             return said === null ? null : (

@@ -151,6 +151,10 @@ interface Options {
   readonly many?: number;
   readonly partitions?: boolean;
   readonly truncated?: boolean;
+  /** Las zonas de la organización; las cinco de siempre si no se dice. */
+  readonly all?: readonly string[];
+  /** El resumen que pide esta zona no llega. */
+  readonly unreadable?: string;
 }
 
 function Where() {
@@ -176,13 +180,15 @@ async function open({
   many,
   partitions = false,
   truncated = false,
+  all = ZONES,
+  unreadable,
 }: Options = {}) {
   const unread = partitions ? [{ plant_id: PLANT, notice: 'projection_rebuilding' }] : [];
   const f = await fixture([...COORDINATOR], {
     timeZone: 'America/Bogota',
     now: NOW,
     route,
-    zones: ZONES,
+    zones: all,
     role: 'coordinator_sst',
   });
   const asked = {
@@ -215,19 +221,26 @@ async function open({
     http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
       const { searchParams } = new URL(request.url);
       const [from, to] = [searchParams.get('from') ?? '', searchParams.get('to') ?? ''];
-      asked.summary.push(`${from}/${to}/${searchParams.get('zone_id') ?? 'todas'}`);
+      const wanted = searchParams.getAll('zone_id');
+      asked.summary.push(`${from}/${to}/${wanted.join(',') || 'todas'}`);
+      // Como el servidor: 155 zona-días entre las que se piden.
+      if ((wanted.length || all.length) * datesBetween(from, to).length > 155)
+        return apiError('period_too_long', 400);
+      if (unreadable !== undefined && wanted.includes(unreadable))
+        return apiError('internal_error', 500);
       const has = measured.includes(from.slice(0, 7));
       return HttpResponse.json(
         summary(
           from,
           to,
-          ZONES.map((zone, index) =>
-            measuredMonth(zone, from, to, {
+          (wanted.length === 0 ? all : wanted).map((zone) => {
+            const index = all.indexOf(zone);
+            return measuredMonth(zone, from, to, {
               seconds: 30 * (index + 1),
               confirmed: index + 1,
               missing: has ? (index === 0 ? missing : 0) : 31,
-            }),
-          ),
+            });
+          }),
         ),
       );
     }),
@@ -462,6 +475,11 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     ).toBe('/history?t=closed&m=2026-03');
     // Con varias, allí salen las de todas las zonas: se dice.
     expect(view.part('figures')?.textContent).toContain('Al abrir, salen las de todas las zonas');
+    // En papel no se abre nada: se queda en «En el mes».
+    const opens = [...view.container.querySelectorAll('[data-part="figures"] span')].find((each) =>
+      each.textContent.includes(text('scr12_month.figure.closed_all')),
+    );
+    expect(opens?.className).toContain('noPrint');
   });
 
   it('actualizar vuelve a pedir todas las cifras, no solo los meses', async () => {
@@ -624,7 +642,8 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     // Sin `act`, como el navegador: al acabar el evento ya se compone el papel.
     window.dispatchEvent(new Event('beforeprint'));
     expect(bands).toHaveProperty('open', true);
-    expect(bands.textContent).toContain(text('scr12_month.bands.note'));
+    // La aclaración va en su tabla: suelta en otra página no se sabría de qué habla.
+    expect(bands.querySelector('caption')?.textContent).toContain(text('scr12_month.bands.note'));
   });
 });
 
@@ -742,6 +761,59 @@ describe('Reunión del mes · compromisos', { timeout: 60_000 }, () => {
     expect(view.container.textContent).not.toContain(PERSON);
   });
 });
+
+describe(
+  'Reunión del mes · más zonas de las que caben en una lectura (O-101)',
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const many = Array.from(
+      { length: 8 },
+      (_, index) => `0190a1b2-0000-7000-8000-00000000004${String(index + 1)}`,
+    );
+    // La segunda no está en uso: no se pide, y no gasta sitio.
+    const standings = many.map((id, index) => zoneOf(id, index === 1 ? UNUSED : {}));
+    const used = many.filter((_, index) => index !== 1);
+    const work = workOf({ zones: [] });
+    const march = '2026-03-01/2026-03-31';
+
+    it('m_seis_zonas: pide las que están en uso, de cinco en cinco, y salen todas', async () => {
+      const view = await open({ all: many, standings, work });
+      await view.shown('zones_table');
+      const asked = view.asked.summary.filter((each) => each.startsWith(march));
+      expect(asked).toEqual([
+        `${march}/${used.slice(0, 5).join(',')}`,
+        `${march}/${used.slice(5).join(',')}`,
+      ]);
+      expect(view.asked.summary.some((each) => each.endsWith('todas'))).toBe(false);
+      const rows = [...view.container.querySelectorAll<HTMLElement>('[data-zone]')];
+      expect(rows.map((row) => row.dataset.zone)).toEqual(used);
+      expect(view.part('unread')).toBeNull();
+      // 11 días con dato en marzo, y una confirmada más en cada zona: 1, 3, 4, 5, 6, 7 y 8.
+      expect(view.figure('confirmed')).toBe(String(11 * (1 + 3 + 4 + 5 + 6 + 7 + 8)));
+    });
+
+    it('m_grupo_callado: si un grupo no llega, los demás valen y dice cuáles faltan', async () => {
+      const view = await open({ all: many, standings, work, unreadable: many[7] ?? '' });
+      const note = await view.shown('unread');
+      expect(note.textContent).toBe(
+        'No pude leer Zona sintética 7 y Zona sintética 8: no entran en estas cifras. Puedes volver a pedirlas con «Actualizar».',
+      );
+      expect(view.container.querySelectorAll('[data-zone]')).toHaveLength(5);
+      // Lo que se suma sin ellas es un mínimo.
+      const tile = view.container.querySelector('[data-figure="confirmed"]')?.closest('li');
+      expect(tile?.textContent).toContain(text('scr12_month.partial'));
+    });
+
+    it('m_todas_sin_leer: si no llega ninguno, lo dice y no enseña ceros', async () => {
+      const few = standings.map((each, index) => (index === 0 ? each : { ...each, ...UNUSED }));
+      const view = await open({ all: many, standings: few, work, unreadable: many[0] ?? '' });
+      await view.shown('exposure_unknown');
+      expect(view.figure('confirmed')).toBe(text('scr12_month.no_figure'));
+    });
+  },
+);
 
 describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () => {
   const rows = [sealedMonth(FIRST, '2026-01'), sealedMonth(FIRST, '2025-12')];
