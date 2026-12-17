@@ -25,11 +25,16 @@ export async function fillDateTime(date: Locator, value: string): Promise<void> 
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(value);
   if (match === null) throw new Error(`Momento no válido: ${value}`);
   const [, year, month, day, time] = match;
-  await date.fill(`${day ?? ''}/${month ?? ''}/${year ?? ''}`);
-  await date
-    .locator('xpath=ancestor::span[@data-part="date_time_input"][1]')
+  const group = date.locator('xpath=ancestor::span[@data-part="date_time_input"][1]');
+  // Por su sitio y no por el localizador: el nombre del campo lo lleva la hora, y la fecha escrita en
+  // ella dejaba la de hoy. Antes de las 08:00 eso es el futuro, y el recorrido fallaba de madrugada.
+  const written = `${day ?? ''}/${month ?? ''}/${year ?? ''}`;
+  const own = group.locator('[data-part="date_input"]').getByRole('textbox');
+  await own.fill(written);
+  await group
     .getByRole('textbox', { name: 'Hora (hh:mm, 24 horas)', exact: true })
     .fill(time ?? '');
+  await expect(own).toHaveValue(written);
 }
 
 export function engineZone(world: World, project: string): string {
