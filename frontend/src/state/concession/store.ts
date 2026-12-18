@@ -8,9 +8,11 @@
  * - Activar solo se puede sin otra activa (desde el panel del proveedor); cambiar de concesión
  *   solo desde el aviso permanente (`change`, UI-04), que antes vacía toda la caché de consultas
  *   (`clearAll`) y descarta los borradores (BR-APP-68).
- * - Al vencer (`expires_at` con el `Clock`) o al recibir `not_found` en una petición enviada bajo
- *   la concesión vigente, termina igual que al cambiar y avisa con `ended` para que el armazón
- *   vuelva al panel del proveedor (IF-06 paso 4).
+ * - Al vencer (`expires_at` con el `Clock`) o al perderse, termina igual que al cambiar y avisa con
+ *   `ended` para que el armazón vuelva al panel del proveedor (IF-06 paso 4).
+ * - Un `not_found` bajo la concesión vigente puede ser que se perdió o un dato que aún no existe (una
+ *   zona recién creada no tiene catálogo). El servidor no los distingue a propósito, así que se
+ *   pregunta con `isGranted`: perdida, toda ruta responde `not_found`. Solo un sí la conserva.
  *
  * Vive solo en memoria de la pestaña (🧠): nada de esto se persiste.
  */
@@ -91,6 +93,8 @@ export interface ConcessionStoreOptions {
   /** `organization.kind` de `GET /me`. */
   readonly organizationKind: () => string | null;
   readonly cache: ConcessionCache;
+  /** ¿Sigue en pie? Se pregunta bajo ella; sin esto, o si falla, un `not_found` la termina. */
+  readonly isGranted?: (concessionId: string) => Promise<boolean>;
   /** El armazón vuelve al panel del proveedor con el aviso de `reason`. */
   readonly onEnded?: (reason: ConcessionEnd) => void;
 }
@@ -123,6 +127,8 @@ export function createConcessionStore(options: ConcessionStoreOptions): Concessi
   let timer: TimerHandle | null = null;
   const listeners = new Set<() => void>();
   const drafts = new Set<() => void>();
+  /** La pregunta en vuelo, y si entretanto llegó otro `not_found`, que puede ser posterior a ella. */
+  let asking: { readonly concessionId: string; again: boolean } | null = null;
 
   const publish = (next: ConcessionSnapshot): void => {
     snapshot = Object.freeze(next);
@@ -142,6 +148,25 @@ export function createConcessionStore(options: ConcessionStoreOptions): Concessi
     cache.clearAll();
     for (const discard of [...drafts]) discard();
     options.onEnded?.(reason);
+  };
+
+  const ask = (concessionId: string): void => {
+    if (options.isGranted === undefined) {
+      end('not_found');
+      return;
+    }
+    const question = { concessionId, again: false };
+    asking = question;
+    void options
+      .isGranted(concessionId)
+      .catch(() => false)
+      .then((granted) => {
+        if (asking === question) asking = null;
+        // Entretanto pudo vencer o cambiarse por otra: la respuesta ya no habla de la vigente.
+        if (snapshot.active?.concession_id !== concessionId) return;
+        if (!granted) end('not_found');
+        else if (question.again) ask(concessionId);
+      });
   };
 
   const expired = (): boolean => {
@@ -220,7 +245,9 @@ export function createConcessionStore(options: ConcessionStoreOptions): Concessi
     },
     reportNotFound(concessionId) {
       // Una respuesta tardía de una concesión ya terminada no afecta a la siguiente.
-      if (snapshot.active?.concession_id === concessionId) end('not_found');
+      if (snapshot.active?.concession_id !== concessionId) return;
+      if (asking?.concessionId === concessionId) asking.again = true;
+      else ask(concessionId);
     },
     onDiscard(discard) {
       drafts.add(discard);

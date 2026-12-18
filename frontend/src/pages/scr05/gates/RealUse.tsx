@@ -221,6 +221,7 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
     ? (transparency.data?.pending_confirmation_for_me ?? null)
     : null;
   const agreement = transparency.data?.current_agreement ?? null;
+  const reason = transparency.data?.gates.usage.without_agreement_reason_es ?? null;
   const roles = signatories.data?.required_roles ?? [];
 
   const detail = ({ id, state }: Step, found: ZoneStanding): ReactNode => {
@@ -279,6 +280,15 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
           </b>
           {pending !== null && ` ${text('scr05_real.step.agreement.signing')}`}
         </p>
+        {found.usage_basis === 'unrecorded' && (
+          <p data-part="approved_unrecorded">{text('scr05_real.step.agreement.unrecorded')}</p>
+        )}
+        {found.agreement_approved_at === null && found.usage_basis === 'without_agreement' && (
+          <p data-part="approved_without">
+            {text('scr05_real.step.agreement.without')}
+            {reason !== null && ` «${reason}»`}
+          </p>
+        )}
       </>
     );
   };

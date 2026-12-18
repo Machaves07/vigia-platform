@@ -44,6 +44,7 @@ __all__ = [
     "PLANT_POLICY",
     "PLANT_SIGNATORY_POLICY",
     "SCHEMA",
+    "USAGE_APPROVAL_WITHOUT_AGREEMENT",
     "USE_AGREEMENT",
     "WALK_TEST_PASS",
     "WALK_TEST_REGRESSION",
@@ -395,6 +396,20 @@ EXPOSURE_SAMPLE: Final = Table(
     _instant("recorded_at"),
 )
 """Muestra de exposición del acta (gob_0027, TASK-216) ⛓: una por pase, reloj del navegador."""
+
+USAGE_APPROVAL_WITHOUT_AGREEMENT: Final = Table(
+    "usage_approval_without_agreement",
+    METADATA,
+    _uuid("approval_id", primary_key=True),
+    *_scope(),
+    _uuid("zone_id"),
+    _text("reason_es"),
+    _uuid("commissioning_record_id"),
+    _uuid("approved_by"),
+    _instant("approved_at"),
+    _uuid("ledger_record_id"),
+)
+"""Quién aprobó el uso de una zona sin acuerdo firmado, por qué y cuándo (laz_0054, A-144) ⛓."""
 
 WALK_TEST_REGRESSION: Final = Table(
     "walk_test_regression",

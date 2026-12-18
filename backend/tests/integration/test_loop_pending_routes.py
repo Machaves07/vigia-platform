@@ -16,6 +16,7 @@ from typing import Any, Final
 import pytest
 
 from tests.integration.conftest import PostgresEndpoint
+from tests.loop_db import LoopScope, corrective_action, interim_control
 from tests.loop_inbox_support import SAME_ORIGIN, InboxStack, Who, exact_marks, inbox_stack
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.loop.adapters.http.pending_routes import PENDING_PATH
@@ -225,6 +226,41 @@ def test_due_soon_is_the_part_of_in_progress_within_seven_days(stack: InboxStack
     after = body(stack, who)
     assert after["due_soon"] - before["due_soon"] == 2
     assert after["in_progress"] - before["in_progress"] == 3
+
+
+def test_m_aparte_a_late_review_is_counted_inside_what_is_in_progress(stack: InboxStack) -> None:
+    """A-143: la revisión atrasada de un control temporal se destaca; no es otro grupo."""
+    who = stack.member(stack.world.a)
+    finding = stack.finding()
+    before = body(stack, who)
+    place = stack.world.a
+    user = stack.world.stack.authz.add_user(place.organization_id)
+    # Con 15 días de plazo: la primera debía revisarse ayer, la segunda toca hoy y la otra, mañana.
+    for days_ago in (16, 15, 14):
+        scope = LoopScope(
+            place.organization_id,
+            place.plant_id,
+            place.zone_id,
+            uuid.uuid4(),
+            user,
+            uuid.uuid4(),
+        )
+        at = stack.now() - timedelta(days=days_ago)
+        for sql, args in (
+            corrective_action(scope, at, action_id=scope.action_id),
+            interim_control(scope, at),
+        ):
+            stack.execute(sql, *args)
+        stack.row(
+            finding,
+            due_at=stack.now() + timedelta(days=30),
+            current_action_id=scope.action_id,
+            **_columns("action_assigned"),
+        )
+    after = body(stack, who)
+    assert after["late_reviews"] - before["late_reviews"] == 1
+    assert after["in_progress"] - before["in_progress"] == 3
+    assert after["total"] == sum(after[name] for name in GROUPS)
 
 
 def test_other_organization_and_other_plant_are_never_counted(stack: InboxStack) -> None:

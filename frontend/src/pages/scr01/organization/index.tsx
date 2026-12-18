@@ -39,7 +39,7 @@ function SettingsForm({ initial }: { readonly initial: OrganizationSettings }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        // Vacío no se convierte a cero: el validador generado lo rechaza como número no finito.
+        // Vacío no se convierte a cero: `settingsIssues` lo rechaza, con los validadores o sin ellos.
         const body: SettingsBody = {
           concession_max_days:
             values.concession_max_days === '' ? NaN : Number(values.concession_max_days),

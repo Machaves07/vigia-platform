@@ -340,40 +340,25 @@ class ReopeningDouble:
         raise ResourceNotFound()
 
 
-class UnclosableDouble:
-    """Doble de ``UnclosableService`` para el arnés, sin base ni puerto de la política (TASK-312).
+class InterimControlsDouble:
+    """Doble de ``InterimControlService`` para el arnés, sin base (A-143): un cuerpo válido no
+    encuentra ninguna acción sintética (``ResourceNotFound``)."""
 
-    Hace las comprobaciones del servicio que no miran la base, con el mismo código: los cinco
-    campos, la forma de la fecha de revisión y la licencia de la declaración; el resultado, la nota
-    y la licencia de la revisión. Un cuerpo válido no encuentra ningún hallazgo ni declaración
-    sintéticos (``ResourceNotFound``)."""
+    async def record(self, context: ScopeContext, action_id: uuid.UUID, **request: Any) -> Any:
+        raise ResourceNotFound()
+
+
+class UnclosableDouble:
+    """Doble de ``UnclosableService`` para el arnés, sin base (TASK-312).
+
+    Declarar ya no se acepta, sea cual sea el cuerpo (A-143). De la revisión hace las comprobaciones
+    que no miran la base, con el mismo código: el resultado, la nota y la licencia; un cuerpo válido
+    no encuentra ninguna declaración sintética (``ResourceNotFound``)."""
 
     async def declare(
-        self,
-        context: ScopeContext,
-        finding_state_id: uuid.UUID,
-        *,
-        evaluated_alternative: object,
-        rejection_reason: object,
-        responsible_user_id: object,
-        decision_date: object,
-        compensatory_measure: object,
-        review_due_at: object = None,
-        professional_license: object = None,
+        self, context: ScopeContext, finding_state_id: uuid.UUID, **_fields: object
     ) -> Any:
-        module = unclosable_module
-        module.five_fields(
-            evaluated_alternative=evaluated_alternative,
-            rejection_reason=rejection_reason,
-            responsible_user_id=responsible_user_id,
-            decision_date=decision_date,
-            compensatory_measure=compensatory_measure,
-        )
-        if review_due_at is not None:
-            module._instant(review_due_at, "review_due_at")
-        if module._license(professional_license) is None:
-            raise module.UnclosableRejected(LoopDetailCode.SIGNER_LICENSE_MISSING)
-        raise ResourceNotFound()
+        raise unclosable_module.UnclosableRejected(LoopDetailCode.UNCLOSABLE_NO_LONGER_ACCEPTED)
 
     async def review(
         self,
@@ -506,6 +491,7 @@ def loop_state(clock: Any) -> dict[str, Any]:
             review_queue=cast(Any, ReviewQueueDouble()),
             vocabulary=cast(Any, VocabularyDouble(clock)),
             unclosable=cast(Any, UnclosableDouble()),
+            interim_controls=cast(Any, InterimControlsDouble()),
             treatment=cast(Any, TreatmentDouble()),
         ),
     }

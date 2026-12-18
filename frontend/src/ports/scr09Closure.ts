@@ -12,9 +12,9 @@ export type Detail = components['schemas']['FindingDetailOut'];
 export type EvidenceBody = components['schemas']['EvidenceEntryBody'];
 export type ClosureBody = components['schemas']['ClosureBody'];
 export type ClosureResult = components['schemas']['ClosureOut'];
-export type DeclarationBody = components['schemas']['UnclosableDeclarationBody'];
 export type ReviewBody = components['schemas']['UnclosableReviewBody'];
 export type ReopeningBody = components['schemas']['ReopeningBody'];
+export type InterimControlBody = components['schemas']['InterimControlBody'];
 export type LedgerRecord = components['schemas']['LedgerRecordOut'];
 export type OverduePage = components['schemas']['OverduePageOut'];
 export type Assignee = components['schemas']['AssigneeOut'];
@@ -76,12 +76,6 @@ export const closurePort = defineScreenPort('SCR-09', {
     operationId: 'close_loop_findings__finding_state_id__closure_post',
     permission: 'findings.close_and_sign',
   },
-  declare: {
-    kind: 'write',
-    status: 'fixed',
-    operationId: 'declare_loop_findings__finding_state_id__unclosable_post',
-    permission: 'findings.close_and_sign',
-  },
   review: {
     kind: 'write',
     status: 'fixed',
@@ -92,6 +86,12 @@ export const closurePort = defineScreenPort('SCR-09', {
     kind: 'write',
     status: 'fixed',
     operationId: 'reopen_loop_findings__finding_state_id__reopening_post',
+    permission: 'actions.manage',
+  },
+  interimControl: {
+    kind: 'write',
+    status: 'fixed',
+    operationId: 'record_interim_control_loop_actions__action_id__interim_controls_post',
     permission: 'actions.manage',
   },
   overdue: {
@@ -138,6 +138,8 @@ export async function readAssignees(
 
 export const ACTION_TYPES = Object.keys(loop.action_type);
 export const REVIEW_OUTCOMES = Object.keys(loop.unclosable_review_outcome);
+export const INTERIM_PROTECTIONS = Object.keys(loop.interim_protection);
+export const SOLUTION_MISSING = Object.keys(loop.definitive_solution_missing);
 export const RECORD_TYPES = [
   'action_evidence_added',
   'closure',
@@ -145,6 +147,7 @@ export const RECORD_TYPES = [
   'unclosable_review',
   'reopening',
   'action_overdue',
+  'interim_control_recorded',
 ];
 export const closureClock = () => currentTransport().clock;
 

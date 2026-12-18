@@ -274,6 +274,7 @@ Las diez tareas periódicas, todas por organización salvo la última:
 | `monthly_package` | diaria 04:00 |
 | `adoption_check` | diaria 05:00 |
 | `unclosable_review_due` | diaria 06:00 |
+| `interim_control_review_due` | diaria 06:00 |
 | `email_delivery_events_poll` (**global**) | cada 15 s |
 
 Cada una tiene su alarma `periodic-task-stale-<tarea>` (26 h; 35 días `monthly_package` y `metrics_materialize`; 9 días `digest_weekly`). `rebuild_loop_projection` no es periódica: es la orden `vigia-admin rebuild-loop-projection`.

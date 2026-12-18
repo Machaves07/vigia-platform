@@ -173,6 +173,13 @@ class FindingsSummaryOut(_Strict):
     overdue: int
     unclosable: int
     reopened: int
+    open_at_end: int | None = None
+    """Las que seguían abiertas al cierre del mes, las vencidas incluidas; ``null`` si no consta."""
+    open_with_interim_control: int | None = None
+    """De ``open_at_end``, las que tienen un control temporal: nunca se suman aparte."""
+    overdue_at_end: int | None = None
+    overdue_with_interim_control: int | None = None
+    """De ``overdue_at_end``."""
 
 
 class RecurrenceEntryOut(_Strict):

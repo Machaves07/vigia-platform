@@ -120,6 +120,7 @@ export const DECLARED_ROUTES: readonly string[] = [
   '/zones/:zone_id/gates',
   '/zones/:zone_id/monthly/:period',
   '/zones/:zone_id/parameters',
+  '/zones/:zone_id/solutions',
   '/zones/:zone_id/standards',
   '/zones/monthly',
 ];
@@ -173,6 +174,8 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
     obs: UUID,
   },
   '/zones': { z: UUID },
+  // La exportación que abre su aviso: un identificador opaco, que la pantalla valida igual.
+  '/exports': { export_id: UUID },
   '/reports/month': { m: /^\d{4}-(?:0[1-9]|1[0-2])$/ },
   '/history': {
     t: /^(?:closed|excluded|controlled)$/,
@@ -185,9 +188,26 @@ const SEARCH_FORMS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> =
   },
 };
 
-function searchProblem(url: URL): boolean {
+const templateOf = (pathname: string): string | undefined =>
+  [...DECLARED_ROUTES, ...API_DOCUMENTS].find((template) =>
+    matches(pathname.split('/').slice(1), template),
+  );
+
+/**
+ * El nombre de los parámetros no admitidos y la plantilla de la ruta; nunca un valor, que podría ser lo
+ * que escribió la persona. Un nombre que no parece de campo tampoco se copia.
+ */
+function searchProblem(url: URL): string | null {
   const forms = SEARCH_FORMS[url.pathname] ?? {};
-  return [...url.searchParams].some(([name, value]) => forms[name]?.test(value) !== true);
+  const names = [...url.searchParams]
+    .filter(([name, value]) => forms[name]?.test(value) !== true)
+    .map(([name]) => {
+      const said = /^[a-z][a-z0-9_-]{0,39}$/i.test(name) ? name : '…';
+      return Object.hasOwn(forms, name) ? `${said} (otra forma)` : said;
+    });
+  if (names.length === 0) return null;
+  const route = url.pathname === '/' ? '/' : (templateOf(url.pathname) ?? 'ruta sin declarar');
+  return `consulta en la URL: ${[...new Set(names)].join(', ')} en ${route}`;
 }
 
 /**
@@ -196,14 +216,11 @@ function searchProblem(url: URL): boolean {
  * (A-139 y A-141), y como mucho el ancla de un elemento.
  */
 export function urlProblem(url: URL): string | null {
-  if (searchProblem(url)) return 'consulta en la URL';
+  const search = searchProblem(url);
+  if (search !== null) return search;
   if (!/^(?:#[A-Za-z0-9_-]{1,80})?$/.test(url.hash)) return 'fragmento con datos en la URL';
   if (url.pathname === '/') return null;
-  const segments = url.pathname.split('/').slice(1);
-  const known = [...DECLARED_ROUTES, ...API_DOCUMENTS].some((template) =>
-    matches(segments, template),
-  );
-  return known ? null : 'texto libre en la ruta';
+  return templateOf(url.pathname) === undefined ? 'texto libre en la ruta' : null;
 }
 
 /**

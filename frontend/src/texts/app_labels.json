@@ -38,5 +38,10 @@
   "labels.not_in_use.mounting_not_approved": "el montaje de su cámara no está aprobado",
   "labels.not_in_use.node_not_assigned": "no tiene un equipo asignado",
   "labels.not_in_use.never_reported": "su equipo nunca ha enviado datos",
-  "labels.not_in_use.silent": "su equipo no envía datos"
+  "labels.not_in_use.silent": "su equipo no envía datos",
+  "labels.usage_basis.agreement": "Con acuerdo firmado",
+  "labels.usage_basis.without_agreement": "Sin acuerdo firmado",
+  "labels.usage_basis.unrecorded": "No consta quién la aprobó",
+  "labels.gate_change.revoked": "Se retiró una aprobación",
+  "labels.gate_change.without_agreement": "Sin acuerdo firmado"
 }

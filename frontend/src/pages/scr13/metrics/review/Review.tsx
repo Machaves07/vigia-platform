@@ -25,8 +25,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { optionalText, submittedText } from '@/components/ReasonField/ReasonField';
 import { useOpening } from '@/pages/scr09/classify/common';
 import { DoubtNotice } from '@/pages/scr09/classify/DoubtNotice';
@@ -50,21 +51,25 @@ import { unclosableCommitment } from '@/pages/scr09/loop/loopAccess';
 import { useLastAction, useLoopConfiguration, useLoopRecords } from '@/pages/scr09/loop/loopReads';
 import {
   closureIds,
+  controlIds,
+  controlIn,
   closureIn,
   committedIn,
   evidenceIn,
-  evidenceOf,
   useActionWrite,
   useClosureWrite,
+  useControlWrite,
   useEvidenceWrite,
   useReopeningWrite,
   type Committed,
-  type RecordedEvidence,
 } from '@/pages/scr09/loop/loopWrites';
+import { evidenceOf, type RecordedEvidence } from '@/pages/scr09/loop/solutionEvidence';
 import { currentAction } from '@/pages/shared/actionState';
+import { protectionText } from '@/pages/shared/controlText';
 import { findingAccess } from '@/pages/shared/FindingActions';
 import { fixedHelp, helpsFor, type ZoneHelps } from '@/pages/shared/helps';
 import { ANSWERS } from '@/pages/shared/NextStepPanel';
+import type { InterimControlBody } from '@/pages/scr09/loop/loopReads';
 import { opensSteps, stopOf } from '@/pages/shared/observationDoor';
 import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
@@ -81,6 +86,7 @@ import {
   useWork,
   type ActionDraft,
   type AnswerDraft,
+  type ControlDraft,
   type Drafts,
   type Entry,
   type EvidenceDraft,
@@ -91,6 +97,8 @@ import {
 import { ActionStep, EMPTY_ACTION, EMPTY_REOPENING } from './ActionStep';
 import { answered, AnswerStep } from './AnswerStep';
 import { ClosureStep } from './ClosureStep';
+import { controlDraft, controlsOf, reviewDays } from './control';
+import { ControlBox } from './ControlBox';
 import { EvidenceStep } from './EvidenceStep';
 import { DoubtFacts, hasPhotos, NoPhotos, WhyDoubtful } from './Doubt';
 import { Facts } from './Facts';
@@ -111,13 +119,25 @@ import { StepBar } from './StepBar';
 import { walkOf, WITH_ACTION, WITH_RECORDS, type Step } from './steps';
 import { useEntry } from './useEntry';
 
-const Cause = lazy(() => import('./Cause'));
-const CannotClose = lazy(() => import('./CannotClose'));
+const Cause = lazy(() => guardChunkLoad(() => import('./Cause')));
+/** El control temporal, con sus palabras: solo hace falta al abrirlo. */
+const ControlStep = lazy(() =>
+  guardChunkLoad(async () => ({ default: (await import('./ControlStep')).ControlStep })),
+);
 /** Con las palabras del detalle, que esta pantalla solo necesita aquí. */
-const Technical = lazy(async () => {
-  await loadScreenTexts(['SCR-08']);
-  return import('./Technical');
-});
+const Technical = lazy(() =>
+  guardChunkLoad(async () => {
+    await loadScreenTexts(['SCR-08']);
+    return import('./Technical');
+  }),
+);
+
+/** Dónde y qué día fue: lo único del día que vale para cualquiera, esté medida o no. */
+export interface Place {
+  readonly name: string;
+  readonly zone: Pick<ZoneDay['zone'], 'zone_id' | 'timezone' | 'standard_es' | 'single_occupancy'>;
+  readonly day: Pick<ZoneDay['day'], 'day'>;
+}
 
 /** Dónde y qué día fue: lo único del día que vale para cualquiera, esté medida o no. */
 export interface Place {
@@ -185,12 +205,17 @@ const plainKey = (event: {
 const busy = (target: EventTarget | null) =>
   target instanceof Element && target.closest(BUSY) !== null;
 
+/** Se viene de «Soluciones en curso» a poner o revisar el control temporal. */
+const asksControl = (state: unknown): boolean =>
+  typeof state === 'object' && state !== null && 'control' in state && state.control === true;
+
 const NO_ANSWER: AnswerDraft = { ...EMPTY_DRAFT, help: null };
 
 export default function Review(props: ReviewProps): ReactNode {
   const { entry, measured, id, permissions, onMove, onClose, onLanded, onStale } = props;
   const { zone, day } = entry;
   const location = useLocation();
+  const navigate = useNavigate();
   const { principal } = useUiSession();
   const person = {
     id: principal?.user_id ?? '',
@@ -229,18 +254,19 @@ export default function Review(props: ReviewProps): ReactNode {
   const kind = props.queue?.kind ?? ownKind;
   const [adjusting, setAdjusting] = useState(props.adjusting);
   /** El paso que pidió la persona; sin pedir ninguno, el que toca. */
-  const [asked, setAsked] = useState<Step | null>(props.adjusting ? 'answer' : null);
+  const [asked, setAsked] = useState<Step | null>(
+    props.adjusting ? 'answer' : asksControl(location.state) ? 'evidence' : null,
+  );
   /** Lo que no se pudo registrar porque otra persona se adelantó. */
   const [clash, setClash] = useState<Entry | null>(null);
   /** Dentro del paso. Lo que se dejó a medias se abre donde estaba. */
-  const [inside, setInside] = useState<
-    'cause' | 'cannot_close' | 'reopening' | 'more_evidence' | null
-  >(() =>
-    work.draftOf(id, 'cause') !== null
-      ? 'cause'
-      : work.draftOf(id, 'declaration') !== null
-        ? 'cannot_close'
-        : null,
+  const [inside, setInside] = useState<'cause' | 'control' | 'reopening' | 'more_evidence' | null>(
+    () =>
+      work.draftOf(id, 'cause') !== null
+        ? 'cause'
+        : work.draftOf(id, 'control') !== null || asksControl(location.state)
+          ? 'control'
+          : null,
   );
   /** El momento en que se abrió, para no pedir la hora de algo que se acaba de hacer. */
   const [openedAt] = useState(() =>
@@ -276,6 +302,11 @@ export default function Review(props: ReviewProps): ReactNode {
     action === null || records.data === undefined
       ? null
       : evidenceOf(records.data, action.action_id);
+  const controls =
+    action === null || records.data === undefined
+      ? null
+      : controlsOf(records.data, action.action_id);
+  const control = controls?.at(-1) ?? null;
   const evidences =
     read === null ||
     proven === null ||
@@ -322,6 +353,7 @@ export default function Review(props: ReviewProps): ReactNode {
   const evidenceWrite = useEvidenceWrite(found, action?.action_id ?? '', people);
   const closureWrite = useClosureWrite(found, people);
   const reopeningWrite = useReopeningWrite(id);
+  const controlWrite = useControlWrite(found, action?.action_id ?? '', people);
   const standing = standingOf(found?.lifecycle_state ?? null, found?.classification_count ?? 0);
   const written = work.draftOf(id, 'answer') ?? NO_ANSWER;
   // Si otra persona la movió, la respuesta elegida puede no caber ya: se elige otra vez; la frase queda.
@@ -344,6 +376,7 @@ export default function Review(props: ReviewProps): ReactNode {
       evidence: evidenceWrite,
       closure: closureWrite,
       reopening: reopeningWrite,
+      control: controlWrite,
     };
     // Lo que falló ya lo cuenta el aviso del choque.
     writes[what].reset();
@@ -471,6 +504,31 @@ export default function Review(props: ReviewProps): ReactNode {
     onAbsent: changedSince('reopening'),
   });
 
+  const controlEntry = useEntry({
+    ...shared,
+    ...moved('control'),
+    entry: 'control',
+    write: controlWrite,
+    find: (now, sent) => controlIn(now, sent, action?.action_id ?? '', person.id),
+    onDone: (_done, present, changed) => {
+      onLanded(
+        { ...followed('control', found?.lifecycle_state ?? 'action_assigned'), changed },
+        undefined,
+      );
+      if (!present) return;
+      // Ni el estado ni la fecha cambian: solo hay un registro más en el expediente.
+      void records.refresh();
+      setInside(null);
+      focusPanel();
+      // Se vino a esto y ya está: al recargar no se vuelve a abrir el formulario.
+      if (asksControl(location.state))
+        void navigate(
+          { pathname: location.pathname, search: location.search },
+          { replace: true, state: { ...(location.state as object), control: false } },
+        );
+    },
+  });
+
   // Lo que quedó en duda en una apertura anterior se resuelve con lo que lee esta.
   const solve = useRef<{ readonly detail: () => void; readonly records: () => void }>(undefined);
   useLayoutEffect(() => {
@@ -483,6 +541,7 @@ export default function Review(props: ReviewProps): ReactNode {
       records: () => {
         evidenceEntry.solve(records.data);
         closureEntry.solve(records.data);
+        controlEntry.solve(records.data);
       },
     };
   });
@@ -682,6 +741,42 @@ export default function Review(props: ReviewProps): ReactNode {
     attachments: [],
     photo: null,
   };
+  const now = classifyClock().now();
+  const today = formatInTimeZone(now, zone.timezone, 'yyyy-MM-dd');
+  const controlDays = {
+    usual: configuration.data?.interim_control_review_default_days ?? 15,
+    most: configuration.data?.interim_control_review_max_days ?? 30,
+  };
+  const blankControl = controlDraft(control);
+  const controlNow = work.draftOf(id, 'control') ?? blankControl;
+  const submitControl = (value: ControlDraft) => {
+    if (value.protection === '' || value.missing === '' || value.works !== 'yes') return;
+    keep('control', () => value);
+    const [attachment] = value.attachments;
+    const protection = value.protection as InterimControlBody['protection'];
+    controlEntry.submit(
+      {
+        works_on_site: true,
+        protection,
+        protection_detail: protection === 'other' ? submittedText(value.protectionDetail) : null,
+        missing: value.missing as InterimControlBody['missing'],
+        missing_detail: value.missing === 'other' ? submittedText(value.missingDetail) : null,
+        review_days: reviewDays(value, today, controlDays.most) ?? null,
+        previous_control_id: control?.controlId ?? null,
+        photo:
+          attachment === undefined
+            ? null
+            : {
+                attachment,
+                description: fill('scr13_control.photo_said', {
+                  protection: protectionText(value),
+                }),
+                performed_by_role: text('scr13_control.photo_who'),
+              },
+      },
+      controlIds(records.data ?? []),
+    );
+  };
   const closureDraft = work.draftOf(id, 'closure') ?? {
     description: evidences?.at(-1)?.description ?? '',
   };
@@ -696,6 +791,43 @@ export default function Review(props: ReviewProps): ReactNode {
     .join(' · ');
   const signed = found?.analyses.findLast((each) => each.state === 'signed');
   const permissionNote = <p data-part="not_yours">{text('scr13_steps.not_yours')}</p>;
+
+  const controlForm = (): ReactNode => {
+    title = text(`scr13_control.title_${control === null ? 'new' : 'again'}`);
+    hint = text('scr13_control.hint');
+    return (
+      <Suspense fallback={<ScreenState state="loading" />}>
+        <ControlStep
+          actionId={action?.action_id ?? ''}
+          action={action?.action_description ?? ''}
+          today={today}
+          days={controlDays}
+          again={control !== null}
+          draft={controlNow}
+          onDraft={edit('control', blankControl)}
+          error={controlWrite.error}
+          reset={controlWrite.reset}
+          locked={controlEntry.locked}
+          sending={controlEntry.sending}
+          failed={controlEntry.failed}
+          onSubmit={submitControl}
+        >
+          <p>
+            <button
+              type="button"
+              className={styles.link}
+              data-part="back_to_evidence"
+              onClick={() => {
+                go('evidence');
+              }}
+            >
+              ‹ {text('scr13_control.back')}
+            </button>
+          </p>
+        </ControlStep>
+      </Suspense>
+    );
+  };
 
   /** Otra evidencia, además de la registrada. */
   const adding = status === 'recorded' && inside === 'more_evidence' && canAct;
@@ -918,7 +1050,7 @@ export default function Review(props: ReviewProps): ReactNode {
           away={away}
         />
       );
-    else if (status === 'recorded' && !adding)
+    else if (status === 'recorded' && !adding && inside !== 'control')
       body = (
         <EvidenceRead
           evidences={evidences ?? []}
@@ -944,33 +1076,8 @@ export default function Review(props: ReviewProps): ReactNode {
         />
       );
     else if (!canAct) body = permissionNote;
-    else if (inside === 'cannot_close') {
-      title = text('scr13_steps.cannot_close.title');
-      hint = text('scr13_steps.cannot_close.hint');
-      body = (
-        <Suspense fallback={<ScreenState state="loading" />}>
-          <CannotClose
-            context={{ ...context, principal, plants: [] }}
-            detail={found}
-            timeZone={zone.timezone}
-            records={records.data}
-            kept={work.draftOf(id, 'declaration')}
-            onDraft={(value) => {
-              // Lo escrito y borrado no deja nada a medias.
-              const left = value !== null && isWritten({ entry: 'declaration', draft: value });
-              keep('declaration', () => (left ? value : null));
-            }}
-            onBack={() => {
-              go('evidence');
-            }}
-            onWritten={() => {
-              reload();
-              focusPanel();
-            }}
-          />
-        </Suspense>
-      );
-    } else if (action !== null) {
+    else if (inside === 'control' && action !== null) body = controlForm();
+    else if (action !== null) {
       if (adding) title = text('scr13_steps.evidence.title_more');
       body = (
         <EvidenceStep
@@ -1023,22 +1130,6 @@ export default function Review(props: ReviewProps): ReactNode {
               </button>
             </p>
           )}
-          <p className={metrics.muted}>
-            {text('scr13_steps.cannot_close.ask')}{' '}
-            <button
-              type="button"
-              className={styles.link}
-              data-part="cannot_close_open"
-              onClick={() => {
-                setInside('cannot_close');
-                focusPanel();
-              }}
-            >
-              {text(
-                `scr13_steps.cannot_close.${work.draftOf(id, 'declaration') === null ? 'title' : 'resume'}`,
-              )}
-            </button>
-          </p>
         </EvidenceStep>
       );
     }
@@ -1140,7 +1231,7 @@ export default function Review(props: ReviewProps): ReactNode {
     cause: todo('action') && canAct,
     // Con una registrada se puede añadir otra mientras no se firme.
     evidence: canAct && WITH_ACTION.has(found?.lifecycle_state ?? ''),
-    declaration: todo('evidence') && canAct,
+    control: canAct && WITH_ACTION.has(found?.lifecycle_state ?? ''),
     closure: todo('closure') && canSign,
     reopening: closed && canAct,
   };
@@ -1287,6 +1378,7 @@ export default function Review(props: ReviewProps): ReactNode {
             { what: 'entry' as const, entry: evidenceEntry },
             { what: 'entry' as const, entry: closureEntry },
             { what: 'entry' as const, entry: reopeningEntry },
+            { what: 'entry' as const, entry: controlEntry },
           ].map(
             ({ what, entry: each }, position) =>
               each.doubt !== null && (
@@ -1329,6 +1421,26 @@ export default function Review(props: ReviewProps): ReactNode {
               />
             )}
           {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
+          {found !== undefined &&
+            controls !== null &&
+            shown === 'evidence' &&
+            inside !== 'control' &&
+            WITH_ACTION.has(found.lifecycle_state) && (
+              <ControlBox
+                control={control}
+                now={now}
+                timeZone={zone.timezone}
+                resumes={work.draftOf(id, 'control') !== null}
+                onOpen={
+                  canAct
+                    ? () => {
+                        setInside('control');
+                        focusPanel();
+                      }
+                    : null
+                }
+              />
+            )}
           {found !== undefined && FINISHED.has(found.lifecycle_state) && (
             <p>
               <Link to={`/findings/${id}/timeline`} state={away} data-part="life_sheet">

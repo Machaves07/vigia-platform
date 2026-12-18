@@ -156,6 +156,8 @@ export function createAppServices(options: AppServicesOptions = {}): AppServices
     clock,
     organizationKind: () => sessionRef?.getSnapshot().principal?.organization.kind ?? null,
     cache,
+    isGranted: async (concessionId) =>
+      (await sessionPort.standing.read()).concession_id === concessionId,
     onEnded: () => {
       navigate(PROVIDER_PANEL);
       // La identidad de GET /me anterior todavía refleja la concesión terminada.

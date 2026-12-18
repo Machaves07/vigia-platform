@@ -417,10 +417,7 @@ describe('SCR-08 detalle del hallazgo', { timeout: 60_000 }, () => {
     ...['action_assigned', 'overdue'].map((state) => ({
       state,
       kind: 'finding',
-      expected: (id: string) => [
-        ['closure', `/findings/${id}/loop/closure`],
-        ['unclosable', `/findings/${id}/loop/unclosable`],
-      ],
+      expected: (id: string) => [['closure', `/findings/${id}/loop/closure`]],
     })),
     {
       state: 'closed',

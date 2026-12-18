@@ -21,10 +21,13 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import shutil
 import uuid
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Final
+from types import SimpleNamespace
+from typing import Any, Final, cast
 
 import pytest
 
@@ -46,7 +49,7 @@ from tests.properties.laz.strategies.export import (
 )
 from tests.properties.laz.strategies.projection import _Ids
 from tests.unit.test_laz_unrecoverable_attachment_package import _forge
-from tests.verifier_bundle_support import compose_to_directory, seal_world
+from tests.verifier_bundle_support import compose_to_directory, seal_world, volume_paths
 from vigia_platform.accreditation.export.composer_port import ExportJob
 from vigia_platform.accreditation.export.contents import ExportComposer
 from vigia_platform.accreditation.export.state import MAX_MANIFEST_LINES
@@ -55,7 +58,7 @@ from vigia_platform.accreditation.export.stream import (
     ExportStream,
     ExportStreamSettings,
 )
-from vigia_platform.accreditation.export.volumes import MANIFEST_RESERVE_BYTES
+from vigia_platform.accreditation.export.volumes import MANIFEST_NAME, MANIFEST_RESERVE_BYTES
 from vigia_platform.accreditation.export_verifier import MAX_VOLUME_ENTRIES, verify_export
 from vigia_platform.accreditation.manifest.model import (
     FIXED_TEXTS_ES,
@@ -68,6 +71,8 @@ from vigia_platform.ledger.canonical import canonical_bytes_sync
 from vigia_platform.loop.domain.enums import PackageForm
 from vigia_platform.loop.projection.fold import ProjectionInput
 
+PACKAGE_V3: Final = Path(__file__).parents[1] / "fixtures/synthetic/export_package_v3"
+"""El mundo de este módulo, exportado con el código de ``f90355cf`` (manifiesto 3)."""
 ids = _Ids(uuid.UUID(int=0x7C))
 ORGANIZATION: Final = ids.next()
 ZONE: Final = ids.next()
@@ -331,7 +336,6 @@ def _older_with_photos(manifest: dict[str, Any]) -> None:
         _another_hash,
         _twice,
         _no_list,
-        _older_with_photos,
     ],
 )
 def test_m_verificador_ciego_a_signed_manifest_that_lies_about_its_photos_is_broken(
@@ -339,6 +343,36 @@ def test_m_verificador_ciego_a_signed_manifest_that_lies_about_its_photos_is_bro
 ) -> None:
     composed = compose_to_directory(_world(), tmp_path / "paquete")
     _forge(composed, tmp_path / "paquete", change)
+    failure = verify_export(tmp_path / "paquete").failure
+    assert failure is not None and failure.reason == "manifest_mismatch"
+    assert str(failure.position.pointer).startswith("/photos")
+
+
+def _version_3(directory: Path) -> Composed:
+    """El paquete de la versión 3, guardado tal como lo hizo su código, escrito en ``directory``."""
+    shutil.copytree(PACKAGE_V3, directory)
+    with zipfile.ZipFile(directory / "vol-01.zip") as volume:
+        manifest = json.loads(volume.read(MANIFEST_NAME))
+    artifacts: dict[str, bytes] = {}
+    for path in volume_paths(directory):
+        with zipfile.ZipFile(path) as volume:
+            artifacts.update({name: volume.read(name) for name in volume.namelist()})
+    composed: Any = SimpleNamespace(manifest=manifest, artifacts=artifacts)
+    return cast(Composed, composed)
+
+
+def test_m_paquete_instalado_the_one_of_version_3_verifies_as_before(tmp_path: Path) -> None:
+    """El que ya se entregó: sin ``interim_control``, sin respaldo del uso y con sus fotos."""
+    composed = _version_3(tmp_path / "paquete")
+    assert composed.manifest["manifest_version"] == 3 and composed.manifest["photos"]
+    assert "open_with_interim_control_count" not in composed.manifest
+    report = verify_export(tmp_path / "paquete")
+    assert (report.status, report.failure) == ("intact", None)
+
+
+def test_an_older_package_never_declares_photos(tmp_path: Path) -> None:
+    composed = _version_3(tmp_path / "paquete")
+    _forge(composed, tmp_path / "paquete", _older_with_photos)
     failure = verify_export(tmp_path / "paquete").failure
     assert failure is not None and failure.reason == "manifest_mismatch"
     assert str(failure.position.pointer).startswith("/photos")
@@ -375,7 +409,7 @@ def test_m_partes_sin_leer_the_volumes_verify_with_the_names_they_download_with(
 
 
 def test_m_paquete_antiguo_one_without_photos_verifies_as_before(tmp_path: Path) -> None:
-    composed = compose_to_directory(_world(), tmp_path / "paquete")
+    composed = _version_3(tmp_path / "paquete")
 
     def older(manifest: dict[str, Any]) -> None:
         manifest["manifest_version"] = 2

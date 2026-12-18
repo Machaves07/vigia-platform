@@ -5,6 +5,8 @@
  */
 import { formatInTimeZone } from 'date-fns-tz';
 
+import { dueDayOf } from '@/components/DueDay/lastMoment';
+
 import { fill, longDay } from '@/pages/scr13/metrics/format';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import type { Plant } from '@/ports/scr08Findings';
@@ -85,8 +87,8 @@ export function waiting(day: string, today: string): string {
  * siguiente al último día hábil (`DueDay`).
  */
 export function lastDay(dueAt: string, timeZone: string): string | null {
-  const due = Date.parse(dueAt);
-  return Number.isFinite(due) ? longDay(formatInTimeZone(due - 1, timeZone, 'yyyy-MM-dd')) : null;
+  const day = dueDayOf(dueAt, timeZone);
+  return day === null ? null : longDay(day);
 }
 
 /** La más larga, para la proporción de las barras. */

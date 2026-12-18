@@ -6,7 +6,7 @@
  *
  * - `action`: comprometer la acción (T07, registro `action_assigned` sin reapertura ni revisión);
  * - `closure`: evidencia y cierre firmado (T09, `closure`);
- * - `unclosable`: declarar el hallazgo incerrable (T10, `unclosable_state_declared`);
+ * - declarar el hallazgo incerrable (T10) ya no se ofrece ni se acepta (A-143);
  * - `unclosable_review`: revisar la declaración en su fecha (T11 y T12, `unclosable_review`);
  * - `reopening`: reabrir (T13 y T14, `reopening`).
  *
@@ -16,15 +16,15 @@
  * `controlled_risk` (TASK-619) no admite ningún registro del lazo: es «Riesgo controlado» sin plan
  * de acción, y de él solo sale el anexo de un tramo tardío (T21), que escribe el nodo.
  */
-export type LoopAccess = 'action' | 'closure' | 'unclosable' | 'unclosable_review' | 'reopening';
+export type LoopAccess = 'action' | 'closure' | 'unclosable_review' | 'reopening';
 
 export const LOOP_ACCESS: Readonly<Record<string, readonly LoopAccess[]>> = {
   received: [],
   in_review: [],
   discarded: [],
-  open: ['action', 'unclosable'],
-  action_assigned: ['closure', 'unclosable'],
-  overdue: ['closure', 'unclosable'],
+  open: ['action'],
+  action_assigned: ['closure'],
+  overdue: ['closure'],
   suspended_by_reclassification: [],
   closed: ['reopening'],
   unclosable: ['unclosable_review', 'reopening'],

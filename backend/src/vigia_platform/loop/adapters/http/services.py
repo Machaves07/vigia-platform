@@ -38,10 +38,12 @@ from vigia_platform.loop.application.evidence import EvidenceService
 from vigia_platform.loop.application.finding_photo import FindingPhotoReader
 from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.application.interim_control import InterimControlService
 from vigia_platform.loop.application.pending import PendingService
 from vigia_platform.loop.application.reopening import ReopeningService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
 from vigia_platform.loop.application.root_cause import RootCauseService
+from vigia_platform.loop.application.solutions import SolutionService
 from vigia_platform.loop.application.timeline import FindingTimelineService
 from vigia_platform.loop.application.treatment import StandardTreatmentService
 from vigia_platform.loop.application.unclosable import UnclosableService
@@ -116,6 +118,10 @@ class LoopHttp:
     unclosable: UnclosableService | None = None
     """``POST /loop/findings/{finding_state_id}/unclosable`` y
     ``POST /loop/unclosable/{declaration_id}/reviews`` (LC-LAZ-09, VIG-228)."""
+    interim_controls: InterimControlService | None = None
+    """``POST /loop/actions/{action_id}/interim-controls`` (A-143)."""
+    solutions: SolutionService | None = None
+    """``GET /loop/zones/{zone_id}/solutions``: las soluciones en curso (A-143)."""
     timeline: FindingTimelineService | None = None
     """``GET /loop/findings/{finding_state_id}/timeline``: la ficha de vida (TASK-585)."""
     history: ClosedFindingsService | None = None
@@ -334,6 +340,15 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
             clock=services.clock,
             gates=catalog_query_ports(services.database).gates,
             actions=actions,
+        ),
+        interim_controls=InterimControlService(
+            database=services.database,
+            writer=services.writer,
+            authorizer=services.authorizer,
+            clock=services.clock,
+        ),
+        solutions=SolutionService(
+            database=services.database, authorizer=services.authorizer, clock=services.clock
         ),
         timeline=build_timeline(services, detail),
         history=ClosedFindingsService(database=services.database, authorizer=services.authorizer),

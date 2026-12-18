@@ -11,6 +11,7 @@ import {
 } from '@/ports/scr09Closure';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
+import { controlPhotos } from '../solutionEvidence';
 
 const TEXT_FIELDS = [
   'description',
@@ -49,6 +50,7 @@ export function ClosureHistory({
   readonly concessionOrganizationId?: string | null;
   readonly reportContractError?: (error: { readonly code: string }) => void;
 }) {
+  const ofControl = controlPhotos(records);
   return (
     <section aria-label={text('scr09.closure.history')}>
       <h2>{text('scr09.closure.history')}</h2>
@@ -72,7 +74,11 @@ export function ClosureHistory({
           const attachments = Array.isArray(content.attachments) ? content.attachments : [];
           return (
             <li key={record.record_id} data-record-type={record.record_type}>
-              <h3>{text(`scr09.closure.record.${record.record_type}`)}</h3>
+              <h3>
+                {text(
+                  `scr09.closure.record.${ofControl.has(record) ? 'interim_control_photo' : record.record_type}`,
+                )}
+              </h3>
               {record.record_type === 'unclosable_state_declared' && (
                 <p>{label('finding_lifecycle_state', 'unclosable')}</p>
               )}

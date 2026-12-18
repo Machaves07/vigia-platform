@@ -43,6 +43,8 @@
   "scr08.timeline.from_state": "Reabierto desde",
   "scr08.timeline.compensatory": "Medida compensatoria",
   "scr08.timeline.review_due_at": "Próxima revisión",
+  "scr08.timeline.protection": "Qué protege mientras tanto",
+  "scr08.timeline.missing": "Qué falta para la solución",
   "scr08.timeline.review_note": "Nota de la revisión",
   "scr08.timeline.record_type": "Tipo de registro",
   "scr08.timeline.attachments": "Adjuntos",

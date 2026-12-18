@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from vigia_platform.loop.adapters.postgres.list_facts import MAX_SUMMARY_CHARS
@@ -24,6 +25,8 @@ class ListedAction:
     """El rol con que su responsable cubre hoy la zona; ``None`` si ya no la cubre."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
+    control_review_due_at: datetime | None
+    """Cuándo se revisa su control temporal (A-143); ``None`` si no tiene. No cambia su fecha."""
 
 
 def listed_action(value: Any) -> ListedAction | None:
@@ -36,8 +39,10 @@ def listed_action(value: Any) -> ListedAction | None:
     if len(written) > MAX_SUMMARY_CHARS:
         summary = summary[: MAX_SUMMARY_CHARS - 1].rstrip() + "…"
     role = document["assignee_role"]
+    review = document.get("control_review_due_at")
     return ListedAction(
         summary=summary,
         assignee_role=None if role is None else str(role),
         has_evidence=bool(document["has_evidence"]),
+        control_review_due_at=None if review is None else datetime.fromisoformat(str(review)),
     )

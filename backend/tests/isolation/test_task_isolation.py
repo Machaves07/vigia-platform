@@ -216,6 +216,13 @@ TASK_CASES: Final[dict[str, TaskCase]] = {
         "tarea de U-04 por organización (TASK-312): marca `pending_review` en su propia"
         " organización y su aislamiento se prueba en tests/integration/test_loop_unclosable.py",
     ),
+    # --- U-04 (A-143) ---
+    "interim_control_review_due": TaskCase(
+        TaskKind.INHERITED,
+        "tarea de U-04 por organización (A-143): marca y avisa las revisiones de los controles"
+        " temporales de su propia organización; su aislamiento se prueba en"
+        " tests/isolation/test_laz_consumers_and_tasks.py",
+    ),
 }
 """Un caso por tarea registrada en la raíz (``uncovered_tasks`` lo exige)."""
 

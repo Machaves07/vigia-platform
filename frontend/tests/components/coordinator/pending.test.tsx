@@ -289,6 +289,51 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
+  it('m_revision_callada: dice hasta cuándo vale el control temporal, y destaca el atrasado', async () => {
+    const live = {
+      ...CONFIRMED,
+      lifecycle_state: 'action_assigned',
+      due_at: '2026-03-28T05:00:00.000Z',
+    } as const;
+    const view = await lists({
+      route: '/pending?t=in_progress',
+      items: [
+        row(1, '2026-03-09T06:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-20T15:00:00.000Z' },
+        }),
+        row(2, '2026-03-09T07:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-10T15:00:00.000Z' },
+        }),
+        row(3, '2026-03-09T08:00', { ...live, action: ACTION }),
+        row(4, '2026-03-09T09:00', {
+          ...live,
+          action: { ...ACTION, control_review_due_at: '2026-03-11T05:00:00.000Z' },
+        }),
+      ],
+    });
+    await view.loaded();
+    const review = (index: number) =>
+      view.one(`[data-row="${findingId(index)}"] [data-part="control_review"]`);
+    expect(review(1)?.getAttribute('data-late')).toBe('false');
+    expect(review(1)?.textContent).toContain('se revisa el viernes 20 de marzo');
+    expect(review(2)?.getAttribute('data-late')).toBe('true');
+    expect(review(2)?.textContent).toContain('Había que revisar su control temporal el martes 10');
+    expect(review(3)).toBeNull();
+    expect(review(4)?.textContent.trim()).toBe('Hoy toca revisar su control temporal.');
+    // Ese día todavía está a tiempo.
+    expect(review(4)?.getAttribute('data-late')).toBe('false');
+    // Si toca revisarlo, el botón lo dice y lleva a él; si no, lo que falta es la evidencia.
+    const button = (index: number) => view.one(`[data-row="${findingId(index)}"] a`);
+    expect([1, 2, 3, 4].map((index) => button(index)?.textContent)).toEqual([
+      expect.stringContaining('Registrar'),
+      expect.stringContaining('Revisar el control'),
+      expect.stringContaining('Registrar'),
+      expect.stringContaining('Revisar el control'),
+    ]);
+  });
+
   it('m_vacia_es_segura: sin ninguna, no dice que no haya riesgo y lleva a lo siguiente', async () => {
     const view = await lists({ route: '/pending?t=to_review', items: [OPEN] });
     await view.loaded();

@@ -167,6 +167,7 @@ def test_the_scope_record_writes_record_history_projection_envelope_and_one_even
     (event,) = world.events(z.plant, z.zone)
     assert event["event_name"] == "gate_state_changed"
     assert json.loads(event["payload"]) == {
+        "usage_basis": None,
         "zone_id": str(z.zone),
         "gate": "mounting",
         "status": "approved",
@@ -444,6 +445,7 @@ def test_revoking_mounting_leaves_no_capture_and_the_past_stays_approved(
     assert json.loads(changed["content"])["reason_es"] == REASON
     event = json.loads(world.events(z.plant, z.zone)[-1]["payload"])
     assert event == {
+        "usage_basis": None,
         "zone_id": str(z.zone),
         "gate": "mounting",
         "status": "revoked",

@@ -71,6 +71,11 @@ _EMPTY_FINDINGS = {
     "overdue": 0,
     "unclosable": 0,
     "reopened": 0,
+    # Sellado antes de A-143: lo que seguía abierto al cierre del mes no consta, y no es cero.
+    "open_at_end": None,
+    "open_with_interim_control": None,
+    "overdue_at_end": None,
+    "overdue_with_interim_control": None,
 }
 
 

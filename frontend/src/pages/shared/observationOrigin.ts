@@ -15,6 +15,7 @@ const ORIGINS = {
   search: { to: '/findings', title_text: 'scr09.one_screen.place.search' },
   loops: { to: '/findings/loops', title_text: 'scr09.one_screen.place.loops' },
   closed: { to: '/findings/closed', title_text: 'scr09.one_screen.place.closed' },
+  solutions: { to: '/zones', title_text: 'scr09.one_screen.place.solutions' },
 } as const;
 
 /** Las listas que enseñan la fila de la que se vuelve; las de búsqueda solo guardan su consulta. */
@@ -42,7 +43,7 @@ export interface Origin {
   /** Las que se están recorriendo, en su orden; sin ella, las del día de la zona. */
   readonly queue?: { readonly kind: QueueKind; readonly stops: readonly Stop[] };
   readonly notice?: NoticePlace;
-  /** Cómo estaba la lista (su consulta), para volver a la misma fila. */
+  /** Cómo estaba la lista (su consulta), para volver a la misma fila; en «Soluciones en curso», la zona. */
   readonly view?: string;
 }
 
@@ -59,6 +60,11 @@ export function returnTo(
 ): { readonly to: string; readonly state: { readonly notice: NoticePlace } | null } {
   const { to } = ORIGINS[from];
   if (from === 'notices') return { to, state: notice === undefined ? null : { notice } };
+  if (from === 'solutions')
+    return {
+      to: view === undefined ? to : `${to}/${encodeURIComponent(view)}/solutions`,
+      state: null,
+    };
   const params = new URLSearchParams(view ?? '');
   if (REMEMBERS_ROW.has(from)) params.set('obs', id);
   const search = params.toString();

@@ -15,7 +15,7 @@ con ``ast`` (el backend no instala CDK) y ``infra/tests/test_loop_alarms.py`` y
 - cada condición de ``LOOP_ALARM_CONDITIONS`` tiene sus alarmas, y vigilan su métrica o, si no,
   los sustitutos declarados en ``LOOP_METRIC_SUBSTITUTES``; ``export-failed`` vigila
   ``EXPORT_FAILED_ALARM``;
-- las diez periódicas de ``U04_TASKS`` tienen su ``periodic-task-stale-<tarea>`` con la ventana de
+- las once periódicas de ``U04_TASKS`` tienen su ``periodic-task-stale-<tarea>`` con la ventana de
   §10.3 (26 h; 35 días ``monthly_package`` y ``metrics_materialize``; 9 días ``digest_weekly``),
   ``rebuild_loop_projection`` ninguna (U04-H-14), y cada nombre está en la lista cerrada ``task``;
 - los consumidores de ``loop-dead-letter`` son los de ``U04_CONSUMERS`` y están en la lista
@@ -306,15 +306,15 @@ def test_service_alarms_read_the_email_service_and_the_queues() -> None:
     namespaces = {namespace for metrics in SERVICE_ALARMS.values() for namespace, _ in metrics}
     assert namespaces == {"AWS/SES", "AWS/SQS"}
     assert not set(SERVICE_ALARMS) & set(ALARMS)
-    assert len(set(SERVICE_ALARMS) | set(ALARMS)) == 24
+    assert len(set(SERVICE_ALARMS) | set(ALARMS)) == 25
 
 
 # --- Tareas y consumidores -------------------------------------------------------------------
 
 
-def test_the_ten_u04_tasks_have_their_stale_alarm_and_window() -> None:
+def test_the_eleven_u04_tasks_have_their_stale_alarm_and_window() -> None:
     """Prueba cruzada contra el catálogo real del worker (``U04_TASKS``)."""
-    assert len(U04_TASKS) == 10
+    assert len(U04_TASKS) == 11
     assert ON_DEMAND not in U04_TASKS and ON_DEMAND not in AGES
     assert f"periodic-task-stale-{ON_DEMAND.replace('_', '-')}" not in ALARMS
     assert set(AGES) == set(U04_TASKS)

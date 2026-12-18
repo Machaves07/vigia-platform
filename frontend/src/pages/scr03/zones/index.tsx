@@ -21,6 +21,7 @@ import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
+import { useSolutions } from '@/pages/shared/useSolutions';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import styles from '@/pages/shared/zone.module.css';
 import { mostSeen, nextOpening, useLastSeen, useZonesNow, ZoneNow } from '@/pages/shared/ZoneNow';
@@ -34,6 +35,7 @@ import {
 } from '@/pages/shared/zoneStanding';
 import { counted, fill } from '@/pages/scr13/metrics/format';
 import { sessionPort } from '@/ports/shared';
+import type { ZoneSolutions } from '@/pages/shared/useSolutions';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -146,6 +148,33 @@ function Row({
   );
 }
 
+/** Cuántas hay y cuántas con un control temporal, que se cuentan dentro. */
+function solutionsHint(found: ZoneSolutions | undefined): string {
+  if (found === undefined) return text('scr03_zones.solutions_hint');
+  const { length } = found.items;
+  if (length === 0) return text('scr03_zones.solutions_none');
+  if (found.truncated) return fill('scr03_zones.solutions_more', { count: length });
+  const controlled = found.items.filter(({ control }) => control !== null).length;
+  const said = counted('scr03_zones.solutions', length);
+  return controlled === 0
+    ? said
+    : `${said} · ${fill('scr03_zones.solutions_controlled', { count: controlled })}`;
+}
+
+/** Lo vencido manda; si no, los controles que toca revisar, y cuántos de ellos van atrasados. */
+function lateTag(found: ZoneSolutions | undefined, today: string): string | null {
+  const items = found?.items ?? [];
+  const overdue = items.filter((item) => item.overdue).length;
+  if (overdue > 0) return counted('scr03_zones.solutions_overdue', overdue);
+  const due = items.flatMap(({ control }) =>
+    control !== null && (control.review_late || control.review_day <= today) ? [control] : [],
+  );
+  if (due.length === 0) return null;
+  const said = counted('scr03_zones.solutions_review', due.length);
+  const late = due.filter((control) => control.review_late).length;
+  return late === 0 ? said : `${said}, ${counted('scr03_zones.solutions_late', late)}`;
+}
+
 function realHint(standing: ZoneStanding | undefined): string {
   if (standing === undefined) return text('scr03_zones.real_hint');
   const { total, missing, toCheck } = mandatoryOf(standing);
@@ -210,6 +239,7 @@ export default function Page(): ReactNode {
   const plant = plants.find((each) => each.plant_id === zone?.plant_id);
   const now = useZonesNow(zone === undefined ? [] : [zone.zone_id], opening);
   const standing = zone === undefined ? undefined : byZone.get(zone.zone_id);
+  const solutions = useSolutions(zone?.zone_id);
   const plantOf = (each: Zone) => plants.find(({ plant_id: id }) => id === each.plant_id);
   /** Dónde queda: el área, o la planta si hay varias. */
   const place = (each: Zone) =>
@@ -359,6 +389,20 @@ export default function Page(): ReactNode {
               hint={text('scr03_zones.measure_hint')}
             />
             <Row
+              slot="SCR-08:solutions"
+              to={`/zones/${zone.zone_id}/solutions`}
+              title={text('scr03_zones.solutions')}
+              hint={solutionsHint(solutions.data)}
+              tag={lateTag(
+                solutions.data,
+                formatInTimeZone(
+                  standings.now,
+                  validTimeZone(plant.timezone) ? plant.timezone : 'UTC',
+                  'yyyy-MM-dd',
+                ),
+              )}
+            />
+            <Row
               slot="SCR-05:gates"
               to={`/zones/${zone.zone_id}/gates`}
               title={text('scr03_zones.real')}
@@ -370,12 +414,6 @@ export default function Page(): ReactNode {
               to={`/zones/${zone.zone_id}/coverage`}
               title={text('scr03_zones.coverage')}
               hint={text('scr03_zones.coverage_hint')}
-            />
-            <Row
-              slot="SCR-05:policy"
-              to={`/plants/${plant.plant_id}/policy`}
-              title={text('scr03_zones.policy')}
-              hint={text('scr03_zones.policy_hint')}
             />
           </ul>
           <HubLinks

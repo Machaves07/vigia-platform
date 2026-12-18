@@ -1,16 +1,16 @@
 /** Lo que ya está registrado en cada paso (A-141): se lee, y se dice qué sigue. */
-import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { DueDay } from '@/components/DueDay/DueDay';
+import { dueDayOf } from '@/components/DueDay/lastMoment';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { StatusChip } from '@/components/StatusChip/StatusChip';
 import { answerOf } from '@/pages/scr09/classify/doubtful';
 import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { closureSignature, type UnclosableCommitment } from '@/pages/scr09/loop/loopAccess';
 import type { LedgerRecord } from '@/pages/scr09/loop/loopReads';
-import type { RecordedEvidence } from '@/pages/scr09/loop/loopWrites';
+import type { RecordedEvidence } from '@/pages/scr09/loop/solutionEvidence';
 import { assigneeName } from '@/pages/shared/actionState';
 import { personName } from '@/texts/labels';
 import type { Origin, Stop } from '@/pages/shared/observationOrigin';
@@ -225,7 +225,7 @@ export function Owed({
             state === 'overdue' ? 'scr13_steps.action.owed_was' : 'scr13_steps.action.owed_is',
             // El plazo es el fin exclusivo: el último día es el de antes (`DueDay`).
             {
-              day: longDay(formatInTimeZone(Date.parse(action.due_at) - 1, timeZone, 'yyyy-MM-dd')),
+              day: longDay(dueDayOf(action.due_at, timeZone) ?? ''),
             },
           )}
         </span>

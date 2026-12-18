@@ -12,9 +12,26 @@ const COUNTS = [
   'discarded',
   'closed',
   'overdue',
-  'unclosable',
   'reopened',
 ] as const;
+
+type Summary = MonthlyPackage['findings_summary'];
+
+/**
+ * Lo que seguía abierto al cerrar el mes (A-143): los que tienen un control temporal se cuentan dentro,
+ * nunca aparte. Un paquete de antes no lo trae, y no es cero: no se dice.
+ */
+function stillOpen(summary: Summary): readonly (readonly [key: string, value: number])[] {
+  const pairs = [
+    ['open_at_end', summary.open_at_end],
+    ['open_with_interim_control', summary.open_with_interim_control],
+    ['overdue_at_end', summary.overdue_at_end],
+    ['overdue_with_interim_control', summary.overdue_with_interim_control],
+    // Declaraciones de antes: ya no se hacen, y solo se dicen si las hubo.
+    ['unclosable', summary.unclosable > 0 ? summary.unclosable : null],
+  ] as const;
+  return pairs.flatMap(([key, value]) => (value == null ? [] : [[key, value] as const]));
+}
 
 export function PackageView({
   data,
@@ -38,10 +55,13 @@ export function PackageView({
       <section aria-label={text('scr12.summary')}>
         <h2>{text('scr12.summary')}</h2>
         <dl>
-          {COUNTS.map((key) => (
-            <div key={key}>
+          {[
+            ...COUNTS.map((key) => [key, data.findings_summary[key]] as const),
+            ...stillOpen(data.findings_summary),
+          ].map(([key, value]) => (
+            <div key={key} data-count={key}>
               <dt>{text(`scr12.${key}`)}</dt>
-              <dd>{data.findings_summary[key]}</dd>
+              <dd>{value}</dd>
             </div>
           ))}
         </dl>

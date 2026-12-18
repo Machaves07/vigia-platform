@@ -58,6 +58,7 @@ function zoneOf(zone_id: string, changes: Partial<ZoneStanding> = {}): ZoneStand
     scope_record: false,
     site_test_closed_at: null,
     site_test_repeat: false,
+    usage_basis: 'unrecorded',
     agreement_approved_at: null,
     ...changes,
   };
@@ -66,6 +67,7 @@ const UNUSED = {
   in_use: false,
   not_in_use: 'usage_not_approved',
   usage_status: 'pending',
+  usage_basis: null,
 } as const;
 /** La primera y la segunda, en uso; las demás, no. */
 const STANDINGS = ZONES.map((id, index) => zoneOf(id, index < 2 ? {} : UNUSED));
@@ -296,7 +298,11 @@ async function open({
           zone_id: FIRST,
           lifecycle_state,
           due_at: lifecycle_state === 'overdue' ? '2026-03-09T05:00:00Z' : '2026-03-21T05:00:00Z',
-          action: { ...action, has_evidence: false },
+          action: {
+            ...action,
+            has_evidence: false,
+            control_review_due_at: lifecycle_state === 'overdue' ? '2026-03-20T15:00:00Z' : null,
+          },
         })),
         zones: [],
         partitions: unread,
@@ -531,7 +537,7 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     );
   });
 
-  it('las acciones abiertas van con su vencimiento, la vencida arriba', async () => {
+  it('m_vencida_tapada: las acciones abiertas van con su vencimiento, también con control temporal', async () => {
     const view = await open();
     const list = await view.shown('open_actions');
     await within(list).findAllByRole('link', {}, WAIT);
@@ -541,7 +547,10 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
         item.querySelector('small')?.textContent,
       ]),
     ).toEqual([
-      ['true', `${zoneName(0)} · Mando de línea · venció el domingo 8 de marzo`],
+      [
+        'true',
+        `${zoneName(0)} · Mando de línea · venció el domingo 8 de marzo · con control temporal`,
+      ],
       [undefined, `${zoneName(0)} · Mando de línea · vence el viernes 20 de marzo`],
     ]);
   });

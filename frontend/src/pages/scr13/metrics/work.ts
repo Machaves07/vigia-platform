@@ -8,14 +8,15 @@ import type { ReusableAction } from '@/pages/scr09/loop/loopReads';
 import type {
   ActionSent,
   ClosureSent,
+  ControlSent,
   EvidenceAttachment,
   EvidenceSent,
   ReopeningSent,
 } from '@/pages/scr09/loop/loopWrites';
-import type { DeclarationDraft } from '@/pages/scr09/loop/unclosable/Declaration';
 import type { RootCauseDraft } from '@/pages/scr11/root_cause/whySteps';
 import type { Measured, MinuteState } from '@/ports/scr13Measured';
 import { useSessionMemory } from '@/state/session';
+import { label } from '@/texts/labels';
 import type { ZoneDay } from './phrases';
 
 /** La respuesta: la ayuda elegida por su nombre, `other` o ninguna todavía. */
@@ -32,13 +33,7 @@ export interface ReopeningDraft extends ActionDraft {
   readonly reason: string;
 }
 
-export interface EvidenceDraft {
-  readonly description: string;
-  /** `aaaa-mm-ddThh:mm` en la planta. */
-  readonly performedAt: string;
-  readonly role: string;
-  /** La nota de verificación, si se dijo. */
-  readonly note?: string;
+export interface PhotoDraft {
   readonly attachments: readonly EvidenceAttachment[];
   /**
    * La foto elegida que aún no es un adjunto. Es del borrador y no de la pantalla: si la persona se va
@@ -50,6 +45,26 @@ export interface EvidenceDraft {
     readonly name: string;
     readonly state: 'chosen' | 'uploading' | 'failed';
   } | null;
+}
+
+export interface EvidenceDraft extends PhotoDraft {
+  readonly description: string;
+  /** `aaaa-mm-ddThh:mm` en la planta. */
+  readonly performedAt: string;
+  readonly role: string;
+  /** La nota de verificación, si se dijo. */
+  readonly note?: string;
+}
+
+/** El control temporal (A-143). Las listas, por su valor; sin elegir, vacío. */
+export interface ControlDraft extends PhotoDraft {
+  readonly protection: string;
+  readonly protectionDetail: string;
+  readonly works: 'yes' | 'no' | '';
+  readonly missing: string;
+  readonly missingDetail: string;
+  /** El día elegido, `aaaa-mm-dd`; `null`, el de siempre en la planta. */
+  readonly reviewDay: string | null;
 }
 
 export interface ClosureDraft {
@@ -65,7 +80,7 @@ export interface Drafts {
   readonly closure: ClosureDraft;
   readonly reopening: ReopeningDraft;
   readonly cause: RootCauseDraft;
-  readonly declaration: DeclarationDraft;
+  readonly control: ControlDraft;
 }
 
 interface SentBy {
@@ -74,11 +89,12 @@ interface SentBy {
   readonly evidence: EvidenceSent;
   readonly closure: ClosureSent;
   readonly reopening: ReopeningSent;
+  readonly control: ControlSent;
 }
 
 /** Lo que se escribe en una observación. */
 export type Written = keyof Drafts;
-/** De ello, lo que registra la propia pantalla; la causa y la declaración tienen la suya. */
+/** De ello, lo que registra la propia pantalla; la causa tiene la suya. */
 export type Entry = keyof SentBy;
 
 /** Dónde está la observación, para volver a ella. */
@@ -133,7 +149,7 @@ export interface Answered extends Landing {
 
 /** Lo demás que se registra en sus pasos. */
 export interface Followed extends Landing {
-  readonly kind: 'action' | 'evidence' | 'closure' | 'reopening';
+  readonly kind: 'action' | 'evidence' | 'closure' | 'reopening' | 'control';
   readonly state: MinuteState;
   readonly lifecycle: string;
   /** El plazo de la acción, como lo da el servidor. */
@@ -179,11 +195,13 @@ const keyOf = (id: string, entry: Written) => `${id}:${entry}`;
 
 /** ¿Hay algo escrito que valga la pena recordar? */
 export function isWritten({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): boolean {
-  // La causa solo se guarda con algo sin registrar (`Workspace`); la declaración, también vacía.
+  // La causa solo se guarda con algo sin registrar (`Workspace`).
   if (entry === 'cause') return true;
-  if (entry === 'declaration' && (draft as DeclarationDraft).sent !== null) return true;
   return textOf({ entry, draft }) !== '';
 }
+
+const labelOf = (enumeration: string, value: string) =>
+  value === '' ? '' : label(enumeration, value);
 
 /** Lo escrito, para enseñarlo cuando ya no hay formulario donde verlo. */
 export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): string {
@@ -201,14 +219,18 @@ export function textOf({ entry, draft }: Pick<Unsaved, 'entry' | 'draft'>): stri
         const { whys, root } = draft as RootCauseDraft;
         return [...whys.map(({ statement }) => statement), root.statement, root.conclusion];
       }
-      case 'declaration': {
-        const { fields } = draft as DeclarationDraft;
+      case 'control': {
+        // Lo elegido con un toque también es algo que se dejó.
+        const control = draft as ControlDraft;
         return [
-          fields.evaluated_alternative,
-          fields.rejection_reason,
-          fields.compensatory_measure,
-          fields.decision_date,
-          fields.review_due_at,
+          control.protection === 'other'
+            ? control.protectionDetail
+            : labelOf('interim_protection', control.protection),
+          control.missing === 'other'
+            ? control.missingDetail
+            : labelOf('definitive_solution_missing', control.missing),
+          ...control.attachments.map(({ filename }) => filename),
+          control.photo?.name ?? '',
         ];
       }
       case 'evidence': {

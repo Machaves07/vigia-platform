@@ -19,11 +19,12 @@
   "scr08_lists.do.act": "Poner acción",
   "scr08_lists.do.sign": "Firmar",
   "scr08_lists.do.record": "Registrar",
+  "scr08_lists.do.review_control": "Revisar el control",
   "scr08_lists.do.solve": "Resolver",
   "scr08_lists.do.see": "Ver",
   "scr08_lists.say.overdue_one": "[1 vencida].",
   "scr08_lists.say.overdue_other": "[{count} vencidas].",
-  "scr08_lists.say.overdue_hint": "Pasó su fecha. Registra lo que se hizo, o declara que no se puede cerrar todavía.",
+  "scr08_lists.say.overdue_hint": "Pasó su fecha. Registra lo que se hizo o, si la solución toma tiempo, pon un control temporal.",
   "scr08_lists.say.to_review_one": "Queda [1 por revisar].",
   "scr08_lists.say.to_review_other": "Quedan [{count} por revisar].",
   "scr08_lists.say.to_review_hint": "Mira las fotos y di si pasó de verdad. Van de la más antigua a la más nueva.",
@@ -79,5 +80,8 @@
   "scr08_lists.controlled.earlier": "Ver los días anteriores",
   "scr08_lists.more": "Ver más",
   "scr08_lists.limit": "Hasta aquí llega esta lista. Las más antiguas están en el buscador:",
-  "scr08_lists.no_role": "Responsable sin cargo en la zona"
+  "scr08_lists.no_role": "Responsable sin cargo en la zona",
+  "scr08_lists.control_on": "Con control temporal; se revisa el {day}.",
+  "scr08_lists.control_today": "Hoy toca revisar su control temporal.",
+  "scr08_lists.control_was": "Había que revisar su control temporal el {day}."
 }

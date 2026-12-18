@@ -144,7 +144,7 @@ describe('SCR-15 lista', { timeout: 60_000 }, () => {
   it.each([
     ['finding', `/findings/${ID}`],
     ['queue_item', '/review-queue'],
-    ['package', `/zones/monthly?package_id=${ID}`],
+    ['package', '/zones/monthly'],
     ['export', `/exports?export_id=${ID}`],
     ['node', `/fleet/nodes/${ID}`],
     ['organization', '/admin/organization'],

@@ -96,12 +96,23 @@ class LoopDetailCode(enum.StrEnum):
     # evidencia de la acción, añadidos después del diseño (O-65)
     PERFORMED_AT_IN_FUTURE = "loop_performed_at_in_future"
     EVIDENCE_ENTRIES_LIMIT_REACHED = "loop_evidence_entries_limit_reached"
+    # control temporal, en lugar de «incerrable» (A-143)
+    UNCLOSABLE_NO_LONGER_ACCEPTED = "loop_unclosable_no_longer_accepted"
+    INTERIM_CONTROL_NOT_WORKING = "loop_interim_control_not_working"
+    INTERIM_CONTROL_REVIEW_OUT_OF_RANGE = "loop_interim_control_review_out_of_range"
 
 
 ADDED_AFTER_DESIGN: Final[frozenset[LoopDetailCode]] = frozenset(
-    {LoopDetailCode.PERFORMED_AT_IN_FUTURE, LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED}
+    {
+        LoopDetailCode.PERFORMED_AT_IN_FUTURE,
+        LoopDetailCode.EVIDENCE_ENTRIES_LIMIT_REACHED,
+        LoopDetailCode.UNCLOSABLE_NO_LONGER_ACCEPTED,
+        LoopDetailCode.INTERIM_CONTROL_NOT_WORKING,
+        LoopDetailCode.INTERIM_CONTROL_REVIEW_OUT_OF_RANGE,
+    }
 )
-"""Los que no están en DE §1.2 ni en su nota: los añadió O-65 (400 ``invalid_request``)."""
+"""Los que no están en DE §1.2 ni en su nota: los dos de O-65 y los tres de A-143 (400
+``invalid_request``)."""
 
 type U04DetailCode = LoopDetailCode | AccreditationDetailCode | NotificationsDetailCode
 

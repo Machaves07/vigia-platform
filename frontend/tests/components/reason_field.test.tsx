@@ -9,7 +9,7 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import assign from '../../openapi/bodies/assign_loop_findings__finding_state_id__actions_post.json';
@@ -27,7 +27,7 @@ import {
 } from '@/components/ReasonField/ReasonField';
 import { textFields } from '@/components/ReasonField/TextNotice';
 import type { FreeTextLimits } from '@/ports/validation';
-import { validateBody } from '@/ports/validation';
+import { validateBody, loadBodies } from '@/ports/validation';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 
@@ -77,6 +77,9 @@ function counterText(length: number, limits: FreeTextLimits): string {
 
 const CONCESSION = reasonLimits(concession, 'reason');
 const CLOSURE = reasonLimits(closure, 'closure_description');
+
+// En la aplicación llegan con el primer gesto (`loadBodiesOnFirstGesture`).
+beforeAll(loadBodies);
 
 describe('límites del esquema generado', () => {
   it('concesión: 10 a 500 (BR-NUC-35)', () => {

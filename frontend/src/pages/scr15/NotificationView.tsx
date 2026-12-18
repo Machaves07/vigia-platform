@@ -55,9 +55,10 @@ function path(item: Notification): string | null {
       return item.event_name === 'action_assigned' || item.event_name === 'action_evidence_added'
         ? `/findings/${id}/loop`
         : `/findings/${id}`;
-    // U-04 solo facilita package_id, no zona y periodo: se abre el selector mensual.
+    // U-04 solo facilita el paquete, no su zona ni su periodo: se abre el selector mensual, sin un
+    // identificador en la dirección que nadie leería.
     case 'package':
-      return `/zones/monthly?package_id=${id}`;
+      return '/zones/monthly';
     case 'export':
       return `/exports?export_id=${id}`;
     case 'zone':

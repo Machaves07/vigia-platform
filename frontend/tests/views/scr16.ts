@@ -47,6 +47,8 @@ export default {
       'gates',
       'mounting',
       'usage',
+      'basis',
+      'without_agreement_reason_es',
       'decided_at',
       'resulting_mode',
     ],

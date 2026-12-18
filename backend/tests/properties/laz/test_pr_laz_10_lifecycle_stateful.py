@@ -52,12 +52,13 @@ from tests.properties.laz.strategies.lifecycle import (
     Tick,
     lifecycle_command_sequences,
 )
+from tests.unclosable_legacy import LegacyUnclosableService
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.loop.application.deadlines import DeadlineEvaluator
 from vigia_platform.loop.application.inbox import InboxService
 from vigia_platform.loop.application.review_queue import ReviewQueueService
-from vigia_platform.loop.application.unclosable import UnclosableService, add_months
+from vigia_platform.loop.application.unclosable import add_months
 from vigia_platform.shared.clock import SystemClock
 from vigia_platform.shared.context import Role
 from vigia_platform.shared.signing.keys import format_timestamp
@@ -598,7 +599,7 @@ def lifecycle_machine_stack(postgres_endpoint: PostgresEndpoint) -> Iterator[Any
             clock=stack.world.stack.authz.sessions.clock,
         )
         LifecyclePlatformMachine.gates = gates
-        LifecyclePlatformMachine.unclosable = UnclosableService(
+        LifecyclePlatformMachine.unclosable = LegacyUnclosableService(
             database=stack.database,
             writer=stack.writer,
             authorizer=stack.world.stack.authz.authorizer,

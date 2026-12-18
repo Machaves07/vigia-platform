@@ -99,6 +99,32 @@ function ActionNote({ row: { item, timeZone } }: { readonly row: Row }): ReactNo
   );
 }
 
+/** Cuándo hay que revisar el control temporal de una acción, y si ese día ya pasó (A-143). */
+function controlReview({ item, timeZone }: Row, today: string) {
+  const due = item.action?.control_review_due_at ?? null;
+  if (due === null) return null;
+  const day = formatInTimeZone(due, timeZone, 'yyyy-MM-dd');
+  // El día que toca está a tiempo; atrasada es desde el siguiente.
+  return { day, late: day < today, due: day <= today };
+}
+
+/** Hasta cuándo vale lo comprobado de su control temporal; si ya pasó, se destaca (A-143). */
+function ControlNote({ row, today }: { readonly row: Row; readonly today: string }) {
+  const review = controlReview(row, today);
+  if (review === null) return null;
+  const { day, late } = review;
+  const said =
+    day === today
+      ? text('scr08_lists.control_today')
+      : fill(late ? 'scr08_lists.control_was' : 'scr08_lists.control_on', { day: longDay(day) });
+  return (
+    <span data-part="control_review" data-late={late}>
+      {' '}
+      {review.due ? <b>{said}</b> : said}
+    </span>
+  );
+}
+
 function Note({ row, today }: { readonly row: Row; readonly today: string }): ReactNode {
   const { item, day } = row;
   const group = groupOf(item);
@@ -130,7 +156,12 @@ function Note({ row, today }: { readonly row: Row; readonly today: string }): Re
           item.unclosable_review_day < today ? 'scr08_lists.review_was' : 'scr08_lists.review_on',
           { day: longDay(item.unclosable_review_day) },
         );
-  return <ActionNote row={row} />;
+  return (
+    <>
+      <ActionNote row={row} />
+      <ControlNote row={row} today={today} />
+    </>
+  );
 }
 
 export default function Page(): ReactNode {
@@ -194,6 +225,7 @@ export default function Page(): ReactNode {
     return {
       to: observationPath(stopOf(row)),
       state: {
+        ...(toControl(row) ? { control: true } : {}),
         origin:
           kind === undefined
             ? origin
@@ -201,7 +233,16 @@ export default function Page(): ReactNode {
       },
     };
   };
-  const verbOf = (item: Finding): string => {
+  /** En curso y sin evidencia, con su control por revisar: eso es lo que toca, y ahí lleva (A-143). */
+  const toControl = (each: Row): boolean =>
+    tab === 'in_progress' &&
+    missingOf(each.item) === 'evidence' &&
+    permissions.has('actions.manage') &&
+    permissions.has('metrics.read') &&
+    controlReview(each, formatInTimeZone(now, each.timeZone, 'yyyy-MM-dd'))?.due === true;
+  const verbOf = (each: Row): string => {
+    const { item } = each;
+    if (toControl(each)) return text('scr08_lists.do.review_control');
     const missing: Missing | null = tab === 'in_progress' ? missingOf(item) : null;
     const may =
       tab === 'to_review'
@@ -238,7 +279,7 @@ export default function Page(): ReactNode {
             <FindingNotices finding={item} timeZone={each.timeZone} />
           </>
         }
-        action={verbOf(item)}
+        action={verbOf(each)}
         {...target(each)}
         returned={place.observation === id}
         onOpen={(event, to, state) => {

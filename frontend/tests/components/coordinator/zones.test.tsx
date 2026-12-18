@@ -41,6 +41,7 @@ function zoneOf(zone_id: string, changes: Partial<ZoneStanding> = {}): ZoneStand
     mounting_decided_at: '2026-02-01T15:00:00.000Z',
     usage_status: 'approved',
     usage_decided_at: '2026-03-01T23:25:00.000Z',
+    usage_basis: 'unrecorded',
     node_assigned: true,
     last_heartbeat_at: '2026-03-11T14:59:00.000Z',
     reporting: true,
@@ -52,7 +53,12 @@ function zoneOf(zone_id: string, changes: Partial<ZoneStanding> = {}): ZoneStand
     ...changes,
   };
 }
-const UNUSED = { in_use: false, usage_status: 'pending', usage_decided_at: null } as const;
+const UNUSED = {
+  in_use: false,
+  usage_status: 'pending',
+  usage_decided_at: null,
+  usage_basis: null,
+} as const;
 /** La segunda y la tercera, en uso; las demás, cada una con su porqué. */
 const STANDINGS: readonly ZoneStanding[] = [
   zoneOf(FIRST, { ...UNUSED, not_in_use: 'usage_not_approved' }),
@@ -461,9 +467,9 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
       ]),
     ).toEqual([
       ['SCR-04:catalog', `/zones/${SECOND}/catalog`],
+      ['SCR-08:solutions', `/zones/${SECOND}/solutions`],
       ['SCR-05:gates', `/zones/${SECOND}/gates`],
       ['SCR-03:coverage', `/zones/${SECOND}/coverage`],
-      ['SCR-05:policy', `/plants/${PLANT}/policy`],
       ['SCR-13:metrics', `/metrics?z=${SECOND}`],
       ['SCR-16:zone', `/transparency/${SECOND}`],
     ]);
@@ -550,6 +556,8 @@ describe('«Para el productivo real»', { timeout: 40_000 }, () => {
     expect(agreement?.textContent).toContain('Recomendado');
     expect(agreement?.textContent).not.toContain('Falta');
     expect(view.part('agreement')?.textContent).toBe('Sin acuerdo firmado.');
+    // m_aprobador_callado: en uso, y nadie consta como quien lo aprobó.
+    expect(view.part('approved_unrecorded')?.textContent).toBe('No consta quién aprobó el uso.');
     expect(view.part('signers')?.textContent).toBe(text('scr05_real.step.agreement.roles_default'));
     // La política de los casos que no se pueden cerrar no sale aquí.
     expect(view.container.textContent.toLocaleLowerCase('es-CO')).not.toMatch(

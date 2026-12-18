@@ -485,6 +485,8 @@ PLANT_LOOP_CONFIGURATION: Final = Table(
     _integer("manager_highlight_overdue_days"),
     _integer("unclosable_review_default_months"),
     _integer("unclosable_review_max_months"),
+    _integer("interim_control_review_default_days"),
+    _integer("interim_control_review_max_days"),
     _integer("monthly_package_generation_day"),
     _integer("sample_percent"),
     _integer("sample_min"),
@@ -629,6 +631,27 @@ LOOP_PROJECTION_SAMPLE_RUN: Final = Table(
 )
 """Semilla registrada de la muestra diaria de ``verify_loop_projection`` (TASK-306, LC-LAZ-04,
 PAT-NUC-MAN-04, ``laz_0037``), de solo anexar."""
+
+INTERIM_CONTROL: Final = Table(
+    "interim_control",
+    METADATA,
+    _uuid("control_id", primary_key=True),
+    *_zone_scope(),
+    _uuid("subject_id"),
+    _uuid("action_id"),
+    _uuid("record_id"),
+    _uuid("previous_control_id", nullable=True),
+    _text("protection"),
+    _text("protection_detail", nullable=True),
+    _text("missing"),
+    _text("missing_detail", nullable=True),
+    _uuid("evidence_entry_id", nullable=True),
+    _jsonb("verified_by"),
+    _instant("verified_at"),
+    _instant("review_due_at"),
+    _instant("notified_at", nullable=True),
+)
+"""El control temporal de una acción y sus revisiones, encadenadas (A-143, ``laz_0054``)."""
 
 STANDARD_TREATMENT: Final = Table(
     "standard_treatment",

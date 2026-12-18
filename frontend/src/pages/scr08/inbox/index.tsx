@@ -16,6 +16,7 @@
  */
 import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { AreaFilter, ZoneOptions, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
@@ -39,7 +40,9 @@ import { FAMILIES, TIERS, INBOX_STATES, findingLabel } from './FindingsView';
 import { GatedFindingsView } from './GatedFindingsView';
 import styles from './inbox.module.css';
 
-const JustRegistered = lazy(() => import('@/pages/scr13/metrics/JustRegistered'));
+const JustRegistered = lazy(() =>
+  guardChunkLoad(() => import('@/pages/scr13/metrics/JustRegistered')),
+);
 
 /** Estados con el lazo vivo: lo que lista «Lazos de cierre». */
 export const LOOP_STATES = ['open', 'action_assigned', 'overdue', 'unclosable'] as const;

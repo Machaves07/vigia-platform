@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
+import { loadBodies } from '@/ports/validation';
 import Page from '@/pages/scr04/parameters';
 import { ParameterView } from '@/pages/scr04/parameters/ParameterView';
 import {
@@ -40,6 +41,9 @@ function reason() {
 function submit() {
   fireEvent.submit(screen.getByRole('form', { name: text('scr04.parameters.title') }));
 }
+
+// En la aplicación llegan con el primer gesto (`loadBodiesOnFirstGesture`).
+beforeAll(loadBodies);
 
 describe('SCR-04 parámetros', { timeout: 60_000 }, () => {
   it.each([

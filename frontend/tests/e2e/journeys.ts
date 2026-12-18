@@ -25,16 +25,19 @@ export async function fillDateTime(date: Locator, value: string): Promise<void> 
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(value);
   if (match === null) throw new Error(`Momento no válido: ${value}`);
   const [, year, month, day, time] = match;
-  const group = date.locator('xpath=ancestor::span[@data-part="date_time_input"][1]');
-  // Por su sitio y no por el localizador: el nombre del campo lo lleva la hora, y la fecha escrita en
-  // ella dejaba la de hoy. Antes de las 08:00 eso es el futuro, y el recorrido fallaba de madrugada.
-  const written = `${day ?? ''}/${month ?? ''}/${year ?? ''}`;
-  const own = group.locator('[data-part="date_input"]').getByRole('textbox');
-  await own.fill(written);
-  await group
-    .getByRole('textbox', { name: 'Hora (hh:mm, 24 horas)', exact: true })
-    .fill(time ?? '');
-  await expect(own).toHaveValue(written);
+  // Los dos campos se fijan por su `id` antes de escribir. Por su nombre no vale: la etiqueta envuelve
+  // a los dos, así que el de la fecha cambia al escribir la hora. Y `date` puede ser el de la hora, que
+  // es quien lleva `data-field-name`.
+  const id = (await date.getAttribute('id'))?.replace(/-time$/, '');
+  if (id === undefined) throw new Error('El campo de fecha no tiene `id`');
+  const page = date.page();
+  const fields = [
+    [page.locator(`[id="${id}"]`), `${day ?? ''}/${month ?? ''}/${year ?? ''}`],
+    [page.locator(`[id="${id}-time"]`), time ?? ''],
+  ] as const;
+  for (const [field, written] of fields) await field.fill(written);
+  // Al final y las dos: una fecha que no quedó deja la de hoy, que de madrugada es el futuro.
+  for (const [field, written] of fields) await expect(field).toHaveValue(written);
 }
 
 export function engineZone(world: World, project: string): string {
@@ -488,7 +491,13 @@ export async function confirmFinding(page: Page, findingId: string, reason: stri
 export async function commitAction(page: Page, findingId: string, description: string) {
   await expectStep(page, 'action');
   const panel = page.locator('[data-part="panel"]');
-  await panel.locator('[data-action-type="engineering"]').click();
+  // La última acción de la zona llega después y se ofrece encima: si lo hace entre bajar y soltar el
+  // ratón, el botón se mueve y el clic se pierde. Elegir otra vez lo mismo no cambia nada.
+  const kind = panel.locator('[data-action-type="engineering"]');
+  await expect(async () => {
+    await kind.click();
+    await expect(kind).toHaveAttribute('aria-pressed', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await panel.locator('textarea[name="action_description"]').fill(description);
   await panel.locator('[data-days="15"]').click();
   await panel.locator('select[name="assignee_user_id"]').selectOption({ index: 1 });

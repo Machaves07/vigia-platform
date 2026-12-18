@@ -39,6 +39,7 @@ from vigia_platform.notifications.adapters.http.services import (
     installed,
     notifications_http,
 )
+from vigia_platform.notifications.facts import GateChange
 from vigia_platform.notifications.preferences import (
     NotificationPreference,
     NotificationPreferenceUpdate,
@@ -109,6 +110,8 @@ class NotificationFactOut(_Strict):
     """Lo que se vio, como lo nombra el catálogo de la zona."""
     period: str | None
     """El mes del paquete mensual, ``AAAA-MM``."""
+    gate_change: GateChange | None
+    """Se retiró una aprobación de la zona, o su uso se aprobó sin acuerdo firmado (A-144)."""
 
 
 class NotificationOut(_Strict):
@@ -197,6 +200,7 @@ def _view(item: NotificationItem) -> NotificationOut:
             window_minutes=item.fact.window_minutes,
             situation_es=item.fact.situation_es,
             period=item.fact.period,
+            gate_change=item.fact.gate_change,
         ),
         observation=None
         if item.observation is None

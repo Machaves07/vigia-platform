@@ -135,11 +135,6 @@ function auditedRoutes(
       content: 'Historial de clasificaciones',
     },
     {
-      path: `/findings/${selected.unclosable}/loop/unclosable`,
-      button: 'Consultar el expediente de cierre',
-      content: history,
-    },
-    {
       path: `/findings/${selected.unclosable}/loop/reopening`,
       button: 'Consultar el expediente de cierre',
       content: history,

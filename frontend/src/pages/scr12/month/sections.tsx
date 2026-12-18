@@ -517,6 +517,10 @@ export function OpenActions({
                     day === null
                       ? null
                       : fill(late ? 'scr12_month.open.was_due' : 'scr12_month.open.due', { day }),
+                    // A-143: sigue abierta, y vencida si lo está.
+                    (item.action?.control_review_due_at ?? null) === null
+                      ? null
+                      : text('scr12_month.open.with_control'),
                   ])}
                 </small>
               </li>

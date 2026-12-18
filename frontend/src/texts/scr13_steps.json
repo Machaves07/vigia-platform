@@ -118,14 +118,6 @@
   "scr13_steps.evidence.photos_one": "{count} adjunto",
   "scr13_steps.evidence.photos_other": "{count} adjuntos",
   "scr13_steps.evidence.submit": "Registrar la evidencia",
-  "scr13_steps.cannot_close.ask": "¿No se puede hacer?",
-  "scr13_steps.cannot_close.title": "No se puede cerrar todavía",
-  "scr13_steps.cannot_close.hint": "Para cuando la mejora no es posible ahora y hace falta una medida que compense.",
-  "scr13_steps.cannot_close.no_policy": "Hoy no está disponible: la planta no tiene cargada la política firmada que lo permite.",
-  "scr13_steps.cannot_close.no_policy_next": "La registra el administrador de la planta. Con ella, aquí dirás qué alternativa se evaluó, por qué no se puede, qué medida compensa y cuándo se vuelve a revisar.",
-  "scr13_steps.cannot_close.unknown": "Tu rol no puede consultar si la planta tiene la política que lo permite.",
-  "scr13_steps.cannot_close.not_yours": "Tu rol no puede declararlo.",
-  "scr13_steps.cannot_close.back": "Volver a la evidencia",
   "scr13_steps.unclosable.unread": "Está declarada sin alternativa por ahora, pero su declaración no está en esta consulta.",
   "scr13_steps.unclosable.measure": "Medida que compensa",
   "scr13_steps.unclosable.review": "Se vuelve a revisar el",
@@ -175,9 +167,10 @@
   "scr13_steps.failed.closure": "El cierre no quedó firmado. Lo que escribiste sigue aquí: revísalo y vuelve a firmar.",
   "scr13_steps.failed.reopening": "No quedó reabierta. Lo que escribiste sigue aquí: revísalo y vuelve a intentarlo.",
   "scr13_steps.cause.resume": "Seguir con la causa raíz",
-  "scr13_steps.cannot_close.resume": "Seguir con la declaración",
   "scr13_steps.stranded": "Esto quedó aquí sin registrar y ya no hay dónde registrarlo: «{written}»",
   "scr13_steps.stranded.discard": "Descartar",
   "scr13_steps.done.changed": "Es lo que enviaste primero: lo que cambiaste después no salió.",
-  "scr13_steps.stranded.unnamed": "Aquí quedó algo a medias y ya no hay dónde registrarlo."
+  "scr13_steps.stranded.unnamed": "Aquí quedó algo a medias y ya no hay dónde registrarlo.",
+  "scr13_steps.done.control": "{where} tiene su control temporal registrado. El caso sigue abierto.",
+  "scr13_steps.failed.control": "El control temporal no quedó registrado. Lo que escribiste sigue aquí: revísalo y vuelve a registrar."
 }

@@ -639,6 +639,7 @@ def test_the_panel_lists_by_due_at_highlights_and_pages_by_key(stack: DeadlinesS
         "highlight_threshold_days",
         "items",
         "zones",
+        "late_reviews",
         "partition_notice",
         "next_cursor",
     }
@@ -676,8 +677,10 @@ def test_the_panel_lists_by_due_at_highlights_and_pages_by_key(stack: DeadlinesS
             "zone_id": str(organization.zone_id),
             "overdue_count": 3,
             "highlighted_count": highlighted,
+            "with_control_count": 0,
         }
     ]
+    assert page["late_reviews"] == 0
     assert (page["partition_notice"], page["next_cursor"]) == (None, None)
 
     seen: list[str] = []

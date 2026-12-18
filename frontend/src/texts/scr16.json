@@ -47,5 +47,8 @@
   "scr16.confirm.done": "Tu firma quedó confirmada en el acuerdo de uso.",
   "scr16.confirm.receipt": "Firma confirmada el",
   "scr16.live_view.intro": "Antes de abrir la vista en vivo, lee cómo funciona.",
-  "scr16.live_view.not_yet": "La vista en vivo todavía no está disponible."
+  "scr16.live_view.not_yet": "La vista en vivo todavía no está disponible.",
+  "scr16.gates.without_agreement": "Sin acuerdo firmado.",
+  "scr16.gates.without_agreement.reason": "Se aprobó el uso sin él:",
+  "scr16.gates.without_agreement.unrecorded": "No consta quién aprobó el uso."
 }

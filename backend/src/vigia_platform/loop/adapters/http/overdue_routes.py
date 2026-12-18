@@ -106,6 +106,8 @@ class OverdueZoneOut(_Strict):
     zone_id: uuid.UUID
     overdue_count: int
     highlighted_count: int
+    with_control_count: int
+    """De ``overdue_count``, las que tienen un control temporal: vencen igual."""
 
 
 class OverduePageOut(_Strict):
@@ -114,6 +116,8 @@ class OverduePageOut(_Strict):
     items: tuple[OverdueItemOut, ...]
     zones: tuple[OverdueZoneOut, ...]
     partition_notice: InboxPartitionNotice | None
+    late_reviews: int
+    """Controles temporales con la revisión atrasada en las zonas del filtro, venzan o no."""
     next_cursor: str | None
     """Pásalo como ``cursor`` para la página siguiente; ``null`` si no hay más."""
 
@@ -176,10 +180,12 @@ def page_view(page: OverduePage) -> OverduePageOut:
                 zone_id=zone.zone_id,
                 overdue_count=zone.overdue_count,
                 highlighted_count=zone.highlighted_count,
+                with_control_count=zone.with_control_count,
             )
             for zone in page.zones
         ),
         partition_notice=page.partition_notice,
+        late_reviews=page.late_reviews,
         next_cursor=None if page.next_cursor is None else encode_overdue_cursor(page.next_cursor),
     )
 

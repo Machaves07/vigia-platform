@@ -30,6 +30,7 @@ import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPrev
 import { AttachmentReadLink } from '@/components/DirectUploadField/AttachmentReadLink';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
+import { missingText, protectionText } from '@/pages/shared/controlText';
 import { ProcessSummary } from '@/pages/shared/ProcessValues';
 import { reasonList } from '@/ports/scr08Detail';
 import type {
@@ -88,6 +89,8 @@ const ICONS: Readonly<Record<MilestoneKind, string>> = {
   reopening: '↺',
   unclosable_state_declared: '⛔',
   unclosable_review: '⟳',
+  interim_control_recorded: '⚙',
+  interim_control_photo: '⚙',
   controlled_risk_classification: '◇',
   other: '•',
 };
@@ -228,9 +231,27 @@ function MilestoneDetails({
   add(
     'review_due_at',
     text('scr08.timeline.review_due_at'),
-    details.review_due_at === null ? null : (
+    details.review_due_at === null ? null : kind === 'interim_control_recorded' ? (
+      // La de un control temporal es un día de la planta, sin hora (A-143).
+      new Intl.DateTimeFormat('es-CO', { dateStyle: 'full', timeZone }).format(
+        new Date(details.review_due_at),
+      )
+    ) : (
       <When instant={details.review_due_at} timeZone={timeZone} />
     ),
+  );
+  const { protection, missing } = details;
+  add(
+    'protection',
+    text('scr08.timeline.protection'),
+    protection == null
+      ? null
+      : protectionText({ protection, protectionDetail: details.protection_detail ?? '' }),
+  );
+  add(
+    'missing',
+    text('scr08.timeline.missing'),
+    missing == null ? null : missingText({ missing, missingDetail: details.missing_detail ?? '' }),
   );
   add('review_note', text('scr08.timeline.review_note'), details.review_note);
   // «Riesgo controlado» (TASK-623): el tratamiento que aplicó el sistema y su versión.

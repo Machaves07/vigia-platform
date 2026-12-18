@@ -8,9 +8,9 @@ los servicios reales o por repositorio.
 - **H-55** El COPASST ve lo declarado y acordado sobre la zona y confirma su firma desde la vista de
   transparencia con solo ``transparency.read``, sin ningún permiso de gestión: la confirmación queda
   con ``origin = transparency``. La transparencia no depende de ninguna aprobación.
-- **H-26** Sin política de hallazgos incerrables de la planta, la aprobación del acuerdo responde
-  ``catalog_plant_policy_missing`` y la zona sigue en ``commissioning``; cargada la política, la
-  misma aprobación la lleva a ``productive``.
+- **H-26** (A-143, punto 5) La política de hallazgos incerrables de la planta ya no hace falta para
+  aprobar el uso. Las firmas sí: mientras falten, la aprobación responde
+  ``catalog_signatures_incomplete`` y la zona sigue en ``commissioning``.
 
 Solo datos generados (NFR-CTR-43).
 """
@@ -146,6 +146,8 @@ def test_h55_copasst_confirms_from_transparency_with_only_transparency_read(
         "decided_at": current["approved_at"],
         "agreement_id": agreement_id,
         "decided_by": current["approved_by"],
+        "basis": "agreement",
+        "without_agreement_reason_es": None,
     }
     # G-9 por HTTP: bajo concesión la confirmación no existe para el proveedor.
     _error(
@@ -153,7 +155,7 @@ def test_h55_copasst_confirms_from_transparency_with_only_transparency_read(
     )
 
 
-def test_h26_without_plant_policy_the_approval_is_plant_policy_missing(
+def test_h26_the_usage_is_approved_without_plant_policy_but_never_without_signatures(
     world: AgreementsWorld,
 ) -> None:
     ready = world.ready(plant_policy=False, signatory_policy=False, create=False)
@@ -222,7 +224,8 @@ def test_h26_without_plant_policy_the_approval_is_plant_policy_missing(
     )
     assert created["status"] == "pending_signatures"
     agreement_id = created["agreement_id"]
-    for signer in ready.signers:
+    *signers, last = ready.signers
+    for signer in signers:
         _ok(
             world.request("POST", f"/use-agreements/{agreement_id}/confirmations", signer.cookie),
             201,
@@ -234,15 +237,15 @@ def test_h26_without_plant_policy_the_approval_is_plant_policy_missing(
         world.request("POST", approval_path, cookie, concession=concession),
         409,
         "conflict",
-        "catalog_plant_policy_missing",
+        "catalog_signatures_incomplete",
     )
 
     # La zona sigue en comisionamiento y no se escribió nada.
     gates = _ok(world.request("GET", f"/zones/{ready.zone}/gates", cookie, concession=concession))
     assert (gates["usage"]["status"], gates["resulting_mode"]) == ("pending", "commissioning")
     assert world.written(ready.plant, ready.zone) == before
-    # Con la política cargada, la misma aprobación lleva la zona a productiva.
-    world.plant_policy(ready.site, ready.plant)
+    # Con la última firma, la misma aprobación lleva la zona a productiva, sin política de planta.
+    _ok(world.request("POST", f"/use-agreements/{agreement_id}/confirmations", last.cookie), 201)
     approved = _ok(world.request("POST", approval_path, cookie, concession=concession))
     assert approved["agreement"]["status"] == "approved"
     assert approved["gates"]["resulting_mode"] == "productive"
