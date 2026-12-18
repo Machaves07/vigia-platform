@@ -245,12 +245,9 @@ export function OverdueView({
         <p role="alert">{text(`scr13.${data.partition_notice}`)}</p>
       )}
       <p>
-        {/* Destaca el servidor, con sus días, que son uno menos que los que se enseñan (desde el último
-        día del plazo): el umbral se dice en los mismos días que las filas, para que coincidan. */}
-        {text('scr13.highlight_threshold').replace(
-          '{days}',
-          String(shownOverdueDays(data.highlight_threshold_days)),
-        )}
+        {/* El número de la configuración: las filas cuentan desde el último día del plazo, así que
+        «más de 30» es lo mismo que destaca el servidor al llegar a 30 desde el fin del plazo. */}
+        {text('scr13.highlight_threshold').replace('{days}', String(data.highlight_threshold_days))}
       </p>
       {data.late_reviews > 0 && (
         <p role="note" data-part="late_reviews">

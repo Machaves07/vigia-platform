@@ -34,7 +34,7 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
     expect(rows[0]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(rows[1]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(
-      screen.getByText('Se destacan desde los 31 días de vencimiento', { exact: true }),
+      screen.getByText('Se destacan los que llevan más de 30 días vencidos', { exact: true }),
     ).toBeDefined();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(adoptionData().usage_notice_es, { exact: true })).toBeDefined();
@@ -194,7 +194,7 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
     expect(rows[0]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(rows[1]?.querySelector('strong')).toBeNull();
     expect(
-      screen.getByText('Se destacan desde los 16 días de vencimiento', { exact: true }),
+      screen.getByText('Se destacan los que llevan más de 15 días vencidos', { exact: true }),
     ).toBeDefined();
     const zone = screen.getByRole('region', { name: 'Vencidos: Zona sintética 1' });
     expect(
@@ -262,7 +262,7 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
       ['31', true],
     ]);
     expect(
-      screen.getByText('Se destacan desde los 31 días de vencimiento', { exact: true }),
+      screen.getByText('Se destacan los que llevan más de 30 días vencidos', { exact: true }),
     ).toBeDefined();
   });
 
