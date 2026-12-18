@@ -2,6 +2,10 @@
  * «Zonas», «Qué mido aquí» y «Para el productivo real» del coordinador SST (A-141, entrega 7, 7B).
  * Datos sintéticos: cinco zonas, dos en uso, con nombres que dicen lo contrario de lo que son.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { Link, Route, Routes, useLocation } from 'react-router';
@@ -92,6 +96,8 @@ interface Options {
   readonly answers?: number;
   readonly afterwards?: 'fails';
   readonly waiting?: { readonly items: number; readonly more?: boolean };
+  /** El recuento y la comprobación de la zona esperan a que se resuelva. */
+  readonly held?: Promise<void>;
   readonly permissions?: readonly string[];
   readonly role?: 'coordinator_sst' | 'plant_manager';
 }
@@ -114,6 +120,7 @@ async function open({
   answers = Number.MAX_SAFE_INTEGER,
   afterwards,
   waiting = { items: 0 },
+  held = Promise.resolve(),
   permissions = COORDINATOR,
   role = 'coordinator_sst',
 }: Options = {}) {
@@ -136,8 +143,9 @@ async function open({
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings });
     }),
-    http.get(`${API}/zones/:zone/coverage/at`, ({ params, request }) => {
+    http.get(`${API}/zones/:zone/coverage/at`, async ({ params, request }) => {
       asked.coverage.push(String(params.zone));
+      await held;
       return HttpResponse.json({
         zone_id: params.zone,
         instant: new URL(request.url).searchParams.get('instant'),
@@ -148,8 +156,9 @@ async function open({
         source_record_ids: [],
       });
     }),
-    http.get(`${API}/loop/findings`, ({ request }) => {
+    http.get(`${API}/loop/findings`, async ({ request }) => {
       asked.inbox.push(new URL(request.url).searchParams);
+      await held;
       const page = exampleFor('list_findings_loop_findings_get') as { items: object[] };
       return HttpResponse.json({
         ...page,
@@ -404,6 +413,49 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
       'Más de 3 observaciones esperan tu respuesta. Ver en Pendientes ›',
     );
   });
+
+  it.each([0, 17])(
+    'm_filas_que_bajan: con %i por revisar, las filas no se mueven al llegar',
+    async (items) => {
+      let arrive: () => void = () => undefined;
+      const held = new Promise<void>((done) => {
+        arrive = done;
+      });
+      const view = await open({ route: `/zones?z=${SECOND}`, waiting: { items }, held });
+      const card = await view.shown('zone_card');
+      const places = () =>
+        [...card.querySelectorAll<HTMLElement>('[data-reserve]')].map(({ className, dataset }) => [
+          className,
+          dataset.reserve,
+        ]);
+      const before = places();
+      expect(before).toHaveLength(2);
+      expect((await view.shown('counting')).textContent).toContain(text('scr03_zones.counting'));
+      const link = () =>
+        [view.part('kept_link'), view.part('see_waiting')].map((each) => each?.textContent);
+      expect(link()).toEqual(['Ver en Pendientes ›', undefined]);
+      act(() => {
+        arrive();
+      });
+      await view.shown('waiting');
+      await waitFor(() => {
+        expect(view.part('zone_now')?.getAttribute('data-standing')).toBe('seen');
+      }, WAIT);
+      expect(places()).toEqual(before);
+      // El enlace, o su sitio: nunca ninguno, nunca los dos.
+      expect(link()).toEqual(
+        items === 0 ? ['Ver en Pendientes ›', undefined] : [undefined, 'Ver en Pendientes ›'],
+      );
+      // Y los dos miden lo mismo.
+      const here = dirname(fileURLToPath(import.meta.url));
+      const css = readFileSync(resolve(here, '../../../src/pages/shared/zone.module.css'), 'utf8');
+      expect(css).toMatch(
+        /\.big > a,\s*\.big > \.kept \{[^}]*min-height: var\(--touch-target-min\);/,
+      );
+      for (const each of card.querySelectorAll<HTMLElement>('[data-reserve]'))
+        expect(each.dataset.reserve?.length).toBeGreaterThanOrEqual(each.textContent.length);
+    },
+  );
 
   it('m_boton_en_vivo: cada pantalla de la zona con su dirección, sin vista en vivo', async () => {
     const view = await open({ route: `/zones?z=${SECOND}` });

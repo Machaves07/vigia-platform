@@ -3,7 +3,7 @@
  * en el mes en curso no se anotan: se dice, y se lleva a los que siguen abiertos. El responsable se
  * elige entre las personas que ya se ven al asignar una acción; no se escribe ningún identificador.
  */
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { DateInput } from '@/components/DateFields/DateFields';
@@ -54,12 +54,17 @@ function ZoneCommitments({
   context,
   row,
   name,
+  waits,
+  onArrived,
   onSaved,
 }: {
   readonly context: MonthlyContext;
   readonly row: SealedMonth;
   /** Si hay varias zonas, la suya. */
   readonly name: string | null;
+  /** Lo de arriba todavía está llegando: se lee, pero no se enseña. */
+  readonly waits: boolean;
+  readonly onArrived: (packageId: string) => void;
   readonly onSaved: () => void;
 }): ReactNode {
   const query = useMonthlyRead(
@@ -69,6 +74,10 @@ function ZoneCommitments({
     (signal) =>
       monthlyPort.commitments.read({ query: { zone_id: row.zone_id, period: row.period } }, signal),
   );
+  const settled = query.data !== undefined || query.error !== null;
+  useEffect(() => {
+    if (settled) onArrived(row.package_id);
+  }, [onArrived, row.package_id, settled]);
   const people = useResponsibles(context, row.package_id);
   const who = (item: Commitment) => {
     if (people.data === undefined) return text('scr12_month.commit.who_unknown');
@@ -78,6 +87,7 @@ function ZoneCommitments({
       ? text(truncated ? 'scr12_month.commit.who_unknown' : 'scr12_month.commit.who_gone')
       : personName(person.display_name);
   };
+  if (waits) return null;
   if (query.data === undefined)
     return query.error === null ? (
       <ScreenState state="loading" />
@@ -279,12 +289,16 @@ function NewCommitment({
   );
 }
 
-/** Los de un mes sellado, y el formulario para anotar otro. */
+/**
+ * El formulario para anotar otro y, debajo, los de un mes sellado: así, al llegar o al crecer la lista
+ * no mueve lo que se está escribiendo.
+ */
 export function Commitments({
   context,
   rows,
   nameOf,
   month,
+  waits,
   onDraft,
   onSaved,
 }: {
@@ -292,24 +306,22 @@ export function Commitments({
   readonly rows: readonly SealedMonth[];
   readonly nameOf: (id: string) => string;
   readonly month: string;
+  /** Lo de arriba todavía está llegando. */
+  readonly waits: boolean;
   readonly onDraft: (writing: boolean) => void;
   readonly onSaved: () => void;
 }): ReactNode {
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(new Set());
+  const onArrived = useCallback((packageId: string) => {
+    setArrived((now) => (now.has(packageId) ? now : new Set([...now, packageId])));
+  }, []);
   return (
     <section className={shared.card} aria-labelledby="scr12-month-commit" data-part="commitments">
       <h2 id="scr12-month-commit">
         {fill('scr12_month.commit.title', { month: monthName(month) })}
       </h2>
-      {rows.map((row) => (
-        <ZoneCommitments
-          key={row.package_id}
-          context={context}
-          row={row}
-          name={rows.length > 1 ? nameOf(row.zone_id) : null}
-          onSaved={onSaved}
-        />
-      ))}
-      {context.canCommit && context.canChoose && rows.length > 0 && (
+      {waits && <ScreenState state="loading" />}
+      {!waits && context.canCommit && context.canChoose && rows.length > 0 && (
         <NewCommitment
           context={context}
           rows={rows}
@@ -318,12 +330,30 @@ export function Commitments({
           onSaved={onSaved}
         />
       )}
+      {rows.map((row, index) => (
+        <ZoneCommitments
+          key={row.package_id}
+          context={context}
+          row={row}
+          name={rows.length > 1 ? nameOf(row.zone_id) : null}
+          waits={waits || rows.slice(0, index).some((each) => !arrived.has(each.package_id))}
+          onArrived={onArrived}
+          onSaved={onSaved}
+        />
+      ))}
     </section>
   );
 }
 
 /** En un mes sin informe: los que siguen abiertos de los meses sellados y dónde se anota otro. */
-export function OpenCommitments({ rows }: { readonly rows: readonly SealedMonth[] }): ReactNode {
+export function OpenCommitments({
+  rows,
+  waits,
+}: {
+  readonly rows: readonly SealedMonth[];
+  /** Lo de arriba todavía está llegando. */
+  readonly waits: boolean;
+}): ReactNode {
   const periods = [...new Set(rows.map(({ period }) => period))].sort().reverse();
   const open = periods
     .map((period) => ({
@@ -337,7 +367,9 @@ export function OpenCommitments({ rows }: { readonly rows: readonly SealedMonth[
   return (
     <section className={shared.card} aria-labelledby="scr12-month-commit" data-part="commitments">
       <h2 id="scr12-month-commit">{text('scr12_month.commit.open')}</h2>
-      {open.length === 0 ? (
+      {waits ? (
+        <ScreenState state="loading" />
+      ) : open.length === 0 ? (
         <p className={styles.muted}>{text('scr12_month.commit.open_none')}</p>
       ) : (
         <ul className={styles.list}>
@@ -352,14 +384,16 @@ export function OpenCommitments({ rows }: { readonly rows: readonly SealedMonth[
           ))}
         </ul>
       )}
-      <p className={styles.muted} data-part="where_to_commit">
-        {text('scr12_month.commit.where')}{' '}
-        {newest !== undefined && (
-          <Link className={styles.noPrint} to={`/reports/month?m=${newest}`}>
-            {fill('scr12_month.commit.go', { month: monthName(newest) })}
-          </Link>
-        )}
-      </p>
+      {!waits && (
+        <p className={styles.muted} data-part="where_to_commit">
+          {text('scr12_month.commit.where')}{' '}
+          {newest !== undefined && (
+            <Link className={styles.noPrint} to={`/reports/month?m=${newest}`}>
+              {fill('scr12_month.commit.go', { month: monthName(newest) })}
+            </Link>
+          )}
+        </p>
+      )}
     </section>
   );
 }

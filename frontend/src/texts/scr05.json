@@ -116,7 +116,7 @@
   "scr05.gates.without_agreement": "Sin acuerdo firmado.",
   "scr05.gates.without_agreement.reason": "Se aprobó sin él:",
   "scr05.gates.without_agreement.unrecorded": "No consta quién aprobó el uso.",
-  "scr05.without.title": "Aprobar el uso sin acuerdo firmado",
+  "scr05.without.title": "Si todavía no hay acuerdo firmado: empezar sin él",
   "scr05.without.intro": "Para empezar antes de que se firme el acuerdo. La planta asume esa decisión: queda en el expediente quién la tomó, cuándo y por qué, y se avisa al coordinador y al gerente.",
   "scr05.without.reason": "¿Por qué se empieza sin el acuerdo?",
   "scr05.without.request": "Aprobar sin acuerdo",

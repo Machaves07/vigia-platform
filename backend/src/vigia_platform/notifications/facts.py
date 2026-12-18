@@ -131,8 +131,11 @@ def _last_day(payload: Mapping[str, object], timezone: str) -> date | None:
     if not isinstance(due, str):
         return None
     try:
-        return last_day(datetime.fromisoformat(due.replace("Z", "+00:00")), timezone)
-    except ValueError:  # ilegible, sin zona horaria o fuera del calendario
+        moment = datetime.fromisoformat(due.replace("Z", "+00:00"))
+        if moment.tzinfo is None:  # sin zona horaria no se sabe qué día es en la planta
+            return None
+        return last_day(moment, timezone)
+    except (ValueError, TypeError):  # ilegible o fuera del calendario
         return None
 
 

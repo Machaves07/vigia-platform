@@ -371,6 +371,37 @@ def test_too_many_zones_for_the_summary_is_period_too_long(
     assert (two_days.status_code, two_days.json()["code"]) == (400, "period_too_long")
 
 
+def test_several_zones_come_in_one_read_and_never_by_halves(
+    stack: FleetStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O-101: ``zone_id`` repetido pide solo esas zonas, con las mismas cifras que cada una por su
+    lado; ``m_zonas_a_medias``: con una fuera del alcance, ninguna; y ``m_tope_por_pedidas``: el
+    tope cuenta las que se piden, no las que hay."""
+    place = _place(stack)
+    first, second, third = place.zones
+    _seeded(stack, place, first)
+    _minute(stack, place, third, 800, 7_000)
+    who = _coordinator(stack, place)
+
+    def several(reader: Any, *zones: uuid.UUID) -> httpx.Response:
+        day = place.day.isoformat()
+        params = [("from", day), ("to", day), *(("zone_id", str(zone)) for zone in zones)]
+        return stack.send(reader, "GET", PATH, params=params)
+
+    monkeypatch.setattr(measured_service, "MAX_SUMMARY_ZONE_DAYS", 2)
+    assert _get(stack, who, place.day).json()["code"] == "period_too_long"  # son tres
+    served = several(who, third, first, third)
+    assert served.status_code == 200, served.text
+    alone = [_get(stack, who, place.day, zone=zone).json()["zones"][0] for zone in (third, first)]
+    assert served.json()["zones"] == alone
+    assert several(who, first, second, third).json()["code"] == "period_too_long"
+    missing = several(who, first, uuid.uuid4())
+    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    only = _coordinator(stack, place, second)
+    outside = several(only, second, first)
+    assert (outside.status_code, outside.json()["code"]) == (404, "not_found")
+
+
 def test_the_catalogs_are_read_two_at_a_time(
     stack: FleetStack, monkeypatch: pytest.MonkeyPatch
 ) -> None:

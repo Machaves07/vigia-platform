@@ -18,7 +18,7 @@ import { expect } from 'vitest';
 import Page from '@/pages/scr13/metrics';
 import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
 import type { MeasuredDay } from '@/ports/scr13Measured';
-import type { ClassificationBody, ClassificationItem } from '@/ports/scr09Classify';
+import type { ClassificationBody, ClassificationItem, FindingDetail } from '@/ports/scr09Classify';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -418,6 +418,41 @@ export async function ready(view: View, id: number) {
 }
 
 /** Retiene la red hasta que se suelta. */
+/** Un registro de la detección con `photos` fotos que tienen imagen. */
+export function withPhotos(photos: number): FindingDetail['records'][number] {
+  const occurred = `${MEASURED_DAY}T13:20:00.000Z`;
+  const [first] = detail().records;
+  if (first === undefined) throw new Error('El ejemplo no trae ningún registro.');
+  return {
+    ...first,
+    received_at: occurred,
+    occurred_at: occurred,
+    photos: Array.from({ length: photos }, (_, index) => ({
+      photo_id: findingId(810 + index),
+      photo_index: index,
+      photo_role: index === 0 ? 'peak' : 'burst',
+      segment_index: 0,
+      classified_as: 'coexistence',
+      camera_id: null,
+      camera_code: 'CAM-SINT',
+      frame_at: occurred,
+      family: 'coexistence',
+      standard: { standard_id: findingId(820), version: 1, title_es: 'Estándar sintético' },
+      max_confidence: 0.81,
+      started_at: occurred,
+      ended_at: occurred,
+      episode_duration_ms: 4_000,
+      condition_duration_ms: 4_000,
+      received_at: occurred,
+      expires_at: null,
+      has_image: true,
+      image_absent_reason: null,
+      width: 320,
+      height: 240,
+    })),
+  };
+}
+
 export function gate() {
   let open: () => void = () => undefined;
   const wait = new Promise<void>((resolve) => {

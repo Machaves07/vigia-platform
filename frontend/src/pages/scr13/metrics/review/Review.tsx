@@ -834,10 +834,10 @@ export default function Review(props: ReviewProps): ReactNode {
       title = text(changing ? 'scr13_review.adjust.title' : 'scr13_review.ask.title');
       hint = changing
         ? fill('scr13_review.adjust.hint', { state: stateName(state).toLocaleLowerCase('es-CO') })
-        : // Sin fotos no se le pide que las mire.
-          measured === null && !hasPhotos(found)
-          ? null
-          : helps.hint;
+        : // Sin fotos no se le pide que las mire, sea dudosa u observación normal.
+          hasPhotos(found)
+          ? helps.hint
+          : null;
       body = (
         <>
           {measured === null && <WhyDoubtful detail={found} waiting={doubtful} />}
@@ -859,6 +859,7 @@ export default function Review(props: ReviewProps): ReactNode {
                   id={id}
                   said={work.said}
                   helps={helps}
+                  photos={hasPhotos(found)}
                   onUse={(value) => {
                     keep('answer', () => value);
                     focusPanel();
@@ -986,6 +987,9 @@ export default function Review(props: ReviewProps): ReactNode {
             sending={actionEntry.sending}
             failed={actionEntry.failed}
             last={work.lastAction ?? lastOfZone.data ?? null}
+            looking={
+              work.lastAction === null && lastOfZone.data === undefined && lastOfZone.isFetching
+            }
             submitText={text(
               (kind === 'no_action' || kind === 'doubtful') && others.length > 0
                 ? 'scr13_steps.action.next'
@@ -1413,7 +1417,7 @@ export default function Review(props: ReviewProps): ReactNode {
                 timeZone={zone.timezone}
               />
             )}
-          {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
+          {/* El control temporal, antes que el formulario de la evidencia: es lo que protege ya. */}
           {found !== undefined &&
             controls !== null &&
             shown === 'evidence' &&
@@ -1434,6 +1438,7 @@ export default function Review(props: ReviewProps): ReactNode {
                 }
               />
             )}
+          {found === undefined && detail.error === null ? <ScreenState state="loading" /> : body}
           {found !== undefined && FINISHED.has(found.lifecycle_state) && (
             <p>
               <Link to={`/findings/${id}/timeline`} state={away} data-part="life_sheet">

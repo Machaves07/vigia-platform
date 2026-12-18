@@ -130,10 +130,43 @@
 }
 
 /* Las zonas que no se están viendo, juntas y arriba. */
+/* Lo que llega después guarda su sitio: la frase más larga, sin verse ni oírse, mide por todas. */
+.reserve {
+  display: grid;
+}
+
+.reserve > *,
+.reserve::after {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.reserve::after {
+  visibility: hidden;
+  content: attr(data-reserve);
+  /* La negrita es más ancha: se cuenta como si lo fuera todo. */
+  font-weight: 600;
+}
+
+.reserve[data-part='zones_watch'] {
+  font-size: var(--font-size-small);
+}
+
+.blind,
+.watch,
+.reserve[data-part='zones_watch']::after {
+  padding: var(--space-2) var(--space-4);
+  border-left: 3px solid transparent;
+}
+
+.watch {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
 .blind {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border-left: 3px solid var(--color-degraded);
+  border-left-color: var(--color-degraded);
   background: var(--state-due-soon-bg);
   color: var(--state-due-soon-text);
   font-size: var(--font-size-small);
@@ -141,13 +174,23 @@
 
 /* Si la zona se está viendo ahora: icono y texto siempre; el fondo solo refuerza. */
 .now {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
   width: fit-content;
   margin: var(--space-1) 0 0;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
+}
+
+.standing {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  width: fit-content;
+}
+
+/* El icono y el relleno del aviso también ocupan. */
+.now.reserve::after {
+  padding: var(--space-1) var(--space-2);
+  padding-left: calc(1.125rem + 2 * var(--space-2));
 }
 
 .now b {

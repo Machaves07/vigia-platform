@@ -7,13 +7,14 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 
-import { causeLabel, encodingFor } from '@/components/ObservabilityBadge/encoding';
+import { causeLabel, encodingFor, LONGEST_CAUSE } from '@/components/ObservabilityBadge/encoding';
 import { EyeIcon } from '@/components/ObservabilityBadge/EyeIcon';
 import { findingsClock, findingsPort, type Coverage } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useSessionMemory, useUiSession } from '@/state/session';
 import { text } from '@/texts';
 
+import { fill } from '@/pages/scr13/metrics/format';
 import { scopeOf } from './sessionScope';
 import { validTimeZone } from './timeZone';
 import styles from './coordinator.module.css';
@@ -109,6 +110,22 @@ export function mostSeen(zoneIds: readonly string[], now: ZonesNow): string | nu
   );
 }
 
+const longest = (texts: readonly string[]) =>
+  texts.reduce((most, each) => (each.length > most.length ? each : most), '');
+
+/**
+ * Lo más largo que puede decir el estado de una zona. Se le guarda el sitio desde que se pregunta:
+ * si la línea creciera al llegar, en una tableta se iría de debajo del dedo lo que se toca.
+ */
+const reserveOf = (seen: readonly [string, string] | undefined) =>
+  longest([
+    ...(['partly', 'unseen'] as const).map(
+      (each) =>
+        `${text(`coordinator.now.${each}`)}${text(`coordinator.now.${each}_rest`)} ${text('coordinator.now.why')} ${LONGEST_CAUSE}. ${text('coordinator.now.checked')} 00:00.`,
+    ),
+    (seen ?? []).join(''),
+  ]);
+
 /** Lo que el coordinador tiene que saber: se ve por el icono y el texto, no solo por el color. */
 const WARNS: ReadonlySet<Standing> = new Set(['partly', 'unseen', 'offline', 'unknown']);
 
@@ -125,10 +142,15 @@ export function ZoneNow({
   readonly seen?: readonly [strong: string, rest: string];
 }): ReactNode {
   if (now === null) return null;
+  const line = {
+    className: `${styles.now ?? ''} ${styles.reserve ?? ''}`,
+    'data-part': 'zone_now',
+    'data-reserve': reserveOf(seen),
+  };
   if (now === undefined)
     return (
-      <p className={styles.now} data-part="zone_now" data-standing="checking">
-        {text('coordinator.now.checking')}
+      <p {...line} data-standing="checking">
+        <span className={styles.standing}>{text('coordinator.now.checking')}</span>
       </p>
     );
   if (!now.has(zoneId)) return null;
@@ -142,24 +164,26 @@ export function ZoneNow({
       ? formatInTimeZone(coverage.instant, timeZone, 'HH:mm')
       : null;
   return (
-    <p
-      className={WARNS.has(standing) ? `${styles.now ?? ''} ${styles.warns ?? ''}` : styles.now}
-      data-part="zone_now"
-      data-standing={standing}
-    >
-      <EyeIcon
-        kind={
-          standing === 'offline' || standing === 'inactive'
-            ? 'eye_unknown'
-            : encodingFor(coverage?.state ?? '').icon
+    <p {...line} data-standing={standing}>
+      <span
+        className={
+          WARNS.has(standing) ? `${styles.standing ?? ''} ${styles.warns ?? ''}` : styles.standing
         }
-        className={styles.eye}
-      />
-      <span>
-        <b>{own?.[0] ?? text(`coordinator.now.${standing}`)}</b>
-        {own?.[1] ?? text(`coordinator.now.${standing}_rest`)}
-        {why !== undefined && ` ${text('coordinator.now.why')} ${why}.`}
-        {checked !== null && ` ${text('coordinator.now.checked')} ${checked}.`}
+      >
+        <EyeIcon
+          kind={
+            standing === 'offline' || standing === 'inactive'
+              ? 'eye_unknown'
+              : encodingFor(coverage?.state ?? '').icon
+          }
+          className={styles.eye}
+        />
+        <span>
+          <b>{own?.[0] ?? text(`coordinator.now.${standing}`)}</b>
+          {own?.[1] ?? text(`coordinator.now.${standing}_rest`)}
+          {why !== undefined && ` ${text('coordinator.now.why')} ${why}.`}
+          {checked !== null && ` ${text('coordinator.now.checked')} ${checked}.`}
+        </span>
       </span>
     </p>
   );
@@ -168,23 +192,79 @@ export function ZoneNow({
 const BLIND: ReadonlySet<Standing> = new Set(['unseen', 'offline', 'unknown']);
 const NAMES = new Intl.ListFormat('es', { type: 'conjunction' });
 
-/** Las zonas que ahora no se están viendo, dichas arriba: su tarjeta puede quedar lejos. */
+/** Con cuántos nombres se calcula el sitio del aviso: más zonas sin ver a la vez sería raro. */
+const MOST_NAMED = 5;
+
+/** A qué hora se comprobó y, si no se comprobaron todas, cuántas. */
+const checkedAt = (time: string, first: number | null) =>
+  `${text('coordinator.now.checked')} ${time}${first === null ? '' : fill('coordinator.now.first', { count: first })}`;
+
+/**
+ * Las zonas que no se están viendo, dichas arriba: su tarjeta puede quedar lejos. Se comprueba una vez
+ * por apertura y la página puede llevar horas abierta, así que siempre va la hora. La alarma, delante y
+ * en presente, como en su tarjeta; que no haya ninguna, en pasado: ya puede haber dejado de ser así. El
+ * sitio se guarda mientras se comprueba, para que el aviso salga en cuanto se sabe sin empujar lo de
+ * debajo. Si no hay ninguna sin ver, también se dice: es lo que ocupa ese sitio.
+ */
 export function BlindZones({
   zones,
   now,
+  timeZone,
 }: {
   readonly zones: readonly { readonly zone_id: string; readonly name: string }[];
   readonly now: ZonesNow | null | undefined;
+  readonly timeZone: string;
 }): ReactNode {
-  if (now == null) return null;
-  const blind = zones.filter(
-    ({ zone_id: id }) => now.has(id) && BLIND.has(standingOf(now.get(id) ?? null)),
+  if (now === null || zones.length === 0) return null;
+  const most = zones
+    .map(({ name }) => name)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MOST_NAMED);
+  const first = zones.length > MOST_ZONES ? MOST_ZONES : null;
+  const line = {
+    role: 'status',
+    className: styles.reserve,
+    'data-part': 'zones_watch',
+    'data-reserve': longest([
+      `${text('coordinator.now.blind')} ${NAMES.format(most)}. ${text('coordinator.now.blind_rest')} ${checkedAt('00:00', first)}.`,
+      `${checkedAt('00:00', first)}: ${text('coordinator.now.none_blind')}`,
+    ]),
+  };
+  if (now === undefined)
+    return (
+      <div {...line}>
+        <p className={styles.watch}>{text('coordinator.now.checking_all')}</p>
+      </div>
+    );
+  const read = zones.flatMap((zone) => {
+    const coverage = now.get(zone.zone_id);
+    return coverage === undefined ? [] : [{ ...zone, coverage, standing: standingOf(coverage) }];
+  });
+  const instants = read.flatMap(({ coverage }) =>
+    coverage === null ? [] : [Date.parse(coverage.instant)],
   );
-  if (blind.length === 0) return null;
+  // De la comprobación más vieja, si alguna fuera de otro momento.
+  const oldest = Math.min(...instants.filter(Number.isFinite));
+  const time = Number.isFinite(oldest) ? formatInTimeZone(oldest, timeZone, 'HH:mm') : null;
+  const blind = read.filter(({ standing }) => BLIND.has(standing));
+  const active = read.some(({ standing }) => standing !== 'inactive');
   return (
-    <p role="status" className={styles.blind} data-part="blind_zones">
-      <b>{text('coordinator.now.blind')}</b> {NAMES.format(blind.map(({ name }) => name))}.{' '}
-      {text('coordinator.now.blind_rest')}
-    </p>
+    <div {...line}>
+      {blind.length > 0 ? (
+        <p className={styles.blind} data-part="blind_zones">
+          {/* Sin hora, es que no se pudo comprobar ninguna. */}
+          <b>{text(time === null ? 'coordinator.now.unchecked' : 'coordinator.now.blind')}</b>{' '}
+          {NAMES.format(blind.map(({ name }) => name))}. {text('coordinator.now.blind_rest')}
+          {time !== null && ` ${checkedAt(time, first)}.`}
+        </p>
+      ) : (
+        time !== null && (
+          <p className={styles.watch} data-part="none_blind">
+            {checkedAt(time, first)}:{' '}
+            {text(active ? 'coordinator.now.none_blind' : 'coordinator.now.none_active')}
+          </p>
+        )
+      )}
+    </div>
   );
 }

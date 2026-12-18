@@ -4,6 +4,7 @@
   "scr03_zones.choose": "Zona",
   "scr03_zones.seen": "Viéndola ahora",
   "scr03_zones.seen_rest": ": la cámara ve bien.",
+  "scr03_zones.counting": "Contando las que esperan tu respuesta…",
   "scr03_zones.waiting_none": "Ninguna observación espera tu respuesta.",
   "scr03_zones.waiting_one": "{count} observación espera tu respuesta.",
   "scr03_zones.waiting_other": "{count} observaciones esperan tu respuesta.",

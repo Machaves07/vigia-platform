@@ -236,8 +236,14 @@ test.describe('FS-APP con la plataforma real y el intermediario de fallos', () =
           response.request().method() === 'POST' && new URL(response.url()).pathname === WRITE,
       );
       await prepareButton(form).click();
-      expect((await accepted).status()).toBe(202);
+      const response = await accepted;
+      expect(response.status()).toBe(202);
       expect(log.count('POST', WRITE)).toBe(1);
+      // Sin recargar ni tocar nada, la fila pasa de «Preparando» a «Descargar» (O-107).
+      const { export_id: id } = (await response.json()) as { readonly export_id: string };
+      const row = page.locator(`[data-export="${id}"]`);
+      await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 150_000 });
+      await expect(page.locator('[data-part="just_ready"]')).not.toHaveText('');
     });
   });
 
