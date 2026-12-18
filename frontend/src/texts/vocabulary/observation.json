@@ -1,6 +1,6 @@
 {
   "episode_photo_panel.finding.alt_peak": "Foto difuminada del cuadro de mayor confianza de la observación",
-  "episode_photo_panel.finding.alt_burst": "Foto difuminada de la ráfaga de la observación",
+  "episode_photo_panel.finding.alt_burst": "Foto difuminada de la serie de fotos de la observación",
   "episode_photo_panel.finding.none": "Esta observación no tiene foto del episodio. Si es reciente, puede llegar en unos minutos.",
   "finding_journey.navigation": "Siguiente paso con esta observación",
   "finding_journey.in_review": "Esta observación está en revisión: se confirma o se descarta en la cola de revisión, no con una clasificación.",

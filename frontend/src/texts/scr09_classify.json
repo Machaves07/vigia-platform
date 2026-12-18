@@ -36,7 +36,7 @@
   "scr09.classify.classified_at": "Registrada",
   "scr09.classify.classified_by": "Registrada por",
   "scr09.classify.role": "con el rol",
-  "scr09.classify.aggregated": "Hora agregada a la ventana de la zona",
+  "scr09.classify.aggregated": "hora aproximada: en esta zona trabaja una sola persona",
   "scr09.loop.title": "Lazo de cierre del hallazgo",
   "scr09.loop.load": "Consultar el lazo",
   "scr09.loop.state": "Estado del lazo",

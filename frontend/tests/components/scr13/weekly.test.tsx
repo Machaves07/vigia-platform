@@ -29,6 +29,8 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
     const table = await screen.findByRole('table', { name: text('scr13.overdue_days') }, WAIT);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
+    // m_dia_de_menos: el servidor cuenta 30 y 31 desde la medianoche que sigue al último día.
+    expect(rows.map((row) => row.querySelectorAll('td')[0]?.textContent)).toEqual(['31', '32']);
     expect(rows[0]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(rows[1]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(

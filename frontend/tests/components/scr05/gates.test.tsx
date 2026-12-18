@@ -133,6 +133,17 @@ describe('SCR-05 uso sin acuerdo firmado (A-144)', { timeout: 60_000 }, () => {
     await waitFor(() => {
       expect(container.querySelector('[data-part="without_agreement_approval"]')).not.toBeNull();
     }, WAIT);
+    // m_excepcion_primero: lo normal (el acuerdo) va antes que empezar sin él, y el título lo dice.
+    const own = container.querySelector('[data-part="without_agreement_approval"]');
+    expect(own?.querySelector('h3')?.textContent).toBe(
+      'Si todavía no hay acuerdo firmado: empezar sin él',
+    );
+    for (const normal of container.querySelectorAll(
+      '[data-part="agreement_form"], [data-part="approval"]',
+    ))
+      expect(
+        normal.compareDocumentPosition(own as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
     write(container, 'corto');
     expect(container.querySelector('[data-part="without_agreement_confirm"]')).toBeNull();
     write(container, REASON);

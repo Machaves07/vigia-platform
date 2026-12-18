@@ -14,6 +14,7 @@ import {
 } from '@/ports/scr13Metrics';
 import type { CoverageComposite, CoveragePeriod } from '@/state/coverage/compose';
 import type { Clock } from '@/state/clock';
+import { shownOverdueDays } from '@/components/StatusChip/StatusChip';
 import { text } from '@/texts';
 
 export function MetricView({
@@ -282,7 +283,7 @@ export function OverdueView({
           {data.items.map((item) => (
             <tr key={item.finding_state_id}>
               <th scope="row">{zoneName}</th>
-              <td>{item.overdue_days}</td>
+              <td>{shownOverdueDays(item.overdue_days)}</td>
               <td>{item.highlighted && <strong>{text('scr13.highlighted')}</strong>}</td>
             </tr>
           ))}

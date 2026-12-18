@@ -87,6 +87,13 @@ def test_m_fin_exclusivo_an_overdue_action_is_told_by_its_last_day() -> None:
     assert (without.day, without.at) == (date(2026, 3, 2), CREATED)
 
 
+def test_m_fecha_sin_zona_a_deadline_without_timezone_is_read_as_unknown() -> None:
+    """Un plazo sin zona horaria no hace fallar la lectura: se dice como uno ilegible."""
+    naive = fact_of("finding_overdue", {"due_at": "2026-03-05T12:00:00"}, CREATED, PLANT, None)
+    unreadable = fact_of("finding_overdue", {"due_at": "mañana"}, CREATED, PLANT, None)
+    assert (naive.day, naive.at) == (unreadable.day, unreadable.at)
+
+
 def test_a_notice_of_the_organization_has_no_zone_and_keeps_its_time() -> None:
     fact = fact_of("concession_granted", {}, CREATED, None, None)
     assert (fact.zone_label, fact.timezone, fact.day, fact.at) == (None, None, None, CREATED)

@@ -24,12 +24,15 @@ export function SameAs({
   id,
   said,
   helps,
+  photos,
   onUse,
 }: {
   readonly entry: ZoneDay;
   readonly id: string;
   readonly said: ReadonlyMap<string, AnswerDraft>;
   readonly helps: ZoneHelps;
+  /** Sin fotos no se le pide que las mire. */
+  readonly photos: boolean;
   readonly onUse: (draft: AnswerDraft) => void;
 }): ReactNode {
   const [asking, setAsking] = useState(false);
@@ -90,7 +93,7 @@ export function SameAs({
         </b>{' '}
         {fill('scr13_steps.same.state', { state: stateName(other.observation.state) })}
         {known !== undefined && ` ${known.reason}`}
-        <span data-part="same_look"> {text('scr13_steps.same.look')}</span>
+        {photos && <span data-part="same_look"> {text('scr13_steps.same.look')}</span>}
         {failed && (
           <span role="alert" data-part="same_failed">
             {' '}

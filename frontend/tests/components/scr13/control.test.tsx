@@ -3,6 +3,10 @@
  * envío (doble clic, respuesta perdida, irse y volver) lo prueba `steps.test.tsx` con los demás. Cada
  * garantía lleva el nombre de su mutación.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -88,6 +92,18 @@ describe('El control temporal', { timeout: 60_000 }, () => {
     // m_cierra: no da por hecha la evidencia ni ofrece firmar.
     expect(title(view)).toBe(text('scr13_steps.evidence.title_todo'));
     expect((await shown(view, 'registered')).textContent).toContain('El caso sigue abierto');
+    // m_control_debajo: el control va antes que el formulario de la evidencia.
+    const form = one(view, 'textarea[name="description"]');
+    expect(box.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    // m_aviso_que_tapa: con la observación abierta, el aviso no se queda pegado encima.
+    const notices = view.container.querySelector<HTMLElement>('[data-pinned]');
+    expect(notices?.dataset.pinned).toBe('false');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(
+      resolve(here, '../../../src/pages/scr13/metrics/metrics.module.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.notices\[data-pinned='false'\] \{\s*position: static;/);
   });
 
   it('m_sin_comprobar: con «No, o no lo sé» dice qué hacer y no hay qué enviar', async () => {

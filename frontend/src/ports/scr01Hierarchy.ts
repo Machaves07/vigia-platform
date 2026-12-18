@@ -129,12 +129,18 @@ function notWhole<F extends string>(
     .map((field) => ({ field, key: 'validation.type' }));
 }
 
+/** Los campos que no son enteros y, de los demás, lo que diga el espejo generado: todos a la vez. */
+function besides(
+  broken: readonly ValidationIssue[],
+  others: readonly ValidationIssue[],
+): ValidationIssue[] {
+  return [...broken, ...others.filter((each) => !broken.some(({ field }) => field === each.field))];
+}
+
 /** Enteros y, además, el espejo generado; no compara máximo y valor por defecto. */
 export function settingsIssues(body: SettingsBody): readonly ValidationIssue[] {
-  const broken = notWhole(body, CONCESSION_FIELDS);
-  if (broken.length > 0) return broken;
   const verdict = validateBody('update_settings_organization_settings_patch', body);
-  return verdict.ok ? [] : verdict.issues;
+  return besides(notWhole(body, CONCESSION_FIELDS), verdict.ok ? [] : verdict.issues);
 }
 
 /**
@@ -190,13 +196,11 @@ export function deploymentDataRegion(): string | null {
 export function configurationIssues(body: ConfigurationChange): readonly ValidationIssue[] {
   if (typeof body.reason !== 'string' || body.reason.trim() === '')
     return [{ field: 'reason', key: 'validation.required' }];
-  const broken = notWhole(body, LOOP_FIELDS);
-  if (broken.length > 0) return broken;
   const verdict = validateBody(
     'change_configuration_loop_plants__plant_id__configuration_put',
     body,
   );
-  const issues = verdict.ok ? [] : [...verdict.issues];
+  const issues = besides(notWhole(body, LOOP_FIELDS), verdict.ok ? [] : verdict.issues);
   const freeText = checkFreeText(body.reason, configurationReasonLimits);
   if (!freeText.ok && !issues.some((issue) => issue.field === 'reason'))
     issues.push({ field: 'reason', key: freeText.key });

@@ -42,9 +42,10 @@ export function Notices(props: NoticesProps): ReactNode {
     ['checking', 'unsure'].includes(sendingOf(each)?.step ?? ''),
   );
   if (landed === null && left === undefined && doubtful === undefined) return null;
-  // Pegadas arriba: al volver, la lista baja sola hasta la observación.
+  // Pegadas arriba: al volver, la lista baja sola hasta la observación. Con una observación abierta,
+  // no: taparían un trozo de su formulario al desplazarse.
   return (
-    <div className={styles.notices}>
+    <div className={styles.notices} data-pinned={props.current === null}>
       {landed !== null && (
         <Suspense fallback={null}>
           <Registered
