@@ -109,6 +109,7 @@ from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from config import BOOTSTRAP_QUALIFIER, EnvironmentConfig
+from stacks.alarms import alarm_enabled
 from stacks.base import VigiaStack
 from stacks.compute import API_SERVICE, METRICS_NAMESPACE, WORKER_SERVICE
 from stacks.data import BucketUsage
@@ -421,8 +422,6 @@ class LoopStack(VigiaStack):
 
         # Importaciones (pendiente nº 38).
         self.worker_role = import_worker_task_role_from_arn(self, "WorkerTaskRole", config)
-        self.vpc = import_app_network(self, "AppNetwork", config)
-        self.worker_group = import_worker_security_group(self, "SgWorker", config)
         self.evidence_key = import_key(self, "EvidenceKey", config, Output.EVIDENCE_KEY_ARN)
         # Solo cifra el secreto del asistente, que ``staging-<n>`` no tiene.
         self.secrets_key = (
@@ -430,11 +429,6 @@ class LoopStack(VigiaStack):
             if config.loop.assistant_secret
             else None
         )
-        # El interfaz de punto privado no usa las tablas de rutas de las subredes importadas.
-        for subnet in self.vpc.private_subnets:
-            Annotations.of(subnet).acknowledge_warning(
-                ROUTE_TABLE_WARNING, "el punto privado de interfaz no usa la tabla de rutas"
-            )
         evidence_bucket = config.bucket_name(BucketUsage.EVIDENCE.value, self.account)
         self.evidence_bucket_arn = f"arn:{self.partition}:s3:::{evidence_bucket}"
 
@@ -447,8 +441,11 @@ class LoopStack(VigiaStack):
         )
         self._allow_topic_delivery()
         self._subscription()
-        self.queue_endpoint_group = self._queue_endpoint_group()
-        self.queue_endpoint = self._queue_endpoint()
+        # Sin puntos privados de interfaz (A-147), la cola se alcanza por la traducción de
+        # direcciones: siguen TLS obligatorio, la política de la cola y los permisos del worker.
+        self.queue_endpoint = (
+            self._queue_endpoint() if config.capacity.interface_endpoints else None
+        )
         self.assistant_secret = self._assistant_secret() if config.loop.assistant_secret else None
         self.zone, self.domain = self._zone_and_domain()
         # ``mail-<entorno>.<dominio>`` en ``staging-<n>``: la identidad de ``pilot`` ya existe.
@@ -601,27 +598,34 @@ class LoopStack(VigiaStack):
 
     # --- Red ------------------------------------------------------------------------------
 
-    def _queue_endpoint_group(self) -> ec2.SecurityGroup:
+    def _queue_endpoint_group(self, vpc: ec2.IVpc) -> ec2.SecurityGroup:
         group = ec2.SecurityGroup(
             self,
             "SgQueueEndpoint",
-            vpc=self.vpc,
+            vpc=vpc,
             security_group_name=QUEUE_ENDPOINT_GROUP,
             description=f"{QUEUE_ENDPOINT_GROUP} (U-04 infrastructure-design 3.2)",
             allow_all_outbound=False,
         )
         # La regla vive en este grupo: ``sg-worker`` (U-02) no cambia.
-        group.add_ingress_rule(self.worker_group, ec2.Port.tcp(HTTPS_PORT), "443 desde sg-worker")
+        worker = import_worker_security_group(self, "SgWorker", self.config)
+        group.add_ingress_rule(worker, ec2.Port.tcp(HTTPS_PORT), "443 desde sg-worker")
         return group
 
     def _queue_endpoint(self) -> ec2.InterfaceVpcEndpoint:
+        vpc = import_app_network(self, "AppNetwork", self.config)
+        # El interfaz de punto privado no usa las tablas de rutas de las subredes importadas.
+        for subnet in vpc.private_subnets:
+            Annotations.of(subnet).acknowledge_warning(
+                ROUTE_TABLE_WARNING, "el punto privado de interfaz no usa la tabla de rutas"
+            )
         endpoint = ec2.InterfaceVpcEndpoint(
             self,
             "QueueEndpoint",
-            vpc=self.vpc,
+            vpc=vpc,
             service=ec2.InterfaceVpcEndpointAwsService.SQS,
-            subnets=ec2.SubnetSelection(subnets=self.vpc.private_subnets),
-            security_groups=[self.queue_endpoint_group],
+            subnets=ec2.SubnetSelection(subnets=vpc.private_subnets),
+            security_groups=[self._queue_endpoint_group(vpc)],
             private_dns_enabled=True,
             # Sin la regla 443 desde toda la red que CDK añade por defecto.
             open=False,
@@ -953,10 +957,13 @@ class LoopStack(VigiaStack):
 
     # --- Alarmas (§10.3) ------------------------------------------------------------------
 
-    def _alarm(self, spec: LoopAlarm) -> cloudwatch.Alarm:
-        """Una alarma hacia ``vigia-alerts`` (NFR-LAZ-28), sin otra acción."""
+    def _alarm(self, spec: LoopAlarm) -> None:
+        """Una alarma hacia ``vigia-alerts`` (NFR-LAZ-28), sin otra acción. Con la vigilancia
+        esencial, solo las de ``ESSENTIAL_ALARMS`` (A-147)."""
         if spec.key in self.alarms:
             raise ValueError(f"Alarma duplicada: {spec.key}")
+        if not alarm_enabled(self.config, spec.key):
+            return
         alarm = cloudwatch.Alarm(
             self,
             f"Alarm-{spec.key}",
@@ -971,7 +978,6 @@ class LoopStack(VigiaStack):
         )
         alarm.add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))
         self.alarms[spec.key] = alarm
-        return alarm
 
     def _app_metric(
         self,

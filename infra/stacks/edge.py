@@ -47,6 +47,15 @@ Nodos (§4.3 y R2), según ``nodes_tls_mode``:
   certificado público de ``nodes.``. De las demás pilas solo cambia ``vigia-compute``, que expone
   el puerto 8443 en la tarea de ``vigia-api`` (TASK-148).
 
+Entrada de nodos (``nodes_entry``, A-147):
+
+- ``dedicated``: lo anterior, con ``vigia-alb-nodes`` en 443.
+- ``shared``: sin ``vigia-alb-nodes``. ``vigia-alb-app`` gana una escucha en 8443 con la misma
+  autenticación mutua, el mismo almacén, la misma regla única y el mismo grupo de destino. Por 443
+  no cambia nada para las personas. El cortafuegos se asocia al balanceador entero, así que sus
+  reglas excluyen exactamente el tráfico que en ``dedicated`` no ve (``_not_node_traffic``). 8443
+  solo se abre cuando existe la escucha: con ``first_deploy=true`` sigue cerrado.
+
 Ningún balanceador escucha en 80 y todos registran el acceso; ``sg-api`` recibe 8000 (o 8443 en
 la contingencia) solo desde el grupo de su balanceador (§3).
 """
@@ -70,7 +79,8 @@ from aws_cdk import aws_ssm as ssm
 from aws_cdk import aws_wafv2 as wafv2
 from constructs import Construct
 
-from config import EnvironmentConfig, NodesTlsMode
+from config import EnvironmentConfig, NodesEntry, NodesTlsMode
+from config.environment import SHARED_NODES_PORT
 from stacks.base import VigiaStack
 from stacks.data import (
     DOMAIN_PARAMETER,
@@ -100,6 +110,8 @@ TLS_POLICY = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
 HTTPS_PORT = 443
 API_PORT = 8000
+# Prefijo literal del tráfico de los nodos, el mismo de ``NODES_PATHS[1]``.
+NODES_PREFIX = "/api/nodes/"
 # Contingencia de R2: puerto TLS de ``vigia-api`` hacia el que pasa el tráfico sin terminar
 # ``[hipótesis; lo fija la definición de tarea de TASK-148]``.
 PASSTHROUGH_PORT = 8443
@@ -257,13 +269,17 @@ class EdgeStack(VigiaStack):
     # --- Grupos de seguridad (§3) ---------------------------------------------------------
 
     def _security_groups(self) -> dict[str, ec2.SecurityGroup]:
-        """``sg-alb-app`` y ``sg-alb-nodes``: 443 desde Internet y salida solo hacia ``sg-api``."""
+        """``sg-alb-app`` y, con balanceador propio, ``sg-alb-nodes``: 443 desde Internet y salida
+        solo hacia ``sg-api``. Con la entrada compartida, 8443 solo si existe su escucha."""
         api = self.foundation.security_groups[SecurityGroupName.API]
         nodes_port = (
             PASSTHROUGH_PORT if self.config.nodes_tls_mode is NodesTlsMode.PASSTHROUGH else API_PORT
         )
         groups: dict[str, ec2.SecurityGroup] = {}
-        for name, port in (("sg-alb-app", API_PORT), ("sg-alb-nodes", nodes_port)):
+        wanted = [("sg-alb-app", API_PORT)]
+        if not self.shared_nodes_entry:
+            wanted.append(("sg-alb-nodes", nodes_port))
+        for name, port in wanted:
             group = ec2.SecurityGroup(
                 self,
                 f"SecurityGroup-{name}",
@@ -288,7 +304,17 @@ class EdgeStack(VigiaStack):
                 description=f"{port} desde {name}",
             )
             groups[name] = group
+        if self.shared_nodes_entry and not self.config.first_deploy:
+            groups["sg-alb-app"].add_ingress_rule(
+                ec2.Peer.any_ipv4(),
+                ec2.Port.tcp(SHARED_NODES_PORT),
+                "8443 desde Internet: nodos con autenticacion mutua",
+            )
         return groups
+
+    @property
+    def shared_nodes_entry(self) -> bool:
+        return self.config.nodes_entry is NodesEntry.SHARED
 
     def _public_subnets(self) -> ec2.SubnetSelection:
         return ec2.SubnetSelection(subnet_group_name=PUBLIC_SUBNETS)
@@ -352,15 +378,18 @@ class EdgeStack(VigiaStack):
         certificate: acm.ICertificate,
         default_action: elbv2.ListenerAction,
         mutual_authentication: elbv2.MutualAuthentication | None = None,
+        *,
+        name: str = "Https",
+        port: int = HTTPS_PORT,
     ) -> elbv2.ApplicationListener:
         listener = load_balancer.add_listener(
-            "Https",
-            port=HTTPS_PORT,
+            name,
+            port=port,
             protocol=elbv2.ApplicationProtocol.HTTPS,
             certificates=[elbv2.ListenerCertificate.from_certificate_manager(certificate)],
             default_action=default_action,
             mutual_authentication=mutual_authentication,
-            # La entrada 443 ya está en el grupo del balanceador (``_security_groups``).
+            # La entrada ya está en el grupo del balanceador (``_security_groups``).
             open=False,
         )
         cfn_listener = listener.node.default_child
@@ -436,8 +465,13 @@ class EdgeStack(VigiaStack):
         self.nodes_target_group = self._http_target_group(
             "ApiNodesTargetGroup", "tg-api-nodes", LIVE_PATH
         )
-        load_balancer = self._application_load_balancer(
-            "NodesLoadBalancer", "alb-nodes", "sg-alb-nodes", NODES_LOG_PREFIX
+        shared = self.shared_nodes_entry
+        load_balancer = (
+            self.app_load_balancer
+            if shared
+            else self._application_load_balancer(
+                "NodesLoadBalancer", "alb-nodes", "sg-alb-nodes", NODES_LOG_PREFIX
+            )
         )
         self.nodes_load_balancer = load_balancer
         certificate = self._certificate("NodesCertificate", nodes_host(config))
@@ -462,6 +496,8 @@ class EdgeStack(VigiaStack):
                 trust_store=self.trust_store,
                 ignore_client_certificate_expiry=False,
             ),
+            name="NodesHttps" if shared else "Https",
+            port=config.nodes_port,
         )
         self._rule(
             listener,
@@ -545,8 +581,58 @@ class EdgeStack(VigiaStack):
             visibility_config=self._visibility(name),
         )
 
+    def _not_node_traffic(
+        self, enrollment: wafv2.CfnWebACL.StatementProperty
+    ) -> wafv2.CfnWebACL.StatementProperty | None:
+        """Con la entrada compartida, las reglas ven todo menos el tráfico con certificado.
+
+        En ``dedicated`` el cortafuegos no ve ``nodes.``: allí la barrera es el certificado. Aquí se
+        excluye lo mismo: las rutas que empiezan, literalmente, por ``/api/nodes/``, sin retroceso
+        de directorio, y que no son el alta. Por 443 nadie gana nada con ese prefijo: la escucha de
+        personas responde ``404`` fijo a ``/api/nodes/*`` y solo deja pasar el alta, que no se
+        excluye. Sin esto, la regla general contaría juntas las peticiones de los nodos y las de las
+        personas de una misma salida a Internet, y el conjunto común podría rechazar una foto.
+        """
+        if not self.shared_nodes_entry:
+            return None
+        statement = wafv2.CfnWebACL.StatementProperty
+
+        def path(
+            constraint: str, value: str, *transformations: str
+        ) -> wafv2.CfnWebACL.StatementProperty:
+            return statement(
+                byte_match_statement=wafv2.CfnWebACL.ByteMatchStatementProperty(
+                    field_to_match=wafv2.CfnWebACL.FieldToMatchProperty(uri_path={}),
+                    positional_constraint=constraint,
+                    search_string=value,
+                    text_transformations=[
+                        wafv2.CfnWebACL.TextTransformationProperty(priority=index, type=kind)
+                        for index, kind in enumerate(transformations)
+                    ],
+                )
+            )
+
+        def no(inner: wafv2.CfnWebACL.StatementProperty) -> wafv2.CfnWebACL.StatementProperty:
+            return statement(not_statement=wafv2.CfnWebACL.NotStatementProperty(statement=inner))
+
+        # Sin decodificar: solo el prefijo literal, el mismo texto que mira el balanceador.
+        # Se vigila lo que no tiene ese prefijo, lo que retrocede de directorio y el alta.
+        return statement(
+            or_statement=wafv2.CfnWebACL.OrStatementProperty(
+                statements=[
+                    no(path("STARTS_WITH", NODES_PREFIX, "NONE")),
+                    path("CONTAINS", "..", "URL_DECODE", "URL_DECODE"),
+                    enrollment,
+                ]
+            )
+        )
+
     def _managed_rule(
-        self, name: str, priority: int, counted: Sequence[str]
+        self,
+        name: str,
+        priority: int,
+        counted: Sequence[str],
+        scope_down: wafv2.CfnWebACL.StatementProperty | None = None,
     ) -> wafv2.CfnWebACL.RuleProperty:
         overrides = [
             wafv2.CfnWebACL.RuleActionOverrideProperty(
@@ -563,6 +649,7 @@ class EdgeStack(VigiaStack):
                     vendor_name="AWS",
                     name=name,
                     rule_action_overrides=overrides or None,
+                    scope_down_statement=scope_down,
                 )
             ),
             visibility_config=self._visibility(name),
@@ -582,6 +669,7 @@ class EdgeStack(VigiaStack):
                 ],
             )
         )
+        watched = self._not_node_traffic(enrollment)
         rules = [
             self._rate_rule(
                 ENROLLMENT_RATE_RULE,
@@ -590,10 +678,12 @@ class EdgeStack(VigiaStack):
                 ENROLLMENT_RATE_WINDOW_SECONDS,
                 enrollment,
             ),
-            self._rate_rule(GENERAL_RATE_RULE, 1, GENERAL_RATE_LIMIT, GENERAL_RATE_WINDOW_SECONDS),
+            self._rate_rule(
+                GENERAL_RATE_RULE, 1, GENERAL_RATE_LIMIT, GENERAL_RATE_WINDOW_SECONDS, watched
+            ),
         ]
         rules += [
-            self._managed_rule(group, priority, counted)
+            self._managed_rule(group, priority, counted, watched)
             for priority, (group, counted) in enumerate(MANAGED_RULE_GROUPS, start=len(rules))
         ]
         acl = wafv2.CfnWebACL(

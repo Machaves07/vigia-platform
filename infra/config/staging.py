@@ -15,13 +15,24 @@ en fallo. Columna ``staging-<n>`` de la tabla de D-8 (nota fechada de 2026-09-23
 - Cortafuegos ``vigia-app-waf``: no.
 - Pila ``vigia-datasets``: excluida; no se sintetiza ni se despliega.
 
+La modalidad (``capacity``) y la entrada de nodos (``nodes_entry``) son las de ``pilot``: el ensayo
+del release prueba la forma que se va a desplegar (A-147). La base es siempre una ``small`` sin
+réplica.
+
 Las tareas mínimas son las de ``pilot`` (§10: 3 vCPU más en ``staging``: 2 de 0,5 y 1 de 1).
 """
 
 from __future__ import annotations
 
 from config import pilot
-from config.environment import SHARED_INSTANCE, EnvironmentConfig, LoopConfig, NodesTlsMode
+from config.environment import (
+    SHARED_INSTANCE,
+    Capacity,
+    EnvironmentConfig,
+    LoopConfig,
+    NodesEntry,
+    NodesTlsMode,
+)
 
 # §6.1 y nota D-8.
 DB_INSTANCE_CLASS = "db.t4g.small"
@@ -55,8 +66,11 @@ def staging_config(
     ca_rotation: bool = False,
     nat_per_az: bool = False,
     nodes_tls_mode: NodesTlsMode = NodesTlsMode.MTLS,
+    capacity: Capacity = Capacity.ECONOMY,
+    nodes_entry: NodesEntry = NodesEntry.DEDICATED,
 ) -> EnvironmentConfig:
     """Configuración de ``staging-<n>``; ``environment`` ya viene validado."""
+    sizing = pilot.CAPACITIES[capacity]
     return EnvironmentConfig(
         environment=environment,
         instance=instance,
@@ -79,11 +93,13 @@ def staging_config(
         hosted_zone_source=HOSTED_ZONE_SOURCE if instance == SHARED_INSTANCE else instance,
         waf_enabled=False,
         include_datasets=False,
-        api_min_tasks=pilot.API_MIN_TASKS,
-        api_max_tasks=pilot.API_MAX_TASKS,
-        worker_min_tasks=pilot.WORKER_MIN_TASKS,
-        worker_max_tasks=pilot.WORKER_MAX_TASKS,
+        api_min_tasks=sizing.api_min_tasks,
+        api_max_tasks=sizing.api_max_tasks,
+        worker_min_tasks=sizing.worker_min_tasks,
+        worker_max_tasks=sizing.worker_max_tasks,
         loop=LOOP,
+        capacity=sizing,
         nat_per_az=nat_per_az,
         nodes_tls_mode=nodes_tls_mode,
+        nodes_entry=nodes_entry,
     )

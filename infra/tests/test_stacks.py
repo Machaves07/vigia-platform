@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+import pytest
 from aws_cdk import App, Stack
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_s3 as s3
@@ -94,6 +95,7 @@ def _unit(name: str, config: EnvironmentConfig) -> str:
     return "U-04" if _short(name, config) == LOOP else "U-02"
 
 
+@pytest.mark.design_only("economy", "shared")
 def test_each_stack_has_its_expected_resources(deployment: Synthesized) -> None:
     for name, template in deployment.templates.items():
         found = Counter(str(resource["Type"]) for _, resource in resources(template))

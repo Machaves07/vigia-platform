@@ -3,6 +3,7 @@
 - En los despliegues permanentes, ``vigia-api`` ≥ 2 tareas y ``vigia-worker`` ≥ 1; 0 solo con
   ``first_deploy=true`` (nota U02-H-06 de §2.3; deployment-architecture §5, pasos 4 y 8).
 - Base con réplica en espera en otra zona en ``pilot`` (§6.1).
+- Modalidad económica (A-147): ``vigia-api`` ≥ 1 y la base sin réplica, que es lo que la define.
 - Ningún recurso fuera de ``us-east-1`` y ninguna replicación (NFR-NUC-31, §11).
 """
 
@@ -20,9 +21,10 @@ from aws_cdk import aws_rds as rds
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
 
-from config import EnvironmentConfig, load_config
+from config import Capacity, EnvironmentConfig, load_config
 from tests.conftest import Synthesized, default_context, probe
 from tests.template_rules import (
+    ECONOMY_MIN_TASKS,
     MIN_TASKS,
     Violation,
     check_database_replica,
@@ -54,15 +56,27 @@ def test_every_permanent_stack_meets_min_tasks_and_replica(
 ) -> None:
     deployment = permanent_deployment
     assert not deployment.config.ephemeral
+    economy = deployment.config.capacity.capacity is Capacity.ECONOMY
     violations = [
         v
         for name, template in deployment.templates.items()
         for v in check_service_min_tasks(
-            name, template, first_deploy=deployment.config.first_deploy
+            name,
+            template,
+            first_deploy=deployment.config.first_deploy,
+            minimums=ECONOMY_MIN_TASKS if economy else MIN_TASKS,
         )
-        + check_database_replica(name, template)
     ]
     assert not violations, describe(violations)
+    replica = [
+        v
+        for name, template in deployment.templates.items()
+        for v in check_database_replica(name, template)
+    ]
+    # La económica incumple la réplica en un solo recurso, su base; la completa, en ninguno.
+    assert [v.physical_name for v in replica] == (
+        [f"vigia-{deployment.config.deployment}-db"] if economy else []
+    ), describe(replica)
 
 
 def test_every_stack_stays_in_us_east_1_without_replication(deployment: Synthesized) -> None:
@@ -80,6 +94,7 @@ def test_every_stack_stays_in_us_east_1_without_replication(deployment: Synthesi
 
 def test_minimums_are_those_of_the_design() -> None:
     assert MIN_TASKS == {"vigia-api": 2, "vigia-worker": 1}
+    assert ECONOMY_MIN_TASKS == {"vigia-api": 1, "vigia-worker": 1}
 
 
 @pytest.mark.parametrize(("api", "worker"), [(2, 1), (3, 2), (6, 3)])

@@ -6,7 +6,8 @@ aplicación** que la interfaz (``OrganizationGenesis``, ``SigningService``, ``De
 
 - ``bootstrap``: la organización proveedora (BR-NUC-06), su primer ``platform_operator`` por
   invitación, una clave Ed25519 inicial por propósito (``key_set`` primero: firma el primer
-  conjunto) y la raíz de ``vigia-node-ca`` (10 años, firmada con ``kms:Sign``; sin material
+  conjunto), la clave del hash de origen del alta si se pasó su nombre (VIG-174) y la raíz de
+  ``vigia-node-ca`` (10 años, firmada con ``kms:Sign``; sin material
   privado fuera de KMS), publicada **solo** en ``vigia-edge/ca/root.pem`` (la lista de revocación
   la publica el worker, D-7). El actor es el operador que nace en la orden
   (``ScopeContexts.bootstrap_operator_context``). Si algo falla después de crear la proveedora,
@@ -139,7 +140,7 @@ from vigia_platform.shared.runtime.config import (
     RuntimeConfigInvalid,
     report_invalid,
 )
-from vigia_platform.shared.secrets import SecretsUnavailable
+from vigia_platform.shared.secrets import SecretExists, SecretsUnavailable
 from vigia_platform.shared.signing.keys import (
     KeySetPublicationRecord,
     KeySetRotationDeferred,
@@ -175,6 +176,7 @@ RUNTIME_VARIABLE: Final = "VIGIA_ADMIN_RUNTIME"
 _RUNTIME_REFERENCE: Final = re.compile(r"vigia_platform(?:\.[a-z_][a-z0-9_]*)+:[a-z_][a-z0-9_]*")
 """Solo un constructor del propio paquete: la variable no puede nombrar cualquier función."""
 _ENVIRONMENT: Final = r"^(local|test|integration|pilot|staging-[1-9][0-9]{0,2})$"
+_ENROLLMENT_SOURCE_KEY_BYTES: Final = 32
 _SECRET_NAME: Final = r"^[A-Za-z0-9][A-Za-z0-9/_+=.@-]{0,511}$"  # noqa: S105 - patrón del nombre
 _KMS_KEY_ID: Final = r"^[A-Za-z0-9][A-Za-z0-9:/_-]{0,2047}$"
 _BUCKET: Final = r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
@@ -220,6 +222,9 @@ class AdminConfig(BaseModel):
     invitation_secret: str = Field(pattern=_SECRET_NAME)
     """``VIGIA_BOOTSTRAP_INVITATION_SECRET``; por omisión,
     ``vigia/<entorno>/bootstrap/invitation``."""
+    enrollment_source_key_secret: str | None = Field(default=None, pattern=_SECRET_NAME)
+    """``VIGIA_ENROLLMENT_SOURCE_KEY_SECRET``: la clave estable del hash de origen del alta, que
+    ``bootstrap`` crea si no existe (VIG-174). Sin ella, el alta de nodos falla cerrada."""
     link_base: str | None = Field(default=None, pattern=_LINK_BASE)
     """``VIGIA_PUBLIC_ORIGIN`` (``https://app.<dominio>``): base del enlace de invitación."""
     node_ca_key_id: str | None = Field(default=None, pattern=_KMS_KEY_ID)
@@ -250,6 +255,7 @@ class AdminConfig(BaseModel):
         if provider:
             values["provider_organization_id"] = uuid.UUID(provider)
         for name, variable in (
+            ("enrollment_source_key_secret", "VIGIA_ENROLLMENT_SOURCE_KEY_SECRET"),
             ("link_base", "VIGIA_PUBLIC_ORIGIN"),
             ("node_ca_key_id", "VIGIA_NODE_CA_KEY_ARN"),
             ("edge_bucket", "VIGIA_EDGE_BUCKET"),
@@ -363,10 +369,12 @@ class AdminDrills(Protocol):
     async def record(self, operator_context: ScopeContext, result: DrillResult) -> AuditReceipt: ...
 
 
-class OneTimeSecrets(Protocol):
-    """``SecretsManagerAdapter.put_one_time``."""
+class AdminSecrets(Protocol):
+    """``SecretsManagerAdapter.put_one_time`` y ``create``."""
 
     async def put_one_time(self, name: str, value: str) -> str: ...
+
+    async def create(self, name: str, value: bytes) -> str: ...
 
 
 class RootPublisher(Protocol):
@@ -471,7 +479,7 @@ class AdminRuntime:
     replay: AdminReplay
     partitions: AdminPartitions
     drills: AdminDrills
-    secrets: OneTimeSecrets
+    secrets: AdminSecrets
     audit: AdminAudit
     node_ca: RootPublisher | None = None
     """Con ``VIGIA_NODE_CA_KEY_ARN`` y ``VIGIA_EDGE_BUCKET`` (arranque o sustitución de raíz)."""
@@ -1099,6 +1107,20 @@ async def _publish_root(
     return published
 
 
+async def _enrollment_source_key(config: AdminConfig, runtime: AdminRuntime) -> dict[str, object]:
+    """Crea la clave del hash de origen del alta si falta; nunca reescribe la que hay, que cruza
+    los intentos de alta en el tiempo. El valor no sale de aquí."""
+    name = config.enrollment_source_key_secret
+    if name is None:
+        return {}
+    try:
+        await runtime.secrets.create(name, runtime.random_bytes(_ENROLLMENT_SOURCE_KEY_BYTES))
+    except SecretExists:
+        return {"enrollment_source_key": "existing"}
+    _log.info("clave del hash de origen del alta creada")
+    return {"enrollment_source_key": "created"}
+
+
 def _root_output(published: PublishedRoot) -> dict[str, object]:
     return {
         "root_object_key": published.object_key,
@@ -1155,6 +1177,7 @@ async def _bootstrap(
                     "provider_organization",
                     "platform_operator_invitation",
                     *(f"signing_key:{purpose.value}" for purpose in BOOTSTRAP_KEY_ORDER),
+                    *(["enrollment_source_key"] if config.enrollment_source_key_secret else []),
                     "node_ca_root",
                 ],
                 "invitation_secret": config.invitation_secret,
@@ -1175,6 +1198,7 @@ async def _bootstrap(
             config, runtime, genesis.organization_id, genesis.invitation
         )
         keys = await _initial_keys(runtime, context)
+        source_key = await _enrollment_source_key(config, runtime)
         published = await _publish_root(
             runtime, context, await node_ca.prepare_root(key_id, now=runtime.clock.now())
         )
@@ -1200,6 +1224,7 @@ async def _bootstrap(
             "key_set_publication_id": None
             if publication is None
             else str(publication.publication_id),
+            **source_key,
             **_root_output(published),
         },
     )
@@ -1249,6 +1274,7 @@ async def _bootstrap_resume(
             secret = await _write_invitation(config, runtime, provider_id, invitation)
             output |= _invitation_output(invitation, secret)
     output["signing_keys"] = await _initial_keys(runtime, context)
+    output |= await _enrollment_source_key(config, runtime)
     if key_id is not None:
         prepared = await _require_node_ca(runtime).prepare_root(key_id, now=runtime.clock.now())
         output |= _root_output(await _publish_root(runtime, context, prepared))

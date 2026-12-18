@@ -8,23 +8,31 @@ from dataclasses import replace
 from config.environment import (
     BOOTSTRAP_QUALIFIER,
     CONTEXT_CA_ROTATION,
+    CONTEXT_CAPACITY,
     CONTEXT_ENVIRONMENT,
     CONTEXT_FIRST_DEPLOY,
     CONTEXT_INSTANCE,
     CONTEXT_KEYS,
     CONTEXT_NAT_PER_AZ,
+    CONTEXT_NODES_ENTRY,
     CONTEXT_NODES_TLS_MODE,
     CONTEXT_PROVIDER_ORGANIZATION,
     REGION,
+    Capacity,
+    CapacityConfig,
     ContextError,
     EnvironmentConfig,
     LoopConfig,
+    NodesEntry,
     NodesTlsMode,
     ObjectLock,
     ObjectLockMode,
+    TaskSize,
+    parse_capacity,
     parse_environment,
     parse_flag,
     parse_instance,
+    parse_nodes_entry,
     parse_nodes_tls_mode,
     parse_provider_organization,
     require,
@@ -37,18 +45,22 @@ __all__ = [
     "CONTEXT_KEYS",
     "CONTEXT_PROVIDER_ORGANIZATION",
     "REGION",
+    "Capacity",
+    "CapacityConfig",
     "ContextError",
     "EnvironmentConfig",
     "LoopConfig",
+    "NodesEntry",
     "NodesTlsMode",
     "ObjectLock",
     "ObjectLockMode",
+    "TaskSize",
     "load_config",
 ]
 
 
 def load_config(context: Mapping[str, object]) -> EnvironmentConfig:
-    """Construye la configuración a partir de los seis valores de contexto obligatorios y del
+    """Construye la configuración a partir de los ocho valores de contexto obligatorios y del
     opcional ``provider_organization_id``."""
     config = _load_required(context)
     provider = parse_provider_organization(context.get(CONTEXT_PROVIDER_ORGANIZATION))
@@ -62,6 +74,8 @@ def _load_required(context: Mapping[str, object]) -> EnvironmentConfig:
     ca_rotation = parse_flag(CONTEXT_CA_ROTATION, require(context, CONTEXT_CA_ROTATION))
     nat_per_az = parse_flag(CONTEXT_NAT_PER_AZ, require(context, CONTEXT_NAT_PER_AZ))
     nodes_tls_mode = parse_nodes_tls_mode(require(context, CONTEXT_NODES_TLS_MODE))
+    capacity = parse_capacity(require(context, CONTEXT_CAPACITY))
+    nodes_entry = parse_nodes_entry(require(context, CONTEXT_NODES_ENTRY))
     if ephemeral:
         return staging_config(
             environment,
@@ -70,6 +84,8 @@ def _load_required(context: Mapping[str, object]) -> EnvironmentConfig:
             ca_rotation=ca_rotation,
             nat_per_az=nat_per_az,
             nodes_tls_mode=nodes_tls_mode,
+            capacity=capacity,
+            nodes_entry=nodes_entry,
         )
     return pilot_config(
         instance=instance,
@@ -77,4 +93,6 @@ def _load_required(context: Mapping[str, object]) -> EnvironmentConfig:
         ca_rotation=ca_rotation,
         nat_per_az=nat_per_az,
         nodes_tls_mode=nodes_tls_mode,
+        capacity=capacity,
+        nodes_entry=nodes_entry,
     )

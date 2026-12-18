@@ -35,6 +35,9 @@ La disponibilidad de NFR-NUC-10 es un **sondeo interno**: la salud de ``tg-api``
 ``/health/ready`` y la tasa de ``5XX`` del balanceador, en el tablero y en la alarma
 ``availability-internal-probe``.
 
+Con la vigilancia esencial (modalidad económica, A-147) solo se crean las alarmas de
+``stacks/alarms.py`` y el tablero de ``_essential_panels``.
+
 Tablero ``vigia-<despliegue>`` (``vigia-pilot``, §9.3) con los paneles de NFR-NUC-44, el de la
 aplicación (nº 12), los de flota de U-03 (nº 18, ``FLEET_PANELS`` sobre métricas publicadas) y los
 cinco de U-04 (nº 23, ``LOOP_PANELS``, TASK-332), solo sobre las métricas que el código emite
@@ -61,7 +64,8 @@ from aws_cdk import aws_route53 as route53
 from aws_cdk import aws_sns as sns
 from constructs import Construct
 
-from config import EnvironmentConfig, NodesTlsMode
+from config import EnvironmentConfig, NodesEntry, NodesTlsMode
+from stacks.alarms import alarm_enabled
 from stacks.base import VigiaStack
 from stacks.compute import (
     API_SERVICE,
@@ -71,7 +75,6 @@ from stacks.compute import (
     log_group_name,
 )
 from stacks.data import (
-    DB_ALLOCATED_STORAGE_GB,
     EVIDENCE_REQUEST_METRICS,
     DataStack,
     app_host,
@@ -673,9 +676,12 @@ class ObservabilityStack(VigiaStack):
 
     # --- Alarmas --------------------------------------------------------------------------
 
-    def _alarm(self, spec: AlarmSpec) -> cloudwatch.Alarm:
+    def _alarm(self, spec: AlarmSpec) -> None:
+        """Con la vigilancia esencial, solo las de ``ESSENTIAL_ALARMS`` (A-147)."""
         if spec.key in self.alarms:
             raise ValueError(f"Alarma duplicada: {spec.key}")
+        if not alarm_enabled(self.config, spec.key):
+            return
         alarm = cloudwatch.Alarm(
             self,
             f"Alarm-{spec.key}",
@@ -690,7 +696,6 @@ class ObservabilityStack(VigiaStack):
         )
         alarm.add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))
         self.alarms[spec.key] = alarm
-        return alarm
 
     def _ratio(
         self,
@@ -1051,13 +1056,24 @@ class ObservabilityStack(VigiaStack):
         edge = self.edge
         app_lb = edge.app_load_balancer.load_balancer_full_name
         tg_api = edge.app_target_group.target_group_full_name
-        self._server_error_rate("server-error-rate-app", app_lb, "vigia-alb-app")
-        if self.config.nodes_tls_mode is NodesTlsMode.MTLS:
-            self._server_error_rate(
-                "server-error-rate-nodes",
-                edge.nodes_load_balancer.load_balancer_full_name,
-                "vigia-alb-nodes",
-            )
+        if self.config.nodes_entry is NodesEntry.SHARED:
+            # Un solo balanceador: personas y nodos se separan por grupo de destino.
+            self._server_error_rate("server-error-rate-app", app_lb, "tg-api", tg_api)
+            if edge.nodes_listener is not None:
+                self._server_error_rate(
+                    "server-error-rate-nodes",
+                    app_lb,
+                    "tg-api-nodes",
+                    edge.nodes_target_group.target_group_full_name,
+                )
+        else:
+            self._server_error_rate("server-error-rate-app", app_lb, "vigia-alb-app")
+            if self.config.nodes_tls_mode is NodesTlsMode.MTLS:
+                self._server_error_rate(
+                    "server-error-rate-nodes",
+                    edge.nodes_load_balancer.load_balancer_full_name,
+                    "vigia-alb-nodes",
+                )
         zones = {
             f"h{letter}": self._alb_metric(
                 "HealthyHostCount", "Minimum", ONE_MINUTE, app_lb, tg_api, zone
@@ -1092,16 +1108,21 @@ class ObservabilityStack(VigiaStack):
                 missing=_BREACHING,
             )
         )
+        # Container Insights se cobra por métrica. Sin él, ``CPUUtilization`` de ECS, gratuita:
+        # sin tareas en ejecución no hay muestras, y la falta de datos también dispara.
+        running = (
+            self._ecs_metric(
+                "ECS/ContainerInsights", "RunningTaskCount", WORKER_SERVICE, "Minimum", ONE_MINUTE
+            )
+            if self.config.capacity.full_monitoring
+            else self._ecs_metric(
+                "AWS/ECS", "CPUUtilization", WORKER_SERVICE, "SampleCount", ONE_MINUTE
+            )
+        )
         self._alarm(
             AlarmSpec(
                 "worker-absent",
-                self._ecs_metric(
-                    "ECS/ContainerInsights",
-                    "RunningTaskCount",
-                    WORKER_SERVICE,
-                    "Minimum",
-                    ONE_MINUTE,
-                ),
+                running,
                 1,
                 _LT,
                 "vigia-worker sin tareas en ejecucion durante 5 min (RESILIENCY-07)",
@@ -1152,17 +1173,27 @@ class ObservabilityStack(VigiaStack):
                 )
             )
 
-    def _server_error_rate(self, key: str, load_balancer: str, name: str) -> None:
+    def _server_error_rate(
+        self, key: str, load_balancer: str, name: str, target_group: str | None = None
+    ) -> None:
         self._alarm(
             AlarmSpec(
                 key,
                 self._ratio(
                     {
                         "e": self._alb_metric(
-                            "HTTPCode_Target_5XX_Count", "Sum", FIVE_MINUTES, load_balancer
+                            "HTTPCode_Target_5XX_Count",
+                            "Sum",
+                            FIVE_MINUTES,
+                            load_balancer,
+                            target_group,
                         )
                     },
-                    {"r": self._alb_metric("RequestCount", "Sum", FIVE_MINUTES, load_balancer)},
+                    {
+                        "r": self._alb_metric(
+                            "RequestCount", "Sum", FIVE_MINUTES, load_balancer, target_group
+                        )
+                    },
                     FIVE_MINUTES,
                     f"5XX de {name} %",
                 ),
@@ -1179,7 +1210,7 @@ class ObservabilityStack(VigiaStack):
             raise ValueError(
                 f"Sin max_connections declarado para la clase {config.db_instance_class!r}"
             )
-        allocated_bytes = DB_ALLOCATED_STORAGE_GB * 1024**3
+        allocated_bytes = config.capacity.db_allocated_storage_gb * 1024**3
         self._alarm(
             AlarmSpec(
                 "rds-storage-low",
@@ -1338,6 +1369,7 @@ class ObservabilityStack(VigiaStack):
         *,
         path: str | None = None,
         search: str | None = None,
+        port: int = HTTPS_PORT,
     ) -> route53.CfnHealthCheck:
         http = kind != "TCP"
         return route53.CfnHealthCheck(
@@ -1346,7 +1378,7 @@ class ObservabilityStack(VigiaStack):
             health_check_config=route53.CfnHealthCheck.HealthCheckConfigProperty(
                 type=kind,
                 fully_qualified_domain_name=Fn.join(".", [host, self.edge.domain]),
-                port=HTTPS_PORT,
+                port=port,
                 resource_path=path,
                 search_string=search,
                 enable_sni=True if http else None,
@@ -1365,7 +1397,7 @@ class ObservabilityStack(VigiaStack):
         return {
             "app": self._health_check("app", app_host(config), "HTTPS", path=LIVE_PATH),
             # Solo TCP: sin certificado de cliente no hay respuesta HTTP (nota U02-H-07).
-            "nodes": self._health_check("nodes", nodes_host(config), "TCP"),
+            "nodes": self._health_check("nodes", nodes_host(config), "TCP", port=config.nodes_port),
             "app-index": self._health_check(
                 "app-index",
                 app_host(config),
@@ -1384,7 +1416,10 @@ class ObservabilityStack(VigiaStack):
             dashboard_name=dashboard_name(self.config),
             default_interval=Duration.hours(3),
         )
-        for title, widgets in self._panels():
+        panels = (
+            self._panels() if self.config.capacity.full_monitoring else self._essential_panels()
+        )
+        for title, widgets in panels:
             dashboard.add_widgets(cloudwatch.TextWidget(markdown=f"## {title}", width=24, height=1))
             dashboard.add_widgets(*widgets)
         return dashboard
@@ -1401,6 +1436,43 @@ class ObservabilityStack(VigiaStack):
             width=24,
             height=3,
         )
+
+    def _essential_panels(self) -> list[tuple[str, list[cloudwatch.IWidget]]]:
+        """Tablero de la vigilancia esencial (A-147): el estado de las alarmas y métricas que AWS
+        publica sin cobrar. Sin series propias, que aquí no existen todas."""
+        app_lb = self.edge.app_load_balancer.load_balancer_full_name
+        tg_api = self.edge.app_target_group.target_group_full_name
+        m5 = FIVE_MINUTES
+        return [
+            ("Alarmas", [self._alarm_status("Todas", sorted(self.alarms))]),
+            (
+                "Servicio",
+                [
+                    self._graph(
+                        "tg-api sanos (/health/ready)",
+                        [
+                            self._alb_metric(
+                                "HealthyHostCount", "Minimum", ONE_MINUTE, app_lb, tg_api
+                            )
+                        ],
+                    ),
+                    self._graph(
+                        "CPU de las tareas",
+                        [
+                            self._ecs_metric("AWS/ECS", "CPUUtilization", name, "Average", m5)
+                            for name in (API_SERVICE, WORKER_SERVICE)
+                        ],
+                    ),
+                    self._graph(
+                        "Base: CPU y conexiones",
+                        [
+                            self._rds_metric("CPUUtilization", "Average", m5),
+                            self._rds_metric("DatabaseConnections", "Maximum", m5),
+                        ],
+                    ),
+                ],
+            ),
+        ]
 
     def _panels(self) -> list[tuple[str, list[cloudwatch.IWidget]]]:
         api, worker = API_SERVICE, WORKER_SERVICE

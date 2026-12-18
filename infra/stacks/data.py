@@ -100,8 +100,6 @@ DB_PARAMETER_FAMILY = "postgres16"
 DB_NAME = "vigia"
 DB_MASTER_USER = "vigia_owner"
 DB_STORAGE_TYPE = "gp3"
-DB_ALLOCATED_STORAGE_GB = 100  # [objetivo propio]
-DB_MAX_ALLOCATED_STORAGE_GB = 1000
 DB_CA_CERTIFICATE = "rds-ca-rsa2048-g1"
 # Copias 05:00 a 06:00 UTC y mantenimiento el domingo 06:00 a 07:00 UTC; RDS rechaza ventanas
 # que se tocan, así que la de copias cierra un minuto antes.
@@ -206,6 +204,13 @@ def db_log_group_name(config: EnvironmentConfig) -> str:
 def db_secret_name(config: EnvironmentConfig, user: DbUser) -> str:
     """``vigia/<despliegue>/db/<usuario>`` (§7.2)."""
     return f"vigia/{config.deployment}/db/{user.value}"
+
+
+def enrollment_source_key_name(config: EnvironmentConfig) -> str:
+    """``vigia/<despliegue>/enrollment/source-key``: la clave estable del hash de origen del alta
+    (VIG-174). La crea ``vigia-admin bootstrap``, como las de firma: la aplicación solo lee
+    secretos binarios y CloudFormation no sabe generar ninguno."""
+    return f"vigia/{config.deployment}/enrollment/source-key"
 
 
 def app_host(config: EnvironmentConfig) -> str:
@@ -351,10 +356,11 @@ class DataStack(VigiaStack):
             lifecycle_rules=self._lifecycle(usage),
             cors=self._cors() if usage is BucketUsage.EVIDENCE else None,
             # Métricas de peticiones de todo el depósito para la alarma ``quota-evidence-reads``
-            # de ``vigia-observability`` (U-03 §8.4, nº 18).
+            # de ``vigia-observability`` (U-03 §8.4, nº 18): se cobran aparte, así que solo con la
+            # vigilancia completa.
             metrics=(
                 [s3.BucketMetrics(id=EVIDENCE_REQUEST_METRICS)]
-                if usage is BucketUsage.EVIDENCE
+                if usage is BucketUsage.EVIDENCE and config.capacity.full_monitoring
                 else None
             ),
             # El depósito de ensayo se vacía en el paso 6 del runbook y se destruye con la pila.
@@ -479,8 +485,8 @@ class DataStack(VigiaStack):
             db_instance_class=config.db_instance_class,
             multi_az=config.db_multi_az,
             storage_type=DB_STORAGE_TYPE,
-            allocated_storage=str(DB_ALLOCATED_STORAGE_GB),
-            max_allocated_storage=DB_MAX_ALLOCATED_STORAGE_GB,
+            allocated_storage=str(config.capacity.db_allocated_storage_gb),
+            max_allocated_storage=config.capacity.db_max_allocated_storage_gb,
             storage_encrypted=True,
             kms_key_id=self._key(KeyName.DB).key_arn,
             db_subnet_group_name=subnet_group.ref,
@@ -648,4 +654,5 @@ __all__ = [
     "db_identifier",
     "db_log_group_name",
     "db_secret_name",
+    "enrollment_source_key_name",
 ]

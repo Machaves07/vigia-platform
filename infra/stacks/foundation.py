@@ -188,8 +188,7 @@ LOGS_SERVICE_ACTIONS = SERVICE_USE_ACTIONS
 SIGNING_ALGORITHM = "ECDSA_SHA_256"
 
 # Presupuestos (§2.2), [objetivo propio].
-MONTHLY_BUDGET_USD = 400
-MONTHLY_ALERT_PERCENTAGES = (80, 100)
+# El importe y los avisos de ``vigia-monthly`` son de la modalidad (``CapacityConfig``, A-147).
 STAGING_BUDGET_USD = 40
 STAGING_ALERT_PERCENTAGES = (100,)
 MONTHLY_BUDGET = "monthly"
@@ -648,16 +647,23 @@ class FoundationStack(VigiaStack):
                 allow_all_outbound=False,
             )
             for name in SecurityGroupName
+            if name is not SecurityGroupName.ENDPOINTS or self.config.capacity.interface_endpoints
         }
         db = groups[SecurityGroupName.DB]
-        endpoints = groups[SecurityGroupName.ENDPOINTS]
+        endpoints = groups.get(SecurityGroupName.ENDPOINTS)
         for name in TASK_GROUPS:
             group = groups[name]
             db.add_ingress_rule(group, ec2.Port.tcp(POSTGRES_PORT), f"5432 desde {name.value}")
-            endpoints.add_ingress_rule(group, ec2.Port.tcp(HTTPS_PORT), f"443 desde {name.value}")
             group.add_egress_rule(db, ec2.Port.tcp(POSTGRES_PORT), "5432 hacia sg-db")
-            group.add_egress_rule(endpoints, ec2.Port.tcp(HTTPS_PORT), "443 hacia sg-endpoints")
-            # Servicio de filtradas, registro de imágenes y X-Ray por la traducción (§3).
+            if endpoints is not None:
+                endpoints.add_ingress_rule(
+                    group, ec2.Port.tcp(HTTPS_PORT), f"443 desde {name.value}"
+                )
+                group.add_egress_rule(endpoints, ec2.Port.tcp(HTTPS_PORT), "443 hacia sg-endpoints")
+            # Servicio de filtradas, registro de imágenes y X-Ray por la traducción (§3) y, sin
+            # puntos privados de interfaz (A-147), también secretos, claves, registros y cola. Es
+            # el único puerto hacia Internet en las dos modalidades: AWS no publica un grupo ni una
+            # lista de prefijos que permita nombrar esos servicios.
             group.add_egress_rule(
                 ec2.Peer.ipv4(ANYWHERE_IPV4),
                 ec2.Port.tcp(HTTPS_PORT),
@@ -697,6 +703,8 @@ class FoundationStack(VigiaStack):
         return endpoint
 
     def _interface_endpoints(self) -> dict[str, ec2.InterfaceVpcEndpoint]:
+        if not self.config.capacity.interface_endpoints:
+            return {}
         endpoints_group = self.security_groups[SecurityGroupName.ENDPOINTS]
         return {
             name: ec2.InterfaceVpcEndpoint(
@@ -802,8 +810,8 @@ class FoundationStack(VigiaStack):
             self._budget(
                 "MonthlyBudget",
                 MONTHLY_BUDGET,
-                MONTHLY_BUDGET_USD,
-                MONTHLY_ALERT_PERCENTAGES,
+                self.config.capacity.monthly_budget_usd,
+                self.config.capacity.monthly_alert_percentages,
                 project,
             ),
             self._budget(

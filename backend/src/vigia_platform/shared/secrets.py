@@ -59,6 +59,7 @@ __all__ = [
     "Dependency",
     "KmsAdapter",
     "KmsPort",
+    "SecretExists",
     "SecretNotFound",
     "SecretsManagerAdapter",
     "SecretsPort",
@@ -119,6 +120,15 @@ class SecretsUnavailable(Exception):
         self.dependency = dependency
         self.operation = operation
         self.retry_after_seconds = RETRY_AFTER_SECONDS
+
+
+class SecretExists(ValueError):
+    """``create`` sobre un nombre que ya tiene secreto: no se escribe nada."""
+
+    code: Final = "secret_exists"
+
+    def __init__(self) -> None:
+        super().__init__("el secreto ya existe")
 
 
 class SecretNotFound(Exception):
@@ -368,7 +378,7 @@ class SecretsManagerAdapter:
     async def create(self, name: str, value: bytes) -> str:
         """Crea el secreto ``name`` con ``value`` (cifrado con ``kms_key_id``) y devuelve su ARN.
 
-        Un nombre ya existente es un error (``ValueError``): una versión de clave nunca
+        Un nombre ya existente es un error (``SecretExists``): una versión de clave nunca
         sobrescribe a otra.
         """
         _require(_SECRET_NAME, name, "el nombre del secreto")
@@ -382,7 +392,7 @@ class SecretsManagerAdapter:
                 response = self._client.create_secret(**params)
             except botocore_exceptions.ClientError as error:
                 if _error_code(error) == "ResourceExistsException":
-                    raise ValueError("el secreto ya existe") from None
+                    raise SecretExists from None
                 raise
             arn = response.get("ARN")
             if not isinstance(arn, str) or _SECRET_ID.fullmatch(arn) is None:

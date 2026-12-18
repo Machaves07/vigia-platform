@@ -93,8 +93,8 @@ def test_the_account_role_trusts_only_the_two_github_environments() -> None:
     condition = statement["Condition"]["StringEquals"]
     assert condition["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
     assert sorted(condition["token.actions.githubusercontent.com:sub"]) == [
-        "repo:Machaves07/vigia-platform:environment:pilot",
-        "repo:Machaves07/vigia-platform:environment:staging",
+        "repo:Machaves07@170248665/vigia-platform@1389358432:environment:pilot",
+        "repo:Machaves07@170248665/vigia-platform@1389358432:environment:staging",
     ]
 
 
