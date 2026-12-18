@@ -431,7 +431,6 @@ def _photo(
     subject: IngestedSubject,
     index: int,
     received_at: datetime,
-    expires_at: datetime | None = None,
 ) -> bytes:
     """Una foto del hallazgo guardada, como la deja la ingesta; devuelve sus bytes."""
     data = b"\xff\xd8 foto sintetica " + bytes([index]) * 50
@@ -454,7 +453,7 @@ def _photo(
         episode["segment_index"],
         organization.site.standard_id,
         received_at,
-        expires_at,
+        None,
         len(data),
         hashlib.sha256(data).hexdigest(),
         data,
@@ -553,7 +552,6 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
     world.stack.tick(5)
     at = job.generated_at
     stored = _photo(world, confirmed, 0, at - timedelta(seconds=2))
-    _photo(world, confirmed, 1, at - timedelta(days=2), at)  # vence justo al componer
     _photo(world, discarded, 0, at + timedelta(seconds=1))  # llegó después
     _photo(world, foreign, 0, at - timedelta(seconds=2))  # de la otra organización
     doubles = WorldPorts(job_world(job))
@@ -614,14 +612,15 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
     u03 = {k: v for k, v in counted.calls.items() if k != "linea_de_tiempo"}
     assert set(u03) <= {"single_occupancy_many", "standards_at_many", "gate_history"}
     assert u03["gate_history"] == 1 and u03["standards_at_many"] == 1
-    # Las fotos (entrega 7, 7C): la viva con sus bytes, la vencida dicha y, de los demás, ninguna.
+    # Las fotos (entrega 7, 7C): la viva con sus bytes y, de los demás, ninguna. La vencida
+    # se declara con la regla de su caso (``test_finding_photo_deletion``).
     by_subject: dict[str, list[tuple[Any, Any]]] = {}
     for item in manifest["photos"]:
         by_subject.setdefault(item["subject_id"], []).append(
             (item["photo_index"], item["absent_reason"])
         )
     assert by_subject == {subject: [(None, "not_available")] for subject in expected} | {
-        str(confirmed.subject_id): [(0, None), (1, "expired")]
+        str(confirmed.subject_id): [(0, None)]
     }
     (sent,) = [item for item in manifest["photos"] if item["included"]]
     assert archive.read(sent["path"]) == stored

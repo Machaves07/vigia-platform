@@ -279,8 +279,9 @@ CATALOG: Final[tuple[MetricSpec, ...]] = (
     _spec(_N.EPISODE_PHOTO_RECEIVED_TOTAL, _C, "{record}",
           "Fotos del episodio por resultado, modo y si traen imagen.", "A-112",
           "result", "rejection_code", "image_presence", "zone_mode"),
-    # Purga de la foto del episodio (TASK-573, A-112): filas borradas por causa (vencida o zona en
-    # productive) y por modo de la foto (TASK-588, A-128); nunca por nodo ni por zona.
+    # Purga de la foto del episodio (TASK-573, A-112): filas borradas por causa (vencida, zona en
+    # productive o plazo del caso cumplido, R-3) y por modo de la foto (TASK-588, A-128); nunca por
+    # nodo ni por zona.
     _spec(_N.EPISODE_PHOTOS_PURGED_TOTAL, _C, "{record}",
           "Fotos del episodio borradas por la purga, por causa y modo.", "A-112",
           "cause", "zone_mode"),

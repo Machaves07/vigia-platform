@@ -1315,7 +1315,7 @@ export default function Review(props: ReviewProps): ReactNode {
           ) : found === undefined ? (
             <ScreenState state="loading" />
           ) : measured === null && !hasPhotos(found) ? (
-            <NoPhotos detail={found} onAgain={detail.request} />
+            <NoPhotos detail={found} timeZone={zone.timezone} onAgain={detail.request} />
           ) : (
             <Photos detail={found} timeZone={zone.timezone} permissions={permissions} />
           )}

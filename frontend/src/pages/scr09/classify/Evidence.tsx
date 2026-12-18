@@ -146,6 +146,7 @@ export function FindingEvidence({
         }
         canView={canViewClips}
         request="on_mount"
+        gone={detail.photos_gone ?? null}
         timeZone={timeZone}
         aggregated={detail.time_aggregated}
         clock={classifyClock()}

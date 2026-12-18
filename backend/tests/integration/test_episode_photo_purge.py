@@ -67,9 +67,9 @@ from vigia_platform.fleet.domain.episode_photo import (
     PhotoRole,
     ZoneMode,
     expires_at,
-    finding_expires_at,
 )
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME, SessionCookie
+from vigia_platform.ledger.application.audit_writer import AuditWriter
 from vigia_platform.shared.clock import SimulatedClock
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.metrics import MetricName, PlatformMetrics
@@ -104,8 +104,10 @@ def _photo(stack: FleetStack, site: Site, *, zone_index: int = 0, **options: Any
 def _purger(
     stack: FleetStack, at: dt.datetime, metrics: PlatformMetrics | None = None, **options: Any
 ) -> EpisodePhotoPurger:
+    clock = SimulatedClock(at)
+    audit = AuditWriter(database=stack.database, clock=clock, provider_organization_id=uuid.uuid4())
     return EpisodePhotoPurger(
-        database=stack.database, clock=SimulatedClock(at), metrics=metrics, **options
+        database=stack.database, clock=clock, audit=audit, metrics=metrics, **options
     )
 
 
@@ -327,9 +329,7 @@ def test_two_overlapping_purges_delete_and_count_each_photo_once(stack: FleetSta
     photos = [_photo(stack, site, received_at=received, expires_at=expires) for _ in range(4)]
     metrics, reader = metrics_with_reader()
     held = HeldQueries(stack.database)
-    first = EpisodePhotoPurger(
-        database=stack.database, clock=SimulatedClock(expires), metrics=metrics, queries=held
-    )
+    first = _purger(stack, expires, metrics, queries=held)
     second = _purger(stack, expires, metrics)
 
     async def scenario() -> tuple[PurgeReport, PurgeReport]:
@@ -371,9 +371,7 @@ def test_reading_while_the_purge_is_uncommitted_gives_the_whole_image(stack: Fle
     photo = _photo(stack, site, received_at=received, expires_at=expires - 2 * DAY)
     installer = stack.installer(site)
     held = HeldQueries(stack.database)
-    purger = EpisodePhotoPurger(
-        database=stack.database, clock=SimulatedClock(expires), queries=held
-    )
+    purger = _purger(stack, expires, queries=held)
 
     async def scenario() -> tuple[httpx.Response, PurgeReport, httpx.Response]:
         purge = asyncio.create_task(_run(stack, site.organization_id, purger))
@@ -578,31 +576,19 @@ def test_a_finding_photo_survives_the_usage_gate_approved_or_reapproved_after_it
     assert _purged_by_mode(reader) == {("productive", "commissioning"): 1.0}
 
 
-def test_with_zero_days_a_finding_photo_never_expires_ten_years_later(stack: FleetStack) -> None:
-    """``VIGIA_FINDING_PHOTO_RETENTION_DAYS = 0``: ``expires_at`` nulo; el reloj inyectado 10 años
-    después no la borra (``m_vence_sin_plazo``)."""
+def test_the_steps_by_date_never_touch_a_finding_photo_not_even_with_an_old_date(
+    stack: FleetStack,
+) -> None:
+    """Su plazo sale del caso (``test_finding_photo_deletion``): una fecha que le hubiera puesto la
+    imagen anterior no la borra, ni 10 años después (``m_vence_por_su_fecha``)."""
     site = stack.site()
     received = stack.authz.now()
-    assert finding_expires_at(received, 0) is None
-    finding = _photo(stack, site, received_at=received, zone_mode="productive", no_expiry=True)
-    later = received + 3653 * DAY
-    assert _purge(stack, site.organization_id, later) == PurgeReport()
-    assert _alive(stack, finding) == {finding.photo_id}
-
-
-def test_with_n_days_a_finding_photo_expires_exactly_at_n_days(stack: FleetStack) -> None:
-    site = stack.site()
-    received = stack.authz.now()
-    due = finding_expires_at(received, 365)
-    assert due == received + 365 * DAY
-    finding = _photo(stack, site, received_at=received, expires_at=due, zone_mode="productive")
-    metrics, reader = metrics_with_reader()
-    assert _purge(stack, site.organization_id, due - MS, metrics) == PurgeReport()
-    assert _alive(stack, finding) == {finding.photo_id}
-    report = _purge(stack, site.organization_id, due, metrics)
-    assert report == PurgeReport(expired=(finding.photo_id,))
-    assert _alive(stack, finding) == set()
-    assert _purged_by_mode(reader) == {("expired", "productive"): 1.0}
+    dated = _photo(
+        stack, site, received_at=received, expires_at=received + DAY, zone_mode="productive"
+    )
+    undated = _photo(stack, site, received_at=received, zone_mode="productive", no_expiry=True)
+    assert _purge(stack, site.organization_id, received + 3653 * DAY) == PurgeReport()
+    assert _alive(stack, dated, undated) == {dated.photo_id, undated.photo_id}
 
 
 RACING: Final = 4

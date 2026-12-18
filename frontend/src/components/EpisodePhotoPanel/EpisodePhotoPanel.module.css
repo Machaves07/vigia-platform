@@ -95,6 +95,18 @@
   font-weight: 600;
 }
 
+.keeping {
+  margin-block-start: var(--space-2);
+}
+
+.keeping p {
+  margin: 0;
+}
+
+.keeping_why {
+  color: var(--color-text-muted);
+}
+
 .message {
   margin: 0;
   padding: var(--space-3);

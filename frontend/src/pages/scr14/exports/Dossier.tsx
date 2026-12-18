@@ -299,7 +299,9 @@ function Prepare({
           {text('scr14_dossier.clips')}
         </label>
       )}
-      <p className={styles.muted}>{text('scr14_dossier.includes')}</p>
+      <p className={styles.muted}>
+        {text('scr14_dossier.includes')} {text('scr14_dossier.photos_stay')}
+      </p>
       <NoticeStack
         notices={notice === null ? [] : [notice]}
         clock={exportsClock()}

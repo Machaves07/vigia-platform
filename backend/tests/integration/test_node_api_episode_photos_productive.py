@@ -168,7 +168,7 @@ def test_a_productive_photo_is_stored_with_its_record_index_role_and_mode_retent
     for row, receipt, document in zip(rows, receipts, (peak, burst), strict=True):
         assert str(row["platform_record_id"]) == receipt.platform_record_id
         assert row["sha256"] == document["image"]["sha256"]
-        assert row["expires_at"] is None  # 0 días: sin vencimiento automático (BR-NUC-65)
+        assert row["expires_at"] is None  # su plazo sale del caso (R-3)
     # Reenvío idéntico: el mismo Receipt y ninguna fila nueva (BR-CTR-27).
     again = _receipt(stack.post(site, peak))
     assert again.status.value == "accepted_duplicate"
@@ -185,18 +185,6 @@ def test_a_productive_photo_is_stored_with_its_record_index_role_and_mode_retent
     }
     for attributes, _ in metric_points(stack.primary.reader):
         assert set(attributes) <= {"result", "rejection_code", "image_presence", "zone_mode"}
-
-
-def test_with_365_days_the_photo_expires_exactly_365_days_after_its_reception(
-    stack: PhotoStack,
-) -> None:
-    site = _site(stack)
-    instance = stack.instance(finding_retention_days=365)
-    document = _productive(stack, site)
-    receipt = _receipt(stack.run(stack.send(site, document, instance)))
-    (row,) = _rows(stack, site)
-    assert str(row["platform_record_id"]) == receipt.platform_record_id
-    assert row["expires_at"] == row["received_at"] + dt.timedelta(days=365)
 
 
 # --- Compuerta de uso en el instante del tramo -------------------------------------------------
