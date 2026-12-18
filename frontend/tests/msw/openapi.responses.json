@@ -8479,9 +8479,6 @@
         "publication_threshold": {
           "type": "number"
         },
-        "photos_expired": {
-          "type": "boolean"
-        },
         "resolution": {
           "anyOf": [
             {
@@ -8500,7 +8497,6 @@
         "max_confidence",
         "review_threshold",
         "publication_threshold",
-        "photos_expired",
         "resolution"
       ]
     },
@@ -10284,6 +10280,16 @@
               "type": "null"
             }
           ]
+        },
+        "photos_gone": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PhotosGoneOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -10448,15 +10454,19 @@
         "received_at": {
           "type": "string"
         },
-        "expires_at": {
+        "kept_until": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date"
             },
             {
               "type": "null"
             }
           ]
+        },
+        "kept_rule": {
+          "$ref": "#/components/schemas/KeepRule"
         },
         "has_image": {
           "type": "boolean"
@@ -10511,7 +10521,8 @@
         "episode_duration_ms",
         "condition_duration_ms",
         "received_at",
-        "expires_at",
+        "kept_until",
+        "kept_rule",
         "has_image",
         "image_absent_reason",
         "width",
@@ -12094,6 +12105,16 @@
       ]
     },
     "JsonValue": {},
+    "KeepRule": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "while_open",
+        "unanswered",
+        "not_confirmed",
+        "unknown"
+      ]
+    },
     "KeyId": {
       "type": "string",
       "maxLength": 64,
@@ -16672,6 +16693,22 @@
       "required": [
         "from",
         "to"
+      ]
+    },
+    "PhotosGoneOut": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "deleted_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "count",
+        "deleted_at"
       ]
     },
     "PlantBody": {

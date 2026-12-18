@@ -93,11 +93,7 @@ class PhotoStack:
 
     # --- Instancias ----------------------------------------------------------------------------
 
-    def instance(
-        self, database: Database | None = None, *, finding_retention_days: int = 0
-    ) -> PhotoInstance:
-        """Una instancia; ``finding_retention_days`` es ``VIGIA_FINDING_PHOTO_RETENTION_DAYS``
-        (0 = la foto del hallazgo sin vencimiento, el valor por defecto de la raíz)."""
+    def instance(self, database: Database | None = None) -> PhotoInstance:
         ingest = self.ingest
         database = database if database is not None else ingest.database()
         clock = ingest.authz.sessions.clock
@@ -109,7 +105,6 @@ class PhotoStack:
                 clock=clock,
                 store=PostgresEpisodePhotoStore(database),
                 retention_days=self.retention_days,
-                finding_retention_days=finding_retention_days,
             )
         )
         gate = NodeApiGate(

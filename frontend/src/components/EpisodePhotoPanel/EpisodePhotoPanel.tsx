@@ -10,8 +10,8 @@
  * - **Nombres, no identificadores** (O-76): la cámara por su código y el estándar por su título con
  *   su versión; el identificador o la versión sola, solo si el catálogo no los da.
  * - `commissioning` (SCR-06): las 13 filas de siempre, con «Habría sido» y «Vencimiento».
- * - `finding` (la foto del hallazgo en SCR-08 y SCR-09): «Clasificado como» y «Se conserva hasta»
- *   solo si la foto vence (`expires_at` no nulo). Las horas vienen tal como las da el servidor,
+ * - `finding` (la foto del hallazgo en SCR-08 y SCR-09): «Clasificado como»; hasta cuándo se conserva
+ *   va aparte y a la vista (`PhotoKeeping`). Las horas vienen tal como las da el servidor,
  *   agregadas en una zona unipersonal (BR-LAZ-06); la pantalla decide cómo se pintan (`instant`).
  *
  * Nada se calcula aquí salvo la presentación: la duración llega ya hecha (en SCR-06, fin menos
@@ -35,7 +35,8 @@ export interface PanelPhoto {
   readonly started_at: string;
   readonly ended_at: string;
   readonly received_at: string;
-  readonly expires_at: string | null;
+  /** Solo la de puesta en marcha; la del hallazgo dice hasta cuándo en `PhotoKeeping`. */
+  readonly expires_at?: string;
   readonly camera_id: string | null;
   readonly camera_code: string | null;
   readonly classified_as: string;
@@ -238,17 +239,7 @@ function rows({
     list.push({
       part: 'expires_at',
       key: 'episode_photo_panel.expires_at',
-      value: photo.expires_at === null ? text('common.unknown') : instant(photo.expires_at),
-    });
-  } else if (photo.expires_at !== null) {
-    list.push({
-      part: 'kept_until',
-      key: 'episode_photo_panel.kept_until',
-      value: (
-        <Explained hint="episode_photo_panel.kept_until_hint">
-          {instant(photo.expires_at)}
-        </Explained>
-      ),
+      value: photo.expires_at === undefined ? text('common.unknown') : instant(photo.expires_at),
     });
   }
   list.push({

@@ -32,6 +32,7 @@ import {
   EpisodePhotoPanel,
   type PanelPhoto,
 } from '@/components/EpisodePhotoPanel/EpisodePhotoPanel';
+import { PhotoKeeping, PhotosGone } from '@/components/EpisodePhotoPanel/PhotoKeeping';
 import { DetailView } from '@/pages/scr08/detail/DetailView';
 import { Pair } from '@/pages/scr08/timeline/LifeSheet';
 import { TimelineView } from '@/pages/scr08/timeline/TimelineView';
@@ -86,7 +87,8 @@ function photo(index: number, overrides: Partial<FindingPhoto> = {}): FindingPho
     episode_duration_ms: 64_000,
     condition_duration_ms: 34_000,
     received_at: new Date(START + 65_000).toISOString(),
-    expires_at: null,
+    kept_until: '2031-12-17',
+    kept_rule: 'unanswered',
     has_image: true,
     image_absent_reason: null,
     width: 64,
@@ -445,34 +447,61 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
     expect(screen.getByRole('region', { name: text('episode_photo_panel.facts') })).toBeDefined();
   });
 
-  it('finding: «Clasificado como» y «Se conserva hasta» solo si la foto vence', () => {
-    const props = {
-      mode: 'finding' as const,
-      segment: 1,
-      durationMs: 64_000,
-      conditionMs: 34_000,
-      instant: (value: string) => <time dateTime={value}>{value}</time>,
-      media: <p>foto</p>,
-    };
-    const forever = render(<EpisodePhotoPanel {...props} photo={photo(0)} />);
-    expect(parts(forever.container)).toEqual(FINDING_ROWS);
+  it('finding: «Clasificado como», sin vencimiento entre los datos: se dice aparte y a la vista', () => {
+    const view = render(
+      <EpisodePhotoPanel
+        mode="finding"
+        segment={1}
+        durationMs={64_000}
+        conditionMs={34_000}
+        instant={(value) => <time dateTime={value}>{value}</time>}
+        media={<p>foto</p>}
+        photo={photo(0)}
+      />,
+    );
+    expect(parts(view.container)).toEqual(FINDING_ROWS);
     expect(
-      within(forever.container).getByText(label('record_kind', 'finding'), {
+      within(view.container).getByText(label('record_kind', 'finding'), {
         selector: '[data-part="fact_classified_as"] dd',
       }),
     ).toBeDefined();
-    forever.unmount();
-    const expiring = render(
-      <EpisodePhotoPanel
-        {...props}
-        photo={photo(0, { expires_at: new Date(START + 86_400_000).toISOString() })}
-      />,
-    );
-    expect(parts(expiring.container)).toEqual([
-      ...FINDING_ROWS.slice(0, -1),
-      'fact_kept_until',
-      'fact_photo',
-    ]);
+  });
+
+  describe('hasta cuándo se conservan (R-3)', () => {
+    const STAYS = 'El caso, la respuesta y la firma no se borran.';
+
+    it.each([
+      ['confirmed', '2031-12-17', 'Estas fotos se conservan hasta el 17 de diciembre de 2031.'],
+      ['unanswered', '2031-12-17', 'Estas fotos se conservan hasta el 17 de diciembre de 2031.'],
+      ['not_confirmed', '2027-01-01', 'Estas fotos se conservan hasta el 1 de enero de 2027.'],
+      ['while_open', null, 'Estas fotos se conservan hasta que se cierre el caso.'],
+      ['unknown', null, 'Estas fotos se conservan sin fecha de borrado.'],
+    ] as const)('%s: el día que da el servidor, por qué y qué queda', (rule, until, said) => {
+      const view = render(<PhotoKeeping photo={{ kept_until: until, kept_rule: rule }} />);
+      const [when, why] = [...view.container.querySelectorAll('p')].map((p) => p.textContent);
+      expect(when).toBe(said);
+      expect(why).toBe(`${text(`episode_photo_panel.keeping.why.${rule}`)} ${STAYS}`);
+    });
+
+    it.each([
+      ['un día ilegible', 'mañana', 'confirmed'],
+      ['una regla que no conoce', '2031-12-17', 'otra_regla'],
+    ])('m_fecha_inventada: %s se dice sin fecha', (_case, until, rule) => {
+      const view = render(<PhotoKeeping photo={{ kept_until: until, kept_rule: rule } as never} />);
+      expect(view.container.querySelector('p')?.textContent).toBe(
+        'Estas fotos se conservan sin fecha de borrado.',
+      );
+    });
+
+    it('borradas: cuándo, en la hora de la planta, por qué y qué queda', () => {
+      const view = render(
+        <PhotosGone deletedAt="2028-01-04T04:00:00.000Z" timeZone="America/Bogota" />,
+      );
+      expect(view.container.textContent).toContain('Las fotos se borraron el');
+      // Las 04:00 UTC del 4 son, en la planta, la noche del 3.
+      expect(view.container.querySelector('time')?.textContent).toMatch(/\b0?3\b/);
+      expect(view.container.textContent).toContain(STAYS);
+    });
   });
 
   describe('tiempo real, duración total y nombres (O-76)', () => {

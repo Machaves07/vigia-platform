@@ -58,6 +58,7 @@ from vigia_platform.fleet.adapters.http.process_context import (
     ProcessContextOut,
     process_context_out,
 )
+from vigia_platform.fleet.adapters.postgres.photo_keeping import KeepRule
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import (
     cursor_stamp,
@@ -440,8 +441,10 @@ class FindingPhotoOut(_Strict):
     condition_duration_ms: int | None
     """El tiempo del tramo con la condición cierta; ``null`` si el registro no lo trae."""
     received_at: str
-    expires_at: str | None
-    """``null``: sin vencimiento automático (la retención del hallazgo)."""
+    kept_until: date | None
+    """El último día que se conserva, en la hora de la planta (R-3). ``null``: sin fecha; el porqué,
+    en ``kept_rule``."""
+    kept_rule: KeepRule
     has_image: bool
     image_absent_reason: str | None
     """El motivo cerrado si la foto llegó sin imagen; ``null`` si la hay."""
@@ -540,6 +543,13 @@ class AppliedTreatmentOut(_Strict):
     record_id: uuid.UUID
 
 
+class PhotosGoneOut(_Strict):
+    """Las fotos que se borraron al cumplir su plazo (R-3), por su constancia en la auditoría."""
+
+    count: int
+    deleted_at: str
+
+
 class FindingDetailOut(_Strict):
     finding_state_id: uuid.UUID
     subject_kind: str
@@ -577,6 +587,8 @@ class FindingDetailOut(_Strict):
     (TASK-619)."""
     doubt: DoubtOut | None = None
     """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E, O-99)."""
+    photos_gone: PhotosGoneOut | None = None
+    """Solo si ya no queda ninguna foto porque cumplieron su plazo; si no llegaron, ``null``."""
 
 
 class ReviewResolutionItemOut(_Strict):
@@ -643,7 +655,8 @@ def finding_photo_out(photo: FindingPhotoView) -> FindingPhotoOut:
         episode_duration_ms=photo.episode_duration_ms,
         condition_duration_ms=photo.condition_duration_ms,
         received_at=format_timestamp(photo.received_at),
-        expires_at=_stamp(photo.expires_at),
+        kept_until=photo.kept_through,
+        kept_rule=KeepRule(photo.kept_rule),
         has_image=photo.has_image,
         image_absent_reason=photo.image_absent_reason,
         width=photo.width,
@@ -824,6 +837,14 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
             )
         ),
         doubt=doubt_view(detail.doubt),
+        photos_gone=(
+            None
+            if detail.photos_gone is None
+            else PhotosGoneOut(
+                count=detail.photos_gone.count,
+                deleted_at=format_timestamp(detail.photos_gone.at),
+            )
+        ),
     )
 
 

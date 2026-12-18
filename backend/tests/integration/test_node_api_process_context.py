@@ -49,6 +49,7 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_roles import run_alembic
 from vigia_platform.fleet.application.episode_photo_purge import EpisodePhotoPurger
 from vigia_platform.fleet.domain.ingest_order import IngestKind
+from vigia_platform.ledger.application.audit_writer import AuditWriter
 from vigia_platform.shared.clock import SimulatedClock
 from vigia_platform.shared.ids import uuid7
 from vigia_platform.shared.migration_credentials import (
@@ -357,7 +358,9 @@ def test_the_purge_removes_the_whole_row_with_its_block(stack: PhotoStack) -> No
         uuid.UUID(document["photo_id"]),
     )
     database = stack.ingest.primary.database
-    purger = EpisodePhotoPurger(database=database, clock=SimulatedClock(row["expires_at"]))
+    clock = SimulatedClock(row["expires_at"])
+    audit = AuditWriter(database=database, clock=clock, provider_organization_id=uuid.uuid4())
+    purger = EpisodePhotoPurger(database=database, clock=clock, audit=audit)
 
     async def purge() -> Any:
         async with database.transaction(system(site.organization_id)) as transaction:

@@ -260,7 +260,10 @@ def fleet_tasks(registry: PeriodicTaskRegistry, services: UnitServices) -> None:
     register_purge_episode_photos(
         registry,
         EpisodePhotoPurger(
-            database=services.database, clock=services.clock, metrics=services.metrics
+            database=services.database,
+            clock=services.clock,
+            audit=services.audit,
+            metrics=services.metrics,
         ),
     )
     register_summarize_zone_shifts(registry, ShiftSummarizer(clock=services.clock))

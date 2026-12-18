@@ -47,6 +47,7 @@ from vigia_platform.fleet.adapters.postgres.episode_photo_queries import (
     FindingPhoto,
     FindingPhotoKey,
 )
+from vigia_platform.fleet.adapters.postgres.photo_keeping import KeepRule
 from vigia_platform.fleet.domain.clock_tolerance import Window
 from vigia_platform.fleet.domain.record_declarations import (
     DeclaredCatalogVersion,
@@ -582,7 +583,8 @@ def _finding_photo(**changes: Any) -> FindingPhoto:
         "started_at": STARTED,
         "ended_at": STARTED + timedelta(milliseconds=31_500),
         "received_at": RECEIVED,
-        "expires_at": None,
+        "kept_through": None,
+        "kept_rule": KeepRule.UNANSWERED,
         "camera_id": CAMERA,
         "frame_at": STARTED,
         "width": 320,

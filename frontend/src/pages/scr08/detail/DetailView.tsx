@@ -641,6 +641,7 @@ function Records({
                   segment={record.segment_index === null ? null : record.segment_index + 1}
                   canView={canViewClips}
                   request={record.record_id === anchor ? 'on_mount' : 'on_gesture'}
+                  gone={detail.photos_gone ?? null}
                   timeZone={timeZone}
                   aggregated={detail.time_aggregated}
                   clock={clock}

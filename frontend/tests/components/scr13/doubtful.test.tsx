@@ -128,7 +128,8 @@ function record(photos: number): FindingDetail['records'][number] {
       episode_duration_ms: 4_000,
       condition_duration_ms: 4_000,
       received_at: occurred,
-      expires_at: null,
+      kept_until: '2031-12-17',
+      kept_rule: 'unanswered',
       has_image: true,
       image_absent_reason: null,
       width: 320,
@@ -201,7 +202,6 @@ async function doubts({
                 max_confidence: 0.41,
                 review_threshold: 0.35,
                 publication_threshold: 0.6,
-                photos_expired: false,
                 resolution: answers.get(id) ?? null,
                 ...doubt,
               },
@@ -356,13 +356,12 @@ describe('7E · abrir una dudosa', { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ['expired', { photos_expired: true }, `${MEASURED_DAY}T13:21:00.000Z`],
-    ['missing', {}, `${MEASURED_DAY}T13:21:00.000Z`],
-    ['coming', {}, '2026-03-11T14:50:00.000Z'],
-  ])('m_sin_fotos_callado: sin fotos dice por qué (%s)', async (why, doubt, received_at) => {
+    ['expired', { count: 2, deleted_at: MEASURED_DAY }, `${MEASURED_DAY}T13:21:00.000Z`],
+    ['missing', null, `${MEASURED_DAY}T13:21:00.000Z`],
+    ['coming', null, '2026-03-11T14:50:00.000Z'],
+  ])('m_sin_fotos_callado: sin fotos dice por qué (%s)', async (why, photos_gone, received_at) => {
     const view = await doubts({
-      doubt,
-      changes: { records: [{ ...record(0), received_at }] },
+      changes: { photos_gone, records: [{ ...record(0), received_at }] },
     });
     await asking(view, 501);
     const note = need(part(view, 'no_photos'));

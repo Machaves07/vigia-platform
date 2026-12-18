@@ -377,5 +377,12 @@
     "yes_no": "sí / no",
     "yes_no.asserted": "sí",
     "yes_no.deasserted": "no"
+  },
+  "keep_rule": {
+    "confirmed": "Riesgo confirmado: 5 años",
+    "while_open": "Abierto: hasta que se cierre",
+    "unanswered": "Sin respuesta: 5 años",
+    "not_confirmed": "No quedó como riesgo confirmado: 1 año",
+    "unknown": "Sin fecha: no se sabe en qué va el caso"
   }
 }

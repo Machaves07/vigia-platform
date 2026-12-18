@@ -48,7 +48,6 @@ from vigia_platform.fleet.application.episode_photos import (
 )
 from vigia_platform.fleet.application.ingest import IngestRejected
 from vigia_platform.fleet.domain.episode_photo import (
-    DEFAULT_FINDING_RETENTION_DAYS,
     DEFAULT_RETENTION_DAYS,
     ZoneMode,
 )
@@ -238,22 +237,17 @@ def episode_photo_operation(
 
 
 def episode_photo_route(services: UnitServices, *, rejections: RejectionRecorder) -> NodeOperation:
-    """La operación compuesta por la raíz: la base, el reloj y las métricas del proceso, los
-    vencimientos de ``VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` (30 días sin configuración) y
-    ``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` (0, sin vencimiento) y el rastro de los rechazos de
-    ``productive`` (``rejections``, el ``IngestService`` de la ingesta)."""
+    """La operación compuesta por la raíz: la base, el reloj y las métricas del proceso, el
+    vencimiento de ``VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` (30 días sin configuración) y el rastro
+    de los rechazos de ``productive`` (``rejections``, el ``IngestService`` de la ingesta)."""
     config = services.config
     retention = DEFAULT_RETENTION_DAYS if config is None else config.episode_photo_retention_days
-    finding_retention = (
-        DEFAULT_FINDING_RETENTION_DAYS if config is None else config.finding_photo_retention_days
-    )
     service = EpisodePhotoService(
         EpisodePhotoDependencies(
             database=services.database,
             clock=services.clock,
             store=PostgresEpisodePhotoStore(services.database),
             retention_days=retention,
-            finding_retention_days=finding_retention,
         )
     )
     return episode_photo_operation(service, metrics=services.metrics, rejections=rejections)

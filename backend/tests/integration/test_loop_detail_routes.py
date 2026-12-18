@@ -44,7 +44,7 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
 from tests.loop_classification_support import REASON, REINFORCED_REASON
 from tests.loop_detail_support import STANDARD_TEXT, DetailStack, Who, detail_stack
-from vigia_platform.fleet.application.finding_photos import FindingPhotos
+from vigia_platform.fleet.application.finding_photos import FindingPhotos, GonePhotos
 from vigia_platform.ledger.application.reader import LectorExpediente, LedgerFilters, PageRequest
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN
 from vigia_platform.shared.context import Role, ScopeLevel
@@ -223,7 +223,6 @@ def test_the_detail_of_a_doubtful_one_says_why_and_how_it_was_answered(
         "max_confidence": 0.41,
         "review_threshold": 0.35,
         "publication_threshold": 0.6,
-        "photos_expired": False,  # sin plazo para guardarlas, no tenerlas es que no llegaron
         "resolution": None,
     }
     before = _ok(stack.detail(coordinator, finding_state_id))
@@ -252,15 +251,20 @@ def test_the_detail_of_a_doubtful_one_says_why_and_how_it_was_answered(
 def test_a_doubtful_one_says_if_its_photos_expired_or_never_came(
     stack: DetailStack, coordinator: Who, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Borrada la foto no queda rastro: el plazo con que se guardan es lo que distingue."""
+    """Lo que distingue es la constancia del borrado (``test_finding_photo_deletion``)."""
     detection = stack.in_review()
     _queued(stack, detection)
     finding_state_id = stack.finding_state_id(detection)
-    kept = {"until": stack.world.stack.now() + timedelta(hours=1)}
-    monkeypatch.setattr(FindingPhotos, "kept_until", lambda _self, _received: kept["until"])
-    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"]["photos_expired"] is False
-    kept["until"] = stack.world.stack.now() - timedelta(days=1)
-    assert _ok(stack.detail(coordinator, finding_state_id))["doubt"]["photos_expired"] is True
+    never = _ok(stack.detail(coordinator, finding_state_id))
+    assert never["photos_gone"] is None
+    at = stack.world.stack.now()
+
+    async def gone(_self: FindingPhotos, *_args: object, **_keys: object) -> GonePhotos:
+        return GonePhotos(3, at)
+
+    monkeypatch.setattr(FindingPhotos, "gone", gone)
+    expired = _ok(stack.detail(coordinator, finding_state_id))
+    assert expired["photos_gone"] == {"count": 3, "deleted_at": format_timestamp(at)}
 
 
 def test_a_finding_never_has_a_doubt(stack: DetailStack, coordinator: Who) -> None:

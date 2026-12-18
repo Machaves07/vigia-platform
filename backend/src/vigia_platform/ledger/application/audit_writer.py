@@ -238,6 +238,15 @@ class AuditOperation(enum.StrEnum):
     no coincide con su suma (las demás sí se sirven), ``denied`` si el registro no es del
     hallazgo o no tiene fotos."""
 
+    FINDING_PHOTOS_DELETED = "finding_photos_deleted"
+    """U-03 (R-3, A-148): el borrado diario quitó las fotos de un caso que cumplieron su plazo. Una
+    entrada por caso y lote, en la transacción del borrado: ``resource`` ``finding``, la planta y la
+    zona, ``filters`` ``{rule}`` (por qué plazo) y ``result_count`` = cuántas. Sin hora de las
+    fotos, sin cámara, sin personas y sin nada de lo que enseñaban. Sin migración (A-88)."""
+    FINDING_PHOTOS_KEPT = "finding_photos_kept"
+    """U-03 (R-3, A-148): fotos que el borrado diario **no** pudo decidir porque no se sabe el
+    estado de su caso, y que por eso se conservan. Una entrada por ejecución, con cuántas."""
+
 
 class AuditOutcome(enum.StrEnum):
     """``audit_outcome`` (domain-entities §1)."""

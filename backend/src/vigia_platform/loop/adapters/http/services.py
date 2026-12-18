@@ -197,13 +197,7 @@ def build_detail(services: UnitServices) -> FindingDetailService:
             clock=services.clock,
             metrics=services.metrics,
         ),
-        photos=FindingPhotos(
-            database=services.database,
-            clock=services.clock,
-            retention_days=(
-                0 if services.config is None else services.config.finding_photo_retention_days
-            ),
-        ),
+        photos=FindingPhotos(database=services.database, clock=services.clock),
         clock=services.clock,
     )
 

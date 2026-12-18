@@ -55,7 +55,7 @@ export function NoPhotos({
   const reason = blank?.image_absent_reason ?? '';
   const why = registered
     ? 'without_image'
-    : detail.doubt?.photos_expired === true
+    : (detail.photos_gone ?? null) !== null
       ? 'expired'
       : classifyClock().now() - received < ARRIVING_MS
         ? 'coming'

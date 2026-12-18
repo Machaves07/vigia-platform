@@ -80,7 +80,7 @@ import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final, Protocol
 
 from sqlalchemy import text
@@ -94,6 +94,7 @@ from vigia_platform.fleet.application.finding_photos import (
     FindingPhoto,
     FindingPhotoKey,
     FindingPhotoPort,
+    GonePhotos,
 )
 from vigia_platform.fleet.application.record_declarations import RecordCatalogPort, RecordCatalogs
 from vigia_platform.fleet.domain.clock_tolerance import Window
@@ -401,7 +402,9 @@ class FindingPhotoView:
     condition_duration_ms: int | None
     """Lo que el registro declara con la condición cierta; ``None`` si no lo trae."""
     received_at: datetime
-    expires_at: datetime | None
+    kept_through: date | None
+    """El último día que se conserva, en la hora de la planta; ``None`` sin fecha."""
+    kept_rule: str
     has_image: bool
     image_absent_reason: str | None
     width: int | None
@@ -490,8 +493,6 @@ class DoubtView:
     max_confidence: float
     review_threshold: float
     publication_threshold: float
-    photos_expired: bool
-    """Sin fotos, y ya pasó el plazo para guardarlas: si no, es que no llegaron."""
     resolution: ReviewResolutionView | None
 
 
@@ -573,6 +574,8 @@ class FindingDetail:
     """Solo en ``controlled_risk``: el tratamiento aplicado y su versión (TASK-619)."""
     doubt: DoubtView | None = None
     """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E)."""
+    photos_gone: GonePhotos | None = None
+    """Cuántas fotos se borraron al cumplir su plazo, si ya no queda ninguna (R-3)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -621,8 +624,8 @@ class DetailInputs:
     """El elemento de la cola de la detección; ``None`` si es un hallazgo o no lo tiene."""
     review_resolution: Mapping[str, Any] | None = None
     """La resolución de la detección, si ya la hay."""
-    photos_until: datetime | None = None
-    """Hasta cuándo se guardan las fotos del sujeto; ``None`` si no vencen."""
+    photos_gone: GonePhotos | None = None
+    """Sin ninguna foto, las que se borraron al cumplir su plazo."""
     now: datetime | None = None
     """El reloj de la lectura: de él sale la antigüedad, que la proyección no guarda."""
 
@@ -865,10 +868,11 @@ def finding_photo_view(
     *,
     segment_index: int,
 ) -> FindingPhotoView:
-    """La foto con sus marcas presentadas por ``shown`` (agregadas en zona unipersonal; también
-    ``expires_at``, que con la retención configurada delataría ``received_at``). Las duraciones del
-    tramo, como las del episodio, van exactas; la de la condición sale de ``document``, el registro
-    del tramo. El código de la cámara y el título del estándar, de ``declared``."""
+    """La foto con sus marcas presentadas por ``shown`` (agregadas en zona unipersonal). Hasta
+    cuándo se conserva va como **día** de la planta, el último entero: no dice ninguna hora. Las
+    duraciones del tramo, como las del episodio, van exactas; la de la condición sale de
+    ``document``, el registro del tramo. El código de la cámara y el título del estándar, de
+    ``declared``."""
     duration = (photo.ended_at - photo.started_at) // _MILLISECOND
     return FindingPhotoView(
         photo_id=photo.photo_id,
@@ -893,7 +897,8 @@ def finding_photo_view(
         episode_duration_ms=max(int(duration), 0),
         condition_duration_ms=_condition_duration(document),
         received_at=shown(photo.received_at),
-        expires_at=shown.optional(photo.expires_at),
+        kept_through=photo.kept_through,
+        kept_rule=photo.kept_rule.value,
         has_image=photo.has_image,
         image_absent_reason=photo.image_absent_reason,
         width=photo.width,
@@ -1078,12 +1083,6 @@ def _doubt(inputs: DetailInputs, shown: _Presenter) -> DoubtView | None:
         max_confidence=float(item["max_confidence"]),
         review_threshold=float(item["review_threshold"]),
         publication_threshold=float(item["publication_threshold"]),
-        photos_expired=(
-            not any(inputs.photos.values())
-            and inputs.photos_until is not None
-            and inputs.now is not None
-            and inputs.photos_until <= inputs.now
-        ),
         resolution=None if resolution is None else _review_resolution(resolution, shown),
     )
 
@@ -1148,6 +1147,7 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
             inputs.subject, inputs.cited_treatment, inputs.treatments
         ),
         doubt=_doubt(inputs, shown),
+        photos_gone=inputs.photos_gone,
     )
 
 
@@ -1252,13 +1252,30 @@ class FindingDetailService:
                 cited_treatment=cited,
                 review_item=review_item,
                 review_resolution=review_resolution,
-                photos_until=(
-                    self._photos.kept_until(records[0].received_at)
-                    if review_item is not None and records
-                    else None
-                ),
+                photos_gone=await self._photos_gone(authorized, subject, records, photos),
                 now=self._clock.now(),
             )
+        )
+
+    async def _photos_gone(
+        self,
+        context: ScopeContext,
+        subject: Mapping[str, Any],
+        records: Sequence[LedgerRecordView],
+        photos: Mapping[FindingPhotoKey, Sequence[FindingPhoto]],
+    ) -> GonePhotos | None:
+        """Si no queda ninguna foto, las que hubo y cumplieron su plazo: ``None`` es que no
+        llegaron."""
+        keys = [key for r in records if (key := photo_key(r.document())) is not None]
+        if any(photos.values()) or not keys:
+            return None
+        return await self._photos.gone(
+            context,
+            _uuid(subject["finding_state_id"]),
+            plant_id=_uuid(subject["plant_id"]),
+            zone_id=_uuid(subject["zone_id"]),
+            episode_id=keys[0].episode_id,
+            since=min(r.received_at for r in records),
         )
 
     async def _treatments(

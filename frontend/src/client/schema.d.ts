@@ -5157,8 +5157,6 @@ export interface components {
       review_threshold: number;
       /** Publication Threshold */
       publication_threshold: number;
-      /** Photos Expired */
-      photos_expired: boolean;
       resolution: components['schemas']['DoubtResolutionOut'] | null;
     };
     /**
@@ -6028,6 +6026,7 @@ export interface components {
       notices: components['schemas']['DetailNoticeOut'][];
       applied_treatment?: components['schemas']['AppliedTreatmentOut'] | null;
       doubt?: components['schemas']['DoubtOut'] | null;
+      photos_gone?: components['schemas']['PhotosGoneOut'] | null;
     };
     /**
      * FindingLifecycleState
@@ -6095,8 +6094,9 @@ export interface components {
       condition_duration_ms: number | null;
       /** Received At */
       received_at: string;
-      /** Expires At */
-      expires_at: string | null;
+      /** Kept Until */
+      kept_until: string | null;
+      kept_rule: components['schemas']['KeepRule'];
       /** Has Image */
       has_image: boolean;
       /** Image Absent Reason */
@@ -6809,6 +6809,12 @@ export interface components {
       disclose_link: boolean;
     };
     JsonValue: unknown;
+    /**
+     * KeepRule
+     * @description Por qué se conserva hasta ese día.
+     * @enum {string}
+     */
+    KeepRule: 'confirmed' | 'while_open' | 'unanswered' | 'not_confirmed' | 'unknown';
     /** KeyId */
     KeyId: string;
     /**
@@ -8657,6 +8663,16 @@ export interface components {
       from: string;
       /** To */
       to: string;
+    };
+    /**
+     * PhotosGoneOut
+     * @description Las fotos que se borraron al cumplir su plazo (R-3), por su constancia en la auditoría.
+     */
+    PhotosGoneOut: {
+      /** Count */
+      count: number;
+      /** Deleted At */
+      deleted_at: string;
     };
     /** PlantBody */
     PlantBody: {

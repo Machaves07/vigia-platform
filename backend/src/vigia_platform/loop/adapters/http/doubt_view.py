@@ -44,9 +44,6 @@ class DoubtOut(_Strict):
     """Desde aquí, el nodo la manda a revisar."""
     publication_threshold: float
     """Desde aquí, el nodo la da por una observación."""
-    photos_expired: bool
-    """No tiene fotos porque ya pasó el plazo para guardarlas (``false``: las tiene, o no
-    llegaron)."""
     resolution: DoubtResolutionOut | None
 
 
@@ -59,7 +56,6 @@ def doubt_view(doubt: DoubtView | None) -> DoubtOut | None:
         max_confidence=doubt.max_confidence,
         review_threshold=doubt.review_threshold,
         publication_threshold=doubt.publication_threshold,
-        photos_expired=doubt.photos_expired,
         resolution=(
             None
             if resolution is None
