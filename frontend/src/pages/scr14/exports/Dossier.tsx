@@ -521,6 +521,7 @@ export function Dossier(): ReactNode {
   useWhilePreparing(
     own.data?.items.some((item) => shownState(item, now) === 'working') ?? false,
     own.refresh,
+    own.error !== null,
   );
   const justReady = useJustReady(own.data?.items);
   const nameOf = (id: string) => {

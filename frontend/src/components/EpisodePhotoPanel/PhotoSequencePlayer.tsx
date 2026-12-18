@@ -333,7 +333,9 @@ export function PhotoSequencePlayer({
       : segment.photos.find((photo) => photo.photo_id === current.photo_id)) ?? segment.photos[0];
   const timesAggregated = load.kind === 'ready' ? load.aggregated : aggregated;
   const frameAt = current?.frame_at ?? null;
-  const at = frameAt === null ? null : clockTime(frameAt, timeZone);
+  // Una hora aproximada va sin segundos.
+  const exact = frameAt === null ? null : clockTime(frameAt, timeZone);
+  const at = exact !== null && timesAggregated ? exact.slice(0, 5) : exact;
   const of = text('episode_photo_panel.finding.of');
   const role =
     current?.photo_role === 'peak'

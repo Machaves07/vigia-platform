@@ -35,7 +35,7 @@ function ReadAt({
   return (
     <span data-part="signal_read_at">
       {text('signal_readings.read_at')}:{' '}
-      <TimestampWithOffset instant={readAt} timeZone={timeZone} />
+      <TimestampWithOffset instant={readAt} timeZone={timeZone} minutes={aggregated} />
       {aggregated && (
         <>
           {' '}

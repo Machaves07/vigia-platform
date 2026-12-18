@@ -34,7 +34,7 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
     expect(rows[0]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(rows[1]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(
-      screen.getByText('Umbral de destacado del servidor: 30 días', { exact: true }),
+      screen.getByText('Se destacan desde los 31 días de vencimiento', { exact: true }),
     ).toBeDefined();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(adoptionData().usage_notice_es, { exact: true })).toBeDefined();
@@ -194,7 +194,7 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
     expect(rows[0]?.querySelector('strong')?.textContent).toBe(text('scr13.highlighted'));
     expect(rows[1]?.querySelector('strong')).toBeNull();
     expect(
-      screen.getByText('Umbral de destacado del servidor: 15 días', { exact: true }),
+      screen.getByText('Se destacan desde los 16 días de vencimiento', { exact: true }),
     ).toBeDefined();
     const zone = screen.getByRole('region', { name: 'Vencidos: Zona sintética 1' });
     expect(
@@ -228,6 +228,44 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
       ).toBeDefined();
     },
   );
+  it('m_umbral_desfasado: lo que se destaca y el umbral que se dice, en los mismos días que las filas', async () => {
+    const f = await fixture(['executive_summary.read']);
+    const data = overdueData();
+    // El servidor cuenta uno menos y destaca con lo suyo: 28, 29 y 30 se enseñan como 29, 30 y 31.
+    const [row] = data.items;
+    if (row === undefined) throw new Error('Sin filas de ejemplo');
+    server.use(
+      http.get(`${API}/loop/overdue`, () =>
+        HttpResponse.json({
+          ...data,
+          items: [28, 29, 30].map((days, index) => ({
+            ...row,
+            finding_state_id: `0190a1b2-0000-7000-8000-00000000090${String(index)}`,
+            overdue_days: days,
+            highlighted: days >= 30,
+          })),
+        }),
+      ),
+    );
+    render(<Page />, { wrapper: f.Wrapper });
+    await consult();
+    const table = await screen.findByRole('table', { name: text('scr13.overdue_days') }, WAIT);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(
+      rows.map((each) => [
+        each.querySelectorAll('td')[0]?.textContent,
+        each.querySelector('strong') !== null,
+      ]),
+    ).toEqual([
+      ['29', false],
+      ['30', false],
+      ['31', true],
+    ]);
+    expect(
+      screen.getByText('Se destacan desde los 31 días de vencimiento', { exact: true }),
+    ).toBeDefined();
+  });
+
   it('executive_summary.read no concede por sí mismo métricas ni exposición', async () => {
     const f = await fixture(['executive_summary.read']);
     const view = render(<Page />, { wrapper: f.Wrapper });

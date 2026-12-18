@@ -139,13 +139,6 @@ export interface Place {
   readonly day: Pick<ZoneDay['day'], 'day'>;
 }
 
-/** Dónde y qué día fue: lo único del día que vale para cualquiera, esté medida o no. */
-export interface Place {
-  readonly name: string;
-  readonly zone: Pick<ZoneDay['zone'], 'zone_id' | 'timezone' | 'standard_es' | 'single_occupancy'>;
-  readonly day: Pick<ZoneDay['day'], 'day'>;
-}
-
 export interface ReviewProps {
   readonly entry: Place;
   /** El día medido en el que está; `null` en una dudosa, que no está en ninguno. */
