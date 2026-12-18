@@ -223,7 +223,6 @@ class ClosureAttachmentService:
                 stored.storage_key,
                 sha256=stored.sha256,
                 size_bytes=stored.size_bytes,
-                filename=stored.filename,
             )
         except AttachmentUnreadable:
             await self.audit.append(

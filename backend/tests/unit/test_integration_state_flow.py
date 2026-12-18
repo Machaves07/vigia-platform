@@ -472,9 +472,7 @@ def read_attachment(cloud: Cloud) -> PresignedRequest:
         storage=cast(ClosureObjectStorage, PlatformStorage(cloud)), circuit=StoreCircuit(clock)
     )
     digest = hashlib.sha256(ATTACHMENT).hexdigest()
-    return asyncio.run(
-        reader.read_url(ATTACHMENT_KEY, sha256=digest, size_bytes=len(ATTACHMENT), filename="foto")
-    )
+    return asyncio.run(reader.read_url(ATTACHMENT_KEY, sha256=digest, size_bytes=len(ATTACHMENT)))
 
 
 def clip_is_readable(cloud: Cloud) -> bool:
