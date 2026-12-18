@@ -502,6 +502,13 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       expect(view.container.querySelector('time')?.textContent).toMatch(/\b0?3\b/);
       expect(view.container.textContent).toContain(STAYS);
     });
+
+    it('m_borrada_hoy: sin constancia del borrado dice «se borrarán», sin fecha', () => {
+      const view = render(<PhotosGone deletedAt={null} timeZone="America/Bogota" />);
+      expect(view.container.textContent).toContain('se borrarán en el próximo borrado diario');
+      expect(view.container.querySelector('time')).toBeNull();
+      expect(view.container.textContent).not.toContain('se borraron');
+    });
   });
 
   describe('tiempo real, duración total y nombres (O-76)', () => {

@@ -56,7 +56,7 @@ export interface FindingPhotoProps {
   /** El panel entero plegado hasta el gesto (la ficha de vida). */
   readonly folded?: boolean;
   /** Las que hubo y se borraron al cumplir su plazo, si ya no queda ninguna. */
-  readonly gone?: { readonly deleted_at: string } | null;
+  readonly gone?: { readonly deleted_at: string | null } | null;
   readonly timeZone: string;
   /** Horas agregadas por el servidor (zona unipersonal). */
   readonly aggregated: boolean;

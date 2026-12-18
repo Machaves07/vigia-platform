@@ -16697,18 +16697,29 @@
     },
     "PhotosGoneOut": {
       "properties": {
-        "count": {
+        "deleted": {
           "type": "integer"
         },
         "deleted_at": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "due": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
       "type": "object",
       "required": [
-        "count",
-        "deleted_at"
+        "deleted",
+        "deleted_at",
+        "due"
       ]
     },
     "PlantBody": {

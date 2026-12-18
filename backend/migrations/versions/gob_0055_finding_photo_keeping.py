@@ -7,6 +7,11 @@ conserva se calcula con el estado de su caso (``fleet.adapters.postgres.photo_ke
   regla nueva y, además, lo que impide que la imagen anterior las borre con el plazo viejo si hay
   que volver a ella. No se borra ni se cambia nada más: ni la imagen, ni su suma, ni las de puesta
   en marcha.
+- ``audit_entry_finding_photos_deleted`` ``(organization_id, resource_id, occurred_at)``, solo las
+  constancias de borrado: la pantalla de un caso sin fotos dice cuándo se borraron sin recorrer la
+  auditoría. Se crea como ``nuc_0053``: ``ON ONLY`` en la tabla padre, ``CONCURRENTLY`` en cada
+  partición (sin parar la escritura de la auditoría) y ``ATTACH``. Ese paso confirma lo anterior;
+  si se corta, repetir ``alembic upgrade head`` sigue donde estaba.
 - ``episode_photo_findings_by_age`` ``(organization_id, plant_id, received_at, photo_id)``, solo
   las del hallazgo: el borrado diario las recorre por antigüedad y mira solo las de más de un año.
 
@@ -18,8 +23,8 @@ no quedó ninguna foto del hallazgo con fecha.
 
 **Vuelta atrás.** Redesplegar la imagen anterior: arranca sobre este esquema y, sin fecha, no borra
 ninguna de estas fotos. A las que reciba entonces les pondría el plazo en días de su configuración:
-``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` a ``0`` antes de arrancarla. ``MINIMUM_SCHEMA_VERSION`` sube
-a 55.
+hay que quitar ``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` del ``.env`` antes de arrancarla (sin ella, no
+pone ninguno). ``MINIMUM_SCHEMA_VERSION`` sube a 55.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from __future__ import annotations
 from typing import Final
 
 from alembic import op
+from sqlalchemy import text
 
 revision: str = "gob_0055"
 down_revision: str | None = "laz_0054"
@@ -50,7 +56,7 @@ _STATEMENTS: Final = (
     """,
     "ALTER TABLE fleet.episode_photo FORCE ROW LEVEL SECURITY",
     """
-    CREATE INDEX episode_photo_findings_by_age
+    CREATE INDEX IF NOT EXISTS episode_photo_findings_by_age
         ON fleet.episode_photo (organization_id, plant_id, received_at, photo_id)
         WHERE zone_mode = 'productive'
     """,
@@ -59,11 +65,50 @@ _STATEMENTS: Final = (
 )
 
 
+AUDIT_INDEX: Final = "audit_entry_finding_photos_deleted"
+AUDIT_DEFINITION: Final = (
+    "(organization_id, resource_id, occurred_at) WHERE operation = 'finding_photos_deleted'"
+)
+_PARTITIONS: Final = text(
+    "SELECT c.relname, i.indisvalid"  # noqa: S608 - nombres del código
+    " FROM pg_inherits AS h JOIN pg_class AS c ON c.oid = h.inhrelid"
+    " LEFT JOIN (pg_index AS i JOIN pg_class AS x ON x.oid = i.indexrelid)"
+    " ON i.indrelid = c.oid AND x.relname = c.relname || '_photos_deleted'"
+    " WHERE h.inhparent = CAST('shared.audit_entry' AS regclass)"
+    " AND NOT EXISTS (SELECT FROM pg_index AS own JOIN pg_inherits AS a ON a.inhrelid ="
+    " own.indexrelid WHERE own.indrelid = c.oid"
+    f" AND a.inhparent = to_regclass('shared.{AUDIT_INDEX}'))"
+    " ORDER BY c.relname"
+)
+"""Las particiones de la auditoría sin el índice adjunto, con el que hubiera dejado un intento
+previo."""
+
+
 def upgrade() -> None:
     op.execute("SET LOCAL ROLE vigia_migrate")
     for statement in _STATEMENTS:
         op.execute(statement)
     op.execute("RESET ROLE")
+    with op.get_context().autocommit_block():
+        op.execute("SET ROLE vigia_migrate")
+        op.execute("SET lock_timeout = '5s'")
+        op.execute(
+            f"CREATE INDEX IF NOT EXISTS {AUDIT_INDEX}"
+            f" ON ONLY shared.audit_entry {AUDIT_DEFINITION}"
+        )
+        for partition, valid in op.get_bind().execute(_PARTITIONS).all():
+            name = f"{partition}_photos_deleted"
+            if valid is not True:
+                op.execute("SET lock_timeout = 0")
+                if valid is False:
+                    op.execute(f"DROP INDEX CONCURRENTLY shared.{name}")
+                op.execute(
+                    f"CREATE INDEX CONCURRENTLY {name} ON shared.{partition} {AUDIT_DEFINITION}"
+                )
+                op.execute("SET lock_timeout = '5s'")
+            op.execute(f"ALTER INDEX shared.{AUDIT_INDEX} ATTACH PARTITION shared.{name}")
+        op.execute("RESET lock_timeout")
+        op.execute("RESET ROLE")
 
 
 def downgrade() -> None:

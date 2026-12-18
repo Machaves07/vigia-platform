@@ -35,6 +35,7 @@ from vigia_platform.ledger.application.audit_writer import AuditWriter
 from vigia_platform.shared.clock import SimulatedClock
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.metrics import MetricName
+from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
 
@@ -200,8 +201,15 @@ def test_while_the_cases_of_the_plant_are_in_doubt_nothing_is_deleted(
     _answer(stack, subject, FALSE_ALARM)
     checkpoint = "UPDATE loop.loop_projection_checkpoint SET state = $2 WHERE plant_id = $1"
     stack.world.stack.execute(checkpoint, organization.plant_id, state)
-    assert _purge(stack, organization, 60 * DAY).deleted == ()
+    held = _purge(stack, organization, 60 * DAY)
+    assert (held.deleted, held.held) == ((), 1)
     assert _alive(stack, organization) == {photo.photo_id}
+    (entry,) = _entries(stack, organization)
+    assert (entry["operation"], entry["result_count"], json.loads(entry["filters"])) == (
+        "finding_photos_kept",
+        1,
+        {"reason": "plant_cases_in_doubt"},
+    )
     stack.world.stack.execute(checkpoint, organization.plant_id, "healthy")
     assert _purge(stack, organization, 60 * DAY).deleted == (photo.photo_id,)
 
@@ -376,14 +384,27 @@ def test_the_screen_says_until_when_and_that_they_were_deleted(
     until, rule, gone = shown()
     today = (stack.world.stack.now() - dt.timedelta(hours=5)).date()
     assert (until, rule, gone) == ((today + 30 * DAY).isoformat(), "not_confirmed", None)
-    # Cumplido el plazo ya no se enseña, aunque el borrado del día no haya pasado todavía.
+    # m_borrada_hoy: cumplido el plazo ya no se enseña, y hasta que el borrado del día pase y deje
+    # su constancia dice «se borrarán», sin fecha: nunca «se borraron hoy».
     stack.tick(40 * 86_400)
     who = stack.member(organization)
     until, _rule, gone = shown()
-    assert (until, gone["count"]) == (None, 1)
+    assert (until, gone) == (None, {"deleted": 0, "deleted_at": None, "due": 1})
     image = f"/loop/findings/{case}/photos/{photo.photo_id}/image"
     assert stack.get(who, image).status_code == 404
     assert _alive(stack, organization) == {photo.photo_id}
     assert _purge(stack, organization, DAY).deleted == (photo.photo_id,)
+    (stamp,) = stack.fetch(
+        "SELECT occurred_at FROM shared.audit_entry WHERE resource_id = $1"
+        " AND operation = 'finding_photos_deleted'",
+        case,
+    )
     until, _rule, gone = shown()
-    assert (until, gone["count"]) == (None, 1)
+    # La fecha es la de la constancia, y no cambia con los días.
+    assert (until, gone) == (
+        None,
+        {"deleted": 1, "deleted_at": format_timestamp(stamp["occurred_at"]), "due": 0},
+    )
+    stack.tick(3 * 86_400)
+    who = stack.member(organization)
+    assert shown()[2] == gone

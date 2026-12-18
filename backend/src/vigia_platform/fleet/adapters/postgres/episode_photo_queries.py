@@ -207,18 +207,23 @@ _DELETE_DUE: Final = text(
     " RETURNING t.photo_id, t.plant_id, t.zone_id, t.case_id, t.kept_rule"
 )
 """La regla se vuelve a calcular con los casos quietos: solo lo que **ahora** ha vencido."""
+GONE_ENTRIES: Final = 500
+"""Constancias de borrado de un caso que se leen como mucho (una por lote de 50 fotos)."""
 _GONE: Final = text(
-    "SELECT a.at, a.deleted, (SELECT count(*) FROM fleet.episode_photo AS p"  # noqa: S608 - nombres del código
+    "SELECT max(a.occurred_at) AS at, COALESCE(sum(a.result_count), 0) AS deleted,"  # noqa: S608 - nombres del código
+    " (SELECT count(*) FROM fleet.episode_photo AS p"
     f"{_KEPT_NOW}"
     " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
     " AND p.zone_id = :zone_id AND p.episode_id = :episode_id AND p.zone_mode = 'productive'"
     " AND k.kept_until <= CAST(:now AS timestamptz)) AS due"
-    " FROM (SELECT max(e.occurred_at) AS at, COALESCE(sum(e.result_count), 0) AS deleted"
-    " FROM shared.audit_entry AS e WHERE e.organization_id = :organization_id"
-    " AND e.operation = 'finding_photos_deleted' AND e.resource_kind = 'finding'"
-    " AND e.resource_id = :case_id AND e.occurred_at >= CAST(:since AS timestamptz)) AS a"
+    " FROM (SELECT e.occurred_at, e.result_count FROM shared.audit_entry AS e"
+    " WHERE e.organization_id = :organization_id AND e.operation = 'finding_photos_deleted'"
+    " AND e.resource_id = :case_id AND e.occurred_at >= CAST(:since AS timestamptz)"
+    f" AND e.resource_kind = 'finding' ORDER BY e.occurred_at DESC LIMIT {GONE_ENTRIES}) AS a"
 )
-"""Lo que ya no se enseña de un caso: lo borrado, por su constancia, y lo que se borrará hoy."""
+"""Lo que ya no se enseña de un caso: lo borrado, con la fecha de su constancia en la auditoría
+(índice ``audit_entry_finding_photos_deleted`` de ``gob_0055``), y lo vencido que el borrado diario
+aún no ha quitado, sin fecha."""
 _RECORD_PHOTOS: Final = text(
     "SELECT p.photo_id, p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_role,"  # noqa: S608 - nombres del código
     " p.classified_as, p.family, p.standard_id, p.standard_version, p.max_confidence,"
@@ -366,10 +371,14 @@ class DeletedPhoto:
 
 @dataclass(frozen=True, slots=True)
 class GonePhotos:
-    """Cuántas fotos de un caso se borraron al cumplir su plazo, y cuándo las últimas."""
+    """Las fotos de un caso que ya no se enseñan porque cumplieron su plazo."""
 
-    count: int
-    at: datetime
+    deleted: int
+    """Las que se borraron, según su constancia en la auditoría."""
+    deleted_at: datetime | None
+    """Cuándo se borraron las últimas; ``None`` si todavía no se ha borrado ninguna."""
+    due: int
+    """Las vencidas que el borrado diario aún no ha quitado."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -875,25 +884,27 @@ class PostgresEpisodePhotoQueries:
 
     async def delete_due(
         self, transaction: Transaction, now: datetime, photos: Sequence[ScannedPhoto]
-    ) -> tuple[DeletedPhoto, ...]:
-        """Borra, de ``photos``, las que siguen vencidas ahora que sus casos no pueden cambiar."""
+    ) -> tuple[tuple[DeletedPhoto, ...], int]:
+        """Borra, de ``photos``, las que siguen vencidas ahora que sus casos no pueden cambiar, y
+        cuenta las de plantas cuya información de casos se está rehaciendo o no cuadra: esas no."""
         organization = {"organization_id": transaction.context.organization_id}
         plants = await transaction.execute(
             _LOCK_PLANTS, {**organization, "plant_ids": sorted({p.plant_id for p in photos})}
         )
-        known = [row.plant_id for row in plants]
+        known = {_plain(row.plant_id) for row in plants}
+        held = sum(photo.plant_id not in known for photo in photos)
         if not known:
-            return ()
+            return (), held
         result = await transaction.execute(
             _DELETE_DUE,
             {
                 **organization,
                 "photo_ids": [photo.photo_id for photo in photos],
-                "plant_ids": known,
+                "plant_ids": sorted(known),
                 "now": now,
             },
         )
-        return tuple(
+        gone = tuple(
             DeletedPhoto(
                 _plain(row.photo_id),
                 _plain(row.plant_id),
@@ -903,6 +914,7 @@ class PostgresEpisodePhotoQueries:
             )
             for row in result
         )
+        return gone, held
 
     async def gone(
         self,
@@ -929,5 +941,7 @@ class PostgresEpisodePhotoQueries:
                 "now": now,
             },
         )
-        count = int(rows[0].deleted) + int(rows[0].due) if rows else 0
-        return None if count == 0 else GonePhotos(count, now if rows[0].due else rows[0].at)
+        row = rows[0] if rows else None
+        if row is None or int(row.deleted) + int(row.due) == 0:
+            return None
+        return GonePhotos(int(row.deleted), row.at, int(row.due))

@@ -260,11 +260,11 @@ def test_a_doubtful_one_says_if_its_photos_expired_or_never_came(
     at = stack.world.stack.now()
 
     async def gone(_self: FindingPhotos, *_args: object, **_keys: object) -> GonePhotos:
-        return GonePhotos(3, at)
+        return GonePhotos(3, at, 0)
 
     monkeypatch.setattr(FindingPhotos, "gone", gone)
     expired = _ok(stack.detail(coordinator, finding_state_id))
-    assert expired["photos_gone"] == {"count": 3, "deleted_at": format_timestamp(at)}
+    assert expired["photos_gone"] == {"deleted": 3, "deleted_at": format_timestamp(at), "due": 0}
 
 
 def test_a_finding_never_has_a_doubt(stack: DetailStack, coordinator: Who) -> None:

@@ -356,7 +356,12 @@ describe('7E · abrir una dudosa', { timeout: 60_000 }, () => {
   });
 
   it.each([
-    ['expired', { count: 2, deleted_at: MEASURED_DAY }, `${MEASURED_DAY}T13:21:00.000Z`],
+    [
+      'expired',
+      { deleted: 2, deleted_at: `${MEASURED_DAY}T15:00:00.000Z`, due: 0 },
+      `${MEASURED_DAY}T13:21:00.000Z`,
+    ],
+    ['due', { deleted: 0, deleted_at: null, due: 2 }, `${MEASURED_DAY}T13:21:00.000Z`],
     ['missing', null, `${MEASURED_DAY}T13:21:00.000Z`],
     ['coming', null, '2026-03-11T14:50:00.000Z'],
   ])('m_sin_fotos_callado: sin fotos dice por qué (%s)', async (why, photos_gone, received_at) => {

@@ -24,8 +24,9 @@ y solo entonces borra: si alguien estaba cambiando la respuesta, se decide con l
 lote va, en la misma transacción, su constancia en la auditoría, una por caso. Para a los
 ``FINDINGS_BUDGET_S`` y sigue al día siguiente; lo vencido ya no se enseña mientras tanto.
 
-**Ante la duda, se conserva.** Sin saber el estado del caso la foto no se borra y la ejecución deja
-anotado cuántas hubo así (``finding_photos_kept``).
+**Ante la duda, se conserva.** Sin saber el estado del caso, o con la información de casos de su
+planta en duda, la foto no se borra y la ejecución deja anotado cuántas hubo así y por qué
+(``finding_photos_kept``, ``case_state_unknown`` o ``plant_cases_in_doubt``).
 
 **Por lotes**: ``DELETE`` de a lo sumo ``batch_size`` filas que devuelve solo las que borró, hasta
 que un lote sale corto o se llega a ``max_batches`` por causa y ejecución (lo que quede, en la
@@ -144,6 +145,8 @@ class FindingsReport:
     deleted: tuple[uuid.UUID, ...] = field(default=())
     unknown: int = 0
     """Se conservan porque no se sabe el estado de su caso."""
+    held: int = 0
+    """Vencidas que se conservan porque la información de casos de su planta está en duda."""
     finished: bool = True
     """``False`` si se agotó el tiempo: lo que quede, mañana."""
 
@@ -173,7 +176,7 @@ class PurgeRepository(Protocol):
 
     async def delete_due(
         self, transaction: Transaction, now: datetime, photos: Sequence[ScannedPhoto]
-    ) -> tuple[DeletedPhoto, ...]: ...
+    ) -> tuple[tuple[DeletedPhoto, ...], int]: ...
 
 
 async def _in_batches(
@@ -258,7 +261,7 @@ class EpisodePhotoPurger:
         now, started = self._clock.now(), self._clock.monotonic()
         counter = self._metrics.episode_photos_purged_total
         deleted: list[uuid.UUID] = []
-        unknown, finished = 0, True
+        unknown, held, finished = 0, 0, True
         async with self._database.transaction(context) as transaction:
             plants = await self._queries.plants(transaction)
         steps: list[tuple[uuid.UUID, tuple[datetime, uuid.UUID] | None]] = [
@@ -278,7 +281,8 @@ class EpisodePhotoPurger:
             unknown += sum(photo.rule is KeepRule.UNKNOWN for photo in seen)
             for start in range(0, len(due), self._findings_batch_size):
                 batch = due[start : start + self._findings_batch_size]
-                gone = await self._delete(context, now, batch)
+                gone, kept = await self._delete(context, now, batch)
+                held += kept
                 if gone:
                     counter.add(
                         len(gone),
@@ -292,21 +296,22 @@ class EpisodePhotoPurger:
             if len(seen) == self._scan_size:
                 steps.append((plant_id, (seen[-1].received_at, seen[-1].photo_id)))
                 await self._sleep(self._pause_s)
-        if unknown:
-            await self._audit.append(
-                context,
-                AuditOperation.FINDING_PHOTOS_KEPT,
-                filters={"reason": "case_state_unknown"},
-                result_count=unknown,
-            )
-        return FindingsReport(tuple(deleted), unknown, finished)
+        for reason, count in (("case_state_unknown", unknown), ("plant_cases_in_doubt", held)):
+            if count:
+                await self._audit.append(
+                    context,
+                    AuditOperation.FINDING_PHOTOS_KEPT,
+                    filters={"reason": reason},
+                    result_count=count,
+                )
+        return FindingsReport(tuple(deleted), unknown, held, finished)
 
     async def _delete(
         self, context: ScopeContext, now: datetime, batch: Sequence[ScannedPhoto]
-    ) -> tuple[DeletedPhoto, ...]:
+    ) -> tuple[tuple[DeletedPhoto, ...], int]:
         """Un lote con sus constancias: o las dos cosas o ninguna."""
         async with self._database.transaction(context) as transaction:
-            gone = await self._queries.delete_due(transaction, now, batch)
+            gone, held = await self._queries.delete_due(transaction, now, batch)
             cases = Counter((p.case_id, p.plant_id, p.zone_id, p.rule) for p in gone)
             for (case_id, plant_id, zone_id, rule), count in sorted(cases.items()):
                 await self._audit.append(
@@ -319,7 +324,7 @@ class EpisodePhotoPurger:
                     result_count=count,
                     transaction=transaction,
                 )
-        return gone
+        return gone, held
 
 
 def register_purge_episode_photos(

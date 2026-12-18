@@ -17251,19 +17251,25 @@
       "title": "PeriodView"
     "PhotosGoneOut":
       "properties":
-        "count":
+        "deleted":
           "type": "integer"
-          "title": "Count"
+          "title": "Deleted"
         "deleted_at":
-          "type": "string"
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
           "title": "Deleted At"
+        "due":
+          "type": "integer"
+          "title": "Due"
       "additionalProperties": false
       "type": "object"
       "required":
-        - "count"
+        - "deleted"
         - "deleted_at"
+        - "due"
       "title": "PhotosGoneOut"
-      "description": "Las fotos que se borraron al cumplir su plazo (R-3), por su constancia en la auditoría."
+      "description": "Las fotos que ya no se enseñan porque cumplieron su plazo (R-3)."
     "PlantBody":
       "properties":
         "code":

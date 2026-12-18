@@ -8666,13 +8666,15 @@ export interface components {
     };
     /**
      * PhotosGoneOut
-     * @description Las fotos que se borraron al cumplir su plazo (R-3), por su constancia en la auditoría.
+     * @description Las fotos que ya no se enseñan porque cumplieron su plazo (R-3).
      */
     PhotosGoneOut: {
-      /** Count */
-      count: number;
+      /** Deleted */
+      deleted: number;
       /** Deleted At */
-      deleted_at: string;
+      deleted_at: string | null;
+      /** Due */
+      due: number;
     };
     /** PlantBody */
     PlantBody: {

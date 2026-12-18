@@ -132,8 +132,9 @@ class FindingPhotos:
         episode_id: uuid.UUID,
         since: datetime,
     ) -> GonePhotos | None:
-        """Las fotos del caso que cumplieron su plazo. Borrada la foto, lo que queda de ella es su
-        constancia en la auditoría: dice si falta porque venció o porque no llegó (7E, R-3)."""
+        """Las fotos del caso que cumplieron su plazo: las borradas, con la fecha de su constancia
+        en la auditoría, y las vencidas que aún no se han borrado. Dice si faltan porque vencieron o
+        porque no llegaron (7E, R-3)."""
         return await self._queries.gone(
             context,
             case_id,

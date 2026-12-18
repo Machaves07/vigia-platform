@@ -28,6 +28,7 @@
   "episode_photo_panel.keeping.rest_stays": "El caso, la respuesta y la firma no se borran.",
   "episode_photo_panel.gone.when": "Las fotos se borraron el",
   "episode_photo_panel.gone.why": "Se cumplió el plazo para guardarlas.",
+  "episode_photo_panel.gone.due": "Se cumplió el plazo para guardar estas fotos: se borrarán en el próximo borrado diario.",
   "episode_photo_panel.photo": "Foto",
   "episode_photo_panel.segment_start": "inicio del tramo, sin cuadro",
   "episode_photo_panel.no_camera": "Sin cámara",

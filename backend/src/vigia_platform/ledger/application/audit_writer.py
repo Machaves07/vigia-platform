@@ -245,7 +245,8 @@ class AuditOperation(enum.StrEnum):
     fotos, sin cámara, sin personas y sin nada de lo que enseñaban. Sin migración (A-88)."""
     FINDING_PHOTOS_KEPT = "finding_photos_kept"
     """U-03 (R-3, A-148): fotos que el borrado diario **no** pudo decidir porque no se sabe el
-    estado de su caso, y que por eso se conservan. Una entrada por ejecución, con cuántas."""
+    estado de su caso, y que por eso se conservan. Una entrada por ejecución y motivo, con cuántas:
+    ``case_state_unknown`` (el caso) o ``plant_cases_in_doubt`` (la planta)."""
 
 
 class AuditOutcome(enum.StrEnum):

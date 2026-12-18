@@ -50,16 +50,26 @@ export function PhotoKeeping({
   );
 }
 
-/** Ya no hay fotos porque cumplieron su plazo: cuándo se borraron y qué queda. */
+/**
+ * Ya no hay fotos porque cumplieron su plazo. La fecha es la de la constancia del borrado; mientras
+ * no la hay, se dice que se borrarán, nunca «se borraron hoy».
+ */
 export function PhotosGone({
   deletedAt,
   timeZone,
 }: {
-  readonly deletedAt: string;
+  readonly deletedAt: string | null;
   readonly timeZone: string;
 }) {
+  if (deletedAt === null)
+    return (
+      <div className={styles.keeping} data-part="photos_gone" data-state="due">
+        <p>{text('episode_photo_panel.gone.due')}</p>
+        <p className={styles.keeping_why}>{text('episode_photo_panel.keeping.rest_stays')}</p>
+      </div>
+    );
   return (
-    <div className={styles.keeping} data-part="photos_gone">
+    <div className={styles.keeping} data-part="photos_gone" data-state="deleted">
       <p>
         {text('episode_photo_panel.gone.when')}{' '}
         <TimestampWithOffset instant={deletedAt} timeZone={timeZone} dateOnly />

@@ -544,10 +544,14 @@ class AppliedTreatmentOut(_Strict):
 
 
 class PhotosGoneOut(_Strict):
-    """Las fotos que se borraron al cumplir su plazo (R-3), por su constancia en la auditoría."""
+    """Las fotos que ya no se enseñan porque cumplieron su plazo (R-3)."""
 
-    count: int
-    deleted_at: str
+    deleted: int
+    """Las que se borraron, por su constancia en la auditoría."""
+    deleted_at: str | None
+    """Cuándo se borraron las últimas; ``null`` si aún no se ha borrado ninguna."""
+    due: int
+    """Las vencidas que el borrado diario todavía no ha quitado: se borrarán."""
 
 
 class FindingDetailOut(_Strict):
@@ -841,8 +845,9 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
             None
             if detail.photos_gone is None
             else PhotosGoneOut(
-                count=detail.photos_gone.count,
-                deleted_at=format_timestamp(detail.photos_gone.at),
+                deleted=detail.photos_gone.deleted,
+                deleted_at=_stamp(detail.photos_gone.deleted_at),
+                due=detail.photos_gone.due,
             )
         ),
     )
