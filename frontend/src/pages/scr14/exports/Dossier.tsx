@@ -40,6 +40,7 @@ import {
   zoneOf,
   type Range,
 } from './periods';
+import { useWhilePreparing } from './useWhilePreparing';
 import styles from './dossier.module.css';
 
 const PAGE = 20;
@@ -383,11 +384,14 @@ function Prepared({
   item,
   plants,
   opened,
+  unchecked,
 }: {
   readonly item: OwnExport;
   readonly plants: readonly Plant[];
   /** Es la del aviso por el que se entró. */
   readonly opened: boolean;
+  /** La última comprobación de cómo va falló. */
+  readonly unchecked: boolean;
 }) {
   const now = exportsClock().now();
   const plant = plants.find(({ plant_id: id }) => id === item.plant_id);
@@ -422,6 +426,11 @@ function Prepared({
         {(state === 'late' || state === 'failed' || state === 'expired') && (
           <p>{text(`scr14_dossier.hint.${state}`)}</p>
         )}
+        {state === 'working' && unchecked && (
+          <p role="status" data-part="unchecked">
+            {text('scr14_dossier.unchecked')}
+          </p>
+        )}
       </div>
       {state === 'ready' ? (
         <Download item={item} name={name} />
@@ -435,6 +444,26 @@ function Prepared({
     </li>
   );
 }
+
+/** Los que acaban de quedar listos, dichos a quien no ve la pantalla. */
+function useJustReady(items: readonly OwnExport[] | undefined): readonly string[] {
+  const before = useRef<ReadonlySet<string> | null>(null);
+  const [ready, setReady] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (items === undefined) return;
+    const working = new Set(
+      items.filter((item) => !TERMINAL.has(item.export_state)).map((item) => item.export_id),
+    );
+    const was = before.current;
+    before.current = working;
+    if (was === null) return;
+    const now = items.filter((item) => was.has(item.export_id) && item.export_state === 'ready');
+    if (now.length > 0) setReady(now.map((item) => item.export_id));
+  }, [items]);
+  return ready;
+}
+
+const TERMINAL: ReadonlySet<string> = new Set(['ready', 'failed', 'expired']);
 
 const EXPORT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -488,6 +517,18 @@ export function Dossier(): ReactNode {
     },
   });
   const plants = hierarchy.data?.plants ?? [];
+  const now = exportsClock().now();
+  useWhilePreparing(
+    own.data?.items.some((item) => shownState(item, now) === 'working') ?? false,
+    own.refresh,
+  );
+  const justReady = useJustReady(own.data?.items);
+  const nameOf = (id: string) => {
+    const item = own.data?.items.find(({ export_id: each }) => each === id);
+    if (item === undefined) return '';
+    const plant = plants.find(({ plant_id: each }) => each === item.plant_id);
+    return periodName(item.period, zoneOf(plant), dayAt(now, zoneOf(plant)));
+  };
   const verifies = principal?.effective_permissions.includes('integrity.verify') ?? false;
   return (
     <main className={styles.page}>
@@ -519,6 +560,11 @@ export function Dossier(): ReactNode {
           />
           <section className={styles.card} aria-label={text('scr14_dossier.done')}>
             <h2>{text('scr14_dossier.done')}</h2>
+            <p className={styles.said} role="status" data-part="just_ready">
+              {justReady.length === 0
+                ? ''
+                : fill('scr14_dossier.just_ready', { name: conjunction(justReady.map(nameOf)) })}
+            </p>
             {own.data === undefined ? (
               <ScreenState state={own.error === null ? 'loading' : exportFailure(own.error)} />
             ) : own.data.items.length === 0 ? (
@@ -533,6 +579,7 @@ export function Dossier(): ReactNode {
                       item={item}
                       plants={plants}
                       opened={item.export_id === opened}
+                      unchecked={own.error !== null}
                     />
                   ))}
                 </ul>
