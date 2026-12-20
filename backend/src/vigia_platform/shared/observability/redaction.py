@@ -244,7 +244,7 @@ DEFAULT_ENUMERATIONS: Final[Mapping[str, tuple[str, ...]]] = {
     # Foto del episodio de la sombra (TASK-572, A-112): si el registro trae imagen o su motivo.
     "image_presence": ("present", "absent"),
     # Su purga (TASK-573): la causa del borrado, vencida o zona en productive.
-    "cause": ("expired", "productive"),
+    "cause": ("expired", "kept_long_enough", "productive"),
     # Y el modo de la foto borrada (TASK-588) o recibida (TASK-603, A-128): de puesta en marcha o
     # del hallazgo.
     "zone_mode": ("commissioning", "productive"),

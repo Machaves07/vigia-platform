@@ -40,9 +40,8 @@ demás). Una presentación que no declara el modo (contrato v1.5.0) es de ``comm
 
 - ``commissioning``: ``expires_at = received_at + VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` (30 por
   defecto, de 1 a 90; QF5);
-- ``productive``: ``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` (0 a 1 825; 0 por defecto = **sin
-  vencimiento automático**, ``expires_at`` nulo, el régimen del clip del hallazgo, BR-NUC-65 y Q2
-  de M11).
+- ``productive``: ``expires_at`` nulo. Su plazo depende del estado del caso y no se guarda: lo
+  calcula ``fleet.adapters.postgres.photo_keeping`` (R-3, A-148).
 
 Dominio puro: sin base ni reloj.
 """
@@ -71,13 +70,10 @@ from vigia_platform.fleet.domain.ingest_order import (
 
 __all__ = [
     "APPROVED_BLUR_VERSIONS",
-    "DEFAULT_FINDING_RETENTION_DAYS",
     "DEFAULT_RETENTION_DAYS",
-    "MAX_FINDING_RETENTION_DAYS",
     "MAX_IMAGE_BYTES",
     "MAX_PHOTO_INDEX",
     "MAX_RETENTION_DAYS",
-    "MIN_FINDING_RETENTION_DAYS",
     "MIN_RETENTION_DAYS",
     "STEP_CODES",
     "EpisodePhotoRow",
@@ -88,11 +84,9 @@ __all__ = [
     "ZoneMode",
     "accepted_version",
     "catalog_violation",
-    "check_finding_retention_days",
     "check_retention_days",
     "decode_image",
     "expires_at",
-    "finding_expires_at",
     "image_violation",
     "photo_row",
     "stored_blur_violation",
@@ -102,12 +96,6 @@ MIN_RETENTION_DAYS: Final = 1
 MAX_RETENTION_DAYS: Final = 90
 DEFAULT_RETENTION_DAYS: Final = 30
 """``VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` (QF5): días que vive la foto en la plataforma."""
-
-MIN_FINDING_RETENTION_DAYS: Final = 0
-MAX_FINDING_RETENTION_DAYS: Final = 1825
-DEFAULT_FINDING_RETENTION_DAYS: Final = 0
-"""``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` (A-128, Q2 de M11): días que vive la foto del hallazgo;
-0 = sin vencimiento automático (como el clip del hallazgo, BR-NUC-65)."""
 
 MAX_PHOTO_INDEX: Final = 20
 """Índice máximo de una foto en su tramo (ráfaga de la fase 2, A-128 §3)."""
@@ -204,26 +192,6 @@ def expires_at(received_at: datetime, days: int) -> datetime:
     if received_at.utcoffset() is None:
         raise ValueError("received_at lleva zona horaria")
     return received_at + timedelta(days=check_retention_days(days))
-
-
-def check_finding_retention_days(days: object) -> int:
-    """``days`` si es un entero de 0 a 1 825; ``ValueError`` si no (el proceso no arranca)."""
-    if (
-        type(days) is not int
-        or not MIN_FINDING_RETENTION_DAYS <= days <= MAX_FINDING_RETENTION_DAYS
-    ):
-        raise ValueError("VIGIA_FINDING_PHOTO_RETENTION_DAYS va de 0 a 1825 días")
-    return days
-
-
-def finding_expires_at(received_at: datetime, days: int) -> datetime | None:
-    """El vencimiento de una foto del hallazgo: ``None`` con 0 días (sin vencimiento automático);
-    si no, exactamente ``days`` después de ``received_at``."""
-    if received_at.utcoffset() is None:
-        raise ValueError("received_at lleva zona horaria")
-    if check_finding_retention_days(days) == 0:
-        return None
-    return received_at + timedelta(days=days)
 
 
 # --- Paso 6: la imagen en línea ----------------------------------------------------------------
@@ -446,23 +414,18 @@ def photo_row(
     retention_days: int,
     canonical_sha256: str,
     platform_record_id: uuid.UUID,
-    finding_retention_days: int = DEFAULT_FINDING_RETENTION_DAYS,
 ) -> EpisodePhotoRow:
     """La fila de la presentación ``submission`` ya validada con el modelo estricto.
 
-    Sin ``zone_mode`` (contrato v1.5.0), la foto es de ``commissioning``, índice 0 y ``peak``. El
-    vencimiento sale del modo: ``retention_days`` en ``commissioning`` y
-    ``finding_retention_days`` en ``productive`` (0 = sin vencimiento).
+    Sin ``zone_mode`` (contrato v1.5.0), la foto es de ``commissioning``, índice 0 y ``peak``. Vence
+    a los ``retention_days`` en ``commissioning``; la de ``productive`` no guarda fecha.
     """
     image = submission.get("image")
     mode = ZoneMode(str(submission.get("zone_mode", ZoneMode.COMMISSIONING.value)))
     record = submission.get("record_id")
     index = int(submission.get("photo_index", 0))
     role = PhotoRole(str(submission.get("photo_role", PhotoRole.PEAK.value)))
-    if mode is ZoneMode.PRODUCTIVE:
-        expiry = finding_expires_at(received_at, finding_retention_days)
-    else:
-        expiry = expires_at(received_at, retention_days)
+    expiry = None if mode is ZoneMode.PRODUCTIVE else expires_at(received_at, retention_days)
     camera, frame = submission.get("camera_id"), submission.get("frame_at")
     process = submission.get("process_context")
     standard = submission["standard"]

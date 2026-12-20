@@ -51,7 +51,7 @@ def test_m_migracion_a_medias_a_half_done_writer_leaves_nothing_and_it_can_be_re
             async with writer.transaction():
                 await writer.execute(f"LOCK TABLE {table} IN ROW EXCLUSIVE MODE")
                 async with asyncio.timeout(60):
-                    done = await asyncio.to_thread(_alembic, database, "head")
+                    done = await asyncio.to_thread(_alembic, database, "laz_0054")
                 return done.returncode
         finally:
             await writer.close()
@@ -60,5 +60,5 @@ def test_m_migracion_a_medias_a_half_done_writer_leaves_nothing_and_it_can_be_re
         # Dentro del minuto que se le da: se rinde, no espera al escritor.
         assert asyncio.run(blocked(database)) != 0
         assert asyncio.run(_left(database)) == ("nuc_0053", False, False, 0)
-        _upgrade(database, "head")
+        _upgrade(database, "laz_0054")
         assert asyncio.run(_left(database)) == ("laz_0054", True, True, 2)

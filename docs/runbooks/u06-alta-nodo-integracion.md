@@ -327,8 +327,8 @@ persistente ni parar contenedores ajenos. Resultado del ensayo: [Evidence](../ev
   repite un índice del tramo con otro `photo_id` (error del nodo, permanente). Los dos dejan
   `ingest_rejected` con `record_kind = episode_photo` en la auditoría; la foto de la sombra no.
 - Una foto que llega antes que su hallazgo es normal: el detalle la muestra cuando llega el
-  hallazgo. Una cuyo hallazgo no llega nunca no se ve y vence según
-  `VIGIA_FINDING_PHOTO_RETENTION_DAYS` (0 = sin vencimiento).
+  hallazgo. Una cuyo hallazgo no llega nunca no se ve ni se borra: sin
+  saber su caso, la plataforma la conserva y el borrado diario lo anota (`finding_photos_kept`).
 
 ## Checklist para Evidence
 

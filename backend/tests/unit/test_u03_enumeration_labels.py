@@ -1,4 +1,5 @@
-"""Las 21 enumeraciones de U-03 y sus etiquetas en español (domain-entities §4; NFR-GOB-67).
+"""Las 21 enumeraciones de U-03, y ``keep_rule`` de A-148, con sus etiquetas en español
+(domain-entities §4; NFR-GOB-67).
 
 Cada valor de las 21 listas cerradas, con los cinco que añadieron las notas fechadas
 (``update_result.failed``, ``occlusion_verification.pending``, ``document_kind.blur_check_capture``,
@@ -142,18 +143,26 @@ EXPECTED: dict[str, dict[str, str]] = {
         "single_occupancy": "marca unipersonal",
         "process_context": "valores de proceso",  # TASK-594 (A-129)
     },
+    # R-3 (A-148): por qué se conservan las fotos de un hallazgo. No es de §4: vino con la decisión.
+    "keep_rule": {
+        "confirmed": "Riesgo confirmado: 5 años",
+        "while_open": "Abierto: hasta que se cierre",
+        "unanswered": "Sin respuesta: 5 años",
+        "not_confirmed": "No quedó como riesgo confirmado: 1 año",
+        "unknown": "Sin fecha: no se sabe en qué va el caso",
+    },
 }
-"""Las 21 enumeraciones de §4 con sus notas y la etiqueta propuesta de cada valor."""
+"""Las 21 de §4 con sus notas, y ``keep_rule`` (A-148), con la etiqueta de cada valor."""
 
 U03_BINDINGS: dict[str, type[enum.Enum]] = {**CATALOG_LABEL_BINDINGS, **FLEET_LABEL_BINDINGS}
 LABELS = PlatformLabels.load()
 
 
-def test_exactly_the_21_enumerations_with_every_value_of_the_design() -> None:
-    assert len(EXPECTED) == 21
+def test_exactly_the_21_enumerations_of_the_design_and_keep_rule_of_a148() -> None:
+    assert len(EXPECTED) == 22  # las 21 de §4 y keep_rule (A-148)
     assert set(U03_BINDINGS) == set(EXPECTED)
     assert len(CATALOG_LABEL_BINDINGS) == 15
-    assert len(FLEET_LABEL_BINDINGS) == 6
+    assert len(FLEET_LABEL_BINDINGS) == 7
     for name, kind in U03_BINDINGS.items():
         assert {member.value for member in kind} == set(EXPECTED[name]), name
 

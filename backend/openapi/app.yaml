@@ -10698,9 +10698,6 @@
         "publication_threshold":
           "type": "number"
           "title": "Publication Threshold"
-        "photos_expired":
-          "type": "boolean"
-          "title": "Photos Expired"
         "resolution":
           "anyOf":
             - "$ref": "#/components/schemas/DoubtResolutionOut"
@@ -10712,7 +10709,6 @@
         - "max_confidence"
         - "review_threshold"
         - "publication_threshold"
-        - "photos_expired"
         - "resolution"
       "title": "DoubtOut"
       "description": "Lo que el nodo midió y no se atrevió a publicar."
@@ -12195,6 +12191,10 @@
           "anyOf":
             - "$ref": "#/components/schemas/DoubtOut"
             - "type": "null"
+        "photos_gone":
+          "anyOf":
+            - "$ref": "#/components/schemas/PhotosGoneOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -12322,11 +12322,14 @@
         "received_at":
           "type": "string"
           "title": "Received At"
-        "expires_at":
+        "kept_until":
           "anyOf":
             - "type": "string"
+              "format": "date"
             - "type": "null"
-          "title": "Expires At"
+          "title": "Kept Until"
+        "kept_rule":
+          "$ref": "#/components/schemas/KeepRule"
         "has_image":
           "type": "boolean"
           "title": "Has Image"
@@ -12364,7 +12367,8 @@
         - "episode_duration_ms"
         - "condition_duration_ms"
         - "received_at"
-        - "expires_at"
+        - "kept_until"
+        - "kept_rule"
         - "has_image"
         - "image_absent_reason"
         - "width"
@@ -13630,6 +13634,16 @@
         - "assignments"
       "title": "InviteBody"
     "JsonValue": {}
+    "KeepRule":
+      "type": "string"
+      "enum":
+        - "confirmed"
+        - "while_open"
+        - "unanswered"
+        - "not_confirmed"
+        - "unknown"
+      "title": "KeepRule"
+      "description": "Por qué se conservan hasta ese día las fotos de un hallazgo (R-3, A-148)."
     "KeyId":
       "type": "string"
       "maxLength": 64
@@ -17237,6 +17251,27 @@
         - "from"
         - "to"
       "title": "PeriodView"
+    "PhotosGoneOut":
+      "properties":
+        "deleted":
+          "type": "integer"
+          "title": "Deleted"
+        "deleted_at":
+          "anyOf":
+            - "type": "string"
+            - "type": "null"
+          "title": "Deleted At"
+        "due":
+          "type": "integer"
+          "title": "Due"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "deleted"
+        - "deleted_at"
+        - "due"
+      "title": "PhotosGoneOut"
+      "description": "Las fotos que ya no se enseñan porque cumplieron su plazo (R-3)."
     "PlantBody":
       "properties":
         "code":

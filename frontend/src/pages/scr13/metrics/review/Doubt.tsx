@@ -5,6 +5,7 @@
  */
 import type { ReactNode } from 'react';
 
+import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 import { SignalReadings } from '@/pages/shared/SignalReadings';
 import { hasText, text } from '@/texts';
@@ -44,19 +45,24 @@ export function WhyDoubtful({
 /** Por qué no hay fotos. */
 export function NoPhotos({
   detail,
+  timeZone,
   onAgain,
 }: {
   readonly detail: FindingDetail;
+  readonly timeZone: string;
   readonly onAgain: () => void;
 }): ReactNode {
+  const gone = detail.photos_gone ?? null;
   const received = Date.parse(detail.records[0]?.received_at ?? '');
   const [blank] = detail.records.flatMap((record) => record.photos);
   const registered = blank !== undefined;
   const reason = blank?.image_absent_reason ?? '';
   const why = registered
     ? 'without_image'
-    : detail.doubt?.photos_expired === true
-      ? 'expired'
+    : gone !== null
+      ? gone.deleted_at === null
+        ? 'due'
+        : 'expired'
       : classifyClock().now() - received < ARRIVING_MS
         ? 'coming'
         : 'missing';
@@ -65,6 +71,13 @@ export function NoPhotos({
       <h3>{text('scr13_doubt.photos.title')}</h3>
       <p>
         {text(`scr13_doubt.photos.${why}`)}
+        {why === 'expired' && gone?.deleted_at != null && (
+          <>
+            {' '}
+            <TimestampWithOffset instant={gone.deleted_at} timeZone={timeZone} dateOnly />.{' '}
+            {text('scr13_doubt.photos.expired_why')}
+          </>
+        )}
         {registered && ` ${label('image_absent_reason', reason)}.`}
       </p>
       <p className={metrics.muted}>

@@ -130,6 +130,7 @@ def test_the_purger_needs_batches_of_at_least_one(field: str, value: int) -> Non
         EpisodePhotoPurger(
             database=untouchable,
             clock=SimulatedClock(datetime(2026, 11, 13, tzinfo=UTC)),
+            audit=untouchable,
             queries=untouchable,
             **{field: value},
         )

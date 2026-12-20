@@ -36,9 +36,9 @@ La foto del hallazgo **no** exige que su registro haya llegado antes (A-128 §5)
 (TASK-589) las une por ``record_id``, zona, episodio y tramo cuando están los dos; una foto cuyo
 registro no llega nunca no se ve y vence según su modo.
 
-La foto **no** entra en el expediente ni en la cadena (QF10). Vence según su modo
-(``fleet.domain.episode_photo.photo_row``): ``VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` en
-``commissioning`` y ``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` en ``productive``. Los rechazos de
+La foto **no** entra en el expediente ni en la cadena (QF10). En ``commissioning`` vence a los
+``VIGIA_EPISODE_PHOTO_RETENTION_DAYS``; la de ``productive`` se conserva según su caso
+(``photo_keeping``). Los rechazos de
 ``productive`` dejan su rastro ``ingest_rejected`` como los hallazgos (BR-GOB-96; lo pide la ruta);
 los de ``commissioning``, solo métrica y registro (A-112). Ningún paso lee la hora del sistema:
 ``received_at`` llega de la verificación previa y el identificador del recibo, del mismo ``Clock``
@@ -64,12 +64,10 @@ from vigia_platform.fleet.adapters.postgres.episode_photo_store import PhotoSlot
 from vigia_platform.fleet.application.ingest import IngestRejected, IngestReply
 from vigia_platform.fleet.domain.clock_tolerance import FactTime, Window
 from vigia_platform.fleet.domain.episode_photo import (
-    DEFAULT_FINDING_RETENTION_DAYS,
     DEFAULT_RETENTION_DAYS,
     EpisodePhotoRow,
     ZoneMode,
     catalog_violation,
-    check_finding_retention_days,
     check_retention_days,
     decode_image,
     image_violation,
@@ -130,9 +128,6 @@ class EpisodePhotoDependencies:
     store: EpisodePhotoStore
     retention_days: int = DEFAULT_RETENTION_DAYS
     """``VIGIA_EPISODE_PHOTO_RETENTION_DAYS``: de 1 a 90 o el servicio no se construye."""
-    finding_retention_days: int = DEFAULT_FINDING_RETENTION_DAYS
-    """``VIGIA_FINDING_PHOTO_RETENTION_DAYS`` (foto del hallazgo, TASK-588): de 0 a 1 825 (0 = sin
-    vencimiento) o el servicio no se construye."""
     tracer: otel_trace.Tracer = field(default_factory=lambda: otel_trace.get_tracer(TRACER_NAME))
 
 
@@ -162,7 +157,6 @@ class EpisodePhotoService:
 
     def __init__(self, deps: EpisodePhotoDependencies) -> None:
         check_retention_days(deps.retention_days)
-        check_finding_retention_days(deps.finding_retention_days)
         self._deps = deps
 
     def __repr__(self) -> str:
@@ -213,7 +207,6 @@ class EpisodePhotoService:
             data=data,
             received_at=received,
             retention_days=deps.retention_days,
-            finding_retention_days=deps.finding_retention_days,
             canonical_sha256=canonical_sha256(submission),
             platform_record_id=uuid7(deps.clock),
         )

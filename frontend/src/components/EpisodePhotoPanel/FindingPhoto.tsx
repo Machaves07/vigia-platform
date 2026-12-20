@@ -33,6 +33,7 @@ import { text } from '@/texts';
 import { Enlargeable } from './Enlargeable';
 import { EpisodePhotoPanel } from './EpisodePhotoPanel';
 import styles from './EpisodePhotoPanel.module.css';
+import { PhotoKeeping, PhotosGone } from './PhotoKeeping';
 import { PhotoSequencePlayer, type SequenceSegment } from './PhotoSequencePlayer';
 
 export interface FindingPhotoProps {
@@ -54,6 +55,8 @@ export interface FindingPhotoProps {
   readonly request: 'on_mount' | 'on_gesture';
   /** El panel entero plegado hasta el gesto (la ficha de vida). */
   readonly folded?: boolean;
+  /** Las que hubo y se borraron al cumplir su plazo, si ya no queda ninguna. */
+  readonly gone?: { readonly deleted_at: string | null } | null;
   readonly timeZone: string;
   /** Horas agregadas por el servidor (zona unipersonal). */
   readonly aggregated: boolean;
@@ -111,6 +114,7 @@ export function FindingPhoto({
   canView,
   request,
   folded = false,
+  gone = null,
   timeZone,
   aggregated,
   clock,
@@ -120,7 +124,7 @@ export function FindingPhoto({
 }: FindingPhotoProps) {
   const [opened, setOpened] = useState(request === 'on_mount' && !folded);
   const [unfolded, setUnfolded] = useState(!folded);
-  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+  const [missing, setMissing] = useState<ReadonlySet<string>>(() => new Set());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const counter = useRef(0);
   const mediaRef = useRef<HTMLDivElement>(null);
@@ -149,7 +153,7 @@ export function FindingPhoto({
   // se ve: no hace falta memorizarla.
   const onImageError = (error: unknown) => {
     if (isNotFound(error)) {
-      if (photoId !== null) setGone((previous) => new Set(previous).add(photoId));
+      if (photoId !== null) setMissing((previous) => new Set(previous).add(photoId));
       return;
     }
     counter.current += 1;
@@ -162,7 +166,11 @@ export function FindingPhoto({
     return (
       <div className={styles.block} data-part="finding_photo">
         <Heading level={headingLevel}>{title}</Heading>
-        <Message textKey="episode_photo_panel.finding.none" />
+        {gone === null ? (
+          <Message textKey="episode_photo_panel.finding.none" />
+        ) : (
+          <PhotosGone deletedAt={gone.deleted_at} timeZone={timeZone} />
+        )}
       </div>
     );
   }
@@ -252,7 +260,7 @@ export function FindingPhoto({
   } else {
     const image = !canView ? (
       <Message textKey="episode_photo_panel.finding.no_permission" />
-    ) : gone.has(current.photo_id) ? (
+    ) : missing.has(current.photo_id) ? (
       <Message textKey="episode_photo_panel.finding.gone" />
     ) : (sequence || current.has_image) && !opened ? (
       placeholder
@@ -282,7 +290,10 @@ export function FindingPhoto({
         instant={instant}
         media={
           <div className={styles.media} ref={mediaRef} tabIndex={-1} data-part="photo_media">
-            {layout === 'stage' && canView && current.has_image && !gone.has(current.photo_id) ? (
+            {layout === 'stage' &&
+            canView &&
+            current.has_image &&
+            !missing.has(current.photo_id) ? (
               <Enlargeable>{image}</Enlargeable>
             ) : (
               image
@@ -309,9 +320,13 @@ export function FindingPhoto({
       {folded ? (
         <div hidden={!unfolded} data-part="photo_fold">
           {panel}
+          <PhotoKeeping photo={current} />
         </div>
       ) : (
-        panel
+        <>
+          {panel}
+          <PhotoKeeping photo={current} />
+        </>
       )}
     </div>
   );

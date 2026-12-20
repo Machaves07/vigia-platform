@@ -79,7 +79,8 @@ PHOTO_FIELDS: Final = frozenset(
         "episode_duration_ms",
         "condition_duration_ms",
         "received_at",
-        "expires_at",
+        "kept_until",
+        "kept_rule",
         "has_image",
         "image_absent_reason",
         "width",
@@ -402,7 +403,8 @@ async def test_identifiers_that_are_not_uuids_are_not_found_before_anything() ->
 
 def _predicates(statement: Any) -> set[str]:
     """Los predicados de primer nivel del ``WHERE`` principal (separados por `` AND ``)."""
-    sql = str(statement.text)
+    # Sin la cuenta del plazo, que lleva su propio ``WHERE`` (``photo_keeping``).
+    sql = str(statement.text).replace(episode_photo_queries._KEPT_NOW, "")
     where = sql[sql.index(" WHERE ") + len(" WHERE ") :]
     where = where.split(" ORDER BY ")[0].split(" AND EXISTS ")[0]
     return {predicate.strip() for predicate in where.split(" AND ")}

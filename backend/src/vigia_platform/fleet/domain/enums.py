@@ -25,6 +25,7 @@ __all__ = [
     "FleetAlarmKind",
     "GroupBy",
     "IndicatorLevel",
+    "KeepRule",
     "UpdateResult",
     "UploadGrantStatus",
     "register_fleet_label_bindings",
@@ -108,6 +109,18 @@ class GroupBy(enum.StrEnum):
     MONTH = "month"
 
 
+class KeepRule(enum.StrEnum):
+    """Por qué se conservan hasta ese día las fotos de un hallazgo (R-3, A-148)."""
+
+    CONFIRMED = "confirmed"
+    WHILE_OPEN = "while_open"
+    """Confirmado y abierto, con los 5 años cumplidos: sin fecha, hasta que se cierre."""
+    UNANSWERED = "unanswered"
+    NOT_CONFIRMED = "not_confirmed"
+    UNKNOWN = "unknown"
+    """No se puede saber: sin fecha, y no se borra."""
+
+
 FLEET_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "enrollment_code_status": EnrollmentCodeStatus,
     "enrollment_attempt_result": EnrollmentAttemptResult,
@@ -115,6 +128,7 @@ FLEET_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "fleet_alarm_kind": FleetAlarmKind,
     "update_result": UpdateResult,
     "upload_grant_status": UploadGrantStatus,
+    "keep_rule": KeepRule,
 }
 """Enumeración de ``labels.platform.es.json`` → lista cerrada del código (NFR-GOB-67)."""
 

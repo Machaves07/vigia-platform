@@ -34,6 +34,7 @@ from hypothesis import strategies as st
 from tests.writer_support import unit_context
 from vigia_platform.accreditation.metrics.compute import compute_metrics
 from vigia_platform.accreditation.metrics.model import MetricValue
+from vigia_platform.fleet.adapters.postgres.photo_keeping import KeepRule
 from vigia_platform.fleet.application.finding_photos import FindingPhoto, FindingPhotoKey
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.audit_writer import ResourceRef
@@ -1379,7 +1380,8 @@ def _finding_photo(index: int, at: datetime) -> FindingPhoto:
         started_at=at,
         ended_at=at + timedelta(seconds=2),
         received_at=at + timedelta(seconds=40),
-        expires_at=None,
+        kept_through=None,
+        kept_rule=KeepRule.UNANSWERED,
         camera_id=None,
         frame_at=at + timedelta(seconds=1),
         width=320,

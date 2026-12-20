@@ -48,9 +48,10 @@ from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
 from tests.loop_classification_support import SAME_ORIGIN, Who
 from tests.loop_detail_support import DetailStack, detail_stack
-from vigia_platform.fleet.application.episode_photo_purge import EpisodePhotoPurger, PurgeReport
+from vigia_platform.fleet.application.episode_photo_purge import EpisodePhotoPurger, FindingsReport
 from vigia_platform.fleet.domain.ingest_order import IngestKind
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
+from vigia_platform.ledger.application.audit_writer import AuditWriter
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.clock import SimulatedClock
 from vigia_platform.shared.context import Role
@@ -326,7 +327,8 @@ def test_the_detail_brings_only_the_photos_of_each_record_in_index_order(
         "episode_duration_ms": 4250,
         "condition_duration_ms": first.document["condition_duration_ms"],
         "received_at": _stamp(peak.received_at),
-        "expires_at": None,
+        "kept_until": first_photo["kept_until"],  # ``test_finding_photo_deletion``
+        "kept_rule": "unanswered",
         "has_image": True,
         "image_absent_reason": None,
         "width": 320,
@@ -471,14 +473,12 @@ def test_in_a_single_occupancy_zone_every_mark_of_a_photo_is_aggregated(
         record_id=_node_record(finding),
         episode_id=_episode(finding),
         received_at=received,
-        expires_at=received + dt.timedelta(days=400),
     )
     expected = {
         "frame_at": _shown(photo.frame_at) if photo.frame_at else None,
         "started_at": _shown(photo.started_at),
         "ended_at": _shown(photo.ended_at),
         "received_at": _shown(photo.received_at),
-        "expires_at": _shown(photo.expires_at) if photo.expires_at else None,
     }
     assert expected["received_at"] != _stamp(photo.received_at)  # la marca exacta cambia
     body = _ok(stack.detail(coordinator, finding_state_id))
@@ -567,7 +567,6 @@ def test_a_photo_that_is_not_of_one_of_its_records_is_not_found_and_denied(
     organization = finding.organization
     finding_state_id = stack.finding_state_id(finding)
     record, episode = _node_record(finding), _episode(finding)
-    now = stack.world.stack.now()
     refused = {
         "ajena": _seed(
             stack, organization, record_id=_node_record(other), episode_id=_episode(other)
@@ -584,15 +583,6 @@ def test_a_photo_that_is_not_of_one_of_its_records_is_not_found_and_denied(
         ),
         "commissioning": _seed(
             stack, organization, record_id=None, episode_id=episode, mode="commissioning"
-        ),
-        "vencida": _seed(
-            stack,
-            organization,
-            record_id=record,
-            episode_id=episode,
-            photo_index=1,
-            received_at=now - 2 * _DAY,
-            expires_at=now - _DAY,
         ),
         "sin imagen": _seed(
             stack,
@@ -670,24 +660,26 @@ def test_reads_launched_together_with_the_purge_are_whole_or_not_found(
     finding = stack.received()
     organization = finding.organization
     finding_state_id = stack.finding_state_id(finding)
-    received = stack.world.stack.now()
-    expires = received + 3 * _DAY
+    now = stack.world.stack.now()
     photo = _seed(
         stack,
         organization,
         record_id=_node_record(finding),
         episode_id=_episode(finding),
-        received_at=received,
-        expires_at=expires,
+        received_at=now - 400 * _DAY,
     )
-    purger = EpisodePhotoPurger(database=stack.database, clock=SimulatedClock(expires))
+    answered = stack.classify(coordinator, finding, "false_positive", "reflection_or_glare")
+    assert answered.status_code in (200, 201), answered.text
+    clock = SimulatedClock(now + 40 * _DAY)
+    writer = AuditWriter(
+        database=stack.database, clock=clock, provider_organization_id=uuid.uuid4()
+    )
+    purger = EpisodePhotoPurger(database=stack.database, clock=clock, audit=writer)
 
-    async def purge() -> PurgeReport:
-        async with stack.database.transaction(system(organization.organization_id)) as transaction:
-            report: PurgeReport = await purger.purge(transaction)
-            return report
+    async def purge() -> FindingsReport:
+        return await purger.purge_findings(system(organization.organization_id))
 
-    async def scenario() -> tuple[list[httpx.Response], PurgeReport]:
+    async def scenario() -> tuple[list[httpx.Response], FindingsReport]:
         reads = [
             _aimage(stack, coordinator, finding_state_id, photo.photo_id) for _ in range(_READERS)
         ]
@@ -695,7 +687,7 @@ def test_reads_launched_together_with_the_purge_are_whole_or_not_found(
         return list(responses), report
 
     responses, report = stack.run(scenario())
-    assert photo.photo_id in report.expired
+    assert photo.photo_id in report.deleted
     outcomes: list[str] = []
     for response in responses:
         if response.status_code == 200:

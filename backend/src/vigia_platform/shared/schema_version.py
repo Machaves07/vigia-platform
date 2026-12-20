@@ -32,8 +32,10 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 54
-"""Versión mínima del esquema que exige el código de esta imagen: ``laz_0054`` (el control temporal
+MINIMUM_SCHEMA_VERSION: Final = 55
+"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0055`` (las fotos del
+hallazgo sin fecha propia y el índice por antigüedad con que las recorre el borrado diario, A-148),
+que incluye ``laz_0054`` (el control temporal
 ``loop.interim_control``, la aprobación ``catalog.usage_approval_without_agreement`` y los dos
 parámetros de la revisión, que leen y escriben el lazo y las compuertas, A-143 y A-144), que incluye
 ``nuc_0053`` (solo índices) y ``gob_0052`` (las alarmas de
