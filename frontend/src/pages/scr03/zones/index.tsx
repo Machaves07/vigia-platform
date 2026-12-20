@@ -70,11 +70,34 @@ function waitingText(waiting: Waiting | 'unknown'): string {
 
 function WaitingLine({ zoneId }: { readonly zoneId: string }): ReactNode {
   const waiting = useWaiting(zoneId);
-  if (waiting == null) return null;
+  if (waiting === null) return null;
+  // Lo más largo que dice, y el sitio del enlace: al llegar el número no se mueven las filas.
+  const said = {
+    className: coordinator.reserve,
+    'data-reserve': text('scr03_zones.waiting_unknown'),
+  };
+  const place = (
+    <span className={styles.kept} aria-hidden="true" data-part="kept_link">
+      {text('scr03_zones.see_waiting')} ›
+    </span>
+  );
+  if (waiting === undefined)
+    return (
+      <p className={styles.big} data-part="counting">
+        <span {...said}>
+          <span>{text('scr03_zones.counting')}</span>
+        </span>
+        {place}
+      </p>
+    );
   return (
     <p className={styles.big} data-part="waiting">
-      <span>{waitingText(waiting)}</span>{' '}
-      {waiting !== 'unknown' && waiting.count > 0 && (
+      <span {...said}>
+        <span>{waitingText(waiting)}</span>
+      </span>{' '}
+      {waiting === 'unknown' || waiting.count === 0 ? (
+        place
+      ) : (
         // «Pendientes» de esa zona: las mismas, en «Por revisar» y «Dudosas».
         <Link to={`/pending?z=${zoneId}`} data-part="see_waiting">
           {text('scr03_zones.see_waiting')} ›

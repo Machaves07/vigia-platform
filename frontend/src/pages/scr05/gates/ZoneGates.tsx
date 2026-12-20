@@ -154,10 +154,6 @@ export function ZoneGates({ zoneId }: { readonly zoneId: string }) {
                 onCreated={setCreated}
               />
             ) : null}
-            {/* También si está aprobado y no consta por qué: aprobarlo aquí lo deja registrado. */}
-            {canRun && (data.usage.status !== 'approved' || data.usage.basis === 'unrecorded') ? (
-              <WithoutAgreementApproval zoneId={zoneId} inUse={data.usage.status === 'approved'} />
-            ) : null}
             {canRun && approvable !== null ? (
               <ApprovalSection
                 key={`approval:${approvable}`}
@@ -166,6 +162,11 @@ export function ZoneGates({ zoneId }: { readonly zoneId: string }) {
                   setCreated(approval.agreement);
                 }}
               />
+            ) : null}
+            {/* También si está aprobado y no consta por qué: aprobarlo aquí lo deja registrado. La excepción, después de lo
+                normal: firmar y aprobar el acuerdo. */}
+            {canRun && (data.usage.status !== 'approved' || data.usage.basis === 'unrecorded') ? (
+              <WithoutAgreementApproval zoneId={zoneId} inUse={data.usage.status === 'approved'} />
             ) : null}
           </section>
           {canRun ? (

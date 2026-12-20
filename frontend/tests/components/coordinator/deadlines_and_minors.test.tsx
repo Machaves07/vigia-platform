@@ -28,6 +28,7 @@ import {
   part,
   ready,
   reviewing,
+  withPhotos,
   scene,
   shown,
   submit,
@@ -278,7 +279,12 @@ describe('«Es lo mismo», solo de una confirmada', { timeout: 60_000 }, () => {
   });
 
   it('m_sin_mirar: de una confirmada se ofrece, y pide mirar las fotos antes', async () => {
-    const view = await scene({ route: reviewing(2), seen: near('confirmed') });
+    // Con fotos que mirar: sin ninguna, no se pide (`steps.test.tsx`, m_mira_sin_fotos).
+    const view = await scene({
+      route: reviewing(2),
+      seen: near('confirmed'),
+      detail: { records: [withPhotos(1)] },
+    });
     await ready(view, 2);
     const offer = need(part(view, 'same_as'));
     expect(offer.textContent).toContain(text('scr13_steps.same.look'));

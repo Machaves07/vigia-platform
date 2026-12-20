@@ -79,15 +79,18 @@ export async function readDay(
   return data;
 }
 
-/** El resumen de los días `[from, to]`, de una zona o de todas las de la sesión. */
+/** Las zonas que caben en un resumen de un mes: el servidor admite 155 zona-días. */
+export const SUMMARY_ZONES = 5;
+
+/** El resumen de los días `[from, to]`, de esas zonas o de todas las de la sesión. */
 export async function readSummary(
   from: string,
   to: string,
-  zoneId: string | null,
+  zoneIds: readonly string[] | null,
   signal: AbortSignal,
 ): Promise<MeasuredSummary> {
   const data = await measuredPort.summary.read(
-    { query: { from, to, ...(zoneId === null ? {} : { zone_id: zoneId }) } },
+    { query: { from, to, ...(zoneIds === null ? {} : { zone_id: [...zoneIds] }) } },
     signal,
   );
   const length =
@@ -98,7 +101,7 @@ export async function readSummary(
     data.zones.some((zone) => zone.days.length !== length || zone.days[0]?.day !== from)
   )
     throw new Error('Resumen de otro periodo.');
-  if (zoneId !== null && (data.zones.length !== 1 || data.zones[0]?.zone_id !== zoneId))
+  if (zoneIds !== null && data.zones.map((zone) => zone.zone_id).join() !== zoneIds.join())
     throw new Error('Resumen de otra zona.');
   return data;
 }

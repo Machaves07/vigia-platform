@@ -112,7 +112,7 @@ describe('SignalReadings (TASK-587)', () => {
     const [row] = items(container);
     if (row === undefined) throw new Error('Sin señal.');
     expect(row.querySelector('time')?.getAttribute('dateTime')).toBe('2026-01-01T12:00:00.000Z');
-    expect(row.querySelector('time')?.textContent).toBe('01/01/2026, 07:00:00');
+    expect(row.querySelector('time')?.textContent).toBe('01/01/2026, 07:00');
     expect(part(row, 'signal_aggregated')?.textContent).toBe(text('signal_readings.aggregated'));
   });
 

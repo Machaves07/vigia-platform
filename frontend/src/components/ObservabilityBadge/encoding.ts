@@ -58,6 +58,12 @@ const CAUSE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   ...platform.platform_cause,
 });
 
+/** La etiqueta más larga: la que más sitio pide. */
+export const LONGEST_CAUSE = Object.values(CAUSE_LABELS).reduce(
+  (longest, each) => (each.length > longest.length ? each : longest),
+  '',
+);
+
 /** Etiqueta neutral de la causa, o `undefined` si no está en ninguna lista cerrada. */
 export function causeLabel(cause: string): string | undefined {
   return Object.hasOwn(CAUSE_LABELS, cause) ? CAUSE_LABELS[cause] : undefined;

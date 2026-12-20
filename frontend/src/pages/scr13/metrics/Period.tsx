@@ -679,7 +679,8 @@ export function PeriodView(props: PeriodProps): ReactNode {
       params: { from: period.from, to: period.to, zone_id: zoneId },
     }),
     policy: policyFor('GET /accreditation/measured-exposure/summary'),
-    read: ({ signal }) => readSummary(period.from, period.to, zoneId, signal),
+    read: ({ signal }) =>
+      readSummary(period.from, period.to, zoneId === null ? null : [zoneId], signal),
   });
   let body: ReactNode;
   if (summary.data !== undefined) body = <Body {...props} data={summary.data} />;

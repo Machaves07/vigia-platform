@@ -8,11 +8,13 @@ import { describe, expect, it } from 'vitest';
 import { queries } from '@/client/validators.js';
 
 describe('validadores compartidos', () => {
-  it('el resumen de la exposición medida reutiliza el validador de la consulta del día', () => {
+  it('el resumen de la exposición medida tiene el suyo: admite varias zonas (O-101)', () => {
     const day = queries.get_measured_exposure_accreditation_measured_exposure_get;
     const summary = queries.get_measured_summary_accreditation_measured_exposure_summary_get;
-    expect(summary).toBe(day);
+    expect(summary).not.toBe(day);
     expect(summary({ from: '2026-03-01', to: '2026-03-31' })).toBe(true);
+    const zones = ['0190a1b2-0000-7000-8000-000000000001', '0190a1b2-0000-7000-8000-000000000002'];
+    expect(summary({ from: '2026-03-01', to: '2026-03-31', zone_id: zones })).toBe(true);
     expect(summary({ from: '2026-03-01' })).toBe(false);
     expect(summary({ from: '2026-03-01', to: '2026-03-31', otro: 'x' })).toBe(false);
   });

@@ -1057,6 +1057,14 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
     expect(improved()?.textContent).not.toContain('Coordinación SST');
     // En la historia sí está, con su nombre.
     expect(document.body.textContent).toContain(label('milestone_kind', 'interim_control_photo'));
+    // m_mismo_icono: la acción, el control y su foto, cada uno con el suyo.
+    const icon = (kind: string) =>
+      document.querySelector(`[data-kind="${kind}"] [data-part="icon"]`)?.textContent;
+    const icons = ['action_assigned', 'interim_control_recorded', 'interim_control_photo'].map(
+      icon,
+    );
+    expect(icons.every((each) => (each ?? '') !== '')).toBe(true);
+    expect(new Set(icons).size).toBe(3);
     // Y el control dice qué protege, qué falta y qué día se revisa, sin una hora que no tiene.
     expect(document.body.textContent).toContain(label('interim_protection', 'restricted_access'));
     expect(document.body.textContent).toContain('Contratista externo');

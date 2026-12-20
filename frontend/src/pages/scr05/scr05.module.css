@@ -2,6 +2,13 @@
 .page {
   display: grid;
   gap: var(--space-6);
+  /* En el teléfono, una fecha con su zona horaria no ensancha la página: se parte. */
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.page :is(.section, .panel, .facts, .fact) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .section {

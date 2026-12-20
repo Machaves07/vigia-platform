@@ -26,6 +26,8 @@ export interface TimestampWithOffsetProps {
   readonly zone?: 'inline' | 'header';
   /** Solo la fecha, sin la hora (un plazo que vence en un día; VIG-366, S3-25). */
   readonly dateOnly?: boolean;
+  /** Sin segundos: una hora aproximada (zona de una sola persona) no los tiene. */
+  readonly minutes?: boolean;
 }
 
 function ZonedTime({
@@ -33,11 +35,13 @@ function ZonedTime({
   timeZone,
   inlineZone,
   dateOnly,
+  minutes = false,
 }: {
   instant: string;
   timeZone: string;
   inlineZone: boolean;
   dateOnly: boolean;
+  minutes?: boolean;
 }) {
   const value = plantTime(instant, timeZone);
   if (value === null) {
@@ -53,7 +57,7 @@ function ZonedTime({
           {value.local.slice(0, 10)}
         </time>
       ) : (
-        <time dateTime={value.iso}>{value.local}</time>
+        <time dateTime={value.iso}>{minutes ? value.local.slice(0, -3) : value.local}</time>
       )}
       {inlineZone && (
         <>
@@ -89,6 +93,7 @@ export function TimestampWithOffset({
   plantName,
   zone = 'inline',
   dateOnly = false,
+  minutes = false,
 }: TimestampWithOffsetProps) {
   const inlineZone = zone === 'inline';
   const offset = nodeTime === undefined ? null : nodeOffset(instant, nodeTime);
@@ -105,6 +110,7 @@ export function TimestampWithOffset({
           timeZone={timeZone}
           inlineZone={inlineZone}
           dateOnly={dateOnly}
+          minutes={minutes}
         />
       </span>
       {nodeTime !== undefined && (

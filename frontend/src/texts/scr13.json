@@ -34,7 +34,7 @@
   "scr13.activity_count": "Actividad del lazo",
   "scr13.overdue_days": "Días de vencimiento",
   "scr13.highlighted": "Destacado por el servidor",
-  "scr13.highlight_threshold": "Umbral de destacado del servidor: {days} días",
+  "scr13.highlight_threshold": "Se destacan los que llevan más de {days} días vencidos",
   "scr13.highlighted_count": "Total de destacados en la zona",
   "scr13.projection_rebuilding": "Proyección en reconstrucción: los vencidos y recuentos pueden estar desactualizados.",
   "scr13.projection_diverged": "Proyección divergente: los vencidos y recuentos no están verificados contra el expediente.",

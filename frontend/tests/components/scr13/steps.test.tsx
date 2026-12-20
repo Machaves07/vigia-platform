@@ -23,6 +23,7 @@ import {
   beat,
   COORDINATOR,
   gate,
+  withPhotos,
   LICENSE,
   need,
   one,
@@ -636,6 +637,38 @@ describe('Paso 2 · la acción', { timeout: 60_000 }, () => {
     expect(view.loop.posted).toEqual([]);
     expect(part(view, 'last_action')).toBeNull();
   });
+
+  it.each([true, false])(
+    'm_boton_que_baja (con otra: %s): «Usar esa acción» tiene su sitio antes de saberse',
+    async (other) => {
+      const net = gate();
+      const view = await scene({
+        route: reviewing(2),
+        before: (loop) => {
+          if (other) loop.assign(findingId(6), ACTION_BODY, USER_B);
+        },
+      });
+      view.held.records = net.wait;
+      await ready(view, 2);
+      const place = await shown(view, 'last_action_place');
+      expect(place.textContent).toContain(text('scr13_steps.action.looking'));
+      const kinds = one(view, '[data-action-type="engineering"]');
+      expect(place.compareDocumentPosition(kinds) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      act(() => {
+        net.open();
+      });
+      if (other) {
+        await shown(view, 'use_last_action');
+        expect(part(view, 'last_action_place')).toBeNull();
+      } else {
+        await waitFor(() => {
+          expect(part(view, 'last_action_place')?.textContent).toContain(
+            text('scr13_steps.action.no_other'),
+          );
+        }, WAIT);
+      }
+    },
+  );
 
   it('m_17_sin_accion: las 17 seguidas, una por una, con la última comprometida a mano', async () => {
     const seen: readonly Seen[] = Array.from({ length: 17 }, (_, n) => ({
@@ -1339,6 +1372,23 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
     });
     // La siguiente está a 21 minutos de la recién respondida: no se ofrece.
     expect(part(view, 'same_as')).toBeNull();
+  });
+
+  it('m_mira_sin_fotos: sin fotos no pide mirarlas; con fotos, sí', async () => {
+    const without = await scene({ route: reviewing(2), seen: NEAR });
+    await ready(without, 2);
+    expect(part(without, 'same_as')).not.toBeNull();
+    expect(part(without, 'same_look')).toBeNull();
+    expect(part(without, 'hint')).toBeNull();
+    without.unmount();
+    const seen = await scene({
+      route: reviewing(2),
+      seen: NEAR,
+      detail: { records: [withPhotos(2)] },
+    });
+    await ready(seen, 2);
+    expect(part(seen, 'same_look')?.textContent).toContain(text('scr13_steps.same.look'));
+    expect(part(seen, 'hint')).not.toBeNull();
   });
 
   it('m_pide_lo_que_sabe: la respondida en esta sesión no se vuelve a pedir', async () => {

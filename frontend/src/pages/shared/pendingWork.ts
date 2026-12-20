@@ -50,7 +50,7 @@ export function tasksOf(work: PendingWork): readonly Task[] {
 const LIST = new Intl.ListFormat('es', { type: 'conjunction' });
 
 /** Lo que dice AngeLIA de lo que hay por hacer. Si no se pudo contar todo, es un mínimo y lo dice. */
-export function guideOf(work: PendingWork): string {
+export function guideOf(work: PendingWork, time: string): string {
   const partial = work.partitions.length > 0;
   const parts = (['to_review', 'doubtful', 'without_action', 'overdue'] as const)
     .filter((id) => work[id] > 0)
@@ -60,7 +60,8 @@ export function guideOf(work: PendingWork): string {
   if (partial) return text('coordinator.guide.unknown');
   if (work.in_progress > 0)
     return `${text('coordinator.guide.none_to_do')} ${counted('coordinator.guide.in_progress', work.in_progress)}`;
-  return text('coordinator.guide.none');
+  // Con su hora: la página puede llevar abierta un rato.
+  return text('coordinator.guide.none').replace('{time}', time);
 }
 
 export interface Start {

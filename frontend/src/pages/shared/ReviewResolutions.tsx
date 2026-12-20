@@ -52,7 +52,11 @@ export function ReviewResolutions({
             <p data-part="reason_text">{item.reason_text}</p>
             <p>
               {text('finding_journey.resolved_at')}:{' '}
-              <TimestampWithOffset instant={item.resolved_at} timeZone={timeZone} />
+              <TimestampWithOffset
+                instant={item.resolved_at}
+                timeZone={timeZone}
+                minutes={timeAggregated}
+              />
               {timeAggregated && <> ({text('finding_journey.aggregated')})</>}
             </p>
             <p data-role-in-use={item.resolved_by.role_in_use}>

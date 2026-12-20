@@ -45,14 +45,23 @@ function known(state: string): boolean {
   return Object.hasOwn(TONES, state);
 }
 
+/**
+ * Los días de retraso, como se le dicen a una persona: desde el último día del plazo. El servidor los
+ * cuenta desde el fin exclusivo, la medianoche que le sigue (`overdue_days`), así que es uno menos:
+ * si venció el 7, el 9 lleva 2 días. Solo cambia lo que se enseña; lo que destaca al gerente sigue
+ * siendo la cuenta del servidor.
+ */
+export const shownOverdueDays = (overdueDays: number): number => overdueDays + 1;
+
 /** El texto del chip: el del estado y, si se conoce, su tiempo. */
 function statusText(
   state: string,
   timing: { readonly overdueDays?: number; readonly dueAt?: string | null; readonly now?: number },
 ): string {
   if (!known(state)) return text('status_chip.unknown');
-  if (state === 'overdue' && timing.overdueDays !== undefined && timing.overdueDays > 0) {
-    return `${text('status_chip.overdue_since')} ${relative.format(-timing.overdueDays, 'day')}`;
+  if (state === 'overdue' && timing.overdueDays !== undefined && timing.overdueDays >= 0) {
+    const days = shownOverdueDays(timing.overdueDays);
+    return `${text('status_chip.overdue_since')} ${relative.format(-days, 'day')}`;
   }
   if (
     state === 'action_assigned' &&

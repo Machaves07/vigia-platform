@@ -2,13 +2,17 @@
  * El inicio del coordinador SST (A-141): lo que le toca de todos los días, con un solo botón y cada
  * número con su lista; si cada zona se está viendo ahora (H-11), y saltar a una fecha.
  */
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { guideOf, startOf, tasksOf } from '@/pages/shared/pendingWork';
-import { mostSeen, standingOf } from '@/pages/shared/ZoneNow';
+import { BlindZones, mostSeen, standingOf } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 
 import { WAIT } from '../scr13/support';
@@ -69,10 +73,10 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     [
       'nada',
       { to_review: 0, without_action: 0 },
-      'No tienes pendientes ahora. Esto no indica que no haya riesgo.',
+      'A las 10:00 no tenías pendientes. Esto no indica que no haya riesgo.',
     ],
   ] as const)('m_frase: %s', (_name, overrides, sentence) => {
-    expect(guideOf(workOf(overrides))).toBe(sentence);
+    expect(guideOf(workOf(overrides), '10:00')).toBe(sentence);
   });
 
   it('m_sin_episodio: una dudosa confirmada no está en el día medido: se abre en sus pasos, y se dice', () => {
@@ -89,8 +93,8 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
 
   it('m_minimo_callado: si una planta no se pudo contar, dice «al menos» y nunca «nada»', () => {
     const partitions = [{ plant_id: OLDEST.plant_id, notice: 'projection_rebuilding' as const }];
-    expect(guideOf(workOf({ partitions }))).toMatch(/^Tienes al menos 12 por revisar/);
-    expect(guideOf(workOf({ partitions, to_review: 0, without_action: 0 }))).toBe(
+    expect(guideOf(workOf({ partitions }), '10:00')).toMatch(/^Tienes al menos 12 por revisar/);
+    expect(guideOf(workOf({ partitions, to_review: 0, without_action: 0 }), '10:00')).toBe(
       text('coordinator.guide.unknown'),
     );
   });
@@ -132,7 +136,7 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     // Hoy hay una por revisar en la zona: aun así, el botón es el de todos los días.
     const view = await world({ seen: [{ at: 43, state: 'pending', seconds: 6 }] });
     await settled(view);
-    expect(view.part('say')?.textContent).toContain(guideOf(workOf()));
+    expect(view.part('say')?.textContent).toContain(guideOf(workOf(), '10:00'));
     expect(view.container.querySelectorAll('[data-start]')).toHaveLength(1);
     expect(view.part('review')).toBeNull();
     const start = screen.getByRole('link', { name: `${text('coordinator.start.review')} ›` });
@@ -182,7 +186,8 @@ describe('lo que te toca', { timeout: 40_000 }, () => {
     await waitFor(() => {
       expect(view.part('zones_chart')).not.toBeNull();
     }, WAIT);
-    for (const name of ['tasks', 'zone_now', 'blind_zones']) expect(view.part(name)).toBeNull();
+    for (const name of ['tasks', 'zone_now', 'blind_zones', 'zones_watch'])
+      expect(view.part(name)).toBeNull();
     expect(view.asked).toMatchObject({ pending: 0, coverage: [] });
     expect(screen.queryByLabelText(text('scr13_day.jump'))).toBeNull();
   });
@@ -221,13 +226,125 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
     );
     expect(standings).toEqual(['seen', 'partly', 'offline', 'unseen', 'inactive']);
     expect(view.part('blind_zones')?.textContent).toBe(
-      `${text('coordinator.now.blind')} Zona sintética 3 y Zona sintética 4. ${text('coordinator.now.blind_rest')}`,
+      'No estoy viendo: Zona sintética 3 y Zona sintética 4. No sé qué pasa ahí. Comprobado a las 10:00.',
     );
     // Cada una, con icono y con la hora de la comprobación.
     const first = view.container.querySelector('[data-standing="offline"]');
     expect(first?.querySelector('[data-icon="eye_unknown"]')).not.toBeNull();
     expect(first?.textContent).toContain(`${text('coordinator.now.checked')} 10:00.`);
     expect(view.asked.coverage).toEqual(ZONES);
+  });
+
+  it('m_aviso_que_empuja y m_estado_que_crece: el sitio está guardado antes de saberse', async () => {
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    const view = await world({ held });
+    await waitFor(() => {
+      expect(view.part('zones_chart')).not.toBeNull();
+    }, WAIT);
+    const places = () =>
+      [
+        ...view.container.querySelectorAll<HTMLElement>(
+          '[data-part="zones_watch"], [data-part="zone_now"]',
+        ),
+      ].map(({ className, dataset }) => [className, dataset.part, dataset.reserve ?? '']);
+    const before = places();
+    // El aviso de arriba y las cinco zonas.
+    expect(before).toHaveLength(6);
+    expect(before[0]?.[1]).toBe('zones_watch');
+    expect(view.part('zones_watch')?.textContent).toBe(text('coordinator.now.checking_all'));
+    act(() => {
+      arrive();
+    });
+    await settled(view);
+    await waitFor(() => {
+      expect(view.part('blind_zones')).not.toBeNull();
+    }, WAIT);
+    expect(places()).toEqual(before);
+    // En el sitio cabe lo que dice cada uno.
+    for (const each of view.container.querySelectorAll<HTMLElement>('[data-reserve]'))
+      expect(each.dataset.reserve?.length).toBeGreaterThanOrEqual(each.textContent.length);
+    // Lo guarda la hoja de estilo, sin repetir la frase para quien la oye.
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(
+      resolve(here, '../../../src/pages/shared/coordinator.module.css'),
+      'utf8',
+    );
+    expect(css).toMatch(
+      /\.reserve::after \{\s*visibility: hidden;\s*content: attr\(data-reserve\);/,
+    );
+  });
+
+  it('m_comprobado_sin_hora: con la página abierta, dice a qué hora se comprobó y no «ahora»', async () => {
+    const view = await world({
+      standings: ZONES.map(() => ['observable', []] as const),
+      work: workOf({ to_review: 0, without_action: 0 }),
+    });
+    await settled(view);
+    // Veinte minutos después, sin volver a comprobar, sigue siendo lo de las 10:00.
+    act(() => {
+      view.clock.advance(20 * 60_000);
+    });
+    fireEvent.focus(window);
+    expect(view.part('none_blind')?.textContent).toMatch(/^Comprobado a las 10:00: .+ estaba/);
+    expect(view.part('say')?.textContent).toMatch(/A las \d\d:\d\d no tenías pendientes\./);
+    for (const name of ['zones_watch', 'say'])
+      expect(view.part(name)?.textContent).not.toMatch(/\bahora\b/i);
+  });
+
+  it('m_cincuenta_callado: con más zonas de las que se comprueban, dice cuántas', () => {
+    const zones = Array.from({ length: 51 }, (_, index) => ({
+      zone_id: String(index),
+      name: `Zona sintética ${String(index + 1)}`,
+    }));
+    const coverage = (state: string) => ({
+      zone_id: OLDEST.zone_id,
+      instant: '2026-03-11T13:00:00.000Z',
+      state,
+      causes: [],
+      layer: 'node_report',
+      clock_basis: 'node',
+      source_record_ids: [],
+    });
+    const said = (first: string, count: number) => {
+      const own = zones.slice(0, count);
+      const now = new Map(
+        own
+          .slice(0, 50)
+          .map(({ zone_id }, index) => [zone_id, coverage(index === 0 ? first : 'observable')]),
+      );
+      const view = render(<BlindZones zones={own} now={now} timeZone="America/Bogota" />);
+      const found = view.container.textContent;
+      view.unmount();
+      return found;
+    };
+    expect(said('observable', 51)).toBe(
+      'Comprobado a las 08:00, de las 50 primeras: ninguna zona activa estaba sin ver.',
+    );
+    expect(said('not_observable', 51)).toBe(
+      'No estoy viendo: Zona sintética 1. No sé qué pasa ahí. Comprobado a las 08:00, de las 50 primeras.',
+    );
+    expect(said('observable', 50)).toBe(
+      'Comprobado a las 08:00: ninguna zona activa estaba sin ver.',
+    );
+  });
+
+  it('m_inactiva_cuenta: sin ninguna zona activa no dice que se vieran', async () => {
+    const view = await world({
+      standings: ZONES.map(() => ['not_observable', ['zone_not_active']] as const),
+    });
+    await settled(view);
+    expect(view.part('zones_watch')?.textContent).toBe(
+      'Comprobado a las 10:00: ninguna zona activa.',
+    );
+  });
+
+  it('m_comprobacion_fallida: si no se pudo comprobar ninguna, no inventa la hora', async () => {
+    const view = await world({ standings: ZONES.map(() => 'fails' as const) });
+    await settled(view);
+    expect(view.part('blind_zones')?.textContent).toMatch(/^No pude comprobar: Zona sintética 1, /);
   });
 
   it('m_falla_una: si una zona no se pudo comprobar, se dice de ella y las demás se ven', async () => {
@@ -264,6 +381,10 @@ describe('si cada zona se está viendo ahora (H-11)', { timeout: 40_000 }, () =>
       .join(' ');
     expect(said).not.toMatch(/segur|despejad|sin riesgo|todo bien|normal/i);
     expect(view.part('blind_zones')).toBeNull();
+    // Ese sitio dice que se comprobó, y no más de lo que se sabe.
+    const watch = view.part('zones_watch')?.textContent;
+    expect(watch).toBe('Comprobado a las 10:00: ninguna zona activa estaba sin ver.');
+    expect(watch).not.toMatch(/segur|despejad|sin riesgo|todo bien|normal/i);
   });
 });
 

@@ -121,6 +121,8 @@ export interface ActionStepProps<D extends ActionDraft> {
   readonly failed: boolean;
   /** La última comprometida, para copiarla: se revisa y se registra aparte. */
   readonly last: ReusableAction | null;
+  /** Todavía se busca la última de la zona: se le guarda el sitio para que no empuje los botones. */
+  readonly looking?: boolean;
   readonly submitText: string;
   readonly onSubmit: (draft: D) => void;
   /** Lo que va debajo: la causa raíz. */
@@ -142,6 +144,7 @@ export function ActionStep<D extends ActionDraft>({
   sending,
   failed,
   last,
+  looking = false,
   submitText,
   onSubmit,
   children,
@@ -159,6 +162,9 @@ export function ActionStep<D extends ActionDraft>({
     ...FIELDS,
   });
   const at = (field: string) => (notice?.field === field ? notice : undefined);
+  // Si se guardó el sitio, se queda aunque no haya ninguna: quitarlo movería lo de debajo.
+  const [placed, setPlaced] = useState(false);
+  if (looking && last === null && !placed) setPlaced(true);
   const issues = showErrors ? actionIssues(draft, reason) : new Set<string>();
   const change = (next: Partial<ActionDraft & { readonly reason: string }>) => {
     reset();
@@ -189,6 +195,21 @@ export function ActionStep<D extends ActionDraft>({
                 change({ reason: value });
               }}
             />
+          )}
+          {last === null && draft.type === '' && (looking || placed) && (
+            <div className={styles.offer} data-part="last_action_place" role="status">
+              <p className={metrics.muted}>
+                {text(looking ? 'scr13_steps.action.looking' : 'scr13_steps.action.no_other')}
+              </p>
+              <button
+                type="button"
+                className={`${metrics.secondary ?? ''} ${styles.kept ?? ''}`}
+                aria-hidden="true"
+                tabIndex={-1}
+              >
+                {text('scr13_steps.action.use')}
+              </button>
+            </div>
           )}
           {last !== null && draft.type === '' && (
             <div className={styles.offer} data-part="last_action">

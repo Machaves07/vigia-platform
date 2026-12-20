@@ -90,7 +90,11 @@ function Classifications({
           </p>
           <p>
             {text('scr09.classify.classified_at')}:{' '}
-            <TimestampWithOffset instant={item.classified_at} timeZone={timeZone} />
+            <TimestampWithOffset
+              instant={item.classified_at}
+              timeZone={timeZone}
+              minutes={timeAggregated}
+            />
             {timeAggregated && <> ({text('scr09.classify.aggregated')})</>}
           </p>
           <p>

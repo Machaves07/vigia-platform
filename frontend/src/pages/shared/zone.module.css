@@ -83,6 +83,18 @@
   font-size: 1.125rem;
 }
 
+/* El enlace y el sitio que se le guarda mientras no se sabe si hace falta: miden lo mismo. */
+.big > a,
+.big > .kept {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+}
+
+.kept {
+  visibility: hidden;
+}
+
 .rows {
   display: grid;
   gap: var(--space-2);

@@ -204,11 +204,17 @@ describe('agregado del arnés y datos en el cliente (VIG-336)', () => {
     expect(check).toThrow(/Datos en el cliente/);
   });
 
-  it('m_aviso_imitado: lo que escribe la aplicación falla aunque hable de un módulo', async () => {
-    const { page, check } = await harness({ origin: ORIGIN });
-    page.emit('console', said(`Loading failed for the module with source “${MODULE}”.`));
-    expect(check).toThrow(/Datos en el cliente/);
-  });
+  it.each([
+    `Loading failed for the module with source “${MODULE}”.`,
+    `[aviso: "Loading failed for the module with source “${MODULE}”."]`,
+  ])(
+    'm_aviso_imitado: lo que escribe la aplicación falla aunque hable de un módulo',
+    async (text) => {
+      const { page, check } = await harness({ origin: ORIGIN });
+      page.emit('console', said(text));
+      expect(check).toThrow(/Datos en el cliente/);
+    },
+  );
 
   it.each([
     ['/findings/0190a1b2-2222-7000-8000-000000000001', false],
