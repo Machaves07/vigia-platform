@@ -29,6 +29,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router';
 
 import type { GroupMenu, Role, RouteGroup, ScreenDescriptor } from '@/app/descriptor';
 import type { HomeScreen, NavigationMap } from '@/app/navigation';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { sessionPort } from '@/ports/shared';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -249,12 +250,15 @@ function useScopeChoices(open: boolean) {
   const { principal } = useUiSession();
   const scope = principal?.organization.organization_id ?? 'none';
   const concession = principal?.concession_id ?? null;
-  return useScreenQuery({
-    key: screenKey({ screen: 'shell', operation: 'GET /hierarchy', scope, concession }),
-    policy: policyFor('GET /hierarchy'),
-    enabled: open,
-    read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
-  });
+  // Sin las retiradas: el selector ofrece las zonas reales.
+  return useRealZones(
+    useScreenQuery({
+      key: screenKey({ screen: 'shell', operation: 'GET /hierarchy', scope, concession }),
+      policy: policyFor('GET /hierarchy'),
+      enabled: open,
+      read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
+    }),
+  );
 }
 
 /** Entrada que necesita zona o planta: abre el selector y «Abrir» lleva a la elegida. */

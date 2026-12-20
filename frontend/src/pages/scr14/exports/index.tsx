@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { isCoordinator } from '@/pages/shared/coordinator';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { exportsClock, exportsPort, type ExportJob } from '@/ports/scr14Exports';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -24,16 +25,19 @@ function Exports() {
   const { principal } = useUiSession();
   const organizationId = principal?.organization.organization_id ?? '';
   const concession = principal?.concession_id ?? null;
-  const hierarchy = useScreenQuery({
-    key: screenKey({
-      screen: 'scr14',
-      operation: 'GET /hierarchy',
-      scope: organizationId,
-      concession,
+  // Las retiradas solo entran en una exportación si se piden (`RequestForm`).
+  const hierarchy = useRealZones(
+    useScreenQuery({
+      key: screenKey({
+        screen: 'scr14',
+        operation: 'GET /hierarchy',
+        scope: organizationId,
+        concession,
+      }),
+      policy: policyFor('GET /hierarchy'),
+      read: ({ signal }) => exportsPort.hierarchy.read({}, signal),
     }),
-    policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => exportsPort.hierarchy.read({}, signal),
-  });
+  );
   const scope =
     concession === null ? organizationId : (hierarchy.data?.organization.organization_id ?? '');
   const [jobs, setJobs] = useState<ExportJob[]>([]);
@@ -46,7 +50,7 @@ function Exports() {
   });
   const [exportId, setExportId] = useState('');
   const check = useFormCheck();
-  const plants = hierarchy.data?.plants ?? [];
+  const plants = hierarchy.full?.plants ?? [];
   const listedJobs = useScreenQuery({
     key: screenKey({
       screen: 'scr14',
@@ -76,6 +80,7 @@ function Exports() {
       >
         <RequestForm
           plants={plants}
+          retired={hierarchy.retired}
           scope={scope}
           concession={concession}
           onRequested={(job) => {

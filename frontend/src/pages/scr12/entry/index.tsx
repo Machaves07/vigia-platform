@@ -15,6 +15,7 @@ import { MonthInput } from '@/components/DateFields/DateFields';
 import { recentMonths } from '@/components/DateFields/parse';
 import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { HomeCards, useIsHome } from '@/pages/shared/HomeCards';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { monthlyClock, monthlyPort } from '@/ports/scr12Monthly';
 import { text } from '@/texts';
 import { descriptor } from '../descriptor';
@@ -27,8 +28,11 @@ function packagePath(zone: string, period: string): string {
 
 export default function Page() {
   const context = useMonthlyContext();
-  const hierarchy = useMonthlyRead(context, 'GET /hierarchy', {}, (signal) =>
-    monthlyPort.hierarchy.read({}, signal),
+  // Sin las retiradas: con una sola zona real se abre esa.
+  const hierarchy = useRealZones(
+    useMonthlyRead(context, 'GET /hierarchy', {}, (signal) =>
+      monthlyPort.hierarchy.read({}, signal),
+    ),
   );
   const id = useId();
   const check = useFormCheck();

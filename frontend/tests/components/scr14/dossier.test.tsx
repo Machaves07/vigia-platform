@@ -10,10 +10,12 @@ import { axe } from 'vitest-axe';
 
 import { integrityOf, periodName, periodOf, shownState } from '@/pages/scr14/exports/periods';
 import type { ExportRequest, IntegrityResult, OwnExport, Plant } from '@/ports/scr14Exports';
+import type { ZoneStanding } from '@/ports/zoneStanding';
 import { text, texts } from '@/texts';
 
 import { server } from '../../msw/server';
 import { changeDate } from '../../support/dateFields';
+import { standingOf } from '../../support/retired';
 import { API, EXPORT, PLANT, WAIT, fixture, plant as wide } from './support';
 
 const NOW = '2026-03-16T15:00:00.000Z';
@@ -62,6 +64,7 @@ async function dossier({
   path = '/exports',
   plants = [small],
   held = Promise.resolve(),
+  standings = [],
 }: {
   readonly items?: OwnExport[];
   readonly clips?: string[];
@@ -70,6 +73,8 @@ async function dossier({
   readonly plants?: Plant[];
   /** La lectura de la integridad espera a que se resuelva. */
   readonly held?: Promise<void>;
+  /** Las compuertas de cada zona (`GET /zones/standing`). */
+  readonly standings?: ZoneStanding[];
 } = {}) {
   const asked: ExportRequest[] = [];
   const lists: URL[] = [];
@@ -79,6 +84,7 @@ async function dossier({
     plants,
     ready: () => screen.findByRole('form', { name: text('scr14_dossier.new') }, WAIT),
     handlers: [
+      http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: standings })),
       http.get(`${API}/accreditation/exports`, ({ request }) => {
         const url = new URL(request.url);
         lists.push(url);
@@ -188,6 +194,60 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
         'working',
       );
     }, WAIT);
+  });
+
+  it('«Todas las zonas» son las reales: la retirada solo entra si se pide', async () => {
+    const third = wide.zones[2];
+    if (third === undefined) throw new Error('Falta la tercera zona');
+    const { asked } = await dossier({
+      plants: [{ ...wide, zones: [first, second, third] }],
+      standings: [
+        standingOf(PLANT, first.zone_id, 'in_use'),
+        standingOf(PLANT, second.zone_id, 'commissioning'),
+        standingOf(PLANT, third.zone_id, 'retired'),
+      ],
+    });
+    const form = screen.getByRole('form', { name: text('scr14_dossier.new') });
+    // La de puesta en marcha se ofrece; la retirada, no.
+    expect(within(form).getByRole('button', { name: second.name })).toBeDefined();
+    expect(within(form).queryByRole('button', { name: new RegExp(third.name) })).toBeNull();
+    prepare();
+    await screen.findByText(text('scr14_dossier.asked'), {}, WAIT);
+    expect(asked.map(({ zone_ids }) => zone_ids)).toEqual([[first.zone_id, second.zone_id]]);
+    // Pedida explícitamente, entra y se dice que está retirada.
+    fireEvent.click(
+      within(form).getByRole('checkbox', {
+        name: text('scr14_dossier.with_retired').replace('{count}', '1'),
+      }),
+    );
+    expect(
+      within(form).getByRole('button', {
+        name: text('scr14_dossier.retired_zone').replace('{name}', third.name),
+      }),
+    ).toBeDefined();
+    prepare();
+    await waitFor(() => {
+      expect(asked.map(({ zone_ids }) => zone_ids)).toEqual([
+        [first.zone_id, second.zone_id],
+        [first.zone_id, second.zone_id, third.zone_id],
+      ]);
+    }, WAIT);
+  });
+
+  it('lo que ya se pidió de una zona retirada se sigue nombrando', async () => {
+    const third = wide.zones[2];
+    if (third === undefined) throw new Error('Falta la tercera zona');
+    await dossier({
+      items: [own({ zone_ids: [third.zone_id] })],
+      plants: [{ ...wide, zones: [first, second, third] }],
+      standings: [standingOf(PLANT, third.zone_id, 'retired')],
+    });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-export="${EXPORT}"]`);
+      if (found === null) throw new Error('Falta el expediente');
+      return found;
+    }, WAIT);
+    expect(row.textContent).toContain(third.name);
   });
 
   it('con fechas elegidas, el último día entra entero; unas que no valen no se piden', async () => {

@@ -153,6 +153,8 @@ export async function fixture(
         nodes: [],
       }),
     ),
+    // Ninguna retirada por omisión: se ofrecen todas (`dossier.test.tsx` prueba las retiradas).
+    http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: [] })),
     http.get(`${API}/zones/:zone_id/gates`, () =>
       HttpResponse.json({
         mounting: { status: 'approved' },

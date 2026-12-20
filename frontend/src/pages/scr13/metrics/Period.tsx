@@ -611,6 +611,8 @@ export interface PeriodProps {
   readonly period: Period;
   readonly zoneId: string | null;
   readonly names: ReadonlyMap<string, string>;
+  /** Las zonas retiradas: no salen en el resumen de todas. */
+  readonly retired?: ReadonlySet<string>;
   readonly today: string;
   readonly organizationId: string;
   readonly concession: string | null;
@@ -619,11 +621,13 @@ export interface PeriodProps {
 }
 
 function Body({ data, ...props }: PeriodProps & { readonly data: MeasuredSummary }): ReactNode {
-  const { period, zoneId, names, today, dayPath, zonePath } = props;
-  const entries: readonly ZonePeriod[] = data.zones.map((zone) => ({
-    zone,
-    name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
-  }));
+  const { period, zoneId, names, retired, today, dayPath, zonePath } = props;
+  const entries: readonly ZonePeriod[] = data.zones
+    .filter((zone) => retired?.has(zone.zone_id) !== true)
+    .map((zone) => ({
+      zone,
+      name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
+    }));
   const entry = zoneId === null ? undefined : entries.find(({ zone }) => zone.zone_id === zoneId);
   if (entry !== undefined)
     return (

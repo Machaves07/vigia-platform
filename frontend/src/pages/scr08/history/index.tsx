@@ -76,7 +76,14 @@ function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): Histo
   };
 }
 
-function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
+function HistoryTable({
+  plants,
+  choices,
+}: {
+  readonly plants: readonly Plant[];
+  /** Las que ofrece el filtro: sin las retiradas. */
+  readonly choices: readonly Plant[];
+}) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [initialFilters] = useState(() => {
@@ -113,22 +120,23 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
     [plants],
   );
   const zones = useMemo(() => plants.flatMap((plant) => plant.zones), [plants]);
+  const offered = useMemo(() => choices.flatMap((plant) => plant.zones), [choices]);
   const filterFields = useMemo<readonly KeysetFilterField[]>(
     () => [
       {
         name: 'zone',
         label: text('scr08.history.zone'),
         kind: 'select',
-        options: zones.map((zone) => ({ value: zone.zone_id, label: zone.name })),
+        options: offered.map((zone) => ({ value: zone.zone_id, label: zone.name })),
       },
-      ...(areaChoices(plants).length === 0
+      ...(areaChoices(choices).length === 0
         ? []
         : [
             {
               name: 'area',
               label: text('area_filter.label'),
               kind: 'select',
-              options: areaChoices(plants).map((choice) => ({
+              options: areaChoices(choices).map((choice) => ({
                 value: choice.areaId,
                 label: choice.label,
               })),
@@ -145,7 +153,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
       { name: 'from', label: text('scr08.history.from'), kind: 'date' },
       { name: 'to', label: text('scr08.history.to'), kind: 'date' },
     ],
-    [zones, plants],
+    [offered, choices],
   );
   const view = searchParams.toString();
   // A esta lista se vuelve desde la observación que se abra de ella (A-141).
@@ -291,7 +299,7 @@ export default function Page() {
       {context.hierarchy.data === undefined && context.hierarchy.error === null ? (
         <ScreenState state="loading" />
       ) : (
-        <HistoryTable plants={context.plants} />
+        <HistoryTable plants={context.plants} choices={context.choices} />
       )}
     </main>
   );

@@ -3,6 +3,8 @@ import { fromZonedTime } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { withoutRetired } from '@/pages/shared/realZones';
+import { useRetiredZones } from '@/pages/shared/useRealZones';
 import { findingsFailure, findingsPort, readOverdue } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -22,11 +24,16 @@ export function useFindingsContext() {
     policy: policyFor('GET /hierarchy'),
     read: ({ signal }) => findingsPort.hierarchy.read({}, signal),
   });
+  const plants = hierarchy.data?.plants ?? [];
+  const { retired } = useRetiredZones();
   return {
     scope,
     concession,
     hierarchy,
-    plants: hierarchy.data?.plants ?? [],
+    /** Todas, también las retiradas: para nombrar lo que ya existe. */
+    plants,
+    /** Las que ofrecen los filtros: sin las retiradas. */
+    choices: withoutRetired(plants, retired),
     permissions: principal?.effective_permissions ?? [],
   };
 }

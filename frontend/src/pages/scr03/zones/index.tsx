@@ -21,6 +21,7 @@ import { ScreenState } from '@/pages/shared/ScreenState';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { useSolutions } from '@/pages/shared/useSolutions';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import styles from '@/pages/shared/zone.module.css';
@@ -194,16 +195,19 @@ export default function Page(): ReactNode {
   const [opening] = useState(nextOpening);
   const scope = scopeOf(principal);
   const owner = `${principal?.user_id ?? 'none'}:${scope}`;
-  const hierarchy = useScreenQuery({
-    key: screenKey({
-      screen: 'scr03',
-      operation: 'GET /hierarchy',
-      scope,
-      concession: principal?.concession_id ?? null,
+  // Las retiradas no salen: ni en uso ni entre las «sin usar».
+  const hierarchy = useRealZones(
+    useScreenQuery({
+      key: screenKey({
+        screen: 'scr03',
+        operation: 'GET /hierarchy',
+        scope,
+        concession: principal?.concession_id ?? null,
+      }),
+      policy: policyFor('GET /hierarchy'),
+      read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
     }),
-    policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
-  });
+  );
   const standings = useZoneStanding();
   const settled = !standings.allowed || standings.data !== undefined || standings.error !== null;
   const byZone = new Map(standings.data?.zones.map((each) => [each.zone_id, each]));

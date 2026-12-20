@@ -368,7 +368,7 @@ export default function Page(): ReactNode {
           <p className={styles.lead}>{text('coordinator.pending.lead')}</p>
         </div>
         <ZoneFilter
-          plants={plants}
+          plants={context.choices}
           zoneId={zoneId}
           onPick={(next) => {
             go({ zoneId: next });

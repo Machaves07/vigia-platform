@@ -11,6 +11,7 @@ import Metrics from '@/pages/scr13/metrics';
 import Zones from '@/pages/scr03/zones';
 import Pending from '@/pages/scr08/pending';
 import type { PendingWork } from '@/ports/scr08Pending';
+import type { ZoneStanding } from '@/ports/zoneStanding';
 
 import { effectivePermissions } from '../../generators';
 import { server } from '../../msw/server';
@@ -78,6 +79,8 @@ export interface World {
   /** La comprobación de cada zona espera a que se resuelva. */
   readonly held?: Promise<void>;
   readonly seen?: readonly Seen[];
+  /** Lo que contesta `GET /zones/standing`; por omisión, nada: se enseñan todas. */
+  readonly zoneStandings?: readonly ZoneStanding[] | 'fails';
 }
 
 function Where(): ReactNode {
@@ -100,6 +103,7 @@ export async function world({
   standings = STANDINGS,
   held = Promise.resolve(),
   seen = [{ at: 43, state: 'confirmed', seconds: 6 }],
+  zoneStandings = [],
 }: World = {}) {
   const f = await fixture([...permissions], {
     timeZone: 'America/Bogota',
@@ -133,7 +137,11 @@ export async function world({
         : HttpResponse.json(served);
     }),
     // Cuáles están en uso no se sabe aquí: se enseñan todas (`zones.test.tsx` lo prueba).
-    http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: [] })),
+    http.get(`${API}/zones/standing`, () =>
+      zoneStandings === 'fails'
+        ? HttpResponse.json({}, { status: 500 })
+        : HttpResponse.json({ zones: zoneStandings }),
+    ),
     http.get(`${API}/zones/:zone/coverage/at`, async ({ params, request }) => {
       const zone = String(params.zone);
       asked.coverage.push(zone);

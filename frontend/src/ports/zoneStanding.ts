@@ -1,6 +1,9 @@
 /**
  * En qué está cada zona (A-141, R-13): si está en uso y qué registros tiene. Lo usan «Zonas» y «Para
- * el productivo real» del coordinador.
+ * el productivo real» del coordinador, y los selectores para apartar las zonas retiradas.
+ *
+ * Un solo intento (`retry: false`): los selectores esperan esta lectura, y si falla se ve todo sin
+ * más espera (fallo abierto). Las pantallas que la usan ya dicen qué pasa cuando no se sabe.
  */
 import type { components } from '@/client/schema';
 
@@ -19,5 +22,6 @@ export const zoneStandingPort = defineScreenPort('SCR-03', {
     status: 'fixed',
     operationId: 'zones_standing_zones_standing_get',
     permission: 'catalog.read',
+    retry: false,
   },
 });

@@ -11,7 +11,9 @@ import { Link, useSearchParams } from 'react-router';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import { conjunction, fill } from '@/pages/scr13/metrics/format';
+import { withoutRetired } from '@/pages/shared/realZones';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import {
   conflictState,
   downloadHref,
@@ -131,11 +133,14 @@ function IntegrityLine({
 }
 
 function Prepare({
-  plants,
+  plants: every,
+  retired,
   clipZones,
   onAsked,
 }: {
+  /** Todas, también las retiradas. */
   readonly plants: readonly Plant[];
+  readonly retired: ReadonlySet<string>;
   readonly clipZones: ReadonlySet<string>;
   readonly onAsked: () => void;
 }) {
@@ -148,8 +153,14 @@ function Prepare({
     const value = draft.values[field];
     return typeof value === 'string' ? value : '';
   };
+  // Las retiradas solo entran si se piden: «Todas las zonas» son las reales.
+  const withRetired = draft.values.with_retired === true;
+  const plants = withRetired ? every : withoutRetired(every, retired);
   const plantId = written('plant_id');
   const plant = plants.find((item) => item.plant_id === plantId) ?? plants[0];
+  const retiredHere = (every.find((item) => item.plant_id === plant?.plant_id)?.zones ?? []).filter(
+    (zone) => retired.has(zone.zone_id),
+  );
   const range = RANGES.find((item) => item === draft.values.range) ?? 'month';
   const custom = { from: written('from'), to: written('to') };
   /** Ninguna elegida: todas. */
@@ -282,10 +293,25 @@ function Prepare({
               changed();
             }}
           >
-            {zone.name}
+            {retired.has(zone.zone_id)
+              ? fill('scr14_dossier.retired_zone', { name: zone.name })
+              : zone.name}
           </Chip>
         ))}
       </Chips>
+      {retiredHere.length > 0 && (
+        <label className={styles.clips} data-part="with_retired">
+          <input
+            type="checkbox"
+            checked={withRetired}
+            onChange={(event) => {
+              keep('with_retired', event.target.checked);
+              changed();
+            }}
+          />
+          {fill('scr14_dossier.with_retired', { count: retiredHere.length })}
+        </label>
+      )}
       {problem === 'zones' && <p role="alert">{text('scr14_dossier.bad_zones')}</p>}
       {withClips && (
         <label className={styles.clips}>
@@ -385,11 +411,14 @@ function Download({ item, name }: { readonly item: OwnExport; readonly name: str
 function Prepared({
   item,
   plants,
+  retired,
   opened,
   unchecked,
 }: {
   readonly item: OwnExport;
+  /** Todas, también las retiradas: nombra lo que se pidió. */
   readonly plants: readonly Plant[];
+  readonly retired: ReadonlySet<string>;
   /** Es la del aviso por el que se entró. */
   readonly opened: boolean;
   /** La última comprobación de cómo va falló. */
@@ -402,12 +431,17 @@ function Prepared({
   const state = shownState(item, now);
   const name = periodName(item.period, timeZone, today);
   const zones = plant?.zones ?? [];
+  // «Todas las zonas» son todas las reales; si además llevaba retiradas, se dice.
+  const real = zones.filter(({ zone_id: id }) => !retired.has(id));
+  const asked = ({ zone_id: id }: { readonly zone_id: string }) => item.zone_ids.includes(id);
   const where =
-    zones.length > 1 && zones.every(({ zone_id: id }) => item.zone_ids.includes(id))
-      ? text('scr14_dossier.all_zones')
-      : conjunction(
-          zones.filter(({ zone_id: id }) => item.zone_ids.includes(id)).map((zone) => zone.name),
-        );
+    real.length > 1 && real.every(asked)
+      ? text(
+          zones.some((zone) => retired.has(zone.zone_id) && asked(zone))
+            ? 'scr14_dossier.all_zones_with_retired'
+            : 'scr14_dossier.all_zones',
+        )
+      : conjunction(zones.filter(asked).map((zone) => zone.name));
   const done = state === 'ready' || state === 'expired' ? item.completed_at : null;
   const when = fill(done === null ? 'scr14_dossier.requested' : 'scr14_dossier.prepared', {
     moment: momentName(done ?? item.requested_at, timeZone, today),
@@ -482,11 +516,15 @@ export function Dossier(): ReactNode {
     return EXPORT_ID.test(id) ? id.toLowerCase() : null;
   });
   const [pages, setPages] = useState(1);
-  const hierarchy = useScreenQuery({
-    key: screenKey({ screen: 'scr14', operation: 'GET /hierarchy', ...session }),
-    policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => exportsPort.hierarchy.read({}, signal),
-  });
+  // Hasta saber cuáles están retiradas no se ofrece nada: «Todas las zonas» son las reales.
+  const hierarchy = useRealZones(
+    useScreenQuery({
+      key: screenKey({ screen: 'scr14', operation: 'GET /hierarchy', ...session }),
+      policy: policyFor('GET /hierarchy'),
+      read: ({ signal }) => exportsPort.hierarchy.read({}, signal),
+    }),
+  );
+  const { retired } = hierarchy;
   const own = useScreenQuery({
     key: screenKey({
       screen: 'scr14',
@@ -518,7 +556,8 @@ export function Dossier(): ReactNode {
       return { items, more: last.next_cursor !== null, clipZones: last.clip_zone_ids };
     },
   });
-  const plants = hierarchy.data?.plants ?? [];
+  // Con las retiradas: lo que ya se pidió de ellas se sigue nombrando y descargando.
+  const plants = hierarchy.full?.plants ?? [];
   const now = exportsClock().now();
   useWhilePreparing(
     own.data?.items.some((item) => shownState(item, now) === 'working') ?? false,
@@ -556,6 +595,7 @@ export function Dossier(): ReactNode {
           {verifies && <IntegrityLine plants={plants} session={session} />}
           <Prepare
             plants={plants}
+            retired={retired}
             clipZones={new Set(own.data?.clipZones ?? [])}
             onAsked={() => {
               setPages(1);
@@ -581,6 +621,7 @@ export function Dossier(): ReactNode {
                       key={item.export_id}
                       item={item}
                       plants={plants}
+                      retired={retired}
                       opened={item.export_id === opened}
                       unchecked={own.error !== null}
                     />
