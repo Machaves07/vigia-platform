@@ -148,6 +148,18 @@ def prepare_journeys(
         if row["subject_kind"] == "finding" and row["zone_id"] != fleet.zone_ids[-1]
     )
     assert len(findings) >= 6, "Se necesitan dos hallazgos distintos por motor"
+    # Una dudosa por motor para el coordinador y otra que nadie resuelve, para los recorridos que
+    # solo las miran (review_evidence): ninguno depende de lo que deje otro.
+    doubtful = sorted(
+        str(row["finding_state_id"])
+        for row in _projection(target, fleet.organization_id)
+        if row["subject_kind"] == "detection"
+        and row["lifecycle_state"] == "in_review"
+        and row["zone_id"] != fleet.zone_ids[-1]
+    )
+    assert len(doubtful) >= 4, (
+        f"Se necesitan cuatro dudosas, una por motor y otra que nadie resuelve; hay {len(doubtful)}"
+    )
     return {
         "profile": profile,
         "seed": seed,
@@ -162,5 +174,11 @@ def prepare_journeys(
         "findings": {
             engine: {"closure": findings[index * 2], "unclosable": findings[index * 2 + 1]}
             for index, engine in enumerate(("chromium", "firefox", "webkit"))
+        },
+        "doubtful": {
+            "chromium": doubtful[0],
+            "firefox": doubtful[1],
+            "webkit": doubtful[2],
+            "untouched": doubtful[3],
         },
     }
