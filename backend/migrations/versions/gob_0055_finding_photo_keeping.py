@@ -69,7 +69,7 @@ AUDIT_INDEX: Final = "audit_entry_finding_photos_deleted"
 AUDIT_DEFINITION: Final = (
     "(organization_id, resource_id, occurred_at) WHERE operation = 'finding_photos_deleted'"
 )
-_PARTITIONS: Final = text(
+_PARTITIONS_SQL: Final = (
     "SELECT c.relname, i.indisvalid"  # noqa: S608 - nombres del código
     " FROM pg_inherits AS h JOIN pg_class AS c ON c.oid = h.inhrelid"
     " LEFT JOIN (pg_index AS i JOIN pg_class AS x ON x.oid = i.indexrelid)"
@@ -80,6 +80,7 @@ _PARTITIONS: Final = text(
     f" AND a.inhparent = to_regclass('shared.{AUDIT_INDEX}'))"
     " ORDER BY c.relname"
 )
+_PARTITIONS: Final = text(_PARTITIONS_SQL)
 """Las particiones de la auditoría sin el índice adjunto, con el que hubiera dejado un intento
 previo."""
 

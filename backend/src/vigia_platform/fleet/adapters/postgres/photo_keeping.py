@@ -27,8 +27,9 @@ la organización explícita y bajo la misma seguridad a nivel de fila.
 
 from __future__ import annotations
 
-import enum
 from typing import Final
+
+from vigia_platform.fleet.domain.enums import KeepRule
 
 __all__ = [
     "CONFIRMED_YEARS",
@@ -58,18 +59,6 @@ OPEN_STATES: Final = (
 )
 UNANSWERED_STATES: Final = ("received", "in_review")
 CLOSED_STATE: Final = "closed"
-
-
-class KeepRule(enum.StrEnum):
-    """Por qué se conserva hasta ese día."""
-
-    CONFIRMED = "confirmed"
-    WHILE_OPEN = "while_open"
-    """Confirmado y abierto, con los 5 años cumplidos: sin fecha, hasta que se cierre."""
-    UNANSWERED = "unanswered"
-    NOT_CONFIRMED = "not_confirmed"
-    UNKNOWN = "unknown"
-    """No se puede saber: sin fecha, y no se borra."""
 
 
 def _states(states: tuple[str, ...]) -> str:

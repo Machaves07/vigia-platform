@@ -82,6 +82,8 @@ __all__ = [
     "StoredImage",
 ]
 
+# La cuenta del plazo es una constante del módulo (``photo_keeping``): ningún dato entra por formato
+# (NFR-NUC-19); las sentencias que la usan se componen aquí y ``text()`` recibe la constante.
 _KEPT_NOW: Final = keeping("p", "CAST(:now AS timestamptz)")
 _KEPT_AT: Final = keeping("p", "CAST(:at AS timestamptz)")
 
@@ -170,7 +172,7 @@ _PLANTS: Final = text(
     "SELECT g.plant_id FROM identity.plant AS g WHERE g.organization_id = :organization_id"
     " ORDER BY g.plant_id"
 )
-_SCAN_FINDINGS: Final = text(
+_SCAN_FINDINGS_SQL: Final = (
     "SELECT p.photo_id, p.plant_id, p.received_at, k.kept_rule,"  # noqa: S608 - nombres del código
     " COALESCE(k.kept_until <= CAST(:now AS timestamptz), false) AS due"
     " FROM (SELECT q.* FROM fleet.episode_photo AS q"
@@ -183,6 +185,7 @@ _SCAN_FINDINGS: Final = text(
     f"{_KEPT_NOW}"
     " ORDER BY p.received_at, p.photo_id"
 )
+_SCAN_FINDINGS: Final = text(_SCAN_FINDINGS_SQL)
 """Un tramo de las fotos del hallazgo de una planta que ya pudieron cumplir el plazo más corto, por
 recepción."""
 _LOCK_PLANTS: Final = text(
@@ -194,7 +197,7 @@ _LOCK_PLANTS: Final = text(
 """Todo lo que cambia un caso toma antes esta fila (``loop.projection.store``): mientras se borra no
 cambia ninguno, y lo que estaba cambiando ya terminó. Una planta cuya proyección se está rehaciendo
 o no cuadra con el expediente no sale: allí no se sabe el estado de los casos y no se borra nada."""
-_DELETE_DUE: Final = text(
+_DELETE_DUE_SQL: Final = (
     "DELETE FROM fleet.episode_photo AS d USING ("  # noqa: S608 - nombres del código
     " SELECT p.photo_id, p.plant_id, p.zone_id, k.case_id, k.kept_rule"
     " FROM fleet.episode_photo AS p"
@@ -206,10 +209,11 @@ _DELETE_DUE: Final = text(
     " WHERE d.organization_id = :organization_id AND d.photo_id = t.photo_id"
     " RETURNING t.photo_id, t.plant_id, t.zone_id, t.case_id, t.kept_rule"
 )
+_DELETE_DUE: Final = text(_DELETE_DUE_SQL)
 """La regla se vuelve a calcular con los casos quietos: solo lo que **ahora** ha vencido."""
 GONE_ENTRIES: Final = 500
 """Constancias de borrado de un caso que se leen como mucho (una por lote de 50 fotos)."""
-_GONE: Final = text(
+_GONE_SQL: Final = (
     "SELECT max(a.occurred_at) AS at, COALESCE(sum(a.result_count), 0) AS deleted,"  # noqa: S608 - nombres del código
     " (SELECT count(*) FROM fleet.episode_photo AS p"
     f"{_KEPT_NOW}"
@@ -221,10 +225,11 @@ _GONE: Final = text(
     " AND e.resource_id = :case_id AND e.occurred_at >= CAST(:since AS timestamptz)"
     f" AND e.resource_kind = 'finding' ORDER BY e.occurred_at DESC LIMIT {GONE_ENTRIES}) AS a"
 )
+_GONE: Final = text(_GONE_SQL)
 """Lo que ya no se enseña de un caso: lo borrado, con la fecha de su constancia en la auditoría
 (índice ``audit_entry_finding_photos_deleted`` de ``gob_0055``), y lo vencido que el borrado diario
 aún no ha quitado, sin fecha."""
-_RECORD_PHOTOS: Final = text(
+_RECORD_PHOTOS_SQL: Final = (
     "SELECT p.photo_id, p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_role,"  # noqa: S608 - nombres del código
     " p.classified_as, p.family, p.standard_id, p.standard_version, p.max_confidence,"
     " p.started_at, p.ended_at, p.received_at, k.kept_through, k.kept_rule, p.camera_id,"
@@ -240,7 +245,8 @@ _RECORD_PHOTOS: Final = text(
     " AND (k.kept_until IS NULL OR k.kept_until > CAST(:now AS timestamptz))"
     " ORDER BY p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_id"
 )
-_EXPORT_PHOTOS: Final = text(
+_RECORD_PHOTOS: Final = text(_RECORD_PHOTOS_SQL)
+_EXPORT_PHOTOS_SQL: Final = (
     "SELECT p.photo_id, p.record_id, p.episode_id, p.segment_index, p.photo_index, p.photo_role,"  # noqa: S608 - nombres del código
     " p.size_bytes, p.sha256, p.blur_params_version, p.image_absent_reason,"
     " COALESCE(k.kept_until <= CAST(:at AS timestamptz), false) AS expired"
@@ -255,6 +261,7 @@ _EXPORT_PHOTOS: Final = text(
     " AND p.received_at <= CAST(:at AS timestamptz)"
     " ORDER BY p.record_id, p.episode_id, p.segment_index, p.photo_index"
 )
+_EXPORT_PHOTOS: Final = text(_EXPORT_PHOTOS_SQL)
 """Las fotos que un paquete compuesto en ``at`` lleva o declara: sin las que llegaron después."""
 _EXPORT_IMAGE: Final = text(
     "SELECT p.image FROM fleet.episode_photo AS p"
@@ -262,7 +269,7 @@ _EXPORT_IMAGE: Final = text(
     " AND p.zone_id = :zone_id AND p.photo_id = :photo_id AND p.zone_mode = 'productive'"
     " AND p.image IS NOT NULL"
 )
-_FINDING_IMAGE: Final = text(
+_FINDING_IMAGE_SQL: Final = (
     "SELECT p.plant_id, p.zone_id, p.size_bytes, p.sha256, p.image FROM fleet.episode_photo AS p"  # noqa: S608 - nombres del código
     f"{_KEPT_NOW}"
     " WHERE p.organization_id = :organization_id AND p.plant_id = :plant_id"
@@ -276,8 +283,9 @@ _FINDING_IMAGE: Final = text(
     " AND r.content_json -> 'episode' ->> 'episode_id' = CAST(p.episode_id AS text)"
     " AND r.content_json -> 'episode' ->> 'segment_index' = CAST(p.segment_index AS text))"
 )
+_FINDING_IMAGE: Final = text(_FINDING_IMAGE_SQL)
 
-_RECORD_SEQUENCE: Final = text(
+_RECORD_SEQUENCE_SQL: Final = (
     "SELECT p.photo_id, p.photo_index, p.photo_role, p.camera_id, p.frame_at, p.width, p.height,"  # noqa: S608 - nombres del código
     " p.size_bytes, p.sha256, p.image, p.image_absent_reason FROM fleet.episode_photo AS p"
     " JOIN ledger.ledger_record AS r"
@@ -294,6 +302,7 @@ _RECORD_SEQUENCE: Final = text(
     " AND r.record_id = :record_id AND r.record_id = ANY(CAST(:record_ids AS uuid[]))"
     " ORDER BY p.photo_index, p.photo_id LIMIT :limit"
 )
+_RECORD_SEQUENCE: Final = text(_RECORD_SEQUENCE_SQL)
 """El orden aquí solo fija qué filas entran en ``limit`` (la posición es única por tramo, 0 a 20).
 El que ve la persona lo pone ``loop`` con la hora ya presentada (``detail.photo_order``, O-77)."""
 

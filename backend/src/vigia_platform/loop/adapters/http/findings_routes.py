@@ -58,7 +58,7 @@ from vigia_platform.fleet.adapters.http.process_context import (
     ProcessContextOut,
     process_context_out,
 )
-from vigia_platform.fleet.adapters.postgres.photo_keeping import KeepRule
+from vigia_platform.fleet.domain.enums import KeepRule
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import (
     cursor_stamp,

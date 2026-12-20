@@ -6811,7 +6811,7 @@ export interface components {
     JsonValue: unknown;
     /**
      * KeepRule
-     * @description Por qué se conserva hasta ese día.
+     * @description Por qué se conservan hasta ese día las fotos de un hallazgo (R-3, A-148).
      * @enum {string}
      */
     KeepRule: 'confirmed' | 'while_open' | 'unanswered' | 'not_confirmed' | 'unknown';

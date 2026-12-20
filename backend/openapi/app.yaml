@@ -13641,7 +13641,7 @@
         - "not_confirmed"
         - "unknown"
       "title": "KeepRule"
-      "description": "Por qué se conserva hasta ese día."
+      "description": "Por qué se conservan hasta ese día las fotos de un hallazgo (R-3, A-148)."
     "KeyId":
       "type": "string"
       "maxLength": 64
