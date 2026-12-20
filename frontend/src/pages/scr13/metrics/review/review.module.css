@@ -187,6 +187,10 @@ svg.around {
   display: contents;
 }
 
+.offer .kept {
+  visibility: hidden;
+}
+
 .offer {
   display: flex;
   gap: var(--space-3);

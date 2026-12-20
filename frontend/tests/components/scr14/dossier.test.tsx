@@ -314,6 +314,75 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
     expect(link.getAttribute('href')).toBe('https://downloads.example.test/vol-01.zip');
   });
 
+  it('m_preparando_para_siempre: la fila pasa sola a «Descargar» y lo dice', async () => {
+    const items = [
+      own({
+        export_state: 'in_progress',
+        progress_percent: 10,
+        completed_at: null,
+        requested_at: NOW,
+      }),
+    ];
+    const { clock, lists } = await dossier({ items });
+    const row = () => document.querySelector<HTMLElement>(`[data-export="${EXPORT}"]`);
+    await waitFor(() => {
+      expect(row()?.dataset.state).toBe('working');
+    }, WAIT);
+    const asked = lists.length;
+    // Diez segundos después vuelve a mirar; aún no está.
+    await act(async () => {
+      clock.advance(10_000);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(lists.length).toBe(asked + 1);
+    }, WAIT);
+    items[0] = own();
+    await act(async () => {
+      clock.advance(10_000);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(row()?.dataset.state).toBe('ready');
+    }, WAIT);
+    expect(document.querySelector('[data-part="just_ready"]')?.textContent).toBe(
+      'Ya puedes descargar: Del 11 al 12 de marzo.',
+    );
+  });
+
+  it('m_fallo_callado: si no puede comprobarlo, lo dice en la fila', async () => {
+    const items = [
+      own({
+        export_state: 'in_progress',
+        progress_percent: 10,
+        completed_at: null,
+        requested_at: NOW,
+      }),
+    ];
+    const { clock } = await dossier({ items });
+    await waitFor(() => {
+      expect(document.querySelector(`[data-export="${EXPORT}"]`)).not.toBeNull();
+    }, WAIT);
+    server.use(
+      http.get(`${API}/accreditation/exports`, () => HttpResponse.json({}, { status: 500 })),
+    );
+    await act(async () => {
+      clock.advance(10_000);
+      await Promise.resolve();
+    });
+    // Los reintentos de la lectura, con su espera.
+    for (let n = 0; n < 4; n += 1)
+      await act(async () => {
+        clock.advance(10_000);
+        await Promise.resolve();
+      });
+    await waitFor(() => {
+      expect(
+        document.querySelector(`[data-export="${EXPORT}"] [data-part="unchecked"]`)?.textContent,
+      ).toBe(text('scr14_dossier.unchecked'));
+    }, WAIT);
+  });
+
   it('el aviso abre el suyo, aunque esté en otra página', async () => {
     const many = Array.from({ length: 30 }, (_, n) =>
       own({ export_id: `0190a1b2-1414-7000-8000-${String(n + 100).padStart(12, '0')}` }),

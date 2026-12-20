@@ -2,7 +2,7 @@
  * «Informes» y «Reunión del mes» del coordinador SST (R-16). Datos sintéticos: cinco zonas, dos en
  * uso, y meses con y sin informe sellado.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -153,6 +153,12 @@ interface Options {
   readonly many?: number;
   readonly partitions?: boolean;
   readonly truncated?: boolean;
+  /** Las zonas de la organización; las cinco de siempre si no se dice. */
+  readonly all?: readonly string[];
+  /** Lecturas que esperan a que se resuelva su promesa. */
+  readonly held?: Partial<Record<'before' | 'pending' | 'exposure' | 'actions', Promise<void>>>;
+  /** El resumen que pide esta zona no llega. */
+  readonly unreadable?: string;
 }
 
 function Where() {
@@ -178,13 +184,16 @@ async function open({
   many,
   partitions = false,
   truncated = false,
+  all = ZONES,
+  held = {},
+  unreadable,
 }: Options = {}) {
   const unread = partitions ? [{ plant_id: PLANT, notice: 'projection_rebuilding' }] : [];
   const f = await fixture([...COORDINATOR], {
     timeZone: 'America/Bogota',
     now: NOW,
     route,
-    zones: ZONES,
+    zones: all,
     role: 'coordinator_sst',
   });
   const asked = {
@@ -208,28 +217,38 @@ async function open({
         ? apiError('internal_error', 500)
         : HttpResponse.json({ zones: standings }),
     ),
-    http.get(`${API}/loop/pending`, () =>
-      work === 'fails' ? apiError('internal_error', 500) : HttpResponse.json(work),
-    ),
+    http.get(`${API}/loop/pending`, async () => {
+      await held.pending;
+      return work === 'fails' ? apiError('internal_error', 500) : HttpResponse.json(work);
+    }),
     http.get(`${API}/accreditation/monthly-reviews`, () =>
       failing.now ? apiError('internal_error', 500) : HttpResponse.json(reviews),
     ),
-    http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
+    http.get(`${API}/accreditation/measured-exposure/summary`, async ({ request }) => {
+      await held.exposure;
+      if (new URL(request.url).searchParams.get('from') === '2026-02-01') await held.before;
       const { searchParams } = new URL(request.url);
       const [from, to] = [searchParams.get('from') ?? '', searchParams.get('to') ?? ''];
-      asked.summary.push(`${from}/${to}/${searchParams.get('zone_id') ?? 'todas'}`);
+      const wanted = searchParams.getAll('zone_id');
+      asked.summary.push(`${from}/${to}/${wanted.join(',') || 'todas'}`);
+      // Como el servidor: 155 zona-días entre las que se piden.
+      if ((wanted.length || all.length) * datesBetween(from, to).length > 155)
+        return apiError('period_too_long', 400);
+      if (unreadable !== undefined && wanted.includes(unreadable))
+        return apiError('internal_error', 500);
       const has = measured.includes(from.slice(0, 7));
       return HttpResponse.json(
         summary(
           from,
           to,
-          ZONES.map((zone, index) =>
-            measuredMonth(zone, from, to, {
+          (wanted.length === 0 ? all : wanted).map((zone) => {
+            const index = all.indexOf(zone);
+            return measuredMonth(zone, from, to, {
               seconds: 30 * (index + 1),
               confirmed: index + 1,
               missing: has ? (index === 0 ? missing : 0) : 31,
-            }),
-          ),
+            });
+          }),
         ),
       );
     }),
@@ -264,7 +283,8 @@ async function open({
         next_cursor: null,
       });
     }),
-    http.get(`${API}/loop/findings`, ({ request }) => {
+    http.get(`${API}/loop/findings`, async ({ request }) => {
+      await held.actions;
       const states = new URL(request.url).searchParams.getAll('lifecycle_state');
       return HttpResponse.json({
         items: (partitions
@@ -366,7 +386,7 @@ async function open({
       return found;
     }, WAIT);
   const figure = (id: string) => view.container.querySelector(`[data-figure="${id}"]`)?.textContent;
-  return { ...view, asked, written, part, shown, figure };
+  return { ...view, asked, written, part, shown, figure, clock: f.clock, cache: f.cache };
 }
 
 const months = () =>
@@ -468,6 +488,11 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     ).toBe('/history?t=closed&m=2026-03');
     // Con varias, allí salen las de todas las zonas: se dice.
     expect(view.part('figures')?.textContent).toContain('Al abrir, salen las de todas las zonas');
+    // En papel no se abre nada: se queda en «En el mes».
+    const opens = [...view.container.querySelectorAll('[data-part="figures"] span')].find((each) =>
+      each.textContent.includes(text('scr12_month.figure.closed_all')),
+    );
+    expect(opens?.className).toContain('noPrint');
   });
 
   it('actualizar vuelve a pedir todas las cifras, no solo los meses', async () => {
@@ -538,6 +563,7 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
         sealedMonth(FIRST, '2026-01'),
       ],
     });
+    await view.shown('where_to_commit');
     const part = await view.shown('commitments');
     expect(part.querySelector('form')).toBeNull();
     expect(
@@ -633,7 +659,8 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     // Sin `act`, como el navegador: al acabar el evento ya se compone el papel.
     window.dispatchEvent(new Event('beforeprint'));
     expect(bands).toHaveProperty('open', true);
-    expect(bands.textContent).toContain(text('scr12_month.bands.note'));
+    // La aclaración va en su tabla: suelta en otra página no se sabría de qué habla.
+    expect(bands.querySelector('caption')?.textContent).toContain(text('scr12_month.bands.note'));
   });
 });
 
@@ -752,6 +779,187 @@ describe('Reunión del mes · compromisos', { timeout: 60_000 }, () => {
   });
 });
 
+describe(
+  'Reunión del mes · más zonas de las que caben en una lectura (O-101)',
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const many = Array.from(
+      { length: 8 },
+      (_, index) => `0190a1b2-0000-7000-8000-00000000004${String(index + 1)}`,
+    );
+    // La segunda no está en uso: no se pide, y no gasta sitio.
+    const standings = many.map((id, index) => zoneOf(id, index === 1 ? UNUSED : {}));
+    const used = many.filter((_, index) => index !== 1);
+    const work = workOf({ zones: [] });
+    const march = '2026-03-01/2026-03-31';
+
+    it('m_seis_zonas: pide las que están en uso, de cinco en cinco, y salen todas', async () => {
+      const view = await open({ all: many, standings, work });
+      await view.shown('zones_table');
+      const asked = view.asked.summary.filter((each) => each.startsWith(march));
+      expect(asked).toEqual([
+        `${march}/${used.slice(0, 5).join(',')}`,
+        `${march}/${used.slice(5).join(',')}`,
+      ]);
+      expect(view.asked.summary.some((each) => each.endsWith('todas'))).toBe(false);
+      const rows = [...view.container.querySelectorAll<HTMLElement>('[data-zone]')];
+      expect(rows.map((row) => row.dataset.zone)).toEqual(used);
+      expect(view.part('unread')).toBeNull();
+      // 11 días con dato en marzo, y una confirmada más en cada zona: 1, 3, 4, 5, 6, 7 y 8.
+      expect(view.figure('confirmed')).toBe(String(11 * (1 + 3 + 4 + 5 + 6 + 7 + 8)));
+    });
+
+    it('m_grupo_callado: si un grupo no llega, los demás valen y dice cuáles faltan', async () => {
+      const view = await open({ all: many, standings, work, unreadable: many[7] ?? '' });
+      const note = await view.shown('unread');
+      expect(note.textContent).toBe(
+        'No pude leer Zona sintética 7 y Zona sintética 8: no entran en estas cifras. Puedes volver a pedirlas con «Actualizar».',
+      );
+      expect(view.container.querySelectorAll('[data-zone]')).toHaveLength(5);
+      // Lo que se suma sin ellas es un mínimo.
+      const tile = view.container.querySelector('[data-figure="confirmed"]')?.closest('li');
+      expect(tile?.textContent).toContain(text('scr12_month.partial'));
+    });
+
+    it('m_todas_sin_leer: si no llega ninguno, lo dice y no enseña ceros', async () => {
+      const few = standings.map((each, index) => (index === 0 ? each : { ...each, ...UNUSED }));
+      const view = await open({ all: many, standings: few, work, unreadable: many[0] ?? '' });
+      await view.shown('exposure_unknown');
+      expect(view.figure('confirmed')).toBe(text('scr12_month.no_figure'));
+    });
+  },
+);
+
+describe('Reunión del mes · lo que se toca no se mueve', { timeout: 60_000 }, () => {
+  const holding = () => {
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    return {
+      held,
+      arrive: () => {
+        act(() => {
+          arrive();
+        });
+      },
+    };
+  };
+  const soon = () => new Promise((done) => setTimeout(done, 80));
+
+  it('m_formulario_que_baja: sale cuando lo de arriba ya está, y por encima de la lista', async () => {
+    const actions = holding();
+    const view = await open({
+      route: '/reports/month?m=2026-01',
+      reviews: [sealedMonth(FIRST, '2026-01'), sealedMonth(SECOND, '2026-01')],
+      held: { actions: actions.held },
+    });
+    const own = await view.shown('commitments');
+    await act(soon);
+    // El apartado está y dice que espera; lo demás de la página ya se ve.
+    expect(own.querySelector('h2')).not.toBeNull();
+    expect(own.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(own.querySelector('form')).toBeNull();
+    expect(view.part('sealed')).not.toBeNull();
+    actions.arrive();
+    const form = await screen.findByRole('form', { name: text('scr12_month.commit.add') }, WAIT);
+    const list = await view.shown('zone_commitments');
+    expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(own.querySelectorAll('[data-part="zone_commitments"]')).toHaveLength(2);
+  });
+
+  it('m_en_orden: con la exposición en camino, lo de abajo espera y lo primero ya está', async () => {
+    const exposure = holding();
+    const view = await open({
+      held: { exposure: exposure.held },
+      reviews: [sealedMonth(FIRST, '2026-02')],
+    });
+    const corrected = await view.shown('corrected');
+    await act(soon);
+    expect(view.part('first')?.querySelector('h2')?.textContent).toContain('17');
+    expect(view.part('figures')).not.toBeNull();
+    for (const each of [corrected, view.part('open_actions'), view.part('commitments')]) {
+      expect(each?.querySelector('h2')).not.toBeNull();
+      expect(each?.querySelector('a')).toBeNull();
+    }
+    exposure.arrive();
+    await waitFor(() => {
+      for (const name of ['corrected', 'open_actions', 'commitments'])
+        expect(view.part(name)?.querySelector('a')).not.toBeNull();
+    }, WAIT);
+  });
+
+  it('m_tope_de_espera: pasados 10 s enseña lo que ya está, aunque lo de arriba no llegue', async () => {
+    const never = new Promise<void>(() => undefined);
+    const view = await open({
+      held: { pending: never, exposure: never },
+      reviews: [sealedMonth(FIRST, '2026-02')],
+    });
+    const wait = async (ms: number) => {
+      await act(soon);
+      act(() => {
+        view.clock.advance(ms);
+      });
+      await act(soon);
+    };
+    await wait(9_000);
+    expect(view.part('open_actions')).toBeNull();
+    await wait(1_000);
+    // Lo que falta dice que se está leyendo; lo demás ya está.
+    expect(view.part('figures')).not.toBeNull();
+    for (const name of ['corrected', 'open_actions', 'commitments'])
+      expect(view.part(name)?.querySelector('a')).not.toBeNull();
+  });
+
+  it('m_mes_callado y m_mes_sin_repetir: si no sabe si el mes que terminó tiene datos, lo dice y «Actualizar» lo pide', async () => {
+    const view = await open({ measured: ['2026-02', '2026-03'] });
+    let fails = true;
+    server.use(
+      http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) =>
+        fails && new URL(request.url).searchParams.get('from') === '2026-02-01'
+          ? apiError('not_found', 404)
+          : undefined,
+      ),
+    );
+    const note = await view.shown('ended_unknown');
+    expect(note.textContent).toContain('Todavía no sé si febrero de 2026 tiene datos');
+    expect(months()).toEqual(['Marzo de 2026, en curso']);
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: text('components_status.refresh.button') }));
+    await waitFor(() => {
+      expect(months()).toEqual(['Marzo de 2026, en curso', 'Febrero de 2026']);
+    }, WAIT);
+    expect(view.part('ended_unknown')).toBeNull();
+  });
+
+  it('m_mes_a_medias: si falta una parte y lo leído no tiene datos, tampoco lo calla', async () => {
+    const all = Array.from(
+      { length: 7 },
+      (_, index) => `0190a1b2-0000-7000-8000-00000000004${String(index + 1)}`,
+    );
+    const view = await open({
+      all,
+      standings: all.map((id) => zoneOf(id)),
+      work: workOf({ zones: [] }),
+      unreadable: all[6] ?? '',
+    });
+    await view.shown('ended_unknown');
+  });
+
+  it('m_lo_primero_despues: no se abre sin saber lo primero, y si no se pudo leer lo dice', async () => {
+    const pending = holding();
+    const view = await open({ held: { pending: pending.held }, work: 'fails' });
+    await act(soon);
+    expect(view.part('first')).toBeNull();
+    expect(view.part('figures')).toBeNull();
+    pending.arrive();
+    await view.shown('first_unknown');
+    await view.shown('figures');
+  });
+});
+
 describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () => {
   const rows = [sealedMonth(FIRST, '2026-01'), sealedMonth(FIRST, '2025-12')];
   const route = '/reports/month?m=2026-01';
@@ -776,6 +984,62 @@ describe('Reunión del mes · lo escrito no se pierde', { timeout: 60_000 }, () 
     expect(area.isConnected).toBe(true);
     expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
     expect(view.part('sealed')).not.toBeNull();
+  });
+
+  it('m_compromiso_que_desaparece: si lo de arriba se vuelve a pedir, el formulario no se va', async () => {
+    const view = await open({ route, reviews: rows });
+    let asked = 0;
+    // Las acciones abiertas no llegan; al repetirlas, no contestan.
+    server.use(
+      http.get(`${API}/loop/findings`, () => {
+        asked += 1;
+        return asked === 1 ? apiError('not_found', 404) : new Promise<never>(() => undefined);
+      }),
+    );
+    const area = await write('Instalar el tope de la guarda');
+    expect(view.part('open_actions')?.textContent).toContain(text('scr12_month.open.unknown'));
+    refresh();
+    await waitFor(() => {
+      expect(view.part('open_actions')?.querySelector('[aria-busy="true"]')).not.toBeNull();
+    }, WAIT);
+    expect(area.isConnected).toBe(true);
+    expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
+  });
+
+  it('m_formulario_sin_fijar: tampoco si se cambió de mes mientras se volvía a leer', async () => {
+    const view = await open({ reviews: [sealedMonth(FIRST, '2026-01')] });
+    const never = () => new Promise<never>(() => undefined);
+    let hangs = false;
+    const asked = { before: 0, actions: 0 };
+    server.use(
+      http.get(`${API}/accreditation/measured-exposure/summary`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('from') !== '2026-02-01') return undefined;
+        asked.before += 1;
+        return asked.before === 1 ? apiError('not_found', 404) : never();
+      }),
+      http.get(`${API}/loop/findings`, () => {
+        asked.actions += 1;
+        return hangs ? never() : apiError('not_found', 404);
+      }),
+    );
+    await view.shown('ended_unknown');
+    await screen.findByText(text('scr12_month.open.unknown'), {}, WAIT);
+    refresh();
+    await waitFor(() => {
+      expect(asked).toEqual({ before: 2, actions: 2 });
+    }, WAIT);
+    fireEvent.change(screen.getByLabelText(text('scr12_month.month')), {
+      target: { value: '2026-01' },
+    });
+    const area = await write('Instalar el tope de la guarda');
+    hangs = true;
+    // «Actualizar» está ocupado con el mes que terminó: las vuelve a pedir otra cosa.
+    void view.cache.client.refetchQueries({ queryKey: ['scr08'], type: 'active' });
+    await waitFor(() => {
+      expect(view.part('open_actions')?.querySelector('[aria-busy="true"]')).not.toBeNull();
+    }, WAIT);
+    expect(area.isConnected).toBe(true);
+    expect(area).toHaveProperty('value', 'Instalar el tope de la guarda');
   });
 
   it('m_guardado_callado: si falla leer justo después de guardar, «Compromiso guardado» sigue a la vista', async () => {

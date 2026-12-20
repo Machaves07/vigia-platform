@@ -770,8 +770,8 @@ def test_deploy_role_federates_only_the_platform_repository(pilot: Synthesized) 
         "StringEquals": {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
             "token.actions.githubusercontent.com:sub": [
-                "repo:Machaves07/vigia-platform:environment:pilot",
-                "repo:Machaves07/vigia-platform:environment:staging",
+                "repo:Machaves07@170248665/vigia-platform@1389358432:environment:pilot",
+                "repo:Machaves07@170248665/vigia-platform@1389358432:environment:staging",
             ],
         }
     }
@@ -824,6 +824,7 @@ def test_other_deployments_import_the_account_registry(context: dict[str, str]) 
     assert "/vigia-platform@sha256:" in render(image, _compute(deployment))
 
 
+@pytest.mark.design_only("economy")
 def test_cluster_has_container_insights(deployment: Synthesized) -> None:
     ((_, cluster),) = _of_type(_compute(deployment), "AWS::ECS::Cluster")
     props = properties(cluster)
@@ -937,12 +938,6 @@ RUNTIME_VARIABLES_OUTSIDE_TASKS = {
     "PGSSLROOTCERT": "por defecto el paquete de la imagen",
     "VIGIA_BREACH_LIST_PATH": "por defecto el respaldo de la imagen",
     "VIGIA_PROVIDER_ORGANIZATION_ID": "solo con el contexto provider_organization_id",
-    "VIGIA_ENROLLMENT_SOURCE_KEY_SECRET": "su secreto aun no existe: VIG-174 (sin el, el alta "
-    "falla cerrada)",
-    "VIGIA_EMAIL_EVENTS_QUEUE_URL": "U-04 en pausa (A-47): la cola y su URL las declara el "
-    "primer despliegue (VIG-203/252), todavia no esta tarea",
-    "VIGIA_EMAIL_SENDER_DOMAIN": "U-04 en pausa (A-47): el dominio verificado lo declara el "
-    "primer despliegue (VIG-203/252); sin ella, SesEmailSender no se registra (TASK-325)",
     "VIGIA_ASSISTANT_MODEL": "U-04 en pausa (A-47): sin ella, claude-opus-5; el modelo lo decide "
     "el dueno en el primer despliegue (VIG-203/252), con la clave (TASK-344)",
     "VIGIA_EPISODE_PHOTO_RETENTION_DAYS": "por defecto 30 dias (A-112, TASK-572); la foto del "

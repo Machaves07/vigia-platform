@@ -208,6 +208,7 @@ def _route(
 # --- Criterio 1: registro de acceso y sin escucha 80 ----------------------------------------
 
 
+@pytest.mark.design_only("shared")
 def test_every_load_balancer_logs_access_to_vigia_logs(deployment: Synthesized) -> None:
     """SECURITY-02: ``alb/app/`` y ``alb/nodes/`` en el ``vigia-logs`` del despliegue."""
     template = _edge(deployment)
@@ -249,6 +250,7 @@ def test_application_load_balancers_go_idle_before_the_api_drops_a_kept_connecti
         assert int(attributes["idle_timeout.timeout_seconds"]) < keep_alive, name
 
 
+@pytest.mark.design_only("shared")
 def test_no_listener_on_port_80_and_only_443_is_public(deployment: Synthesized) -> None:
     template = _edge(deployment)
     listeners = list(_of_type(template, LISTENER))
@@ -429,6 +431,7 @@ def test_nodes_have_their_own_target_group(deployment: Synthesized) -> None:
     assert props["TargetType"] == "ip"
 
 
+@pytest.mark.design_only("shared")
 def test_load_balancer_groups_reach_only_sg_api(deployment: Synthesized) -> None:
     """§3: ``sg-alb-*`` salen solo hacia ``sg-api`` y ``sg-api`` los admite solo a ellos, en
     8000 (8443 en la contingencia)."""

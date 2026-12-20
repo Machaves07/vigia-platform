@@ -6,13 +6,14 @@
 import { periodOf } from '@/pages/scr13/metrics/periods';
 import { readInbox } from '@/ports/scr08Findings';
 import { readClosedIn } from '@/ports/scr08History';
-import { readSummary } from '@/ports/scr13Measured';
+import { readSummary, SUMMARY_ZONES, type MeasuredSummary } from '@/ports/scr13Measured';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 
 import { scopeOf } from './sessionScope';
 
 export type { PendingWork } from '@/ports/scr08Pending';
+export { SUMMARY_ZONES };
 export type { MeasuredSummary, MeasuredSummaryZone } from '@/ports/scr13Measured';
 
 const SUMMARY = 'GET /accreditation/measured-exposure/summary';
@@ -22,20 +23,58 @@ const INBOX = 'GET /loop/findings';
 /** Cuántas acciones se traen para enseñarlas; el número es siempre el del servidor. */
 const LISTED = 200;
 
-export function useMonthExposure(period: string, enabled: boolean) {
+/** El mes de las zonas de la reunión, y las que no se pudieron leer. */
+export type MonthExposure = MeasuredSummary & { readonly unread?: readonly string[] };
+
+/**
+ * En grupos de los que caben en una lectura (O-101). Si uno falla, los demás valen y se dice cuáles
+ * faltan; si fallan todos, falla la lectura. Uno tras otro: ninguno compite con el resto.
+ */
+async function readMonth(
+  from: string,
+  to: string,
+  zoneIds: readonly string[],
+  signal: AbortSignal,
+): Promise<MonthExposure> {
+  const read: MeasuredSummary[] = [];
+  const unread: string[] = [];
+  let failure: Error | null = null;
+  for (let at = 0; at < zoneIds.length; at += SUMMARY_ZONES) {
+    const group = zoneIds.slice(at, at + SUMMARY_ZONES);
+    try {
+      read.push(await readSummary(from, to, group, signal));
+    } catch (error) {
+      if (signal.aborted) throw error;
+      failure = error instanceof Error ? error : new Error('Resumen sin leer.', { cause: error });
+      unread.push(...group);
+    }
+  }
+  const [first] = read;
+  if (first === undefined) throw failure ?? new Error('Resumen sin zonas.');
+  return { ...first, zones: read.flatMap(({ zones }) => zones), unread };
+}
+
+/** `zoneIds`: las que se piden, o `null` si caben todas: entonces es la lectura de «Mes». */
+export function useMonthExposure(
+  period: string,
+  zoneIds: readonly string[] | null,
+  enabled: boolean,
+) {
   const { principal } = useUiSession();
   const { from, to } = periodOf('month', `${period}-01`);
-  return useScreenQuery({
+  const zones = zoneIds === null ? {} : { zones: [...zoneIds].sort().join(',') };
+  return useScreenQuery<MonthExposure>({
     key: screenKey({
       screen: 'scr13',
       operation: SUMMARY,
       scope: principal?.organization.organization_id ?? '',
       concession: principal?.concession_id ?? null,
-      params: { from, to, zone_id: null },
+      params: { from, to, zone_id: null, ...zones },
     }),
     policy: policyFor(SUMMARY),
     enabled: enabled && (principal?.effective_permissions.includes('metrics.read') ?? false),
-    read: ({ signal }) => readSummary(from, to, null, signal),
+    read: ({ signal }) =>
+      zoneIds === null ? readSummary(from, to, null, signal) : readMonth(from, to, zoneIds, signal),
   });
 }
 

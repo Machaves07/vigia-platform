@@ -616,6 +616,21 @@ class Target:
         return f"{self.environment}-nodes.{self.domain}" if self.staging else f"nodes.{self.domain}"
 
     @property
+    def nodes_port(self) -> int:
+        """443, u 8443 si ``cdk.json`` despliega los nodos con ``nodes_entry=shared`` (A-147). Es el
+        mismo archivo del que lo lee la síntesis: la comprobación no puede mirar otro puerto."""
+        settings = self.repository / "infra" / "cdk.json"
+        if not settings.is_file():
+            return 443
+        context = json.loads(settings.read_text(encoding="utf-8")).get("context", {})
+        return 8443 if context.get("nodes_entry") == "shared" else 443
+
+    @property
+    def nodes_url(self) -> str:
+        port = "" if self.nodes_port == 443 else f":{self.nodes_port}"
+        return f"https://{self.nodes_host}{port}"
+
+    @property
     def app_url(self) -> str:
         if self.target_url is not None:
             return self.target_url
@@ -647,8 +662,10 @@ def check_live(target: Target, http: Http, network: Network) -> Result:
     answer = http.request("GET", f"{target.app_url}/health/live")
     if answer.status != 200:
         return Result(1, name, "failed", f"GET /health/live por app. respondió {answer.status}")
-    if not network.tcp_connects(target.nodes_host, 443):
-        return Result(1, name, "failed", f"sin conexión TCP con {target.nodes_host}:443")
+    if not network.tcp_connects(target.nodes_host, target.nodes_port):
+        return Result(
+            1, name, "failed", f"sin conexión TCP con {target.nodes_host}:{target.nodes_port}"
+        )
     return Result(1, name, "ok", "app. 200; nodes. acepta la conexión TCP")
 
 
@@ -688,7 +705,7 @@ def check_healthy_hosts(target: Target, aws: Aws) -> Result:
 
 def check_mutual_tls(target: Target, network: Network, fixtures: Fixtures) -> Result:
     name = "autenticación mutua en nodes."
-    if not network.tls_without_certificate_rejected(target.nodes_host, 443):
+    if not network.tls_without_certificate_rejected(target.nodes_host, target.nodes_port):
         return Result(3, name, "failed", "nodes. aceptó una conexión TLS sin certificado")
     if not target.has_enrollment():
         return Result(
@@ -706,7 +723,11 @@ def check_mutual_tls(target: Target, network: Network, fixtures: Fixtures) -> Re
             "sin certificado de prueba del entorno (secreto vigia/<entorno>/deploy-checks)",
         )
     answer = network.request_with_certificate(
-        target.nodes_host, 443, "GET", "/api/nodes/heartbeats", fixtures.valid_certificate
+        target.nodes_host,
+        target.nodes_port,
+        "GET",
+        "/api/nodes/heartbeats",
+        fixtures.valid_certificate,
     )
     if answer is None:
         return Result(3, name, "failed", "nodes. rechazó el certificado de prueba en el saludo TLS")
@@ -726,7 +747,7 @@ def check_conformance(target: Target, conformance: Conformance) -> Result:
             "skipped",
             "omitida: la plataforma todavía no expone las rutas del contrato (llegan con U-03)",
         )
-    verdict = conformance.run(f"https://{target.nodes_host}")
+    verdict = conformance.run(target.nodes_url)
     if verdict.passed:
         return Result(4, name, "ok", verdict.detail or "la suite del kit pasa contra nodes.")
     return Result(4, name, "failed", verdict.detail or "la suite del kit falla contra nodes.")
@@ -998,7 +1019,11 @@ def check_revoked_certificate(
             " vigia/<entorno>/deploy-checks)",
         )
     answer = network.request_with_certificate(
-        target.nodes_host, 443, "GET", "/api/nodes/heartbeats", fixtures.revoked_certificate
+        target.nodes_host,
+        target.nodes_port,
+        "GET",
+        "/api/nodes/heartbeats",
+        fixtures.revoked_certificate,
     )
     if answer is None:
         return Result(
@@ -1037,7 +1062,7 @@ def check_revoked_certificate(
             f"el almacén de confianza tiene {entries} revocadas; la base, {expected}",
         )
     if not network.tls_with_certificate_rejected(
-        target.nodes_host, 443, fixtures.revoked_certificate
+        target.nodes_host, target.nodes_port, fixtures.revoked_certificate
     ):
         return Result(
             10, name, "failed", "el balanceador aceptó el certificado revocado tras el barrido"
@@ -1067,7 +1092,7 @@ def check_signed_catalog(
         )
     path = f"/api/nodes/zones/{fixtures.synthetic_zone_id}/catalog"
     answer = network.request_with_certificate(
-        target.nodes_host, 443, "GET", path, fixtures.valid_certificate
+        target.nodes_host, target.nodes_port, "GET", path, fixtures.valid_certificate
     )
     if answer is None or answer.status != 200:
         status = "saludo TLS rechazado" if answer is None else f"HTTP {answer.status}"
@@ -1099,7 +1124,7 @@ def check_enrollment_reachable(target: Target, http: Http, network: Network) -> 
             f"POST /api/nodes/enrollment sin cuerpo por app. respondió {answer.status}"
             " (se espera 4xx)",
         )
-    if not network.tls_without_certificate_rejected(target.nodes_host, 443):
+    if not network.tls_without_certificate_rejected(target.nodes_host, target.nodes_port):
         return Result(12, name, "failed", "nodes. aceptó la conexión TLS sin certificado")
     return Result(12, name, "ok", f"app. {answer.status} y nodes. rechaza sin certificado")
 

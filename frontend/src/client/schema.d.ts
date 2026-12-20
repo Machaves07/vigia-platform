@@ -18245,7 +18245,7 @@ export interface operations {
       query: {
         from: string;
         to: string;
-        zone_id?: string | null;
+        zone_id?: string[] | null;
       };
       header?: never;
       path?: never;

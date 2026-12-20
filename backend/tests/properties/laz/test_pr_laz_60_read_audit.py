@@ -45,7 +45,7 @@ def _stored(world: AttachmentWorld, organization: uuid.UUID) -> tuple[uuid.UUID,
     data = pdf(attachment_id.hex.encode())
     key = f"org/{organization}/plant/{plant}/zone/{zone}/closure/{uuid.uuid4()}/{attachment_id}.pdf"
     world.store.put(key, data, "application/pdf")
-    stored = StoredAttachment(organization, plant, zone, key, sha256_hex(data), len(data), "foto")
+    stored = StoredAttachment(organization, plant, zone, key, sha256_hex(data), len(data))
     world.repository.attachments[attachment_id] = stored
     return attachment_id, stored
 

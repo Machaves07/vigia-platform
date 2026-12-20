@@ -55,6 +55,8 @@
   "scr13_steps.action.hint": "La acción es sobre la zona o la forma de trabajar, nunca sobre una persona.",
   "scr13_steps.action.same": "¿Se resuelve igual que otra?",
   "scr13_steps.action.use": "Usar esa acción",
+  "scr13_steps.action.looking": "Busco si otra de esta zona se resolvió igual…",
+  "scr13_steps.action.no_other": "No hay otra acción en esta zona que puedas usar.",
   "scr13_steps.action.kind": "Tipo",
   "scr13_steps.action.engineering": "La zona o la máquina",
   "scr13_steps.action.engineering_hint": "Protección, barrera, sensor",

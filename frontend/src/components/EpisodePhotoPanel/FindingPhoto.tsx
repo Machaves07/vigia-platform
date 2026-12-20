@@ -212,7 +212,7 @@ export function FindingPhoto({
 
   const instant = (value: string) => (
     <>
-      <TimestampWithOffset instant={value} timeZone={timeZone} />
+      <TimestampWithOffset instant={value} timeZone={timeZone} minutes={aggregated} />
       {aggregated && (
         <>
           {' '}

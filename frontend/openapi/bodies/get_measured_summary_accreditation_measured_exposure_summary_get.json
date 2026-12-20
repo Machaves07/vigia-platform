@@ -11,7 +11,12 @@
     "properties": {
       "from": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
       "to": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
-      "zone_id": { "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+      "zone_id": {
+        "anyOf": [
+          { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          { "type": "null" }
+        ]
+      }
     },
     "required": ["from", "to"],
     "additionalProperties": false

@@ -811,8 +811,12 @@ describe('clasificación (SCR-09)', { timeout: TEST_TIMEOUT }, () => {
     const view = classify(findingDetail([burst(2)], { time_aggregated: true }));
     await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
     const block = first(view.container);
-    // La hora de la foto se muestra como la entrega el servidor, marcada como agregada (BR-LAZ-06).
-    expect(block.querySelector('[data-part="photo_time"]')?.textContent).toBe('08:40:02');
+    // La hora de la foto, marcada como aproximada y sin segundos, que no tiene (BR-LAZ-06).
+    // m_segundos_aproximados.
+    expect(block.querySelector('[data-part="photo_time"]')?.textContent).toBe('08:40');
+    expect(block.querySelector('[data-part="fact_received_at"] time')?.textContent).toMatch(
+      /^\d\d\/\d\d\/\d{4}, \d\d:\d\d$/,
+    );
     expect(
       block.querySelector('[data-part="photo_time_aggregated"]')?.getAttribute('data-text-key'),
     ).toBe('episode_photo_panel.aggregated');

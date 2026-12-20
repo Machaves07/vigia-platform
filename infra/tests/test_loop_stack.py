@@ -251,6 +251,7 @@ def test_loop_emits_no_resource_of_another_stack(name: str) -> None:
         assert not loop_ids & set(template["Resources"]), stack
 
 
+@pytest.mark.design_only("economy")
 def test_loop_reads_u02_only_through_the_contract(loop: tuple[Synthesized, JsonObject]) -> None:
     deployment, template = loop
     config = deployment.config
@@ -301,6 +302,7 @@ def test_loop_goes_last_after_the_four_stacks_it_imports(
     }
 
 
+@pytest.mark.design_only("economy")
 def test_loop_has_its_expected_resources(loop: tuple[Synthesized, JsonObject]) -> None:
     deployment, template = loop
     found = Counter(str(r["Type"]) for _, r in resources(template))
@@ -409,6 +411,7 @@ def test_wildcard_probe_detects_a_wildcard_action_in_the_loop_policy() -> None:
 # --- §2.3 nº 4: las cuatro etiquetas con ``unit=U-04`` --------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_every_loop_resource_carries_the_four_tags_with_u04(
     loop: tuple[Synthesized, JsonObject],
 ) -> None:
@@ -450,6 +453,7 @@ def _alarms_not_routed_to_alerts(template: JsonObject, config: EnvironmentConfig
     return wrong
 
 
+@pytest.mark.design_only("economy")
 def test_every_loop_alarm_notifies_vigia_alerts(loop: tuple[Synthesized, JsonObject]) -> None:
     """Las 24 alarmas de TASK-332 (las quince de §10.3), cada una con su acción hacia
     ``vigia-alerts`` y ninguna otra."""
@@ -743,6 +747,7 @@ def test_h_laz_9_10_and_11_switches_are_off_in_both_environments(switch: str) ->
 # --- §3.2: punto privado y ``sg-queue-endpoint`` --------------------------------------
 
 
+@pytest.mark.design_only("economy")
 def test_queue_endpoint_sits_in_both_app_subnets_with_a_scoped_policy(
     loop: tuple[Synthesized, JsonObject],
 ) -> None:
@@ -779,6 +784,7 @@ def test_queue_endpoint_sits_in_both_app_subnets_with_a_scoped_policy(
     )
 
 
+@pytest.mark.design_only("economy")
 def test_queue_endpoint_group_admits_443_from_sg_worker_only_and_has_no_egress(
     loop: tuple[Synthesized, JsonObject],
 ) -> None:
@@ -1045,6 +1051,7 @@ def test_staging_destroys_the_loop_with_the_environment(staging: Synthesized) ->
 SUFFIXES = {"pilot": "", "staging-7": "-staging-7", "acme": "-acme"}
 
 
+@pytest.mark.design_only("economy")
 def test_names_derive_from_environment_and_instance(loop: tuple[Synthesized, JsonObject]) -> None:
     deployment, template = loop
     config = deployment.config

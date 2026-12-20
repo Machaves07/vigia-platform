@@ -6545,8 +6545,10 @@
           "required": false
           "schema":
             "anyOf":
-              - "type": "string"
-                "format": "uuid"
+              - "type": "array"
+                "items":
+                  "type": "string"
+                  "format": "uuid"
               - "type": "null"
             "title": "Zone Id"
       "responses":

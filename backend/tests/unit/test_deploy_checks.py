@@ -1308,3 +1308,39 @@ def test_local_playwright_fails_without_running_when_the_target_is_not_verified(
     monkeypatch.setattr(deploy_checks, "verified_certificate_pin", unverified)
     verdict = deploy_checks.LocalPlaywright(tmp_path, tmp_path / "ca.pem").run(LOCAL, FRONTEND)
     assert verdict == PlaywrightVerdict(False, "el destino no presentó un certificado de --ca-file")
+
+
+# --- Entrada de nodos compartida (A-147) -----------------------------------------------------
+
+
+def _repository_with(tmp_path: Path, nodes_entry: str) -> Path:
+    (tmp_path / "infra").mkdir()
+    settings = {"context": {"nodes_entry": nodes_entry}}
+    (tmp_path / "infra" / "cdk.json").write_text(json.dumps(settings), encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("nodes_entry", "port", "url"),
+    [
+        ("dedicated", 443, "https://staging-7-nodes.vigia.example"),
+        ("shared", 8443, "https://staging-7-nodes.vigia.example:8443"),
+    ],
+)
+def test_the_node_checks_look_at_the_port_that_the_synthesis_opens(
+    tmp_path: Path, nodes_entry: str, port: int, url: str
+) -> None:
+    target = _target(repository=_repository_with(tmp_path, nodes_entry))
+    assert (target.nodes_port, target.nodes_url) == (port, url)
+    asked: list[int] = []
+
+    class Network(FakeNetwork):
+        def tcp_connects(self, host: str, port: int) -> bool:
+            asked.append(port)
+            return False
+
+    http = FakeHttp()
+    http.routes[("GET", "/health/live")] = lambda _: Response(200, b"")
+    result = deploy_checks.check_live(target, http, Network())
+    assert asked == [port]
+    assert result.status == "failed" and result.detail.endswith(f":{port}")

@@ -240,6 +240,7 @@ def panel_problems(widgets: list[JsonObject]) -> list[str]:
     return problems
 
 
+@pytest.mark.design_only("economy")
 def test_pending_23_five_panels_of_nfr_laz_44_in_the_shared_dashboard(
     deployment: Synthesized,
 ) -> None:

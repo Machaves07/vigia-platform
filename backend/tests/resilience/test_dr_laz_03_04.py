@@ -115,7 +115,6 @@ def _stored(flow: Any, verified: Any) -> None:
         verified.storage_key,
         verified.sha256,
         verified.size_bytes,
-        "Foto de prueba.PNG",
     )
 
 

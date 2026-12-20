@@ -551,7 +551,7 @@ describe('reproductor de la secuencia', { timeout: TEST_TIMEOUT }, () => {
       },
     });
     const root = await ready(player([one], true));
-    expect(root.querySelector('[data-part="photo_time"]')?.textContent).toBe('08:40:00');
+    expect(root.querySelector('[data-part="photo_time"]')?.textContent).toBe('08:40');
     expect(
       root.querySelector('[data-part="photo_time_aggregated"]')?.getAttribute('data-text-key'),
     ).toBe('episode_photo_panel.aggregated');

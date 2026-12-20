@@ -14,7 +14,7 @@
   "finding_journey.resolved_at": "Resuelta",
   "finding_journey.resolved_by": "Resuelta por",
   "finding_journey.role": "con el rol",
-  "finding_journey.aggregated": "Hora agregada a la ventana de la zona",
+  "finding_journey.aggregated": "hora aproximada: en esta zona trabaja una sola persona",
   "finding_journey.queue_target": "Detección señalada desde el hallazgo",
   "finding_journey.queue_target_missing": "La detección señalada no está pendiente en las páginas cargadas de la cola: puede estar ya resuelta.",
   "finding_journey.panel_evidence": "Clip y señales junto a la detección",

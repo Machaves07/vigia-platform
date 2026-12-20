@@ -734,7 +734,14 @@ function Metrics(): ReactNode {
             : {
                 guide:
                   pending.work !== undefined
-                    ? guideOf(pending.work)
+                    ? guideOf(
+                        pending.work,
+                        formatInTimeZone(
+                          pending.fetchedAt ?? measuredClock().now(),
+                          timeZone,
+                          'HH:mm',
+                        ),
+                      )
                     : text(
                         pending.error === null
                           ? 'coordinator.guide.counting'
@@ -780,7 +787,7 @@ function Metrics(): ReactNode {
       </h1>
       {controls}
       {notes}
-      {atHome && <BlindZones zones={zones} now={now} />}
+      {atHome && <BlindZones zones={zones} now={now} timeZone={timeZone} />}
       {outdated && (
         <p role="status" className={styles.unsaved} data-part="outdated">
           {text('scr13_day.outdated')}

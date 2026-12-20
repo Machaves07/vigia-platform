@@ -36,6 +36,8 @@
   "scr14_dossier.prepared": "Preparado: {moment}",
   "scr14_dossier.requested": "Pedido: {moment}",
   "scr14_dossier.state.working": "Preparando",
+  "scr14_dossier.unchecked": "No pude comprobar si ya está listo. Lo vuelvo a mirar en unos segundos.",
+  "scr14_dossier.just_ready": "Ya puedes descargar: {name}.",
   "scr14_dossier.progress": "Preparando · {percent} %",
   "scr14_dossier.state.late": "Sin terminar",
   "scr14_dossier.state.failed": "No se pudo preparar",

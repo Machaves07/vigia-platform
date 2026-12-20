@@ -56,7 +56,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
@@ -80,11 +79,19 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from config import ContextError, EnvironmentConfig, NodesTlsMode
+from config import ContextError, EnvironmentConfig, NodesEntry, NodesTlsMode, TaskSize
 from config.environment import PILOT, SHARED_INSTANCE
 from config.pilot import OTEL_COLLECTOR_IMAGE
 from stacks.base import VigiaStack
-from stacks.data import BucketUsage, DataStack, DbUser, app_host, db_identifier, db_secret_name
+from stacks.data import (
+    BucketUsage,
+    DataStack,
+    DbUser,
+    app_host,
+    db_identifier,
+    db_secret_name,
+    enrollment_source_key_name,
+)
 from stacks.edge import API_PORT, PASSTHROUGH_PORT, ROOT_CERTIFICATE_KEY, EdgeStack, nodes_host
 from stacks.foundation import (
     APP_SUBNETS,
@@ -107,17 +114,7 @@ NO_IMAGE_DIGEST = "sha256:" + "0" * 64
 
 # --- Tareas y contenedores (§5.2, §5.3) ----------------------------------------------------
 
-
-@dataclass(frozen=True)
-class TaskSize:
-    """CPU en unidades de Fargate (1024 = 1 vCPU) y memoria en MiB."""
-
-    cpu: int
-    memory_mib: int
-
-
-API_SIZE = TaskSize(512, 1024)  # [objetivo propio], A-21
-WORKER_SIZE = TaskSize(1024, 2048)  # [objetivo propio]
+# Los tamaños de vigia-api y vigia-worker son de la modalidad (``CapacityConfig``, A-147).
 ONE_OFF_SIZE = TaskSize(512, 1024)  # §10: una vCPU entre las dos tareas puntuales
 # Nota U02-H-10 de §5.3: /tmp desde el volumen efímero de la tarea, de tamaño fijado.
 EPHEMERAL_STORAGE_GIB = 21
@@ -133,7 +130,10 @@ LOG_BUFFER = Size.mebibytes(25)
 OTEL_MEMORY_RESERVATION_MIB = {"api": 128, "worker": 256}
 OTEL_RESTART_PERIOD = Duration.seconds(60)
 OTEL_ENDPOINT = "http://localhost:4317"
-COLLECTOR_CONFIG = Path(__file__).resolve().parents[1] / "otel" / "collector.yaml"
+COLLECTOR_DIRECTORY = Path(__file__).resolve().parents[1] / "otel"
+# Con la vigilancia esencial, solo las series que leen ``ESSENTIAL_ALARMS`` y el escalado (A-147).
+COLLECTOR_CONFIG = COLLECTOR_DIRECTORY / "collector.yaml"
+ESSENTIAL_COLLECTOR_CONFIG = COLLECTOR_DIRECTORY / "collector-essential.yaml"
 METRICS_NAMESPACE = "Vigia/Platform"
 
 API_SERVICE = "vigia-api"
@@ -175,6 +175,12 @@ LOOP_BULKHEADS = (
     "notification_engine=4,loop_projection=4,review_queue=2,"
     "assistant_worker=2,export_worker=1,email_delivery_events=2"
 )
+
+
+def email_events_queue_url(config: EnvironmentConfig, account: str, region: str) -> str:
+    """URL de la cola ``vigia-email-events-<despliegue>`` (``VIGIA_EMAIL_EVENTS_QUEUE_URL``). Por
+    su nombre: ``vigia-loop`` la crea después que esta pila y depende de ella."""
+    return f"https://sqs.{region}.amazonaws.com/{account}/vigia-email-events-{config.deployment}"
 
 
 def email_api_host(region: str) -> str:
@@ -225,6 +231,10 @@ CHECKSUM_CONDITION = {"Null": {"s3:x-amz-checksum-sha256": "false"}}
 # Propietario provisional hasta TASK-035 (AGENTS.md: ``vigia-project/…`` se lee
 # ``Machaves07/…`` mientras la organización no exista).
 GITHUB_REPOSITORY = "Machaves07/vigia-platform"
+# Identidad inmutable de GitHub: los repositorios creados desde el 2026-07-15 firman su ``sub`` con
+# los identificadores del propietario y del repositorio. Con el formato anterior, AWS rechaza la
+# federación. Son públicos: ``gh api repos/<repo>/actions/oidc/customization/sub``.
+GITHUB_SUBJECT_REPOSITORY = "Machaves07@170248665/vigia-platform@1389358432"
 GITHUB_ENVIRONMENTS = ("pilot", "staging")
 GITHUB_OIDC_HOST = "token.actions.githubusercontent.com"
 # Roles del arranque ``cdk bootstrap --qualifier vigia`` que asume ``cdk deploy``.
@@ -310,8 +320,8 @@ def read_image_digest(scope: Construct) -> str | None:
 _ENV_REFERENCE = re.compile(r"\$\{env:([A-Z0-9_]+)\}")
 
 
-def render_collector_config(values: Mapping[str, str]) -> str:
-    """``otel/collector.yaml`` con sus ``${env:NOMBRE}`` ya resueltos.
+def render_collector_config(values: Mapping[str, str], source: Path = COLLECTOR_CONFIG) -> str:
+    """``source`` (``otel/collector.yaml`` por defecto) con sus ``${env:NOMBRE}`` ya resueltos.
 
     Se resuelven al sintetizar porque CloudFormation lee ``${...}`` como parámetro de
     ``Fn::Sub`` fuera de su sitio; todos los valores se conocen en la plantilla. Un nombre sin
@@ -321,10 +331,10 @@ def render_collector_config(values: Mapping[str, str]) -> str:
     def value(match: re.Match[str]) -> str:
         name = match.group(1)
         if name not in values:
-            raise KeyError(f"otel/collector.yaml usa ${{env:{name}}} sin valor en la tarea")
+            raise KeyError(f"otel/{source.name} usa ${{env:{name}}} sin valor en la tarea")
         return values[name]
 
-    return _ENV_REFERENCE.sub(value, COLLECTOR_CONFIG.read_text(encoding="utf-8"))
+    return _ENV_REFERENCE.sub(value, source.read_text(encoding="utf-8"))
 
 
 def evidence_store_origin(bucket: str, region: str) -> str:
@@ -442,7 +452,11 @@ class ComputeStack(VigiaStack):
             "Cluster",
             cluster_name=cluster_name(self.config),
             vpc=self.foundation.vpc,
-            container_insights_v2=ecs.ContainerInsights.ENABLED,
+            container_insights_v2=(
+                ecs.ContainerInsights.ENABLED
+                if self.config.capacity.full_monitoring
+                else ecs.ContainerInsights.DISABLED
+            ),
         )
 
     def _image(self) -> ecs.ContainerImage:
@@ -634,6 +648,12 @@ class ComputeStack(VigiaStack):
         ]
         return [
             *self._shared_process_statements(),
+            # VIG-174: el hash de origen del alta. Sin esta clave el alta falla cerrada.
+            iam.PolicyStatement(
+                sid="ReadEnrollmentSourceKey",
+                actions=["secretsmanager:GetSecretValue"],
+                resources=[self._enrollment_source_key()],
+            ),
             iam.PolicyStatement(
                 sid="SignNodeCertificates",
                 actions=["kms:Sign"],
@@ -754,6 +774,9 @@ class ComputeStack(VigiaStack):
         # Secrets Manager añade seis caracteres aleatorios al nombre.
         return self._secret_arn(f"vigia/{self.config.deployment}/bootstrap/invitation-??????")
 
+    def _enrollment_source_key(self) -> str:
+        return self._secret_arn(f"{enrollment_source_key_name(self.config)}-??????")
+
     def _admin_statements(self) -> list[iam.PolicyStatement]:
         return [
             iam.PolicyStatement(
@@ -765,6 +788,12 @@ class ComputeStack(VigiaStack):
                 sid="WriteInvitationAndSigningSecrets",
                 actions=["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"],
                 resources=[self._invitation_secret(), self._signing_secrets()],
+            ),
+            # Solo crear: nadie reescribe la clave, que cruza los intentos de alta en el tiempo.
+            iam.PolicyStatement(
+                sid="CreateEnrollmentSourceKey",
+                actions=["secretsmanager:CreateSecret"],
+                resources=[self._enrollment_source_key()],
             ),
             iam.PolicyStatement(
                 sid="SecretsKey",
@@ -880,7 +909,7 @@ class ComputeStack(VigiaStack):
             resource_name=GITHUB_OIDC_HOST,
         )
         subjects = [
-            f"repo:{GITHUB_REPOSITORY}:environment:{environment}"
+            f"repo:{GITHUB_SUBJECT_REPOSITORY}:environment:{environment}"
             for environment in GITHUB_ENVIRONMENTS
         ]
         principal = iam.WebIdentityPrincipal(
@@ -1174,7 +1203,15 @@ class ComputeStack(VigiaStack):
             memory_reservation_mib=OTEL_MEMORY_RESERVATION_MIB[name.value],
             readonly_root_filesystem=True,
             linux_parameters=self._linux(f"otel-{name.value}"),
-            environment={"AOT_CONFIG_CONTENT": render_collector_config(values), **values},
+            environment={
+                "AOT_CONFIG_CONTENT": render_collector_config(
+                    values,
+                    COLLECTOR_CONFIG
+                    if self.config.capacity.full_monitoring
+                    else ESSENTIAL_COLLECTOR_CONFIG,
+                ),
+                **values,
+            },
             logging=self._logging("otel"),
         )
         main.add_container_dependencies(
@@ -1215,6 +1252,7 @@ class ComputeStack(VigiaStack):
     def _api_environment(self) -> dict[str, str]:
         config = self.config
         domain = self.edge.domain
+        nodes_port = f":{config.nodes_port}" if config.nodes_entry is NodesEntry.SHARED else ""
         environment = {
             **self._common_environment(API_SERVICE),
             **API_TUNING,
@@ -1228,8 +1266,9 @@ class ComputeStack(VigiaStack):
             # pública del alta no es variable: ningún proceso la lee (VIG-167).
             "VIGIA_EDGE_BUCKET": self._bucket(BucketUsage.EDGE),
             "VIGIA_NODES_BASE_URL": Fn.join(
-                "", ["https://", nodes_host(config), ".", domain, "/api/nodes"]
+                "", ["https://", nodes_host(config), ".", domain, nodes_port, "/api/nodes"]
             ),
+            "VIGIA_ENROLLMENT_SOURCE_KEY_SECRET": enrollment_source_key_name(config),
             "VIGIA_NODES_TLS_MODE": config.nodes_tls_mode.value,
         }
         if config.nodes_tls_mode is NodesTlsMode.PASSTHROUGH:
@@ -1237,6 +1276,7 @@ class ComputeStack(VigiaStack):
         return environment
 
     def _worker_environment(self) -> dict[str, str]:
+        config = self.config
         environment = {
             **self._common_environment(WORKER_SERVICE),
             "VIGIA_WORKER_RUNTIME": WORKER_RUNTIME,
@@ -1248,7 +1288,14 @@ class ComputeStack(VigiaStack):
             "VIGIA_ASSISTANT_API_HOST": ASSISTANT_API_HOST,
             "VIGIA_EMAIL_API_HOST": email_api_host(self.region),
             "VIGIA_LOOP_BULKHEADS": LOOP_BULKHEADS,
+            "VIGIA_EMAIL_EVENTS_QUEUE_URL": email_events_queue_url(
+                config, self.account, self.region
+            ),
         }
+        if config.loop.email_dns:
+            # Solo donde ``vigia-loop`` verifica ``mail.<dominio>``: sin esta variable no sale
+            # ningún correo.
+            environment["VIGIA_EMAIL_SENDER_DOMAIN"] = self.edge.domain
         if self.edge.trust_store is not None:
             environment["VIGIA_NODE_TRUST_STORE_ARN"] = self.edge.trust_store.trust_store_arn
         return environment
@@ -1277,6 +1324,7 @@ class ComputeStack(VigiaStack):
             "VIGIA_BOOTSTRAP_INVITATION_SECRET": f"vigia/{config.deployment}/bootstrap/invitation",
             "VIGIA_SIGNING_SECRET_PREFIX": f"vigia/{config.deployment}/signing/",
             "VIGIA_SECRETS_KEY_ARN": self._key_arn(KeyName.SECRETS),
+            "VIGIA_ENROLLMENT_SOURCE_KEY_SECRET": enrollment_source_key_name(config),
             "VIGIA_ADMIN_RUNTIME": ADMIN_RUNTIME,
             "VIGIA_PUBLIC_ORIGIN": self._public_origin(),
             **self._provider_environment(),
@@ -1319,7 +1367,9 @@ class ComputeStack(VigiaStack):
 
     def _api_service(self) -> ecs.FargateService:
         config = self.config
-        task_definition = self._task_definition(ServiceName.API, API_SIZE, TaskRole.API_TASK)
+        task_definition = self._task_definition(
+            ServiceName.API, config.capacity.api_size, TaskRole.API_TASK
+        )
         passthrough = config.nodes_tls_mode is NodesTlsMode.PASSTHROUGH
         ports = (API_PORT, PASSTHROUGH_PORT) if passthrough else (API_PORT,)
         api = self._main_container(
@@ -1360,7 +1410,7 @@ class ComputeStack(VigiaStack):
     def _worker_service(self) -> ecs.FargateService:
         config = self.config
         task_definition = self._task_definition(
-            ServiceName.WORKER, WORKER_SIZE, TaskRole.WORKER_TASK
+            ServiceName.WORKER, config.capacity.worker_size, TaskRole.WORKER_TASK
         )
         worker = self._main_container(
             task_definition,
@@ -1556,6 +1606,7 @@ __all__ = [
     "API_TUNING",
     "EVIDENCE_UPLOAD_PREFIXES",
     "GITHUB_REPOSITORY",
+    "GITHUB_SUBJECT_REPOSITORY",
     "IMAGE_DIGEST_CONTEXT",
     "PIPELINE_READ_ACTIONS",
     "RUNTIME_VARIABLES",

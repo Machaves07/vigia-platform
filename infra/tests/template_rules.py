@@ -14,9 +14,10 @@ Reglas (infrastructure-design §2.3 y sus notas de 2026-09-23):
 - SECURITY-06: ninguna política con comodín no listado (:data:`RESOURCE_WILDCARDS`,
   :data:`NO_RESOURCE_LEVEL_ACTIONS`, :data:`ACTION_WILDCARDS`).
 - SECURITY-07: ninguna entrada desde ``0.0.0.0/0`` o ``::/0`` salvo 443/TCP en el grupo de
-  un balanceador.
+  un balanceador y 8443/TCP si ese balanceador exige en 8443 el certificado del cliente (A-147).
 - RESILIENCY-08, 09: en los despliegues permanentes, ``vigia-api`` ≥ 2 tareas y
-  ``vigia-worker`` ≥ 1; 0 solo con ``first_deploy=true``; base con réplica en otra zona.
+  ``vigia-worker`` ≥ 1; 0 solo con ``first_deploy=true``; base con réplica en otra zona. En la
+  modalidad económica (A-147), ``vigia-api`` ≥ 1 y la base sin réplica.
 - NFR-NUC-31, RESILIENCY-12: ningún recurso fuera de ``us-east-1``; ninguna replicación.
 - D-8: ``staging-<n>`` destruible entero y con nombres propios; ``pilot`` retenido.
 """
@@ -643,12 +644,38 @@ def _load_balancer_groups(template: JsonObject) -> set[str]:
     return groups
 
 
-def _public_rule_allowed(rule: JsonObject, group: str | None, lb_groups: set[str]) -> bool:
+def _mutual_tls_groups(template: JsonObject) -> dict[int, set[str]]:
+    """Puerto → grupos de los balanceadores que en él exigen y verifican certificado de cliente."""
+    by_id = dict(resources(template))
+    groups: dict[int, set[str]] = {}
+    for _, resource in by_id.items():
+        props = properties(resource)
+        if (
+            resource.get("Type") != "AWS::ElasticLoadBalancingV2::Listener"
+            or props.get("MutualAuthentication", {}).get("Mode") != "verify"
+            or not props.get("MutualAuthentication", {}).get("TrustStoreArn")
+        ):
+            continue
+        load_balancer = by_id.get(reference_target(props.get("LoadBalancerArn")) or "", {})
+        for group in properties(load_balancer).get("SecurityGroups", []):
+            target = reference_target(group)
+            if target:
+                groups.setdefault(int(props.get("Port", 0)), set()).add(target)
+    return groups
+
+
+def _public_rule_allowed(
+    rule: JsonObject,
+    group: str | None,
+    lb_groups: set[str],
+    mutual_tls: Mapping[int, set[str]],
+) -> bool:
+    port = rule.get("FromPort")
     return (
         group in lb_groups
         and str(rule.get("IpProtocol")) in {"tcp", "6"}
-        and rule.get("FromPort") == 443
-        and rule.get("ToPort") == 443
+        and port == rule.get("ToPort")
+        and (port == 443 or (port == 8443 and group in mutual_tls.get(8443, set())))
     )
 
 
@@ -656,6 +683,7 @@ def check_public_ingress(stack: str, template: JsonObject) -> list[Violation]:
     """SECURITY-07: entrada desde Internet solo por 443/TCP en el grupo de un balanceador."""
     report = _Reporter(stack, template, "SECURITY-07")
     lb_groups = _load_balancer_groups(template)
+    mutual_tls = _mutual_tls_groups(template)
     for logical_id, resource in resources(template):
         kind = resource.get("Type")
         props = properties(resource)
@@ -670,7 +698,7 @@ def check_public_ingress(stack: str, template: JsonObject) -> list[Violation]:
             source = next(
                 (cidr for key, cidr in _PUBLIC_CIDRS.items() if rule.get(key) == cidr), None
             )
-            if source and not _public_rule_allowed(rule, group, lb_groups):
+            if source and not _public_rule_allowed(rule, group, lb_groups, mutual_tls):
                 ports = f"{rule.get('IpProtocol')} {rule.get('FromPort')}-{rule.get('ToPort')}"
                 report.add(
                     logical_id,
@@ -692,10 +720,16 @@ SECURITY_RULES: tuple[Callable[[str, JsonObject], list[Violation]], ...] = (
 
 # Nota U02-H-06 de §2.3: en pilot, vigia-api ≥ 2 y vigia-worker ≥ 1.
 MIN_TASKS: Mapping[str, int] = {"vigia-api": 2, "vigia-worker": 1}
+# A-147: la económica acepta horas sin consola; el nodo guarda y reenvía. Nunca menos de una.
+ECONOMY_MIN_TASKS: Mapping[str, int] = {"vigia-api": 1, "vigia-worker": 1}
 
 
 def check_service_min_tasks(
-    stack: str, template: JsonObject, *, first_deploy: bool
+    stack: str,
+    template: JsonObject,
+    *,
+    first_deploy: bool,
+    minimums: Mapping[str, int] = MIN_TASKS,
 ) -> list[Violation]:
     """Tareas mínimas; 0 solo con ``first_deploy=true`` (deployment-architecture §5, paso 4)."""
     report = _Reporter(stack, template, "RESILIENCY-08")
@@ -708,7 +742,7 @@ def check_service_min_tasks(
         if resource.get("Type") != "AWS::ECS::Service":
             continue
         name = physical_name(resource, template)
-        minimum = MIN_TASKS.get(name or "")
+        minimum = minimums.get(name or "")
         if minimum is None:
             continue
         counts = [("DesiredCount", properties(resource).get("DesiredCount"))]
