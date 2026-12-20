@@ -1389,6 +1389,12 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
     await ready(seen, 2);
     expect(part(seen, 'same_look')?.textContent).toContain(text('scr13_steps.same.look'));
     expect(part(seen, 'hint')).not.toBeNull();
+    // R-3: la ficha de la observación dice hasta cuándo se conservan, a la vista.
+    await waitFor(() => {
+      expect(part(seen, 'photo_keeping')?.textContent).toContain(
+        'Estas fotos se conservan hasta el 17 de diciembre de 2031.',
+      );
+    }, WAIT);
   });
 
   it('m_pide_lo_que_sabe: la respondida en esta sesión no se vuelve a pedir', async () => {
