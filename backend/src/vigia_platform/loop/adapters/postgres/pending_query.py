@@ -8,7 +8,8 @@ y ninguna fila de una planta con la proyección en reconstrucción o divergente 
 
 Además, **cuenta lo mismo que las listas enseñan**: la consola no muestra los hallazgos de una zona
 que hoy no es productiva, salvo si su acuerdo se revocó (P9, BR-GOB-53). Un número que la lista no
-enseña no tendría salida. «Productiva» es montaje **y** uso aprobados, en vigor.
+enseña no tendría salida. «Productiva» es montaje **y** uso aprobados, en vigor. Tampoco cuenta lo
+«del ensayo» (``shared.trial``, A-152).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from vigia_platform.loop.adapters.postgres.inbox_query import INBOX_STATES, Sess
 from vigia_platform.loop.adapters.postgres.list_facts import LATE_REVIEW_SQL, PRODUCTIVE_SQL
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import trial_before_sql, trial_sql
 
 __all__ = ["PendingQuery", "PendingRows", "pending_statement"]
 
@@ -32,7 +34,7 @@ _STATES_SQL: Final = ", ".join(f"'{state.value}'" for state in INBOX_STATES)
 
 _TEMPLATE: Final = """
 WITH zones AS (
-    SELECT z.organization_id, z.plant_id, z.zone_id
+    SELECT z.organization_id, z.plant_id, z.zone_id, @TRIAL_BEFORE@ AS trial_before
     FROM identity.zone z
     WHERE z.organization_id = :organization_id
       AND (CAST(:organization_wide AS boolean)
@@ -66,6 +68,7 @@ shown AS MATERIALIZED (
     WHERE f.organization_id = :organization_id
       AND f.lifecycle_state IN (@STATES@)
       AND f.zone_gate_status_at_event = 'approved'
+      AND NOT @TRIAL@
       AND NOT EXISTS (SELECT 1 FROM partition_health h
                       WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
       AND (f.zone_agreement_revoked
@@ -108,6 +111,8 @@ def pending_statement() -> str:
         _TEMPLATE.replace("@STATES@", _STATES_SQL)
         .replace("@PRODUCTIVE@", PRODUCTIVE_SQL)
         .replace("@LATE@", LATE_REVIEW_SQL)
+        .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
+        .replace("@TRIAL@", trial_sql("f", before="z.trial_before"))
     )
 
 

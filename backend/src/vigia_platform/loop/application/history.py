@@ -25,6 +25,9 @@ acción en corto con el cargo de su responsable. Ningún dato de persona.
 estado por zona y, por día de la planta, las de riesgo controlado. Con ``closed_in`` (``AAAA-MM``)
 dice además cuántas se **cerraron** ese mes, y la lista, con el mismo mes, da esas filas (R-16).
 Mismo alcance, mismas filas y sin auditoría de consulta.
+
+Lo del ensayo (``shared.trial``, A-152) no está con lo terminado: ``trial`` lo pide aparte, en
+cualquier estado, y el resumen dice cuántos casos hay por zona.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ from vigia_platform.loop.application.inbox import (
 from vigia_platform.loop.application.listed import ListedAction, listed_action
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import presented
+from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 
@@ -109,6 +113,8 @@ class ClosedFinding:
     closed_at: datetime | None
     """Cuándo se firmó el cierre, agregada en zona unipersonal; ``None`` si no se cerró."""
     action: ListedAction | None
+    trial: bool
+    """Es del ensayo: pasó antes del día desde el que cuenta su zona."""
     cursor: InboxCursor
 
 
@@ -125,6 +131,8 @@ class ZoneTotals:
     closed: int
     discarded: int
     controlled_risk: int
+    trial: int
+    """Los del ensayo, en cualquier estado: no están en los otros tres."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +204,7 @@ def closed_finding(row: Mapping[str, Any]) -> ClosedFinding:
             else presented(closed_at, single_occupancy=single, window_minutes=window)
         ),
         action=listed_action(row["action"]),
+        trial=bool(row.get("trial")),
         cursor=InboxCursor(_instant(row["occurred_at_bucket"]), finding_state_id),
     )
 
@@ -235,10 +244,12 @@ class ClosedFindingsService:
         database: _Database,
         authorizer: Authorizer,
         query: ClosedFindingsQuery | None = None,
+        clock: Clock | None = None,
     ) -> None:
         self._database = database
         self._authorizer = authorizer
         self._query = query if query is not None else ClosedFindingsQuery()
+        self._clock: Clock = clock if clock is not None else SystemClock()
 
     async def page(
         self,
@@ -248,7 +259,9 @@ class ClosedFindingsService:
         after: InboxCursor | None = None,
         limit: int = DEFAULT_HISTORY_PAGE,
         closed_in: str | None = None,
+        trial: bool = False,
     ) -> ClosedFindingsPage:
+        """Lo terminado o, con ``trial``, todos los casos del ensayo."""
         filters = filters if filters is not None else InboxFilters()
         _validated(filters, limit)
         organization_id = context.organization_id
@@ -265,7 +278,9 @@ class ClosedFindingsService:
                 filters=filters,
                 after=after,
                 limit=limit + 1,
+                now=self._clock.now(),
                 closed_in=closed_in,
+                trial=trial,
             )
         if filters.zone_ids is not None:
             visible = set(rows.zone_ids)
@@ -301,12 +316,15 @@ class ClosedFindingsService:
                 organization_id=context.organization_id,
                 scope=session_scope(reduced),
                 before=before,
+                now=self._clock.now(),
                 closed_in=closed_in,
             )
         counted: dict[uuid.UUID, dict[str, int]] = {}
         for row in rows.totals:
             zone = counted.setdefault(uuid.UUID(str(row["zone_id"])), {})
             zone[str(row["lifecycle_state"])] = int(row["total"])
+        for zone_id in rows.trials:
+            counted.setdefault(uuid.UUID(zone_id), {})
         return ClosedSummary(
             zones=tuple(
                 ZoneTotals(
@@ -314,6 +332,7 @@ class ClosedFindingsService:
                     closed=totals.get(FindingLifecycleState.CLOSED, 0),
                     discarded=totals.get(FindingLifecycleState.DISCARDED, 0),
                     controlled_risk=totals.get(FindingLifecycleState.CONTROLLED_RISK, 0),
+                    trial=rows.trials.get(str(zone_id), 0),
                 )
                 for zone_id, totals in counted.items()
             ),

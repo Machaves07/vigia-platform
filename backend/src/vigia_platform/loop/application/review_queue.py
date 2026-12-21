@@ -477,6 +477,7 @@ class ReviewQueueService:
                 zone_ids=scope.zone_ids,
                 after=after,
                 limit=limit + 1,
+                now=self._clock.now(),
             )
         more = len(rows) > limit
         items = tuple(rows[:limit])

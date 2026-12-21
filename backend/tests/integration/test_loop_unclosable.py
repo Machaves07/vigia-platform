@@ -41,6 +41,7 @@ from typing import Any, Final
 
 import pytest
 
+from tests.counts_from_support import count_everything, count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization
 from tests.loop_actions_support import production_free_text
@@ -917,3 +918,29 @@ def test_an_unknown_subject_answers_not_found(
 ) -> None:
     body = stack.declaration_body(responsible)
     assert _error(stack.declare(coordinator, uuid.uuid4(), body)) == _NOT_FOUND
+
+
+def test_the_review_of_a_trial_declaration_is_neither_marked_nor_told(
+    stack: UnclosableStack, responsible: uuid.UUID
+) -> None:
+    """«Cuenta desde» (A-152): ni la marca de la proyección, ni la declaración, ni el aviso."""
+    subject = stack.opened()
+    zone = subject.organization.zone_id
+    _signed(stack, subject.organization)
+    who = stack.member(subject.organization, Role.COORDINATOR_SST)
+    body = _declared(stack, who, subject, responsible, review_due_at=_soon(stack))
+    declaration_id = uuid.UUID(body["declaration_id"])
+    count_from_tomorrow(stack.execute, zone, stack.now())
+    try:
+        stack.reach_review_date(subject)
+        stack.tick(24 * 3600)
+        assert stack.run(stack.mark_due_async(subject.organization)) == 0
+        projection = stack.world.finding_state(subject)
+        assert projection is not None and projection["unclosable_pending_review"] is False
+        (declaration,) = stack.declaration_rows(subject)
+        assert declaration["state"] != "pending_review"
+        assert _due_of(stack, subject.organization, declaration_id) == []
+    finally:
+        count_everything(stack.execute, zone)
+    stack.run(stack.mark_due_async(subject.organization))
+    assert len(_due_of(stack, subject.organization, declaration_id)) == 1

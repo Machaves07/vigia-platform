@@ -30,6 +30,9 @@ son las del alcance de la sesión con ``findings.read`` (organización entera, p
 de ellas las pedidas. Una zona fuera de esa lista no aporta ni filas ni avisos.
 **BR-LAZ-12**: solo filas con la compuerta de uso ``approved`` en el instante del hecho.
 
+**Lo del ensayo** (``shared.trial``, A-152) no está en la bandeja: solo sale, con ``trial``, si se
+pide un periodo que termina antes de la fecha desde la que cuenta su zona. Nunca es ``pending``.
+
 La sentencia es fija: los filtros ausentes viajan como ``NULL`` y el sentido del orden elige una
 de dos sentencias construidas aquí, al importar, con constantes (nunca con datos de la petición).
 """
@@ -54,6 +57,7 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import trial_before_sql, trial_sql
 
 __all__ = [
     "INBOX_STATES",
@@ -84,7 +88,7 @@ poda de particiones y el índice siguen sirviendo cuando el periodo se compara c
 
 _TEMPLATE: Final = """
 WITH zones AS (
-    SELECT z.organization_id, z.plant_id, z.zone_id
+    SELECT z.organization_id, z.plant_id, z.zone_id, @TRIAL_BEFORE@ AS trial_before
     FROM identity.zone z
     WHERE z.organization_id = :organization_id
       AND (CAST(:organization_wide AS boolean)
@@ -117,7 +121,7 @@ page AS (
            f.single_occupancy_zone, f.aggregation_window_minutes,
            f.walk_test_regression_pending, f.walk_test_regression_cause,
            f.occurred_at_exact, f.occurred_at_bucket, f.age_days, f.evidence_flagged,
-           f.missing_segments_declared
+           f.missing_segments_declared, @TRIAL@ AS trial
     FROM loop.finding_state f
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
@@ -125,6 +129,8 @@ page AS (
     WHERE f.organization_id = :organization_id
       AND f.lifecycle_state IN (@STATES@)
       AND f.zone_gate_status_at_event = 'approved'
+      AND (NOT @TRIAL@ OR (NOT CAST(:pending_only AS boolean)
+                           AND CAST(:period_to AS timestamptz) <= z.trial_before))
       AND NOT EXISTS (SELECT 1 FROM partition_health h
                       WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
       AND (CAST(:lifecycle_states AS text[]) IS NULL
@@ -149,8 +155,8 @@ page AS (
 ),
 listed AS (
     SELECT p.*, pl.timezone,
-           (p.zone_agreement_revoked
-            OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = p.zone_id)) AS pending,
+           (NOT p.trial AND (p.zone_agreement_revoked
+            OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = p.zone_id))) AS pending,
            @EXPOSURE@ AS exposure_ms,
            @ACTION@ AS action,
            (SELECT jsonb_build_object('started_at', e.started_at,
@@ -215,6 +221,8 @@ def inbox_statement(*, newest_first: bool) -> str:
         .replace("@PRODUCTIVE@", PRODUCTIVE_SQL)
         .replace("@EXPOSURE@", EXPOSURE_SQL)
         .replace("@ACTION@", ACTION_SQL)
+        .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
+        .replace("@TRIAL@", trial_sql("f", before="z.trial_before"))
     )
 
 
@@ -287,6 +295,7 @@ class InboxQuery:
         filters: InboxFilters,
         after: InboxCursor | None,
         limit: int,
+        now: datetime,
         newest_first: bool = True,
         pending_only: bool = False,
     ) -> InboxRows:
@@ -312,6 +321,7 @@ class InboxQuery:
                 "after_bucket": None if after is None else after.occurred_at_bucket,
                 "after_id": None if after is None else after.finding_state_id,
                 "pending_only": pending_only,
+                "now": now,
                 "limit": limit,
             },
         )

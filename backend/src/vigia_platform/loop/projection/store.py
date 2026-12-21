@@ -98,6 +98,7 @@ from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.outbox.publish import NewEvent
 from vigia_platform.shared.signing.keys import to_millisecond
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "ENRICHED_COLUMNS",
@@ -277,13 +278,15 @@ _UNCLOSABLE_DUE_PLANTS: Final = text(
     "SELECT DISTINCT plant_id FROM loop.finding_state"
     " WHERE organization_id = :organization_id AND lifecycle_state = 'unclosable'"
     " AND unclosable_pending_review = false AND unclosable_review_due_at <= :at"
-    " ORDER BY plant_id"
+    " AND NOT @TRIAL@ ORDER BY plant_id".replace("@TRIAL@", trial_sql("finding_state"))
 )
 _UNCLOSABLE_DUE: Final = text(
     "SELECT * FROM loop.finding_state"
     " WHERE organization_id = :organization_id AND lifecycle_state = 'unclosable'"
     " AND unclosable_pending_review = false AND unclosable_review_due_at <= :at"
-    " ORDER BY plant_id, finding_state_id FOR UPDATE"
+    " AND NOT @TRIAL@ ORDER BY plant_id, finding_state_id FOR UPDATE".replace(
+        "@TRIAL@", trial_sql("finding_state")
+    )
 )
 _MARK_PENDING_REVIEW: Final = text(
     "UPDATE loop.finding_state SET unclosable_pending_review = true,"
@@ -692,7 +695,8 @@ class LoopProjectionStore:
         y el de su partición se recalculan, porque la marca es un campo de estado (§9): sin eso la
         reconstrucción de TASK-306 la vería como divergencia."""
         organization_id = transaction.context.organization_id
-        parameters: dict[str, Any] = {"organization_id": organization_id, "at": at}
+        # Un caso del ensayo ni se marca ni se avisa (``shared.trial``): ``now`` es la misma hora.
+        parameters: dict[str, Any] = {"organization_id": organization_id, "at": at, "now": at}
         plants = [
             _uuid(row.plant_id)
             for row in (await transaction.execute(_UNCLOSABLE_DUE_PLANTS, parameters)).all()

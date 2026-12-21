@@ -19,6 +19,7 @@ from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.outbox.dispatcher import TransactionSource
 from vigia_platform.shared.outbox.registries import PeriodicTask
 from vigia_platform.shared.signing.keys import to_millisecond
+from vigia_platform.shared.trial import trial_sql
 from vigia_platform.shared.worker.scheduler import TaskContexts
 
 _ORGANIZATIONS: Final = text("SELECT organization_id FROM shared.vigia_active_organizations()")
@@ -32,8 +33,10 @@ _FINDINGS: Final = text(
     " AND f.current_action_id IS NOT NULL AND f.due_at IS NOT NULL"
     " AND COALESCE(f.overdue_since, f.due_at) <= :now) AS overdue"
     " FROM identity.plant p LEFT JOIN loop.finding_state f"
-    " ON f.organization_id = p.organization_id AND f.plant_id = p.plant_id"
-    " WHERE p.organization_id = :organization_id GROUP BY p.plant_id"
+    " ON f.organization_id = p.organization_id AND f.plant_id = p.plant_id AND NOT @TRIAL@"
+    " WHERE p.organization_id = :organization_id GROUP BY p.plant_id".replace(
+        "@TRIAL@", trial_sql("f")
+    )
 )
 _PENDING: Final = text(
     "SELECT d.consumer_name, count(*) AS pending, min(e.created_at) AS oldest"

@@ -172,6 +172,8 @@ class FindingTimelineOut(_Strict):
     aggregation_window_minutes: int | None
     truncated: bool
     """Hay más hitos que el tope de la respuesta."""
+    trial: bool = False
+    """Es del ensayo: se consulta, pero no espera nada (A-152)."""
     summary: TimelineSummaryOut
     milestones: tuple[TimelineMilestoneOut, ...]
 
@@ -263,6 +265,7 @@ def timeline_view(timeline: FindingTimeline) -> FindingTimelineOut:
         time_aggregated=timeline.time_aggregated,
         aggregation_window_minutes=timeline.aggregation_window_minutes,
         truncated=timeline.truncated,
+        trial=timeline.trial,
         summary=TimelineSummaryOut(
             received_at=_optional(summary.received_at),
             closed_at=_optional(summary.closed_at),

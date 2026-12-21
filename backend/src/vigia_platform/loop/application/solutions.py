@@ -11,7 +11,7 @@ lo dice, para volver a comprobarlo. Que haya un control no cambia el estado ni l
 con control también vence.
 
 El nombre del responsable es el de un usuario de la plataforma, como en el panel de vencidos (O-16);
-nunca una persona observada.
+nunca una persona observada. Lo del ensayo no sale (``shared.trial``, A-152).
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = ["MAX_SOLUTIONS", "Solution", "SolutionControl", "SolutionService", "ZoneSolutions"]
 
@@ -72,9 +73,9 @@ _SOLUTIONS: Final = text(
     " ON u.organization_id = a.organization_id AND u.user_id = a.assignee_user_id"
     " WHERE f.organization_id = :organization_id AND f.plant_id = :plant_id"
     " AND f.zone_id = :zone_id AND f.zone_gate_status_at_event = 'approved'"
-    " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
+    " AND f.lifecycle_state IN ('action_assigned', 'overdue') AND NOT @TRIAL@"
     " ORDER BY (f.lifecycle_state = 'overdue' OR f.due_at <= :now) DESC, f.due_at,"
-    " f.finding_state_id LIMIT :limit"
+    " f.finding_state_id LIMIT :limit".replace("@TRIAL@", trial_sql("f"))
 )
 _READ: Final = PermissionKey.FINDINGS_READ
 

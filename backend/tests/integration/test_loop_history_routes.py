@@ -46,6 +46,7 @@ from hypothesis import strategies as st
 from sqlalchemy import text
 
 from tests.api_support import World
+from tests.counts_from_support import count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject, LoopOrganization, RealPorts, loop_world
 from tests.loop_detail_support import DetailEvidenceStore
@@ -229,14 +230,15 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[HistoryStack]:
             fleet=ports.fleet,
             coverage=ports.coverage,
             photos=FindingPhotos(database=database, clock=clock),
+            clock=clock,
         )
         timeline = FindingTimelineService(
             subjects=detail,
             reader=LectorExpediente(database=database, audit=audit, clock=clock),
             timezones=PostgresLoopConfigurationRepository(database),
         )
-        inbox = InboxService(database=database, authorizer=authz.authorizer)
-        history = ClosedFindingsService(database=database, authorizer=authz.authorizer)
+        inbox = InboxService(database=database, authorizer=authz.authorizer, clock=clock)
+        history = ClosedFindingsService(database=database, authorizer=authz.authorizer, clock=clock)
         app = World(clock=clock).app(
             runtime={
                 "sessions": authz.contexts,
@@ -375,6 +377,7 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         "classification_outcome": "confirmed",
         "reason_category": "guard_bypassed",
         "has_action": True,
+        "trial": False,
         "has_signed_root_cause": True,
         "occurred_at": format_timestamp(exact),
         "time_aggregated": False,
@@ -798,6 +801,7 @@ def test_the_statement_uses_the_partial_closed_index(stack: HistoryStack) -> Non
                     "after_id": None,
                     "limit": 51,
                     "closed_in": None,
+                    "now": stack.inbox.now(),
                 },
             )
             return result.scalar_one()
@@ -964,8 +968,13 @@ def test_the_summary_counts_what_the_list_shows_by_zone_and_state(stack: History
     assert stack.audit_count(organization) == before  # BR-LAZ-09
     zones = {zone.pop("zone_id"): zone for zone in body["zones"]}
     assert zones == {
-        str(organization.zone_id): {"closed": 2, "discarded": 3, "controlled_risk": 4},
-        str(sibling): {"closed": 0, "discarded": 0, "controlled_risk": 1},
+        str(organization.zone_id): {
+            "closed": 2,
+            "discarded": 3,
+            "controlled_risk": 4,
+            "trial": 0,
+        },
+        str(sibling): {"closed": 0, "discarded": 0, "controlled_risk": 1, "trial": 0},
     }
     assert sum(sum(zone.values()) for zone in zones.values()) == len(stack.ids(who))
     assert sum(day["count"] for day in body["controlled_days"]) == 5
@@ -1140,3 +1149,51 @@ def test_the_summary_only_takes_a_day(stack: HistoryStack, params: dict[str, str
 def test_without_findings_read_the_summary_is_not_found(stack: HistoryStack) -> None:
     copasst = stack.inbox.member(stack.inbox.world.a, Role.COPASST)
     assert _error(stack._get(copasst, CLOSED_SUMMARY_PATH)) == (404, "not_found")
+
+
+# --- del ensayo -----------------------------------------------------------------------------------
+
+
+def test_a_trial_case_opens_by_its_link_whole_and_marked(stack: HistoryStack) -> None:
+    """«Cuenta desde» (A-152): una sin responder del ensayo se encuentra en el Historial, y su
+    detalle y su ficha se abren enteros, con la marca. La víspera no la llevan."""
+    inbox = stack.inbox
+    organization = inbox.world.organization()
+    finding = inbox.finding(organization)
+    path = f"/loop/findings/{finding.record_id}"
+    count_from_tomorrow(inbox.execute, organization.zone_id, inbox.now())
+
+    def seen() -> dict[str, Any]:
+        who = inbox.member(organization)
+        summary = _body(stack._get(who, CLOSED_SUMMARY_PATH))
+        return {
+            "detalle": _body(stack._get(who, path))["trial"],
+            "ficha": _body(stack.timeline(who, finding.record_id))["trial"],
+            "historial": stack.ids(who),
+            "ensayo": stack.ids(who, {"trial": "true"}),
+            "bandeja": inbox.ids(who),
+            "cuantas": [zone["trial"] for zone in summary["zones"]],
+        }
+
+    case = str(finding.record_id)
+    assert seen() == {
+        "detalle": False,
+        "ficha": False,
+        "historial": [],
+        "ensayo": [],
+        "bandeja": [case],
+        "cuantas": [],
+    }
+    inbox.world.stack.tick(24 * 3600)
+    assert seen() == {
+        "detalle": True,
+        "ficha": True,
+        "historial": [],
+        "ensayo": [case],
+        "bandeja": [],
+        "cuantas": [1],
+    }
+    # Otra organización no ve nada de esto.
+    other = inbox.member(inbox.world.b)
+    assert case not in stack.ids(other, {"trial": "true"})
+    assert stack._get(other, path).status_code == 404

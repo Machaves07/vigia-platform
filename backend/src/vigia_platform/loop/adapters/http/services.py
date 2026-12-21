@@ -345,7 +345,9 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
             database=services.database, authorizer=services.authorizer, clock=services.clock
         ),
         timeline=build_timeline(services, detail),
-        history=ClosedFindingsService(database=services.database, authorizer=services.authorizer),
+        history=ClosedFindingsService(
+            database=services.database, authorizer=services.authorizer, clock=services.clock
+        ),
         pending=PendingService(
             database=services.database, authorizer=services.authorizer, clock=services.clock
         ),
