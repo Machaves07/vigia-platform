@@ -89,9 +89,17 @@ def test_a_node_of_the_environment_beats_through_the_edge(
             heartbeat["heartbeat_id"],
         )
         assert len(rows) == 1
-        (exchange,) = edge.nodes.served(HEARTBEATS_PATH)
-        names = [name for name, _ in exchange.forwarded_mtls]
-        assert sorted(names) == sorted(FIVE_HEADERS)
+        # Un intercambio por respuesta que recibió el kit, ni uno más: el latido aceptado y, antes,
+        # solo los 429 que el kit esperó y repitió. El cubo del nodo es el de producción (4 por
+        # minuto, NFR-GOB-33) y con el perfil nightly la comparación de métricas, que late con el
+        # mismo nodo, lo deja vacío justo antes de esta prueba.
+        limited = [item for item in session.rejections if item.operation_id == "post_heartbeat"]
+        assert {item.status for item in limited} <= {429}
+        exchanges = edge.nodes.served(HEARTBEATS_PATH)
+        assert [item.status for item in exchanges] == [429] * len(limited) + [200]
+        for exchange in exchanges:
+            names = [name for name, _ in exchange.forwarded_mtls]
+            assert sorted(names) == sorted(FIVE_HEADERS)
     finally:
         edge.close()
 

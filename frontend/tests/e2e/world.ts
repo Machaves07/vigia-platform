@@ -35,6 +35,8 @@ export interface World {
     readonly review_date: string;
     readonly line_finding_id: string;
     readonly findings: Record<string, { readonly closure: string; readonly unclosable: string }>;
+    /** La dudosa que responde el coordinador de cada motor, y `untouched`, que no responde nadie. */
+    readonly doubtful: Record<string, string>;
   };
   /** Canal local del intermediario de fallos entre la aplicación y la API (`faults.ts`). */
   readonly fault_control_url: string;

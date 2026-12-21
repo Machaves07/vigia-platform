@@ -485,7 +485,9 @@ def plan_items(
 ) -> list[tuple[int, PlannedItem]]:
     """Los elementos del plan del nodo en la duración del perfil, un día simulado por cada 24 h
     (el primero con la semilla de la ejecución y los demás con una derivada)."""
-    base = simulation_profile(seed, profile.speed_factor, profile.episodes_per_day)
+    base = simulation_profile(
+        seed, profile.speed_factor, profile.episodes_per_day, profile.review_band_fraction
+    )
     weights = resolve_hourly_weights(base, None, DEFAULT_GROUPING_WINDOW_MS)
     durations = duration_distribution(None, DEFAULT_GROUPING_WINDOW_MS)
     span = profile.span_ms

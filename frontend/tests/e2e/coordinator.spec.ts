@@ -146,7 +146,9 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     const reason = 'Coexistencia sintética confirmada al revisar las fotos de la detección';
     const panel = page.locator('[data-part="panel"]');
     await openInbox(page);
-    await page.locator('tbody a[data-access="review_queue"]').first().click();
+    // La suya: la de `untouched` la necesitan los recorridos que solo miran.
+    const own = world.journeys.doubtful[browserName] ?? '';
+    await page.locator(`tbody a[data-access="review_queue"][href*="${own}"]`).click();
     // No está en el día medido: se abre con su detalle, y la dirección lo dice.
     await expect(page).toHaveURL(/[?&]dudosa=1$/);
     await expectStep(page, 'answer');

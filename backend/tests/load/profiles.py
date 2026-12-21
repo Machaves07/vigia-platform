@@ -103,6 +103,8 @@ class LoadProfile:
     console: bool = False
     """El cliente sintético de consola mide durante las reconexiones (NFR-GOB-19)."""
     episodes_per_day: int = DEFAULT_EPISODES_PER_DAY
+    review_band_fraction: float = 0.25
+    """Parte de los episodios que el nodo manda a revisión (las dudosas)."""
 
     def __post_init__(self) -> None:
         if not 1 <= self.nodes_per_plant <= self.nodes:
@@ -111,6 +113,8 @@ class LoadProfile:
             raise ValueError("un nodo atiende de 1 a 16 zonas")
         if not 0.0 <= self.lost_reply_fraction < 1.0:
             raise ValueError("lost_reply_fraction va de 0 a 1 (sin incluirlo)")
+        if not 0.0 <= self.review_band_fraction <= 1.0:
+            raise ValueError("review_band_fraction va de 0 a 1")
 
     @property
     def zones(self) -> int:
@@ -209,6 +213,9 @@ PROFILES: Final[Mapping[str, LoadProfile]] = {
         speed_factor=60.0,
         steady_minutes=3.0,
         lost_reply_fraction=0.1,
+        # Los recorridos necesitan una dudosa por navegador y otra que nadie resuelve: con la cuarta
+        # parte de siempre, un domingo o de noche quedaban tres y el último navegador no tenía.
+        review_band_fraction=0.4,
     ),
     "nightly": LoadProfile(
         "nightly",
@@ -351,14 +358,16 @@ ABSOLUTE_TARGETS: Final[Mapping[str, Mapping[str, Any]]] = {
 # --- Perfil del nodo simulado ---------------------------------------------------------------------
 
 
-def simulation_profile(seed: int, speed_factor: float, episodes_per_day: int) -> SimulationProfile:
+def simulation_profile(
+    seed: int, speed_factor: float, episodes_per_day: int, review_band_fraction: float = 0.25
+) -> SimulationProfile:
     """El ``SimulationProfile`` de la ejecución, leído en modo estricto por el lector del kit:
-    77 episodios por día y zona, una cuarta parte en la banda de revisión, señal energizada en
-    horario laboral y una obstrucción de cámara de 10 minutos a la hora 1 (eventos de
-    observabilidad)."""
+    77 episodios por día y zona, ``review_band_fraction`` en la banda de revisión (una cuarta parte
+    salvo en ``u04-e2e``), señal energizada en horario laboral y una obstrucción de cámara de 10
+    minutos a la hora 1 (eventos de observabilidad)."""
     document = {
         "episodes_per_day": episodes_per_day,
-        "review_band_fraction": 0.25,
+        "review_band_fraction": review_band_fraction,
         "known_false_positive_names": [],
         "observability_schedule": [
             {
