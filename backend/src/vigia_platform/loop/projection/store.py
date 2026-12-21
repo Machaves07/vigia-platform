@@ -278,7 +278,7 @@ _UNCLOSABLE_DUE_PLANTS: Final = text(
     "SELECT DISTINCT plant_id FROM loop.finding_state"
     " WHERE organization_id = :organization_id AND lifecycle_state = 'unclosable'"
     " AND unclosable_pending_review = false AND unclosable_review_due_at <= :at"
-    " AND NOT @TRIAL@ ORDER BY plant_id".replace("@TRIAL@", trial_sql("finding_state"))
+    " ORDER BY plant_id"
 )
 _UNCLOSABLE_DUE: Final = text(
     "SELECT * FROM loop.finding_state"

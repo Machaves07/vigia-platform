@@ -1197,3 +1197,30 @@ def test_a_trial_case_opens_by_its_link_whole_and_marked(stack: HistoryStack) ->
     other = inbox.member(inbox.world.b)
     assert case not in stack.ids(other, {"trial": "true"})
     assert stack._get(other, path).status_code == 404
+
+
+def test_the_days_of_the_trial_take_no_room_in_the_controlled_ones(stack: HistoryStack) -> None:
+    """Una página de riesgo controlado son los últimos días que cuentan: los que solo tienen casos
+    del ensayo no gastan sitio ni dejan la página vacía."""
+    inbox = stack.inbox
+    organization = inbox.world.organization()
+    finding = inbox.finding(organization)
+    days = [inbox.now() - timedelta(days=ago) for ago in range(1, CONTROLLED_DAYS + 3)]
+    for index, at in enumerate(days):
+        inbox.row(
+            finding,
+            # El más antiguo, en la zona sin fecha.
+            zone_id=organization.zone_id
+            if index < len(days) - 1
+            else organization.site.other_zone_id,
+            occurred_at_exact=at,
+            occurred_at_bucket=bucket_start(at, 60),
+            **_columns("controlled_risk"),
+        )
+    count_from_tomorrow(inbox.execute, organization.zone_id, inbox.now())
+    inbox.world.stack.tick(24 * 3600)
+    found = _summary(stack, inbox.member(organization))
+    assert [day["zone_id"] for day in found["controlled_days"]] == [
+        str(organization.site.other_zone_id)
+    ]
+    assert found["next_before"] is None
