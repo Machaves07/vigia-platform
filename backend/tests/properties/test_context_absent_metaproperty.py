@@ -182,6 +182,13 @@ DELEGATING_FUNCTIONS: frozenset[str] = frozenset(
         "vigia_platform.accreditation.adoption.counter.plant_timezone",
         "vigia_platform.accreditation.adoption.counter.record_loop_activity",
         "vigia_platform.accreditation.adoption.counter.write_activity",
+        # A-152 (desde cuándo cuenta una zona): leen solo por la ``Transaction`` dada, con la
+        # organización de su contexto. La abren ``AdoptionCheck``/``AdoptionReads`` (la
+        # primera), ``ExposureService``, ``ProgramMetricsService`` y ``MonthlyPackageComposer`` (la
+        # segunda), y ``MonthlyPackageTask`` y ``vigia-admin zone-counts-from`` (la tercera).
+        "vigia_platform.accreditation.adoption.task.counting_since",
+        "vigia_platform.accreditation.trial.period_cut",
+        "vigia_platform.accreditation.monthly.task.due_periods",
     }
 )
 """Funciones de módulo con operación de datos que delegan en una operación guardada.
