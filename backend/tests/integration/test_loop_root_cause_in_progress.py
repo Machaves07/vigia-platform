@@ -244,7 +244,7 @@ def test_the_service_itself_requires_root_cause_analyze_on_the_zone(
             base.run(base.root_cause.in_progress(base.context(who), finding))
 
 
-# --- del ensayo: al final, porque deja pasar un día y las sesiones de las demás caducan -------------
+# --- del ensayo: al final, porque deja pasar un día y caducan las sesiones de las demás -------
 
 
 def test_a_trial_case_says_so_with_and_without_an_analysis(base: RootCauseStack) -> None:

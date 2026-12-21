@@ -249,6 +249,9 @@ def test_it_tells_the_months_the_change_would_seal_before_confirming(admin: Admi
         clock.set(datetime(2026, 11, 20, 15, tzinfo=UTC))
         zone.operates()
         clock.set(datetime(2027, 1, 10, 15, tzinfo=UTC))
+        # Sin fecha, noviembre y diciembre ya esperan su informe: ponerla en diciembre no sella
+        # ninguno por el cambio.
+        assert zone.order("--from", "2026-12-01", "--dry-run")[1]["will_seal"] == []
         # Ponerla no sella nada; al revés, aparta noviembre y diciembre.
         code, out = zone.order("--from", "2027-01-01", "--yes")
         assert (code, out["will_seal"], zone.told) == (ExitCode.OK, [], "")
