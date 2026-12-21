@@ -89,6 +89,18 @@ Dos valores de contexto de `infra/cdk.json` deciden la forma del despliegue. Nin
 - **Caída en `economy`:** la consola y los avisos paran hasta que vuelva la base, con la [restauración](6.2-failover-and-failback.md) si hace falta. Los nodos siguen guardando y reenvían después; ese tiempo cuenta como no observado.
 - **Sin métricas de latencia ni trazas**, una lentitud se investiga con los registros o volviendo a `full` unos días.
 
+## Desde cuándo cuenta una zona (A-152)
+
+```sh
+vigia-admin zone-counts-from --organization "$ORG_ID" --zone "$ZONE_ID" --from AAAA-MM-DD --operator "$OPERATOR_ID" --dry-run
+```
+
+- Sin `--dry-run`, enseña la fecha que había, pide el código de la zona y la guarda. `--clear` la quita. Queda en la auditoría de la proveedora (`zone_counts_from_changed`).
+- **Fíjala antes de que llegue y en un día 1.** Hasta ese día nada cambia. Con otra fecha, el informe del mes anterior se sella el día 1, antes de que la zona empiece a contar.
+- Se corrige las veces que haga falta mientras no haya un informe sellado de ese mes o de uno posterior; después responde `month_sealed`.
+- No la cambies hacia las 04:00 UTC, mientras se componen los informes.
+- Si se vuelve a la imagen anterior, lo del ensayo vuelve a contar y la tarea de las 04:00 UTC sella el mes del ensayo si ya terminó. Un mes sellado no se rehace.
+
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 
 El entorno de integración (A-76 D3) no tiene KMS persistente: LocalStack comunitario recrea sus claves en cada reinicio. Allí la clave de la autoridad vive en un archivo `0600`, con `VIGIA_NODE_CA_BACKEND=file`, `VIGIA_NODE_CA_KEY_FILE=/ruta/node-ca.pem` y `VIGIA_NODE_CA_KEY_ARN=file:node-ca` (TASK-543). Fuera de `VIGIA_ENVIRONMENT` `local` o `integration` el proceso no arranca: `node_ca_backend_forbidden`. En producción sigue valiendo que la clave privada nunca existe fuera de KMS.
