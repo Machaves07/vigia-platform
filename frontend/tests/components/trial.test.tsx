@@ -31,14 +31,14 @@ import {
   echo,
   FABRICATION,
   fixture as processFixture,
-  FOSO,
   IndicatorsHost,
-  POPE,
   READ,
 } from './scr13/process_support';
 import { reviewing, scene, SEEN } from './scr13/review_support';
 import { API, fixture, OTHER, PLANT, WAIT, ZONE } from './scr13/support';
 
+/** Las dos zonas del área de los indicadores de ejemplo. */
+const [ZONA_A = '', ZONA_B = ''] = areaIndicators('day').groups[0]?.parts.map(({ id }) => id) ?? [];
 const NOW = Date.parse('2026-03-11T15:00:00.000Z');
 const SINCE = '2026-03-10';
 const COORDINATOR = [
@@ -361,14 +361,14 @@ describe('«Ensayo»', { timeout: 60_000 }, () => {
     ['solo una zona', '2027-01-01', null, null, 'trial_some'],
     ['el servidor cortó el periodo', '2026-12-01', '2026-12-01', '2026-12-01', 'trial_crossing'],
     ['sin fecha', null, null, null, null],
-  ] as const)('Indicadores dice si es del ensayo: %s', async (_, pope, foso, cut, said) => {
+  ] as const)('Indicadores dice si es del ensayo: %s', async (_, first, second, cut, said) => {
     const f = await processFixture([...READ, 'catalog.read']);
     server.use(
       http.get(`${API}/zones/standing`, () =>
         HttpResponse.json({
           zones: [
-            standing({ zone_id: POPE, counts_from: pope }),
-            standing({ zone_id: FOSO, counts_from: foso }),
+            standing({ zone_id: ZONA_A, counts_from: first }),
+            standing({ zone_id: ZONA_B, counts_from: second }),
           ],
         }),
       ),
