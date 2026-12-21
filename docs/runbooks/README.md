@@ -95,11 +95,18 @@ Dos valores de contexto de `infra/cdk.json` deciden la forma del despliegue. Nin
 vigia-admin zone-counts-from --organization "$ORG_ID" --zone "$ZONE_ID" --from AAAA-MM-DD --operator "$OPERATOR_ID" --dry-run
 ```
 
-- Sin `--dry-run`, enseña la fecha que había, pide el código de la zona y la guarda. `--clear` la quita. Queda en la auditoría de la proveedora (`zone_counts_from_changed`).
-- **Fíjala antes de que llegue y en un día 1.** Hasta ese día nada cambia. Con otra fecha, el informe del mes anterior se sella el día 1, antes de que la zona empiece a contar.
+- **Siempre un día 1:** los informes son por meses enteros. La orden y la base rechazan otro día.
+- Sin `--dry-run`, enseña la fecha que había, pide el código de la zona y la guarda. Queda en la auditoría de la proveedora (`zone_counts_from_changed`).
+- **Fíjala antes de que llegue.** Hasta ese día nada cambia, con una excepción: desde que la pones, el informe mensual ya no genera ningún mes anterior al de la fecha.
+- **Aplazarla** no sella nada: el primer informe pasa a ser el del mes nuevo.
+- **Adelantarla o quitarla** (`--clear`) puede sellar meses en la próxima pasada, la de las 04:00 UTC, y un informe sellado no se rehace. La orden los enumera antes de preguntar y en `will_seal`. Mírala primero con `--dry-run`.
+- **Quitar una fecha que ya llegó** exige además `--clear-started`: lo del ensayo vuelve a Pendientes, a los avisos y a las cifras.
 - Se corrige las veces que haga falta mientras no haya un informe sellado de ese mes o de uno posterior; después responde `month_sealed`.
 - No la cambies hacia las 04:00 UTC, mientras se componen los informes.
-- Si se vuelve a la imagen anterior, lo del ensayo vuelve a contar y la tarea de las 04:00 UTC sella el mes del ensayo si ya terminó. Un mes sellado no se rehace.
+
+**Qué es del ensayo.** Un caso que pasó **y** llegó a la plataforma antes de la fecha. Ante la duda, cuenta: el que manda hoy un nodo con el reloj atrasado y el de una ventana unipersonal que cruza la medianoche están en Pendientes y avisan. Lo que se agrupa por día o por mes va por el día del hecho, así que esos casos se ven en su día. El turno de noche que empieza el último día del mes es de ese día, aunque termine el 1: en Indicadores no suma.
+
+**Peligro al volver a la imagen anterior.** No conoce la fecha: lo del ensayo vuelve a contar y su tarea de las 04:00 UTC **sella el mes del ensayo si ya terminó**. Un mes sellado no se rehace. Si hay que volver atrás después de la fecha, para `vigia-worker` antes de las 04:00 UTC y no lo arranques con esa imagen.
 
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 

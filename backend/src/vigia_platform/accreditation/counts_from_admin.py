@@ -6,10 +6,17 @@ configuración de la zona, y su rastro es la entrada ``zone_counts_from_changed`
 la proveedora, con el operador, la fecha anterior y la nueva, **antes** de confirmar el cambio (como
 ``node_configuration_write``): si la auditoría falla, el cambio no ocurre.
 
+**Siempre un día 1** (también lo exige la base): los informes son por meses enteros.
+
 **Un informe sellado manda** (BR-LAZ-102: no se rehace). La orden se niega si la zona ya tiene
 sellado un mes igual o posterior al de la fecha nueva **o** al de la que había: ese mes se selló con
 una fecha, y otra lo contradiría (un mes sellado que pasaría a ser del ensayo, o al revés). Con la
 fecha todavía sin llegar no hay ninguno, y se corrige las veces que haga falta.
+
+**Lo que se sellaría** (``will_seal``): adelantar o quitar la fecha deja pendientes meses que ella
+apartaba, y la próxima pasada del informe mensual los sella. Antes de confirmar se dicen uno a uno,
+con la misma cuenta que hace esa pasada (``monthly.task.due_periods``). Quitar una fecha que ya
+llegó exige además ``--clear-started``.
 
 La tarea del informe mensual corre a las 04:00 UTC: la orden no se lanza mientras compone.
 """
@@ -19,11 +26,13 @@ from __future__ import annotations
 import argparse
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Final
 
 from sqlalchemy import text
 
+from vigia_platform.accreditation.monthly.repository import MonthlyPackageRepository, ZoneRef
+from vigia_platform.accreditation.monthly.task import MONTHLY_PACKAGE_SCHEDULE, due_periods
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
     AdminError,
@@ -40,15 +49,19 @@ from vigia_platform.identity.application.admin_cli import (
 )
 from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.audit_writer import AuditOperation, ResourceRef
+from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.shared.context import ActorUnit
+from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import trial_before
 
 __all__ = ["COMMAND", "add_parser", "run"]
 
 COMMAND: Final = "zone-counts-from"
 
 _LOCK_ZONE: Final = text(
-    "SELECT plant_id, code, counts_from FROM identity.zone"
-    " WHERE organization_id = :organization_id AND zone_id = :zone_id FOR UPDATE"
+    "SELECT z.plant_id, z.code, z.counts_from, p.timezone FROM identity.zone AS z"
+    " JOIN identity.plant AS p ON p.organization_id = z.organization_id AND p.plant_id = z.plant_id"
+    " WHERE z.organization_id = :organization_id AND z.zone_id = :zone_id FOR UPDATE OF z"
 )
 _SEALED_SINCE: Final = text(
     "SELECT to_char(max(period), 'YYYY-MM') FROM accreditation.monthly_package"
@@ -71,9 +84,12 @@ class _CountsFromTask:
 
 def _date_argument(value: str) -> date:
     try:
-        return date.fromisoformat(value)
+        day = date.fromisoformat(value)
     except ValueError:
         raise argparse.ArgumentTypeError("debe ser un día AAAA-MM-DD") from None
+    if day.day != 1:
+        raise argparse.ArgumentTypeError("debe ser el día 1 de un mes")
+    return day
 
 
 def add_parser(commands: Any) -> None:
@@ -95,11 +111,37 @@ def add_parser(commands: Any) -> None:
         dest="counts_from",
         type=_date_argument,
         metavar="AAAA-MM-DD",
-        help="el primer día que cuenta, en la hora de la planta",
+        help="el primer día que cuenta, en la hora de la planta; siempre un día 1",
     )
     chosen.add_argument("--clear", action="store_true", help="quita la fecha: cuenta todo")
+    parser.add_argument(
+        "--clear-started",
+        action="store_true",
+        help="con --clear, quita también una fecha que ya llegó: lo del ensayo vuelve a contar",
+    )
     _add_operator(parser)
     _add_common(parser, confirm=True)
+
+
+async def _will_seal(
+    transaction: Transaction, runtime: AdminRuntime, previous: ZoneRef, chosen: ZoneRef
+) -> list[str]:
+    """Los meses que la próxima pasada del informe mensual sellaría **por** el cambio."""
+    now = runtime.clock.now()
+    run = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+        seconds=MONTHLY_PACKAGE_SCHEDULE.offset_seconds
+    )
+    if run <= now:
+        run += timedelta(days=1)
+    database: Any = runtime.database
+    config = PostgresLoopConfigurationRepository(database)
+    plant_config = await config.current(transaction, chosen.plant_id)
+    if plant_config is None:
+        return []
+    repository = MonthlyPackageRepository(database=database)
+    before = await due_periods(transaction, previous, plant_config, repository, run)
+    after = await due_periods(transaction, chosen, plant_config, repository, run)
+    return [period for period in after if period not in before]
 
 
 async def _change(
@@ -126,14 +168,30 @@ async def _change(
                     f"el informe de {sealed} ya está sellado y esa fecha lo contradiría",
                     ExitCode.REJECTED,
                 )
+        plant_id = uuid.UUID(str(row.plant_id))
+        started = trial_before(previous, str(row.timezone), runtime.clock.now()) is not None
+        if started and chosen is None and not args.clear_started and not args.dry_run:
+            raise AdminError(
+                "already_counting",
+                "la zona ya cuenta desde esa fecha: quitarla devuelve el ensayo a las cifras;"
+                " si es lo que quieres, añade --clear-started",
+                ExitCode.REJECTED,
+            )
+        place: dict[str, Any] = {**scope, "plant_id": plant_id}
         output: dict[str, object] = {
             "organization_id": str(args.organization),
-            "plant_id": str(uuid.UUID(str(row.plant_id))),
+            "plant_id": str(plant_id),
             "zone_id": str(args.zone),
             "zone_code": str(row.code),
             "previous": None if previous is None else previous.isoformat(),
             "counts_from": None if chosen is None else chosen.isoformat(),
             "changed": previous != chosen,
+            "will_seal": await _will_seal(
+                transaction,
+                runtime,
+                ZoneRef(**place, counts_from=previous),
+                ZoneRef(**place, counts_from=chosen),
+            ),
         }
         if write and previous != chosen:
             await transaction.execute(_SET, {**scope, "counts_from": chosen})
@@ -155,6 +213,12 @@ async def run(
     _require_provider(config)
     operator = await _operator_context(args, runtime)
     output = await _change(args, runtime, operator, write=False)
+    if output["will_seal"]:
+        months = ", ".join(map(str, output["will_seal"]))  # type: ignore[call-overload]
+        streams.stderr.write(
+            f"Con este cambio, la próxima pasada del informe mensual sella: {months}."
+            " Un informe sellado no se rehace.\n"
+        )
     if not args.dry_run and output["changed"]:
         before, after = output["previous"] or "sin fecha", output["counts_from"] or "sin fecha"
         _confirm(

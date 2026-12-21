@@ -4,8 +4,11 @@
   ``zone_counts_from_changed`` por cambio en la cadena de la proveedora, con el operador y las dos
   fechas; sin confirmar, con ``--dry-run`` o sin cambio, no escribe nada.
 - La cadena de auditoría sigue verificando con la operación nueva.
+- La fecha es siempre un día 1.
 - Se niega si hay un informe mensual sellado del mes de la fecha nueva o de la que había, o de uno
   posterior; uno anterior no estorba.
+- Antes de confirmar dice qué meses sellaría la próxima pasada por el cambio; y quitar una fecha que
+  ya llegó exige ``--clear-started``.
 - Una zona de otra organización no existe para la orden.
 
 Solo datos generados.
@@ -17,7 +20,7 @@ import io
 import json
 import uuid
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -37,6 +40,8 @@ from vigia_platform.identity.application.admin_cli import (
 from vigia_platform.ledger.adapters.integrity_store import SqlIntegrityStore
 from vigia_platform.ledger.chain.checkpoints import ChainKind
 from vigia_platform.ledger.chain.verify import IntegrityService, VerificationMode
+from vigia_platform.loop.config.parameters import LoopSettings, PlantLoopConfiguration
+from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 
 pytestmark = pytest.mark.integration
 
@@ -56,6 +61,52 @@ class Zone:
         ((self.plant, (self.zone,)),) = site.plants.items()
         (row,) = admin.authz.fetch("SELECT code FROM identity.zone WHERE zone_id = $1", self.zone)
         self.code = str(row["code"])
+
+    told = ""
+    """Lo que la última orden dijo por la salida de errores."""
+
+    def operates(self) -> None:
+        """El uso aprobado desde ahora y la configuración del lazo de su planta, que sella el día
+        1."""
+        authz = self.admin.authz
+        authz.execute(
+            "INSERT INTO catalog.gate_state_history (organization_id, plant_id, zone_id, gate,"
+            " status, effective_from, decided_by, ledger_record_id, record_id)"
+            " VALUES ($1, $2, $3, 'usage', 'approved', $4, $5, gen_random_uuid(),"
+            " gen_random_uuid())",
+            self.organization,
+            self.plant,
+            self.zone,
+            authz.now(),
+            authz.operator_id,
+        )
+        (plant,) = authz.fetch(
+            "SELECT timezone FROM identity.plant WHERE plant_id = $1", self.plant
+        )
+        configuration = PlantLoopConfiguration(
+            plant_id=self.plant,
+            organization_id=self.organization,
+            settings=LoopSettings.defaults().replaced({"monthly_package_generation_day": 1}),
+            timezone=plant["timezone"],
+            version=1,
+            changed_at=authz.now(),
+            changed_by={
+                "user_id": str(uuid.uuid4()),
+                "display_name": "Configuración sintética",
+                "role_in_use": "administrator",
+            },
+            change_reason="Configuración sintética de prueba",
+        )
+        database: Any = self.admin.database
+        context = system_context(self.organization)
+
+        async def insert() -> None:
+            async with database.transaction(context) as transaction:
+                await PostgresLoopConfigurationRepository(database).insert(
+                    transaction, configuration
+                )
+
+        authz.run(insert())
 
     def order(
         self, *argv: str, answer: str = "", organization: uuid.UUID | None = None
@@ -82,6 +133,7 @@ class Zone:
         )
         streams = Streams(io.StringIO(answer), stdout, stderr)
         code: int = authz.run(execute(arguments, config, builder, streams))
+        self.told = stderr.getvalue()
         text = stdout.getvalue().strip() or stderr.getvalue().strip().splitlines()[-1]
         return code, json.loads(text) if text.startswith("{") else {}
 
@@ -155,29 +207,68 @@ def test_the_zone_of_another_organization_does_not_exist(admin: Admin) -> None:
     assert zone.stored() is None and zone.audited() == []
 
 
+@pytest.mark.parametrize("day", ["2027-01-02", "2027-01-15", "2027-01-31", "enero"])
+def test_only_the_first_day_of_a_month(admin: Admin, day: str) -> None:
+    zone = Zone(admin)
+    with pytest.raises(SystemExit):
+        zone.order("--from", day, "--yes")
+    assert zone.stored() is None and zone.audited() == []
+
+
 def test_a_sealed_month_that_it_would_contradict_stops_it(admin: Admin) -> None:
     zone = Zone(admin)
     # Diciembre sellado no estorba a una fecha de enero; un mes sin sellar, tampoco.
     zone.seal(date(2026, 12, 1))
     zone.seal(date(2027, 1, 1), state="generating")
-    assert zone.order("--from", "2027-01-15", "--yes")[0] == ExitCode.OK
+    assert zone.order("--from", "2027-01-01", "--yes")[0] == ExitCode.OK
     zone.admin.authz.execute(
         "DELETE FROM accreditation.monthly_package WHERE zone_id = $1 AND state = 'generating'",
         zone.zone,
     )
     zone.seal(date(2027, 1, 1))
-    # Enero se selló contando desde el 15: ni antes, ni después, ni quitarla.
-    for change in (("--from", "2027-01-01"), ("--from", "2027-02-01"), ("--clear",)):
+    # Enero se selló contando: ni antes, ni después, ni quitarla.
+    for change in (("--from", "2026-12-01"), ("--from", "2027-02-01"), ("--clear",)):
         for more in ("--yes", "--dry-run"):
-            code, out = zone.order(*change, more)
+            code, out = zone.order(*change, more, "--clear-started")
             assert (code, out["error"]) == (ExitCode.REJECTED, "month_sealed")
-    assert zone.stored() == date(2027, 1, 15)
+    assert zone.stored() == date(2027, 1, 1)
     # Y a una zona sin fecha no se le puede poner una que deje en el ensayo un mes ya sellado.
     late = Zone(admin)
     late.seal(date(2027, 2, 1))
-    assert late.order("--from", "2027-01-20", "--yes")[0] == ExitCode.REJECTED
-    assert late.order("--from", "2027-02-20", "--yes")[0] == ExitCode.REJECTED
+    assert late.order("--from", "2027-02-01", "--yes")[0] == ExitCode.REJECTED
+    assert late.order("--from", "2027-01-01", "--yes")[0] == ExitCode.REJECTED
     assert late.order("--from", "2027-03-01", "--yes")[0] == ExitCode.OK
+
+
+def test_it_tells_the_months_the_change_would_seal_before_confirming(admin: Admin) -> None:
+    """El 10 de enero: diciembre está sin sellar porque la zona cuenta desde el 1 de enero."""
+    zone = Zone(admin)
+    clock = admin.authz.sessions.clock
+    before = clock.now()
+    try:
+        clock.set(datetime(2026, 11, 20, 15, tzinfo=UTC))
+        zone.operates()
+        clock.set(datetime(2027, 1, 10, 15, tzinfo=UTC))
+        # Ponerla no sella nada; al revés, aparta noviembre y diciembre.
+        code, out = zone.order("--from", "2027-01-01", "--yes")
+        assert (code, out["will_seal"], zone.told) == (ExitCode.OK, [], "")
+        # Aplazarla tampoco.
+        assert zone.order("--from", "2027-02-01", "--dry-run")[1]["will_seal"] == []
+        # Adelantarla a diciembre sella diciembre, y se dice antes de preguntar.
+        code, _ = zone.order("--from", "2026-12-01", answer="no\n")
+        assert code == ExitCode.NOT_CONFIRMED
+        assert zone.told.index("sella: 2026-12.") < zone.told.index("para confirmar")
+        # Quitarla sella los dos, y como ya llegó exige decirlo aparte.
+        code, out = zone.order("--clear", "--dry-run")
+        assert (code, out["will_seal"]) == (ExitCode.OK, ["2026-11", "2026-12"])
+        code, out = zone.order("--clear", "--yes")
+        assert (code, out["error"]) == (ExitCode.REJECTED, "already_counting")
+        assert zone.stored() == date(2027, 1, 1)
+        code, out = zone.order("--clear", "--clear-started", "--yes")
+        assert (code, out["will_seal"]) == (ExitCode.OK, ["2026-11", "2026-12"])
+        assert zone.stored() is None
+    finally:
+        clock.set(before)
 
 
 def test_the_audit_chain_still_verifies(admin: Admin) -> None:
