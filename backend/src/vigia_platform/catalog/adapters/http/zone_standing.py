@@ -11,7 +11,7 @@ Solo lectura. No decide nada: aprobar o revocar sigue en sus rutas, con sus guar
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -68,6 +68,9 @@ class ZoneStandingOut(Strict):
     """Algo cambió desde la prueba y hay que repetirla (no detiene la zona)."""
     agreement_approved_at: str | None
     """Aprobación del acuerdo de uso vigente, si lo hay."""
+    counts_from: date | None = None
+    """El día, en la hora de la planta, desde el que cuenta la zona, si ya llegó: lo anterior es del
+    ensayo (A-152)."""
 
 
 class ZonesStandingOut(Strict):
@@ -97,6 +100,7 @@ def zone_standing_view(standing: ZoneStanding) -> ZoneStandingOut:
         site_test_closed_at=_stamp(standing.site_test_closed_at),
         site_test_repeat=standing.site_test_repeat,
         agreement_approved_at=_stamp(standing.agreement_approved_at),
+        counts_from=standing.counts_from,
     )
 
 

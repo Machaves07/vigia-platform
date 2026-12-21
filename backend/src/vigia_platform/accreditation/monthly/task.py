@@ -43,6 +43,7 @@ from vigia_platform.shared.context import ActorUnit, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.registries import PeriodicTask, PeriodicTaskRegistry, Schedule
+from vigia_platform.shared.trial import trial_before
 
 __all__ = [
     "MAX_CATCHUP_MONTHS",
@@ -156,6 +157,12 @@ class MonthlyPackageTask:
             # Nunca tuvo el uso aprobado: no opera, no hay programa que acreditar (O-94).
             return
         operating = local_date(since, plant_config.timezone)
+        counting = trial_before(zone.counts_from, plant_config.timezone, self._clock.now())
+        if counting is not None:
+            # El primer informe es el del mes desde el que cuenta la zona: los anteriores son del
+            # ensayo y no se generan ni se sellan (A-152). Sin esto, el del mes anterior saldría el
+            # mismo día en que empieza a contar, y un mes sellado no se rehace (BR-LAZ-102).
+            operating = max(operating, local_date(counting, plant_config.timezone))
         today_local = today(self._clock, plant_config.timezone)
         generation_day = plant_config.value("monthly_package_generation_day")
         already_sealed = await self._repository.sealed_periods(transaction, zone.zone_id)

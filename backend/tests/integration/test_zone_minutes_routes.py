@@ -709,3 +709,37 @@ def test_single_occupancy_periods_are_served_only_once_closed_with_a_grace(
     # Una zona con varias personas sirve también el día en curso.
     assert crowded_now.status_code == 200, crowded_now.text
     assert {today.isoformat(), tomorrow.isoformat()} <= set(periods(crowded_now.json()))
+
+
+def test_the_indicators_add_up_only_from_the_date_the_zone_counts(stack: FleetStack) -> None:
+    """«Cuenta desde» (A-152): por turno y por día natural, los anteriores no se suman; un periodo
+    entero anterior se ve completo. La otra zona del área no cambia."""
+    who_place = _place(stack)
+    dated, plain, _ = who_place.zones
+    day, after = who_place.day, who_place.day + dt.timedelta(days=1)
+    start = who_place.day_start(after)
+    for zone in (dated, plain):
+        _minutes(
+            stack,
+            who_place,
+            zone,
+            start - dt.timedelta(minutes=10),
+            start + dt.timedelta(minutes=5),
+            area=who_place.area_a,
+        )
+    who = _coordinator(stack, who_place)
+
+    def received(first: dt.date, last: dt.date) -> tuple[int, str | None]:
+        response = _indicators(
+            stack, who, "area", who_place.area_a, who_place, "month", first, last
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        total = sum(group["totals"]["minutes_received"] for group in body["groups"])
+        return total, body["counts_from"]
+
+    assert received(day, after) == (30, None)
+    stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", dated, after)
+    assert received(day, after) == (15 + 5, after.isoformat())
+    assert received(day, day) == (20, None)
+    assert received(after, after) == (10, None)

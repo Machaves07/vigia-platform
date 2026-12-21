@@ -203,6 +203,8 @@ class IndicatorsOut(_Strict):
     day_basis: str
     """``shift`` (por ``shift_date``), ``calendar`` (día natural de la planta) o ``mixed``."""
     groups: tuple[IndicatorGroupOut, ...]
+    counts_from: date | None = None
+    """Si el periodo lo cruza, el día desde el que se suma: lo anterior es del ensayo (A-152)."""
 
 
 def _totals(totals: Totals) -> TotalsOut:
@@ -378,6 +380,7 @@ def zone_minutes_router() -> APIRouter:
             last_day=report.last_day.isoformat(),
             day_basis=report.day_basis,
             groups=tuple(_group(group) for group in report.groups),
+            counts_from=report.counts_from,
         )
 
     return router

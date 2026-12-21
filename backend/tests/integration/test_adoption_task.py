@@ -49,6 +49,7 @@ from tests.adoption_support import (
     Zone,
     adoption_stack,
 )
+from tests.counts_from_support import count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
 from vigia_platform.accreditation.adoption.task import (
@@ -735,3 +736,27 @@ def test_the_longest_period_is_accepted(stack: AdoptionStack) -> None:
         {"plant_id": str(organization.plant_id), "from": "2025-01-02", "to": "2026-01-02"},
     )
     assert response.status_code == 200, response.text
+
+
+# --- del ensayo -----------------------------------------------------------------------------------
+
+
+def test_the_silence_of_the_trial_does_not_alert(stack: AdoptionStack) -> None:
+    """«Cuenta desde» (A-152): los días de silencio anteriores a la fecha no son de la racha."""
+    organization, zone, _ = _silent_world(stack, 3)
+    for _ in range(3):
+        stack.next_morning(organization)
+        assert stack.run_check(organization) == ()
+    # La racha llega al umbral mañana, que es el día desde el que cuenta la zona.
+    count_from_tomorrow(stack.execute, zone.zone_id, stack.now())
+    manager = stack.manager(organization)
+    for silent in (0, 0, 1, 2):
+        day = stack.next_morning(organization)
+        assert stack.run_check(organization) == ()
+        manager = stack.manager(organization)
+        params = {"zone_id": str(zone.zone_id), "from": day.isoformat(), "to": day.isoformat()}
+        (served,) = stack.get_adoption(manager, params).json()["zones"]
+        assert served["silent_days"] == silent
+    stack.next_morning(organization)
+    (alert,) = stack.run_check(organization)
+    assert alert.streak.silent_days == 3

@@ -7,6 +7,7 @@ corte se reconstruye con el pliegue del lazo; ni un cierre ni un vencimiento pos
 el mes.
 Adopción consume el contador ya definido en BR-LAZ-134 (actividades, no sesiones ni personas).
 Vencidos es un conteo, con el subconjunto estrictamente mayor de 30 días (BR-LAZ-113).
+Los casos del ensayo (``trial_subjects``, A-152) se pliegan con los demás y no cuentan en ninguna.
 """
 
 from __future__ import annotations
@@ -88,6 +89,7 @@ def compute_metrics(
     approved: bool | None,
     adoption_count: int | None,
     exposure: MetricValue,
+    trial_subjects: frozenset[uuid.UUID] = frozenset(),
 ) -> tuple[MetricValue, ...]:
     """Las siete métricas de una zona, sin desagregación adicional ni segunda verdad."""
     history = sorted(
@@ -150,6 +152,7 @@ def compute_metrics(
             eligible = (
                 finding is not None
                 and finding.zone_id == zone_id
+                and subject not in trial_subjects
                 and finding.state is not FindingLifecycleState.UNCLOSABLE
                 and str(finding.current_action_id) == str(doc["action_id"])
                 and bool(set(map(str, doc["evidence_entry_ids"])) & evidence)
@@ -160,7 +163,11 @@ def compute_metrics(
                 if previous_start <= at < start:
                     closed_families.append((finding.family, at))
         projection.apply(item)
-    findings = [f for f in projection.findings.values() if f.zone_id == zone_id]
+    findings = [
+        f
+        for f in projection.findings.values()
+        if f.zone_id == zone_id and f.subject_id not in trial_subjects
+    ]
     excluded = sum(f.state is FindingLifecycleState.UNCLOSABLE for f in findings)
     overdue = [f for f in findings if f.state is FindingLifecycleState.OVERDUE]
     open_ = [f for f in findings if f.state in OPEN_STATES]
@@ -181,7 +188,10 @@ def compute_metrics(
     episodes = [
         e
         for e in projection.episodes.values()
-        if e.zone_id == zone_id and start <= e.started_at < end and e.started_at < cutoff
+        if e.zone_id == zone_id
+        and e.episode_id not in trial_subjects
+        and start <= e.started_at < end
+        and e.started_at < cutoff
     ]
     recurrence = sum(
         any(e.family == family and e.started_at > closed for family, closed in closed_families)

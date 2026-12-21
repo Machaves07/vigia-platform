@@ -6,7 +6,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -22,6 +22,7 @@ from vigia_platform.accreditation.metrics.model import (
 )
 from vigia_platform.accreditation.metrics.repository import MetricsRepository
 from vigia_platform.accreditation.monthly.package import TransactionSource
+from vigia_platform.accreditation.trial import period_cut
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.loop.calendar import local_date, month_bounds
@@ -49,21 +50,22 @@ def inputs_digest(
     adoption: int,
     projection_sequence: int | None = None,
     projection_state: str | None = None,
+    counts_from: date | None = None,
 ) -> str:
-    """La última secuencia, conjunto canónico de zonas y periodo; incluye el contador operativo."""
-    raw = json.dumps(
-        {
-            "formula": "program-metrics-v1",
-            "chain_sequence": head,
-            "zones": sorted(map(str, set(zones))),
-            "period": period,
-            "adoption_count": adoption,
-            "projection_sequence": projection_sequence,
-            "projection_state": projection_state,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    """La última secuencia, conjunto canónico de zonas y periodo; incluye el contador operativo
+    y, si corta el periodo, la fecha desde la que cuenta la zona."""
+    inputs: dict[str, object] = {
+        "formula": "program-metrics-v1",
+        "chain_sequence": head,
+        "zones": sorted(map(str, set(zones))),
+        "period": period,
+        "adoption_count": adoption,
+        "projection_sequence": projection_sequence,
+        "projection_state": projection_state,
+    }
+    if counts_from is not None:
+        inputs["counts_from"] = counts_from.isoformat()
+    raw = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -175,11 +177,13 @@ class ProgramMetricsService:
             now -= timedelta(microseconds=now.microsecond % 1000)
             cutoff = min(end, now)
             projection = await ExposureRepository().inputs(tx, place.plant_id)
+            cut = await period_cut(tx, zone_id, end=end, now=now)
+            first_day = local_date(start, place.timezone)
             adoption = await self._repository.adoption(
                 tx,
                 plant_id=place.plant_id,
                 zone_id=zone_id,
-                start_day=local_date(start, place.timezone),
+                start_day=max(first_day, cut.counts_from or first_day),
                 last_day=local_date(
                     cutoff if now < end else end - timedelta(microseconds=1), place.timezone
                 ),
@@ -191,6 +195,7 @@ class ProgramMetricsService:
                 adoption=adoption,
                 projection_sequence=projection.projection_sequence,
                 projection_state=projection.projection_state,
+                counts_from=cut.counts_from,
             )
             definitive = end <= now
             if stored is not None and reusable(stored, digest, now, definitive=definitive):
@@ -222,6 +227,7 @@ class ProgramMetricsService:
             approved=approved,
             adoption_count=adoption,
             exposure=exposure,
+            trial_subjects=cut.subjects,
         )
         snapshot = ProgramMetricSnapshot(
             snapshot_id=uuid7(self._clock),

@@ -22,7 +22,7 @@ import enum
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol
 
 from vigia_contracts.models.enumerations import GateStatus
@@ -84,6 +84,8 @@ class ZoneStanding:
     site_test_repeat: bool
     """Algo cambió desde la prueba: hay que repetirla (no detiene la zona, BR-GOB-53)."""
     agreement_approved_at: datetime | None
+    counts_from: date | None
+    """El día desde el que cuenta, si ya llegó (``shared.trial``, A-152)."""
 
 
 class _Database(Protocol):
@@ -143,6 +145,7 @@ def _standing(row: Mapping[str, Any], now: datetime) -> ZoneStanding:
         site_test_closed_at=row["site_test_closed_at"],
         site_test_repeat=bool(row["site_test_repeat"]),
         agreement_approved_at=row["agreement_approved_at"],
+        counts_from=row["counts_from"],
     )
 
 
@@ -178,6 +181,7 @@ class ZoneStandingService:
                 context, _READ, Resource.organization(context.organization_id)
             )
         scopes = reduced.allowed_scopes
+        now = self._clock.now()
         async with self._database.transaction(reduced) as transaction:
             rows = await self._query.read(
                 transaction,
@@ -189,6 +193,7 @@ class ZoneStandingService:
                 ),
                 plant_ids=sorted({s.scope_id for s in scopes if s.scope_level is ScopeLevel.PLANT}),
                 zone_ids=sorted({s.scope_id for s in scopes if s.scope_level is ScopeLevel.ZONE}),
+                now=now,
             )
             if reduced.concession_id is not None:
                 # BR-NUC-38 y A-56: la lectura del proveedor, auditada (fallo cerrado).
@@ -198,5 +203,4 @@ class ZoneStandingService:
                     result_count=len(rows),
                     transaction=transaction,
                 )
-        now = self._clock.now()
         return tuple(_standing(row, now) for row in rows)

@@ -203,6 +203,9 @@ class IndicatorReport:
     day_basis: str
     """``shift`` (días por ``shift_date``), ``calendar`` (días naturales) o ``mixed``."""
     groups: tuple[IndicatorGroup, ...]
+    counts_from: date | None = None
+    """El día desde el que se suma alguna de sus zonas, si cae dentro del periodo: lo anterior es
+    del ensayo y no está en ``groups`` (``shared.trial``). Con varias, el último."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +363,12 @@ class ZoneIndicators:
         }
         days = (last_day - first_day).days + 1
         zone_filter = target_id if level is IndicatorLevel.ZONE else None
+        # Las que empiezan a contar dentro del periodo: sus días anteriores no se suman.
+        starts = {
+            zone.zone_id: zone.counts_from
+            for zone in readable
+            if zone.counts_from is not None and first_day < zone.counts_from <= last_day
+        }
         now = self._clock.now()
 
         async def read(rows: ReadRows) -> tuple[frozenset[uuid.UUID], tuple[PeriodRow, ...]]:
@@ -388,7 +397,13 @@ class ZoneIndicators:
                 ),
             )
             return with_shifts, select(
-                (row for row in found if row.zone_id in zones), level, target_id
+                (
+                    row
+                    for row in found
+                    if row.zone_id in zones and row.shift_date >= starts.get(row.zone_id, first_day)
+                ),
+                level,
+                target_id,
             )
 
         with_shifts, selected = await self._database.read_many(context, read)
@@ -418,6 +433,7 @@ class ZoneIndicators:
                 group_by=group_by,
                 treatments=treatments,
             ),
+            counts_from=max(starts.values(), default=None),
         )
 
     async def _scope(
@@ -429,6 +445,7 @@ class ZoneIndicators:
     ) -> _Scope:
         """El nivel pedido en la organización del contexto; si no existe, ``ResourceNotFound``."""
         organization_id = context.organization_id
+        now = self._clock.now()
 
         async def resolve(rows: ReadRows) -> _Scope | None:
             if level is IndicatorLevel.ORGANIZATION:
@@ -436,11 +453,11 @@ class ZoneIndicators:
                     return None
                 return _Scope(
                     await queries.plants(rows),
-                    await queries.zones(rows),
+                    await queries.zones(rows, now),
                     Resource.organization(organization_id),
                 )
             if level is IndicatorLevel.ZONE:
-                found = await queries.zones(rows, zone_id=target_id)
+                found = await queries.zones(rows, now, zone_id=target_id)
                 if not found:
                     return None
                 zone = found[0]
@@ -463,7 +480,7 @@ class ZoneIndicators:
                 if level is IndicatorLevel.PLANT
                 else Resource(organization_id, _AREA_KIND, target_id, plant_id=plant_id)
             )
-            return _Scope(plants, await queries.zones(rows, plant_id), resource)
+            return _Scope(plants, await queries.zones(rows, now, plant_id), resource)
 
         scope = await self._database.read_many(context, resolve)
         if scope is None:

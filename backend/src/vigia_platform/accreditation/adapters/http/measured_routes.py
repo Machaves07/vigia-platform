@@ -249,6 +249,8 @@ class MeasuredZoneOut(_Strict):
     totals: MeasuredTotalsOut
     counts: MeasuredCountsOut
     days: tuple[MeasuredDayOut, ...]
+    counts_from: date | None = None
+    """El día desde el que cuenta, si ya llegó (A-152): los anteriores son del ensayo."""
 
 
 class MeasuredNodeOut(_Strict):
@@ -438,6 +440,7 @@ def _zone(zone: ZoneReport) -> MeasuredZoneOut:
         totals=measured_totals(zone.totals, zone.totals.exposure_ratio),
         counts=measured_counts(zone.counts),
         days=tuple(_day(report) for report in zone.days),
+        counts_from=zone.place.counts_from,
     )
 
 

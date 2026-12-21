@@ -90,6 +90,8 @@ class ZoneRef:
     organization_id: uuid.UUID
     plant_id: uuid.UUID
     zone_id: uuid.UUID
+    counts_from: date | None = None
+    """El día desde el que cuenta (``shared.trial``), haya llegado o no."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -181,7 +183,7 @@ class MonthlyPackageLease:
 # --- sentencias ----------------------------------------------------------------------------
 
 _ZONES_OF_ORGANIZATION: Final = text(
-    "SELECT organization_id, plant_id, zone_id FROM identity.zone"
+    "SELECT organization_id, plant_id, zone_id, counts_from FROM identity.zone"
     " WHERE organization_id = :organization_id ORDER BY plant_id, zone_id"
 )
 
@@ -461,6 +463,7 @@ class MonthlyPackageRepository:
                 organization_id=uuid.UUID(str(row.organization_id)),
                 plant_id=uuid.UUID(str(row.plant_id)),
                 zone_id=uuid.UUID(str(row.zone_id)),
+                counts_from=row.counts_from,
             )
             for row in rows
         )

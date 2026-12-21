@@ -18,12 +18,14 @@ import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from vigia_contracts.models.enumerations import GateStatus
 
 from tests.agreements_support import AgreementsWorld, agreements_world
 from tests.authz_support import Site
+from tests.counts_from_support import count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from vigia_platform.catalog.adapters.http.zone_standing import ZONE_STANDING_PATH
 from vigia_platform.catalog.application.gates import GateTransition
@@ -35,6 +37,8 @@ from vigia_platform.shared.context import ActorUnit, Role, ScopeContext, ScopeLe
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
+
+BOGOTA = ZoneInfo("America/Bogota")
 
 
 @pytest.fixture(scope="module")
@@ -285,3 +289,17 @@ def test_it_takes_no_parameters_and_asks_for_a_session(world: AgreementsWorld) -
     assert (asked.status_code, asked.json()["code"]) == (400, "invalid_request")
     anonymous = world.run(world.client.get(ZONE_STANDING_PATH))
     assert anonymous.status_code == 401
+
+
+def test_the_day_the_zone_counts_from_shows_only_once_it_comes(world: AgreementsWorld) -> None:
+    """«Cuenta desde» (A-152): hasta que llega, la zona se lee como si no tuviera fecha."""
+    site = world.g.site(zones=2)
+    (_, dated), (_, plain) = site.zones()
+    now = world.g.authz.now()
+    tomorrow = (now.astimezone(BOGOTA) + timedelta(days=1)).date()
+    count_from_tomorrow(world.execute, dated, now)
+    assert [zone["counts_from"] for zone in _body(world, site).values()] == [None, None]
+    world.g.advance(24 * 3600)
+    found = _body(world, site)
+    assert found[str(dated)]["counts_from"] == tomorrow.isoformat()
+    assert found[str(plain)]["counts_from"] is None

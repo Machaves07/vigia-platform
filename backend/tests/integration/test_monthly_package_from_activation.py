@@ -15,21 +15,25 @@ llegaba a los meses de verdad.
 - ``m_filas_viejas_estorban``: una fila de un mes anterior a la operación, atascada en
   ``generating`` (como las de 2023 del ensayo), no se vuelve a reclamar ni impide sellar los meses
   de verdad;
-- ``m_zona_sin_activar``: una zona que nunca tuvo el uso aprobado no genera ningún paquete.
+- ``m_zona_sin_activar``: una zona que nunca tuvo el uso aprobado no genera ningún paquete;
+- **«Cuenta desde»** (A-152): con ``counts_from``, el primer informe es el del mes de esa fecha y
+  cuenta solo desde ella; el mes anterior, que se sellaría ese mismo día, ni se reclama.
 
 Solo datos generados (NFR-CTR-43).
 """
 
 from __future__ import annotations
 
+import json
 import uuid
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Final
 
 import pytest
 
 from tests.integration.test_monthly_package_task import World, world
 from tests.laz_support import LoopOrganization
+from tests.ledger_clock_support import ledger_clock
 from vigia_platform.accreditation.exposure.service import ExposureService
 from vigia_platform.accreditation.metrics.service import (
     MetricsRequestInvalid,
@@ -212,3 +216,110 @@ def test_the_reproduction_the_old_catchup_starts_before_the_zone_existed(world: 
     context = world.loop.event_context(organization)
     with pytest.raises(MetricsRequestInvalid):
         world.loop.stack.run(_metrics(world).snapshot(context, organization.zone_id, "2024-01"))
+
+
+# --- «Cuenta desde» (A-152): el primer informe es el del mes de la fecha -------------------------
+
+_RUN_OF_JANUARY_1: Final = datetime(2027, 1, 2, 4, tzinfo=UTC)
+"""La pasada de las 04:00 UTC del 2 de enero: las 23:00 del 1 de enero en Bogotá."""
+_RUN_OF_FEBRUARY_1: Final = datetime(2027, 2, 2, 4, tzinfo=UTC)
+
+
+def _counts_from(world: World, organization: LoopOrganization, day: date | None) -> None:
+    world.loop.stack.execute(
+        "UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", organization.zone_id, day
+    )
+
+
+def _december_zone(world: World) -> LoopOrganization:
+    return _activated_zone(world, activated=datetime(2026, 12, 2, 17, tzinfo=UTC))
+
+
+def test_december_is_never_generated_nor_sealed_and_january_is_the_first(world: World) -> None:
+    dated, plain = _december_zone(world), _december_zone(world)
+    _counts_from(world, dated, date(2027, 1, 1))
+    # La víspera, a las 23:00 locales del 31: todavía no toca ningún informe.
+    world.clock.set(datetime(2027, 1, 1, 4, tzinfo=UTC))
+    _run(world, dated, _task(world))
+    assert _rows(world, dated) == {}
+
+    # El día en que diciembre se sellaría: la zona sin fecha lo sella; la otra, ni lo reclama.
+    world.clock.set(_RUN_OF_JANUARY_1)
+    for organization in (dated, plain):
+        _run(world, organization, _task(world))
+    assert _rows(world, plain) == {"2026-12": "sealed"}
+    assert _rows(world, dated) == {}
+    assert world.produced_periods(dated.zone_id) == []
+
+    # Los días siguientes tampoco, y el primero es enero.
+    for moment in (_RUN_OF_JANUARY_1 + timedelta(days=9), _RUN_OF_FEBRUARY_1):
+        world.clock.set(moment)
+        _run(world, dated, _task(world))
+    assert _rows(world, dated) == {"2027-01": "sealed"}
+    assert world.produced_periods(dated.zone_id) == ["2027-01"]
+
+
+def test_a_date_that_has_not_come_changes_no_report(world: World) -> None:
+    organization = _activated_zone(world)
+    _counts_from(world, organization, date(2027, 1, 15))
+    world.clock.set(_NEW_YEAR)
+    _run(world, organization, _task(world))
+    assert _rows(world, organization) == {"2026-11": "sealed", "2026-12": "sealed"}
+
+
+def _summary(world: World, organization: LoopOrganization, period: str) -> dict[str, Any]:
+    (row,) = world.loop.stack.fetch(
+        "SELECT ledger.vigia_bytes_to_jsonb(content)::text AS content FROM ledger.ledger_record"
+        " WHERE record_type = 'monthly_package_produced' AND scope_zone_id = $1"
+        " AND ledger.vigia_bytes_to_jsonb(content) ->> 'period' = $2",
+        organization.zone_id,
+        period,
+    )
+    content: dict[str, Any] = json.loads(row["content"])
+    return content
+
+
+@pytest.mark.parametrize("day", [1, 15], ids=["dia_1", "a_mitad_de_mes"])
+def test_the_january_report_counts_only_from_the_date(world: World, day: int) -> None:
+    """Un caso del ensayo que se confirma en enero, con el lazo abierto, no entra en el informe de
+    enero: ni recibido, ni confirmado, ni abierto al cierre. El de después, sí."""
+    start = datetime(2027, 1, day, 5, tzinfo=UTC)
+    stack = world.loop.stack
+    reports = {}
+    with ledger_clock(stack.execute, stack.fetch, world.clock.now()) as set_ledger:
+
+        def at(moment: datetime) -> None:
+            world.clock.set(moment)
+            set_ledger(moment)
+
+        for counted in (True, False):
+            # Dada de alta en julio: el certificado de su nodo dura un año y se ingiere en enero.
+            at(datetime(2026, 7, 1, tzinfo=UTC))
+            organization = LoopOrganization(stack.site(usage_approved=False))
+            world.configure(organization, monthly_package_generation_day=1)
+            world.grant_coordinator(organization)
+            activated = datetime(2026, 12, 11, 17, tzinfo=UTC)
+            stack.usage(organization.site, approved=True, at=activated)
+            if counted:
+                _counts_from(world, organization, date(2027, 1, day))
+            # Se reciben al revés: la de antes llega la última, cuando la zona ya cuenta.
+            for happened, received in ((start, 1), (start - timedelta(minutes=1), 2)):
+                at(start + timedelta(hours=received))
+                finding = world.loop.ingest_finding(
+                    organization, started=happened, duration=timedelta(seconds=30)
+                )
+                assert world.loop.project(finding).applied
+                world.classify(finding)
+            at(_RUN_OF_FEBRUARY_1)
+            _run(world, organization, _task(world))
+            assert "2027-01" in _rows(world, organization)
+            reports[counted] = _summary(world, organization, "2027-01")
+
+    def figures(report: dict[str, Any]) -> tuple[int, ...]:
+        found = report["findings_summary"]
+        return tuple(found[key] for key in ("received", "classified", "confirmed", "open_at_end"))
+
+    assert figures(reports[True]) == (1, 1, 1, 1)
+    assert figures(reports[False]) == (2, 2, 2, 2)
+    days = {key: sum(report["adoption"].values()) for key, report in reports.items()}
+    assert days == {True: 31 - day + 1, False: 31}

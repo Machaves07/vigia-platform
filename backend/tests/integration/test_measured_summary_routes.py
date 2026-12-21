@@ -574,3 +574,72 @@ def test_the_month_of_five_zones_reads_every_minute_once(
     assert received == ZONES * DAYS * 1_440
     assert len(response.content) < ZONES * DAYS * 1_000
     assert median < 6.0
+
+
+# --- del ensayo -----------------------------------------------------------------------------------
+
+
+def _counts_from(stack: FleetStack, zone: uuid.UUID, day: dt.date | None) -> None:
+    stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", zone, day)
+
+
+def test_a_period_that_crosses_the_date_adds_up_only_from_it(stack: FleetStack) -> None:
+    """«Cuenta desde» (A-152): tres días, y la zona cuenta desde el segundo. Sus sumas, sus horas,
+    sus franjas, sus señales y sus observaciones son las de los dos últimos; la otra zona del mismo
+    nodo, sin fecha, suma los tres. El minuto de las 23:59 es del ensayo y el de las 00:00, no."""
+    place = _place(stack)
+    dated, plain, _ = place.zones
+    after, last = place.day + dt.timedelta(days=1), place.day + dt.timedelta(days=2)
+    for zone in (dated, plain):
+        _minute(stack, place, zone, 1_439, 1_000)
+        _observation(stack, place, zone, 1_439, 1_439.4)
+        _minute(stack, place, zone, 1_440, 2_000)
+        _observation(stack, place, zone, 1_440.1, 1_440.5)
+        _minute(stack, place, zone, 2 * 1_440 + 600, 4_000)
+        # La señal solo se movió el día del ensayo.
+        _shift(stack, place, zone, changes=3, asserted=60_000)
+    who = _coordinator(stack, place)
+
+    def read(path: str = PATH, first: dt.date = place.day, until: dt.date = last) -> dict[str, Any]:
+        body = _get(stack, who, first, until, path=path).json()
+        return {zone["zone_id"]: zone for zone in body["zones"]} | {"nodes": body["nodes"]}
+
+    without = {path: read(path) for path in (PATH, DETAIL)}
+    # Una fecha que todavía no llega no cambia ni una cifra, ni se dice.
+    _counts_from(stack, dated, stack.authz.now().date() + dt.timedelta(days=30))
+    assert {path: read(path) for path in (PATH, DETAIL)} == without
+    _counts_from(stack, dated, after)
+    for path in (PATH, DETAIL):
+        found = read(path)
+        cut, whole = found[str(dated)], found[str(plain)]
+        assert whole == without[path][str(plain)], path
+        assert cut["counts_from"] == after.isoformat()
+        assert [day["day"] for day in cut["days"]] == [after.isoformat(), last.isoformat()]
+        assert cut["totals"]["exposure_ms"] == 2_000 + 4_000
+        assert cut["totals"]["minutes_expected"] == 2 * 1_440
+        assert cut["counts"]["pending"] == 1
+        assert whole["totals"]["exposure_ms"] == 7_000 and whole["counts"]["pending"] == 2
+        # Lo mismo que pedir solo los días que cuentan.
+        alone = read(path, after)[str(dated)]
+        assert {key: cut[key] for key in ("totals", "counts", "days")} == {
+            key: alone[key] for key in ("totals", "counts", "days")
+        }
+    summary, alone = read()[str(dated)], read(PATH, after)[str(dated)]
+    assert summary == alone
+    assert sum(hour["exposure_ms"] for hour in summary["hours"]) == 6_000
+    assert sum(band["exposure_ms"] for band in summary["bands"]) == 6_000
+    assert summary["signals"] == [] and without[PATH][str(dated)]["signals"] != []
+
+
+def test_a_period_before_the_date_is_seen_whole(stack: FleetStack) -> None:
+    place = _place(stack)
+    zone = place.zones[0]
+    _minute(stack, place, zone, 600, 1_000)
+    _observation(stack, place, zone, 600.1, 600.5)
+    who = _coordinator(stack, place)
+    after = place.day + dt.timedelta(days=1)
+    (before,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    _counts_from(stack, zone, after)
+    (found,) = _get(stack, who, place.day, zone=zone).json()["zones"]
+    assert found == {**before, "counts_from": after.isoformat()}
+    assert found["totals"]["exposure_ms"] == 1_000 and found["counts"]["pending"] == 1
