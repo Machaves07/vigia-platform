@@ -6241,6 +6241,10 @@
               "type": "null"
             }
           ]
+        },
+        "trial": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -10290,6 +10294,10 @@
               "type": "null"
             }
           ]
+        },
+        "trial": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -10629,6 +10637,10 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "trial": {
+          "type": "boolean",
+          "default": false
         },
         "summary": {
           "$ref": "#/components/schemas/TimelineSummaryOut"
@@ -11546,6 +11558,10 @@
               "type": "null"
             }
           ]
+        },
+        "trial": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -11726,6 +11742,17 @@
             "$ref": "#/components/schemas/IndicatorGroupOut"
           },
           "type": "array"
+        },
+        "counts_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -13931,6 +13958,17 @@
               "type": "null"
             }
           ]
+        },
+        "counts_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -14087,6 +14125,17 @@
             "$ref": "#/components/schemas/MeasuredDayOut"
           },
           "type": "array"
+        },
+        "counts_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -23348,6 +23397,17 @@
               "type": "null"
             }
           ]
+        },
+        "counts_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -23415,6 +23475,10 @@
         },
         "controlled_risk": {
           "type": "integer"
+        },
+        "trial": {
+          "type": "integer",
+          "default": 0
         }
       },
       "additionalProperties": false,
