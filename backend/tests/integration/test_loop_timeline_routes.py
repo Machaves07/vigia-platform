@@ -793,6 +793,10 @@ def test_a_configuration_created_after_the_classification_never_moves_its_deadli
 
 def test_a_configuration_before_the_reception_sets_the_deadline(stack: TimelineStack) -> None:
     actions = stack.actions
+    # La recepción lleva la hora de la base; el cambio, la del reloj simulado, que solo va unas
+    # décimas por delante: en una máquina lenta la hora real lo alcanza. Aquí va un día por delante.
+    (row,) = actions.fetch("SELECT now() AS at")
+    actions.tick(max(0.0, (row["at"] - actions.now()).total_seconds()) + 24 * 3600)
     organization = actions.world.organization()
     actions.run(
         actions.configuration.change(
