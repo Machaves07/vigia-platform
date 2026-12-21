@@ -91,7 +91,7 @@ class ZoneRef:
     plant_id: uuid.UUID
     zone_id: uuid.UUID
     counts_from: date | None = None
-    """El día desde el que cuenta (``shared.trial``), haya llegado o no."""
+    """El día desde el que cuenta (A-152), haya llegado o no."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

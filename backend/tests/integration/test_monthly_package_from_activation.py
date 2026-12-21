@@ -259,12 +259,61 @@ def test_december_is_never_generated_nor_sealed_and_january_is_the_first(world: 
     assert world.produced_periods(dated.zone_id) == ["2027-01"]
 
 
-def test_a_date_that_has_not_come_changes_no_report(world: World) -> None:
+def test_the_reports_respect_a_date_from_the_moment_it_is_set(world: World) -> None:
+    """La única excepción a «hasta que llega no cambia nada»: un mes sellado no se rehace, así que
+    ningún informe anterior al mes de la fecha se genera, aunque la fecha aún no haya llegado."""
     organization = _activated_zone(world)
-    _counts_from(world, organization, date(2027, 1, 15))
+    _counts_from(world, organization, date(2027, 2, 1))
     world.clock.set(_NEW_YEAR)
     _run(world, organization, _task(world))
-    assert _rows(world, organization) == {"2026-11": "sealed", "2026-12": "sealed"}
+    assert _rows(world, organization) == {}
+
+
+@pytest.mark.parametrize("moved", ["en diciembre", "en enero"])
+def test_postponing_the_date_to_february_seals_neither_december_nor_january(
+    world: World, moved: str
+) -> None:
+    organization = _december_zone(world)
+    february = date(2027, 2, 1)
+    _counts_from(world, organization, february if moved == "en diciembre" else date(2027, 1, 1))
+    world.clock.set(_RUN_OF_JANUARY_1)
+    _run(world, organization, _task(world))
+    _counts_from(world, organization, february)
+    for moment in (
+        _RUN_OF_JANUARY_1 + timedelta(days=1),
+        _RUN_OF_JANUARY_1 + timedelta(days=9),
+        _RUN_OF_FEBRUARY_1,
+    ):
+        world.clock.set(moment)
+        _run(world, organization, _task(world))
+        assert _rows(world, organization) == {}, moment
+    # El primero es febrero.
+    world.clock.set(datetime(2027, 3, 2, 4, tzinfo=UTC))
+    _run(world, organization, _task(world))
+    assert _rows(world, organization) == {"2027-02": "sealed"}
+
+
+def test_the_run_reads_the_time_once(world: World) -> None:
+    """La pasada empieza un instante antes de la medianoche del 1 de febrero en la planta y termina
+    después: es la de enero, para todas sus zonas y para toda la cuenta."""
+    organization = _december_zone(world)
+    _counts_from(world, organization, date(2027, 1, 1))
+    midnight = datetime(2027, 2, 1, 5, tzinfo=UTC)
+    task = _task(world)
+    task._clock = _Ticking(midnight - timedelta(milliseconds=1))  # type: ignore[assignment]
+    _run(world, organization, task)
+    assert _rows(world, organization) == {}
+
+
+class _Ticking:
+    """Un reloj que avanza un segundo en cada lectura."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        self.at += timedelta(seconds=1)
+        return self.at - timedelta(seconds=1)
 
 
 def _summary(world: World, organization: LoopOrganization, period: str) -> dict[str, Any]:
@@ -279,11 +328,10 @@ def _summary(world: World, organization: LoopOrganization, period: str) -> dict[
     return content
 
 
-@pytest.mark.parametrize("day", [1, 15], ids=["dia_1", "a_mitad_de_mes"])
-def test_the_january_report_counts_only_from_the_date(world: World, day: int) -> None:
+def test_the_january_report_counts_only_from_the_date(world: World) -> None:
     """Un caso del ensayo que se confirma en enero, con el lazo abierto, no entra en el informe de
     enero: ni recibido, ni confirmado, ni abierto al cierre. El de después, sí."""
-    start = datetime(2027, 1, day, 5, tzinfo=UTC)
+    start = datetime(2027, 1, 1, 5, tzinfo=UTC)
     stack = world.loop.stack
     reports = {}
     with ledger_clock(stack.execute, stack.fetch, world.clock.now()) as set_ledger:
@@ -301,14 +349,22 @@ def test_the_january_report_counts_only_from_the_date(world: World, day: int) ->
             activated = datetime(2026, 12, 11, 17, tzinfo=UTC)
             stack.usage(organization.site, approved=True, at=activated)
             if counted:
-                _counts_from(world, organization, date(2027, 1, day))
-            # Se reciben al revés: la de antes llega la última, cuando la zona ya cuenta.
-            for happened, received in ((start, 1), (start - timedelta(minutes=1), 2)):
-                at(start + timedelta(hours=received))
+                _counts_from(world, organization, date(2027, 1, 1))
+            # Las dos se clasifican en enero. La tercera pasó la víspera según su nodo, que lleva el
+            # reloj atrasado: llegó el día 1, así que cuenta.
+            findings = []
+            for happened, received in (
+                (start - timedelta(minutes=1), start - timedelta(seconds=10)),
+                (start, start + timedelta(hours=1)),
+                (start - timedelta(hours=1), start + timedelta(hours=7)),
+            ):
+                at(received)
                 finding = world.loop.ingest_finding(
                     organization, started=happened, duration=timedelta(seconds=30)
                 )
                 assert world.loop.project(finding).applied
+                findings.append(finding)
+            for finding in findings:
                 world.classify(finding)
             at(_RUN_OF_FEBRUARY_1)
             _run(world, organization, _task(world))
@@ -319,7 +375,5 @@ def test_the_january_report_counts_only_from_the_date(world: World, day: int) ->
         found = report["findings_summary"]
         return tuple(found[key] for key in ("received", "classified", "confirmed", "open_at_end"))
 
-    assert figures(reports[True]) == (1, 1, 1, 1)
-    assert figures(reports[False]) == (2, 2, 2, 2)
-    days = {key: sum(report["adoption"].values()) for key, report in reports.items()}
-    assert days == {True: 31 - day + 1, False: 31}
+    assert figures(reports[True]) == (2, 2, 2, 2)
+    assert figures(reports[False]) == (3, 3, 3, 3)

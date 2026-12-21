@@ -74,6 +74,7 @@ compone un resumen, no una copia del expediente): el ``findings_json`` que decla
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import io
 import re
@@ -82,7 +83,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
 from vigia_platform.accreditation.export.lease import RecordWriter
@@ -614,7 +615,7 @@ class MonthlyPackageComposer:
             seed=seed,
         )
         audit_sample = _audit_sample_doc(sample_id, draw)
-        adoption = await self._adoption(context, zone.zone_id, period, cut.counts_from)
+        adoption = await self._adoption(context, zone.zone_id, period)
         previous_commitments = await self._previous_commitments(context, zone, period)
         reviewer_user_id = await self._coordinator(context, zone)
         if reviewer_user_id is None:
@@ -792,15 +793,16 @@ class MonthlyPackageComposer:
         )
 
     async def _adoption(
-        self, context: ScopeContext, zone_id: uuid.UUID, period: str, counts_from: date | None
+        self, context: ScopeContext, zone_id: uuid.UUID, period: str
     ) -> dict[str, int]:
-        start = max(period_to_date(period), counts_from or date.min)
+        start = period_to_date(period)
         end = period_to_date(_next_period(period))
         async with self._database.transaction(context) as transaction:
             active = await self._repository.adoption_days(
                 transaction, zone_id=zone_id, period_start=start, period_end_exclusive=end
             )
-        return {"active_days": active, "silent_days": max((end - start).days - active, 0)}
+        days_in_month = calendar.monthrange(start.year, start.month)[1]
+        return {"active_days": active, "silent_days": max(days_in_month - active, 0)}
 
     async def _previous_commitments(
         self, context: ScopeContext, zone: ZoneRef, period: str
