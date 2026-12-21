@@ -88,7 +88,7 @@ class DigestWeeklyTask(DigestGrouperBase):
         organization_id = transaction.context.organization_id
         rows = (
             await transaction.execute(
-                candidates_statement(organization_id, NotificationUrgency.DIGEST)
+                candidates_statement(organization_id, NotificationUrgency.DIGEST, self._clock.now())
             )
         ).all()
         by_recipient: dict[uuid.UUID, list[Row[Any]]] = defaultdict(list)

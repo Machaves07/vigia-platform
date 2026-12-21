@@ -29,8 +29,11 @@ from sqlalchemy import text
 from vigia_platform.loop.adapters.postgres.inbox_query import SessionScope
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import presented
+from vigia_platform.notifications.catalog import OBSERVATION_EVENTS
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
+    "COUNTED_NOTICE_SQL",
     "Observation",
     "ObservationRef",
     "find_observations",
@@ -93,6 +96,17 @@ _FIND: Final = text(
     )
     """
 )
+
+
+_NAMES: Final = ", ".join(f"'{name}'" for name in sorted(OBSERVATION_EVENTS))
+COUNTED_NOTICE_SQL: Final = (
+    f"NOT (notification.event_name IN ({_NAMES})"
+    f" AND {trial_sql('notification', fact='notification.created_at')})"
+)
+"""La fila de ``notifications.notification`` no es un aviso de un caso del ensayo (A-152).
+
+Un aviso nunca es anterior a su hecho: el que se creó antes de que la zona empezara a contar es de
+un caso del ensayo. Los que llegarían después los para el motor (``NotificationEngine``)."""
 
 
 class ReadRows(Protocol):

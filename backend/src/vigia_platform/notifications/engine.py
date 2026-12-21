@@ -52,6 +52,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Protocol
 
 from sqlalchemy import exc as sa_exc
@@ -82,7 +83,11 @@ from vigia_platform.notifications.delivery import (
     email_plan,
     write_notification,
 )
-from vigia_platform.notifications.observations import find_observations, observation_ref
+from vigia_platform.notifications.observations import (
+    Observation,
+    find_observations,
+    observation_ref,
+)
 from vigia_platform.notifications.recipients import (
     DeepLink,
     EventScope,
@@ -104,6 +109,7 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
+from vigia_platform.shared.trial import trial_before_sql
 
 __all__ = [
     "NOTIFICATION_ENGINE",
@@ -131,6 +137,12 @@ _SUBJECT_STATE: Final = text(
     " AND subject_kind = 'finding' AND subject_id = :subject_id"
 )
 """El estado del sujeto del hallazgo si la proyección ya lo creó (TASK-619)."""
+_COUNTS_SINCE: Final = text(
+    "SELECT @TRIAL_BEFORE@ FROM identity.zone AS z"
+    " WHERE z.organization_id = :organization_id AND z.zone_id = :zone_id".replace(
+        "@TRIAL_BEFORE@", trial_before_sql("z")
+    )
+)
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "export_available": ("export", "export_id"),
     "monthly_package_available": ("package", "package_id"),
@@ -264,6 +276,8 @@ class NotificationEngine:
             event, transaction
         ):
             return 0
+        if await self._trial(event, transaction):
+            return 0
         urgency = entry.urgency_for(event.payload)
         # Un plazo se dice por su último día, que depende de la hora de la planta (A-141).
         timezone = (
@@ -323,9 +337,61 @@ class NotificationEngine:
             created += await self._write(transaction, draft, sorted(local), plan)
         return created
 
+    async def _trial(self, event: OutboxEvent, transaction: Transaction) -> bool:
+        """``True`` si el evento es de un caso del ensayo (``shared.trial``, A-152): de él no sale
+        ningún aviso, aunque llegue o se registre algo cuando la zona ya cuenta.
+
+        Manda cuándo pasó, no cuándo se recibió: de la proyección o, si aún no lo tiene, del
+        registro con que llegó. Sin ninguno de los dos se avisa: el silencio nunca es el valor por
+        defecto."""
+        zone_id = _uuid(event.payload.get("zone_id"))
+        if event.event_name not in OBSERVATION_EVENTS or zone_id is None:
+            return False
+        before = (
+            await transaction.execute(
+                _COUNTS_SINCE,
+                {
+                    "organization_id": event.organization_id,
+                    "zone_id": zone_id,
+                    "now": self._clock.now(),
+                },
+            )
+        ).scalar()
+        if before is None:
+            return False
+        observation = await self._observation(event, transaction)
+        if observation is not None:
+            return bool(observation.started_at < before)
+        record_id = _uuid(event.payload.get("platform_record_id"))
+        view = (
+            None
+            if record_id is None
+            else await self._records.get(
+                transaction.context, record_id, record_types=(event.event_name,)
+            )
+        )
+        node_time = None if view is None else view.document().get("node_time")
+        return (
+            isinstance(node_time, Mapping)
+            and datetime.fromisoformat(str(node_time["started_at"])) < before
+        )
+
     async def _observation_link(
         self, event: OutboxEvent, transaction: Transaction
     ) -> DeepLink | None:
+        """El enlace a la observación del evento, si ya se encuentra."""
+        observation = await self._observation(event, transaction)
+        if observation is None:
+            return None
+        return (
+            DeepLink("queue_item", observation.subject_id)
+            if observation.in_review
+            else DeepLink("finding", observation.finding_state_id)
+        )
+
+    async def _observation(
+        self, event: OutboxEvent, transaction: Transaction
+    ) -> Observation | None:
         """La observación del evento en la proyección, o ``None`` si aún no está o no se pudo leer.
 
         Va en una transacción **propia**, como las lecturas de la identidad: si falla, el aviso sale
@@ -351,13 +417,7 @@ class NotificationEngine:
                 event_id=str(event.event_id),
             )
             return None
-        if observation is None:
-            return None
-        return (
-            DeepLink("queue_item", observation.subject_id)
-            if observation.in_review
-            else DeepLink("finding", observation.finding_state_id)
-        )
+        return observation
 
     async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:
         """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619).

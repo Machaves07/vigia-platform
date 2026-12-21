@@ -312,7 +312,9 @@ def test_organization_cap_is_never_exceeded_with_concurrent_recipients(
         async with world.database.transaction(context) as transaction:
             all_rows = (
                 await transaction.execute(
-                    candidates_statement(organization_id, NotificationUrgency.NORMAL)
+                    candidates_statement(
+                        organization_id, NotificationUrgency.NORMAL, world.clock.now()
+                    )
                 )
             ).all()
             own_rows = [row for row in all_rows if row.recipient_user_id == recipient]
