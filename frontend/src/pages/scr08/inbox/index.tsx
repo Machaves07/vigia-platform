@@ -196,7 +196,7 @@ export function InboxScreen({
             }}
           >
             <option value="">{text('scr08.inbox.all')}</option>
-            <ZoneOptions plants={context.choices} />
+            <ZoneOptions plants={context.choicesWith(zoneId === '' ? null : zoneId)} />
           </select>
         </label>
         <AreaFilter plants={context.choices} value={areaDraft} onChange={setAreaDraft} />

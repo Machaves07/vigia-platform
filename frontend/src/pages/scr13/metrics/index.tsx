@@ -255,8 +255,9 @@ function nodesOf(
   );
   const loose = shown.filter((node) => node.node_id === null).length;
   return shown.map((node) => {
+    // La planta de cualquiera de sus zonas a la vista: la primera puede ser una retirada.
     const plant = plants.find((each) =>
-      each.zones.some((zone) => zone.zone_id === node.zone_ids[0]),
+      each.zones.some((zone) => node.zone_ids.includes(zone.zone_id)),
     );
     return {
       node,
@@ -283,7 +284,8 @@ function Metrics(): ReactNode {
   const doubtful = place.view === 'day' && place.review !== null && place.doubtful === true;
   const origin = readOrigin(location.state) ?? (doubtful ? DOUBTFUL_ORIGIN : null);
 
-  // Solo las zonas reales: las retiradas ni se ofrecen ni salen en el resumen.
+  // Solo las zonas reales: las retiradas ni se ofrecen ni salen en el resumen de todas. La que pide
+  // la dirección (un enlace a una observación) se enseña aunque esté retirada, con su nombre.
   const hierarchy = useRealZones(
     useScreenQuery({
       key: screenKey({
@@ -295,6 +297,7 @@ function Metrics(): ReactNode {
       policy: policyFor('GET /hierarchy'),
       read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
     }),
+    { keep: place.zoneId },
   );
   const { retired } = hierarchy;
   const plants = useMemo(() => hierarchy.data?.plants ?? [], [hierarchy.data]);

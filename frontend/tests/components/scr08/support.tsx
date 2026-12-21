@@ -126,6 +126,8 @@ export async function fixture({
   await session.load();
   installTransport(createTransport({ clock, connection, origin: 'http://localhost' }));
   server.use(
+    // Ninguna zona retirada por omisión (`retired_zones.test.tsx`).
+    http.get('http://localhost/zones/standing', () => HttpResponse.json({ zones: [] })),
     http.get('http://localhost/hierarchy', () =>
       HttpResponse.json({ organization: me.organization, plants, nodes: [] }),
     ),

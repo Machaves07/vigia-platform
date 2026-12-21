@@ -222,7 +222,7 @@ describe('SCR-14 · el expediente del coordinador', { timeout: 60_000 }, () => {
     );
     expect(
       within(form).getByRole('button', {
-        name: text('scr14_dossier.retired_zone').replace('{name}', third.name),
+        name: text('common.retired_zone').replace('{name}', third.name),
       }),
     ).toBeDefined();
     prepare();

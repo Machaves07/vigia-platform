@@ -11,7 +11,7 @@ import { Link, useSearchParams } from 'react-router';
 import { DateInput } from '@/components/DateFields/DateFields';
 import { NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import { conjunction, fill } from '@/pages/scr13/metrics/format';
-import { withoutRetired } from '@/pages/shared/realZones';
+import { retiredName, withoutRetired } from '@/pages/shared/realZones';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { useRealZones } from '@/pages/shared/useRealZones';
 import {
@@ -157,7 +157,11 @@ function Prepare({
   const withRetired = draft.values.with_retired === true;
   const plants = withRetired ? every : withoutRetired(every, retired);
   const plantId = written('plant_id');
-  const plant = plants.find((item) => item.plant_id === plantId) ?? plants[0];
+  // Por omisión, una planta con alguna zona a la vista: no una con todas retiradas.
+  const plant =
+    plants.find((item) => item.plant_id === plantId) ??
+    plants.find((item) => item.zones.length > 0) ??
+    plants[0];
   const retiredHere = (every.find((item) => item.plant_id === plant?.plant_id)?.zones ?? []).filter(
     (zone) => retired.has(zone.zone_id),
   );
@@ -293,9 +297,7 @@ function Prepare({
               changed();
             }}
           >
-            {retired.has(zone.zone_id)
-              ? fill('scr14_dossier.retired_zone', { name: zone.name })
-              : zone.name}
+            {retired.has(zone.zone_id) ? retiredName(zone.name) : zone.name}
           </Chip>
         ))}
       </Chips>

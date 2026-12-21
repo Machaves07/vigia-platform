@@ -20,6 +20,8 @@ import {
   type LabelFilters,
   type Plant,
 } from '@/ports/scr08Detail';
+import { withoutRetired } from '@/pages/shared/realZones';
+import { useRetiredZones } from '@/pages/shared/useRealZones';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
@@ -60,6 +62,11 @@ export default function Page() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [zoneId, setZoneId] = useState('');
+  // El selector ofrece las zonas reales; la elegida se queda aunque esté retirada.
+  const { retired } = useRetiredZones();
+  const offered = withoutRetired(plants, retired, zoneId === '' ? null : zoneId).flatMap(
+    (plant) => plant.zones,
+  );
   const [family, setFamily] = useState('');
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -156,7 +163,7 @@ export default function Page() {
             }}
           >
             <option value="">{text('scr08.labels.any')}</option>
-            {zones.map((zone) => (
+            {offered.map((zone) => (
               <option key={zone.zone_id} value={zone.zone_id}>
                 {zone.name}
               </option>

@@ -258,6 +258,8 @@ function useScopeChoices(open: boolean) {
       enabled: open,
       read: ({ signal }) => sessionPort.hierarchy.read({}, signal),
     }),
+    // Como la jerarquía: nada se pide con el menú cerrado.
+    { enabled: open },
   );
 }
 

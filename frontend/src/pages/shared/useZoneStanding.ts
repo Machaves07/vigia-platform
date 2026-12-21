@@ -5,7 +5,7 @@
  * la hora de ahora: con la pantalla abierta, una lectura de hace dos horas no prueba dos horas de
  * silencio. `refreshIfOld` la repite al pasar a otra zona, para que un corte de verdad no se calle.
  */
-import { zoneStandingClock, zoneStandingPort } from '@/ports/zoneStanding';
+import { readStanding, zoneStandingClock } from '@/ports/zoneStanding';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
 
@@ -15,7 +15,8 @@ const STANDING = 'GET /zones/standing';
 /** Lo que dura una lectura antes de repetirla al cambiar de zona. */
 const OLD_MS = 5 * 60_000;
 
-export function useZoneStanding() {
+/** `enabled: false` no la pide (el menú, mientras está cerrado). */
+export function useZoneStanding(enabled = true) {
   const { principal } = useUiSession();
   const allowed = principal?.effective_permissions.includes('catalog.read') ?? false;
   const query = useScreenQuery({
@@ -26,9 +27,9 @@ export function useZoneStanding() {
       concession: principal?.concession_id ?? null,
     }),
     policy: policyFor(STANDING),
-    enabled: allowed,
+    enabled: allowed && enabled,
     read: async ({ signal }) => {
-      const { zones } = await zoneStandingPort.standing.read({}, signal);
+      const { zones } = await readStanding(signal);
       return { zones, readAt: zoneStandingClock().now() };
     },
   });

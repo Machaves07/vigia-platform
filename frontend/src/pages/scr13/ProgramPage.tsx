@@ -342,7 +342,8 @@ function Selection({
   const { principal } = useUiSession();
   const organizationId = principal?.organization.organization_id ?? '';
   const concession = principal?.concession_id ?? null;
-  // Sin las retiradas: la zona por defecto es una real.
+  // Sin las retiradas: la zona por defecto es una real. La del enlace se enseña aunque esté
+  // retirada, marcada: nunca se abre otra sin avisar.
   const hierarchy = useRealZones(
     useScreenQuery({
       key: screenKey({
@@ -354,6 +355,7 @@ function Selection({
       policy: policyFor('GET /hierarchy'),
       read: ({ signal }) => metricsPort.hierarchy.read({}, signal),
     }),
+    { keep: initialZone ?? null },
   );
   const [zoneId, setZoneId] = useState('');
   const [openedAt] = useState(() => metricsClock().now());

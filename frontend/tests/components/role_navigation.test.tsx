@@ -38,6 +38,7 @@ import {
   WAIT,
 } from '../support/appShell';
 import { FakeClock } from '../support/fakeClock';
+import { standingOf } from '../support/retired';
 import { queryFixture } from '../support/queryCache';
 import { meResponse } from '../support/session';
 
@@ -226,6 +227,49 @@ describe('entrada con selector de zona (VIG-363)', { timeout: 60_000 }, () => {
     expect(document.querySelector('[data-part="zone"]')?.textContent).toBe(ZONE_B);
     expect(entry.getAttribute('aria-expanded')).toBe('false');
     expect(await axe(nav)).toHaveNoViolations();
+  });
+
+  it('m_menu_sin_filtro y m_menu_pide_cerrado: no ofrece la retirada ni pregunta con el menú cerrado', async () => {
+    serveSession(shellMe(['catalog.read']));
+    const hierarchy = shellHierarchy();
+    let standing = 0;
+    server.use(
+      http.get(`${ORIGIN}/hierarchy`, () =>
+        HttpResponse.json({
+          ...hierarchy,
+          plants: [
+            {
+              ...hierarchy.plants[0],
+              zones: [
+                { zone_id: ZONE_A, plant_id: PLANT_ID, code: 'Z-A', name: 'Zona sintética A' },
+                { zone_id: ZONE_B, plant_id: PLANT_ID, code: 'Z-B', name: 'Zona sintética B' },
+              ],
+            },
+          ],
+        }),
+      ),
+      http.get(`${ORIGIN}/zones/standing`, () => {
+        standing += 1;
+        return HttpResponse.json({
+          zones: [standingOf(PLANT_ID, ZONE_A, 'in_use'), standingOf(PLANT_ID, ZONE_B, 'retired')],
+        });
+      }),
+    );
+    mountShell('/', ZONE_SCREENS);
+    const nav = await screen.findByRole('navigation', { name: text('app_shell.nav.label') }, WAIT);
+    const entry = within(nav).getByRole('button', { name: text('scr04.catalog.title') });
+    // Con tiempo para que una lectura al montar llegara al servidor.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(standing).toBe(0);
+    await userEvent.setup().click(entry);
+    const form = within(nav).getByRole('form', { name: text('scr04.catalog.title') });
+    const select = within(form).getByRole('combobox', { name: text('role_navigation.zone') });
+    await waitFor(() => {
+      expect(
+        [...select.querySelectorAll('option')].map((option) => option.getAttribute('value')),
+      ).toEqual(['', ZONE_A]);
+    }, WAIT);
+    expect(standing).toBe(1);
   });
 });
 

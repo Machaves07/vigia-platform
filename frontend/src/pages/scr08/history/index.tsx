@@ -51,11 +51,15 @@ function yesNo(value: boolean): string {
  * Los filtros aplicados en la forma del servidor; `null` si una fecha no es válida. Los días se
  * cuentan en la hora de la planta de la zona elegida (S3-11).
  */
-function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): HistoryFilters | null {
+function historyFilters(
+  applied: KeysetFilters,
+  plants: readonly Plant[],
+  choices: readonly Plant[],
+): HistoryFilters | null {
   const zone = applied.zone ?? '';
-  // Área (TASK-622): sus zonas actuales, salvo que se haya elegido una zona.
+  // Área (TASK-622): sus zonas reales actuales, como en la bandeja, salvo que se haya elegido una.
   const area = applied.area ?? '';
-  const areaZones = zone === '' && area !== '' ? zonesOfArea(plants, area) : [];
+  const areaZones = zone === '' && area !== '' ? zonesOfArea(choices, area) : [];
   const timeZone = filterTimeZone(plants, zone === '' ? null : zone);
   const family = FAMILIES.find((value) => value === applied.family);
   const tier = TIERS.find((value) => value === applied.tier);
@@ -99,10 +103,10 @@ function HistoryTable({
       // aviso y ninguna petición, como la bandeja.
       const zone = request.filters.zone ?? '';
       const area = request.filters.area ?? '';
-      const noZones = zone === '' && area !== '' && zonesOfArea(plants, area).length === 0;
+      const noZones = zone === '' && area !== '' && zonesOfArea(choices, area).length === 0;
       setEmptyArea(noZones);
       if (noZones) return { items: [], nextCursor: null };
-      const filters = historyFilters(request.filters, plants);
+      const filters = historyFilters(request.filters, plants, choices);
       setInvalidPeriod(filters === null);
       if (filters === null) return { items: [], nextCursor: null };
       const page = await readClosedPage(
@@ -117,7 +121,7 @@ function HistoryTable({
         nextCursor: page.next_cursor === null ? null : { cursor: page.next_cursor },
       };
     },
-    [plants],
+    [plants, choices],
   );
   const zones = useMemo(() => plants.flatMap((plant) => plant.zones), [plants]);
   const offered = useMemo(() => choices.flatMap((plant) => plant.zones), [choices]);

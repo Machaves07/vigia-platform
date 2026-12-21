@@ -91,6 +91,8 @@ export function serveSession(me: MeResponse): void {
         headers: { 'X-Vigia-Api-Version': import.meta.env.VITE_APP_VERSION },
       }),
     ),
+    // Ninguna zona retirada por omisión (`retired_zones.test.tsx`).
+    http.get(`${ORIGIN}/zones/standing`, () => HttpResponse.json({ zones: [] })),
     http.get(`${ORIGIN}/hierarchy`, () => HttpResponse.json(shellHierarchy())),
   );
 }

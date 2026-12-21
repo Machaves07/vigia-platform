@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { AreaFilter, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { FieldNotice, NoticeStack } from '@/components/NoticeStack/NoticeStack';
 import { fill } from '@/pages/scr13/metrics/format';
-import { withoutRetired } from '@/pages/shared/realZones';
+import { retiredName, withoutRetired } from '@/pages/shared/realZones';
 import {
   exportsClock,
   exportNotice,
@@ -223,11 +223,7 @@ export function RequestForm({
         {plant?.zones.map((zone) => (
           <ZoneOption
             key={zone.zone_id}
-            zone={
-              retired.has(zone.zone_id)
-                ? { ...zone, name: fill('scr14.retired_zone', { name: zone.name }) }
-                : zone
-            }
+            zone={retired.has(zone.zone_id) ? { ...zone, name: retiredName(zone.name) } : zone}
             warning={gates.data?.[zone.zone_id] ?? null}
             selected={zones.includes(zone.zone_id)}
             onChange={() => {
