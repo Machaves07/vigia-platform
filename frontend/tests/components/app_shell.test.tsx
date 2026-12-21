@@ -213,7 +213,10 @@ describe('arranque: GET /me y GET /hierarchy (PAT-APP-REN-01, PAT-APP-RES-07)', 
     await screen.findByLabelText(text('scr01.login.email'), {}, WAIT);
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByRole('banner')).toBeNull();
-    expect(fixture.route()).toBe('/login');
+    // El enrutador nuevo se registra en un efecto: la entrada se pinta un instante antes.
+    await waitFor(() => {
+      expect(fixture.route()).toBe('/login');
+    }, WAIT);
   });
 
   it('GET /me y GET /hierarchy salen en paralelo y la jerarquía llena el selector', async () => {
