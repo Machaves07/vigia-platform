@@ -52,7 +52,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Final, Protocol
 
 from sqlalchemy import exc as sa_exc
@@ -109,7 +108,7 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
-from vigia_platform.shared.trial import trial_before_sql
+from vigia_platform.shared.trial import trial_before_sql, trial_sql
 
 __all__ = [
     "NOTIFICATION_ENGINE",
@@ -137,11 +136,15 @@ _SUBJECT_STATE: Final = text(
     " AND subject_kind = 'finding' AND subject_id = :subject_id"
 )
 """El estado del sujeto del hallazgo si la proyección ya lo creó (TASK-619)."""
-_COUNTS_SINCE: Final = text(
-    "SELECT @TRIAL_BEFORE@ FROM identity.zone AS z"
+_COUNTING: Final = text(
+    "SELECT @TRIAL_BEFORE@ IS NOT NULL FROM identity.zone AS z"
     " WHERE z.organization_id = :organization_id AND z.zone_id = :zone_id".replace(
         "@TRIAL_BEFORE@", trial_before_sql("z")
     )
+)
+_TRIAL_CASE: Final = text(
+    "SELECT @TRIAL@ FROM loop.finding_state AS f WHERE f.organization_id = :organization_id"
+    " AND f.finding_state_id = :finding_state_id".replace("@TRIAL@", trial_sql("f"))
 )
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "export_available": ("export", "export_id"),
@@ -339,42 +342,25 @@ class NotificationEngine:
 
     async def _trial(self, event: OutboxEvent, transaction: Transaction) -> bool:
         """``True`` si el evento es de un caso del ensayo (``shared.trial``, A-152): de él no sale
-        ningún aviso, aunque llegue o se registre algo cuando la zona ya cuenta.
+        ningún aviso, aunque se registre algo cuando la zona ya cuenta.
 
-        Manda cuándo pasó, no cuándo se recibió: de la proyección o, si aún no lo tiene, del
-        registro con que llegó. Sin ninguno de los dos se avisa: el silencio nunca es el valor por
+        Es el mismo criterio que el de las listas y sobre la misma fila: lo que está en Pendientes
+        avisa. Si la proyección aún no tiene el caso, se avisa: el silencio nunca es el valor por
         defecto."""
         zone_id = _uuid(event.payload.get("zone_id"))
         if event.event_name not in OBSERVATION_EVENTS or zone_id is None:
             return False
-        before = (
-            await transaction.execute(
-                _COUNTS_SINCE,
-                {
-                    "organization_id": event.organization_id,
-                    "zone_id": zone_id,
-                    "now": self._clock.now(),
-                },
-            )
-        ).scalar()
-        if before is None:
+        scope = {"organization_id": event.organization_id, "now": self._clock.now()}
+        counting = await transaction.execute(_COUNTING, {**scope, "zone_id": zone_id})
+        if not counting.scalar():
             return False
         observation = await self._observation(event, transaction)
-        if observation is not None:
-            return bool(observation.started_at < before)
-        record_id = _uuid(event.payload.get("platform_record_id"))
-        view = (
-            None
-            if record_id is None
-            else await self._records.get(
-                transaction.context, record_id, record_types=(event.event_name,)
-            )
+        if observation is None:
+            return False
+        found = await transaction.execute(
+            _TRIAL_CASE, {**scope, "finding_state_id": observation.finding_state_id}
         )
-        node_time = None if view is None else view.document().get("node_time")
-        return (
-            isinstance(node_time, Mapping)
-            and datetime.fromisoformat(str(node_time["started_at"])) < before
-        )
+        return bool(found.scalar())
 
     async def _observation_link(
         self, event: OutboxEvent, transaction: Transaction

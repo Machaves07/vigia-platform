@@ -30,7 +30,7 @@ from vigia_platform.loop.adapters.postgres.inbox_query import SessionScope
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.notifications.catalog import OBSERVATION_EVENTS
-from vigia_platform.shared.trial import trial_sql
+from vigia_platform.shared.trial import trial_before_sql, trial_sql
 
 __all__ = [
     "COUNTED_NOTICE_SQL",
@@ -100,13 +100,23 @@ _FIND: Final = text(
 
 _NAMES: Final = ", ".join(f"'{name}'" for name in sorted(OBSERVATION_EVENTS))
 COUNTED_NOTICE_SQL: Final = (
-    f"NOT (notification.event_name IN ({_NAMES})"
-    f" AND {trial_sql('notification', fact='notification.created_at')})"
+    "NOT (notification.event_name IN (@NAMES@) AND EXISTS ("
+    "SELECT 1 FROM identity.zone AS z WHERE z.organization_id = notification.organization_id"
+    " AND z.zone_id = notification.zone_id AND z.counts_from IS NOT NULL"
+    " AND notification.created_at < @BEFORE@)"
+    " AND NOT EXISTS (SELECT 1 FROM loop.finding_state AS f"
+    " WHERE f.organization_id = notification.organization_id"
+    " AND (f.finding_state_id = CAST(notification.deep_link_ref ->> 'id' AS uuid)"
+    " OR f.subject_id = CAST(notification.deep_link_ref ->> 'id' AS uuid))"
+    " AND NOT @TRIAL@))".replace("@NAMES@", _NAMES)
+    .replace("@BEFORE@", trial_before_sql("z"))
+    .replace("@TRIAL@", trial_sql("f"))
 )
 """La fila de ``notifications.notification`` no es un aviso de un caso del ensayo (A-152).
 
-Un aviso nunca es anterior a su hecho: el que se creó antes de que la zona empezara a contar es de
-un caso del ensayo. Los que llegarían después los para el motor (``NotificationEngine``)."""
+El que se creó antes de que la zona empezara a contar es de un caso que ya había llegado: es del
+ensayo, salvo que su enlace lleve a uno que cuenta (una ventana unipersonal que cruza la medianoche,
+o un nodo con el reloj adelantado). Los que llegarían después los para ``NotificationEngine``."""
 
 
 class ReadRows(Protocol):
