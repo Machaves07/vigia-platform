@@ -33,7 +33,9 @@ _FINDINGS: Final = text(
     " AND f.current_action_id IS NOT NULL AND f.due_at IS NOT NULL"
     " AND COALESCE(f.overdue_since, f.due_at) <= :now) AS overdue"
     " FROM identity.plant p LEFT JOIN loop.finding_state f"
-    " ON f.organization_id = p.organization_id AND f.plant_id = p.plant_id AND NOT @TRIAL@"
+    " ON f.organization_id = p.organization_id AND f.plant_id = p.plant_id"
+    " AND f.lifecycle_state IN ('received', 'in_review', 'action_assigned', 'overdue')"
+    " AND NOT @TRIAL@"
     " WHERE p.organization_id = :organization_id GROUP BY p.plant_id".replace(
         "@TRIAL@", trial_sql("f")
     )

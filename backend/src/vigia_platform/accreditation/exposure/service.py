@@ -298,9 +298,6 @@ class ExposureService:
             inputs = await self._repository.inputs(transaction, place.plant_id)
             stored = await self._repository.stored(transaction, zone_id=zone_id, period=period.key)
             cut = await period_cut(transaction, zone_id, end=period.end, now=now)
-        # Lo que se suma: el mes entero o, si lo cruza la fecha desde la que cuenta la zona, desde
-        # ella (``shared.trial``). El nombre y los bordes que se devuelven son los del mes.
-        counted = _Period(period.name, max(period.start, cut.since or period.start), period.end)
         single, window = await self._occupancy(context, zone_id, settings, stored)
         width = bucket_width(single_occupancy=single, window_minutes=window)
         digest = inputs_digest(
@@ -315,22 +312,22 @@ class ExposureService:
             return _not_computable(context, place, zone_id, period, reason)
         try:
             timeline = await zone_timeline(
-                self._coverage, context, zone_id, counted.start, counted.end, now
+                self._coverage, context, zone_id, period.start, period.end, now
             )
         except ExportInputUnavailable:
             raise ExposureInputMissing(AccreditationDetailCode.COVERAGE_UNAVAILABLE) from None
-        gates = await self._revoked(context, zone_id, counted)
+        gates = await self._revoked(context, zone_id, period)
         async with self._database.transaction(context) as transaction:
             episodes = await self._repository.episodes(
                 transaction,
                 plant_id=place.plant_id,
                 zone_id=zone_id,
-                period_start=counted.start,
-                period_end=counted.end,
+                period_start=period.start,
+                period_end=period.end,
             )
         threshold = settings["exposure_coverage_threshold_percent"]
         figures = compute_exposure(
-            period=Span(counted.start, counted.end),
+            period=Span(period.start, period.end),
             episodes=tuple(e for e in episodes if e.episode_id not in cut.subjects),
             observable=tuple(
                 Span(interval.starts_at, interval.ends_at)
@@ -358,7 +355,7 @@ class ExposureService:
             "observable_coverage_percent": coverage_percent,
             "coverage_timeline_ref": timeline_json(
                 timeline,
-                timeline_annotations(zone_id, counted.start, counted.end, (), gates),
+                timeline_annotations(zone_id, period.start, period.end, (), gates),
             ),
             "hourly_distribution": [
                 {

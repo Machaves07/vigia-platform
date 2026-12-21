@@ -53,7 +53,7 @@ def inputs_digest(
     counts_from: date | None = None,
 ) -> str:
     """La última secuencia, conjunto canónico de zonas y periodo; incluye el contador operativo
-    y, si corta el periodo, la fecha desde la que cuenta la zona."""
+    y, si aparta casos del periodo, la fecha desde la que cuenta la zona."""
     inputs: dict[str, object] = {
         "formula": "program-metrics-v1",
         "chain_sequence": head,
@@ -178,12 +178,11 @@ class ProgramMetricsService:
             cutoff = min(end, now)
             projection = await ExposureRepository().inputs(tx, place.plant_id)
             cut = await period_cut(tx, zone_id, end=end, now=now)
-            first_day = local_date(start, place.timezone)
             adoption = await self._repository.adoption(
                 tx,
                 plant_id=place.plant_id,
                 zone_id=zone_id,
-                start_day=max(first_day, cut.counts_from or first_day),
+                start_day=local_date(start, place.timezone),
                 last_day=local_date(
                     cutoff if now < end else end - timedelta(microseconds=1), place.timezone
                 ),

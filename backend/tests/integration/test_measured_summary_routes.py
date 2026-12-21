@@ -27,6 +27,7 @@ import httpx
 import pytest
 from vigia_contracts.clock import SystemClock
 
+from tests.counts_from_support import any_day_counts
 from tests.fleet_http_support import FleetStack
 from tests.integration.test_measured_exposure_routes import (
     CATALOG,
@@ -580,6 +581,7 @@ def test_the_month_of_five_zones_reads_every_minute_once(
 
 
 def _counts_from(stack: FleetStack, zone: uuid.UUID, day: dt.date | None) -> None:
+    any_day_counts(stack.execute)
     stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", zone, day)
 
 

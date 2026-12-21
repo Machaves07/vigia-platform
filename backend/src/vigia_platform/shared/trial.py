@@ -1,16 +1,22 @@
-"""Desde cuándo cuenta una zona y qué hechos son «del ensayo» (A-152).
+"""Desde cuándo cuenta una zona y qué casos son «del ensayo» (A-152).
 
 ``identity.zone.counts_from`` (``gob_0056``) es el primer día, en la hora de su planta, en que lo
-que pasa en la zona cuenta. **El criterio está solo aquí**, en SQL (``trial_sql``) y en Python
-(``trial_before``). Un hecho es del ensayo si:
+que pasa en la zona cuenta; siempre un día 1. **El criterio está solo aquí**, en SQL (``trial_sql``)
+y en Python (``trial_before``). Un caso es del ensayo si:
 
 - su zona tiene ``counts_from`` y ese día **ya llegó** en la hora de la planta; y
-- el hecho (cuándo pasó, no cuándo se recibió) es de un día anterior. El que cruza la medianoche
-  cuenta por su inicio.
+- pasó **y además llegó** a la plataforma antes de ese día. El que cruza la medianoche cuenta por su
+  inicio; el de una zona unipersonal, solo si su ventana **entera** es anterior.
 
-Los días locales se comparan por el instante en que empieza ``counts_from`` en la planta, que es lo
-mismo: «hoy es ese día o después» es ``now >= inicio``, y «es de un día anterior», ``hecho <
-inicio``. Hasta ese instante el criterio no aparta nada, aunque la fecha ya esté puesta.
+**Ante la duda, cuenta y avisa.** La hora del hecho la pone el nodo, cuyo reloj puede ir atrasado:
+un caso real de hoy con la marca de la víspera no se esconde nunca. Por eso se exige también la
+recepción, que la pone la plataforma: la del registro ancla (el primero con que llegó), en el
+expediente. Si ese registro no se encuentra, cuenta. Solo se busca para los hechos anteriores.
+
+Los días locales se comparan por el instante en que empieza ``counts_from`` en la planta: «hoy es
+ese día o después» es ``now >= inicio``, y «es anterior», ``< inicio``. Hasta ese instante el
+criterio no aparta nada, aunque la fecha ya esté puesta. La única excepción es el informe mensual,
+que respeta la fecha desde que se pone (``accreditation.monthly.task``).
 
 Solo se aplica **al leer**: no lo conocen ni el expediente, ni la proyección, ni la exportación, ni
 la auditoría. Las sentencias que lo usan reciben el reloj de la lectura en ``:now``.
@@ -22,13 +28,7 @@ from datetime import UTC, date, datetime, time
 from typing import Final
 from zoneinfo import ZoneInfo
 
-__all__ = [
-    "FINDING_FACT_SQL",
-    "counts_from_sql",
-    "trial_before",
-    "trial_before_sql",
-    "trial_sql",
-]
+__all__ = ["counts_from_sql", "trial_before", "trial_before_sql", "trial_sql"]
 
 
 def trial_before(counts_from: date | None, timezone: str, now: datetime) -> datetime | None:
@@ -47,9 +47,18 @@ _BEFORE: Final = (
     " WHERE start.at <= CAST(:now AS timestamptz))"
 )
 _TRIAL: Final = (
-    "EXISTS (SELECT 1 FROM identity.zone AS counted"
+    "(COALESCE(CASE WHEN @ROW@.single_occupancy_zone"
+    " THEN @ROW@.occurred_at_bucket"
+    " + make_interval(mins => @ROW@.aggregation_window_minutes) <= @BEFORE@"
+    " ELSE @ROW@.occurred_at_exact < @BEFORE@ END, false)"
+    " AND EXISTS (SELECT 1 FROM ledger.ledger_record AS arrival"
+    " WHERE arrival.organization_id = @ROW@.organization_id"
+    " AND arrival.record_id = @ROW@.anchor_record_id AND arrival.received_at < @BEFORE@))"
+)
+_TRIAL_OF_ITS_ZONE: Final = (
+    "EXISTS (SELECT 1 FROM (SELECT @START@ AS at FROM identity.zone AS counted"
     " WHERE counted.organization_id = @ROW@.organization_id AND counted.zone_id = @ROW@.zone_id"
-    " AND counted.counts_from IS NOT NULL AND @FACT@ < @BEFORE@)"
+    " AND counted.counts_from IS NOT NULL OFFSET 0) AS since WHERE @TRIAL@)"
 )
 
 
@@ -63,22 +72,13 @@ def counts_from_sql(zone: str) -> str:
     return f"CASE WHEN {trial_before_sql(zone)} IS NOT NULL THEN {zone}.counts_from END"
 
 
-FINDING_FACT_SQL: Final = (
-    "CASE WHEN @ROW@.single_occupancy_zone THEN @ROW@.occurred_at_bucket"
-    " ELSE @ROW@.occurred_at_exact END"
-)
-"""Cuándo pasó una fila de ``loop.finding_state``: la marca que se enseña. En una zona unipersonal,
-el inicio de su ventana: con la exacta se sabría a qué lado de la medianoche ocurrió (BR-LAZ-06)."""
+def trial_sql(row: str, *, before: str | None = None) -> str:
+    """¿Es del ensayo la fila ``row`` de ``loop.finding_state``? Nunca nulo. (``row`` es un alias y
+    ``before`` una expresión del código, nunca datos.)
 
-
-def trial_sql(row: str, *, before: str | None = None, fact: str | None = None) -> str:
-    """¿Es del ensayo la fila ``row``? Nunca nulo. (Alias y expresiones del código, nunca datos.)
-
-    ``fact``: la expresión de cuándo pasó; sin ella, la de ``loop.finding_state``. ``before``: la
-    columna donde la sentencia ya dejó ``trial_before_sql`` de su zona; sin ella, se busca aquí con
-    ``organization_id`` y ``zone_id`` de la fila."""
-    moment = FINDING_FACT_SQL.replace("@ROW@", row) if fact is None else fact
-    if before is not None:
-        return f"COALESCE({moment} < {before}, false)"
-    found = _TRIAL.replace("@BEFORE@", trial_before_sql("counted"))
-    return found.replace("@ROW@", row).replace("@FACT@", moment)
+    ``before``: donde la sentencia ya tiene ``trial_before_sql`` de su zona; sin ella, se busca aquí
+    con ``organization_id`` y ``zone_id`` de la fila."""
+    if before is None:
+        found = _TRIAL_OF_ITS_ZONE.replace("@TRIAL@", _TRIAL.replace("@BEFORE@", "since.at"))
+        return found.replace("@START@", trial_before_sql("counted")).replace("@ROW@", row)
+    return _TRIAL.replace("@ROW@", row).replace("@BEFORE@", before)

@@ -3,9 +3,9 @@
 Las métricas, la exposición y el informe mensual leen la historia entera y **filtran al contar**: el
 pliegue necesita el contexto completo. ``period_cut`` dice, para una zona y un periodo:
 
-- ``since``: el instante desde el que cuenta la zona, si el periodo llega más allá de él. Un periodo
-  entero anterior **no se corta** (``NO_CUT``): se ve tal como fue;
-- ``counts_from``: esa misma fecha, para lo que se cuenta por días;
+- ``counts_from``: el día desde el que cuenta la zona, si el periodo llega más allá de él. Un
+  periodo entero anterior **no se corta** (``NO_CUT``): se ve tal como fue. Como es siempre un día
+  1, ningún mes queda partido: del que se corta solo se apartan casos;
 - ``subjects``: los casos del ensayo de la zona, que no cuentan en ninguna cifra del periodo.
 """
 
@@ -31,18 +31,17 @@ _ZONE: Final = text(
 _SUBJECTS: Final = text(
     "SELECT f.subject_id FROM loop.finding_state AS f"
     " WHERE f.organization_id = :organization_id AND f.zone_id = :zone_id"
-    " AND @TRIAL@".replace("@TRIAL@", trial_sql("f"))
+    " AND @TRIAL@".replace("@TRIAL@", trial_sql("f", before="CAST(:since AS timestamptz)"))
 )
 
 
 @dataclass(frozen=True, slots=True)
 class TrialCut:
-    since: datetime | None
     counts_from: date | None
     subjects: frozenset[uuid.UUID]
 
 
-NO_CUT: Final = TrialCut(None, None, frozenset())
+NO_CUT: Final = TrialCut(None, frozenset())
 
 
 async def period_cut(
@@ -54,7 +53,6 @@ async def period_cut(
     since = None if row is None else trial_before(row.counts_from, str(row.timezone), now)
     if row is None or since is None or end <= since:
         return NO_CUT
-    rows = (await transaction.execute(_SUBJECTS, {**scope, "now": now})).all()
-    return TrialCut(
-        since, row.counts_from, frozenset(uuid.UUID(str(found.subject_id)) for found in rows)
-    )
+    rows = (await transaction.execute(_SUBJECTS, {**scope, "since": since})).all()
+    subjects = frozenset(uuid.UUID(str(found.subject_id)) for found in rows)
+    return TrialCut(row.counts_from, subjects)

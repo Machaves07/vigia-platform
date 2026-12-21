@@ -3,12 +3,14 @@
 Sobre PostgreSQL 16 real como ``vigia_app``, con los servicios reales y un reloj simulado. Una misma
 planta (``America/Bogota``) con dos zonas: ``dated``, que cuenta desde el 1 de enero de 2027, y
 ``plain``, sin fecha. En cada una, un caso por estado a las **23:59** del 31 de diciembre y otro a
-las **00:00** del 1 de enero; el de antes se recibió **después** de la medianoche, y nada cambia.
+las **00:00** del 1 de enero; el de antes llegó treinta segundos después de pasar.
 
 - **La víspera** (un segundo antes de la medianoche local) cada lectura da exactamente lo mismo que
   sin fecha.
 - **En el instante exacto** desaparecen los casos del ensayo de ``dated``, y solo esos.
 - El Historial los tiene todos, también los abiertos y los que nadie respondió.
+- **Ante la duda, cuenta**: el que dice ser de la víspera y llega cuando la zona ya cuenta (el reloj
+  del nodo va atrasado) está en Pendientes; el de una ventana que cruza la medianoche, también.
 - La columna: ``vigia_app`` la escribe, sin más permiso sobre la zona; la de otra organización, no.
 
 Solo datos generados.
@@ -18,13 +20,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 import pytest
+from asyncpg.exceptions import CheckViolationError
 from sqlalchemy import text
 
+from tests.counts_from_support import arrived
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization, LoopWorld, loop_world
 from tests.loop_db import (
@@ -55,6 +60,7 @@ COUNTS_FROM: Final = date(2027, 1, 1)
 START: Final = datetime(2027, 1, 1, 5, 0, tzinfo=UTC)
 """La medianoche del 1 de enero en Bogotá."""
 SECOND: Final = timedelta(seconds=1)
+HALF: Final = timedelta(seconds=30)
 MINUTE: Final = timedelta(minutes=1)
 DAY: Final = timedelta(days=1)
 LATER: Final = START + 40 * DAY
@@ -133,6 +139,7 @@ def _seed(world: LoopWorld) -> Scene:
     )
     cases: dict[uuid.UUID, Case] = {}
     subjects: dict[uuid.UUID, Case] = {}
+    arrivals: list[tuple[uuid.UUID, datetime]] = []
 
     def add(statement: Statement, table: str, **columns: Any) -> None:
         sql, values = _with(statement, table, **columns)
@@ -156,8 +163,7 @@ def _seed(world: LoopWorld) -> Scene:
                 uuid.uuid4(),
             )
         for moment in (BEFORE, AT):
-            # La de antes se recibió una hora después de la medianoche; la de después, enseguida.
-            received = START + timedelta(hours=1) if moment == BEFORE else AT
+            received = moment + HALF
             for state in (*ACTIVE, *FINISHED):
                 scope = LoopScope(
                     organization.organization_id,
@@ -168,7 +174,13 @@ def _seed(world: LoopWorld) -> Scene:
                     uuid.uuid4(),
                 )
                 subject, row = uuid.uuid4(), uuid.uuid4()
-                columns: dict[str, Any] = {"subject_id": subject, "projection_updated_at": received}
+                anchor = uuid.uuid4()
+                arrivals.append((anchor, received))
+                columns: dict[str, Any] = {
+                    "subject_id": subject,
+                    "anchor_record_id": anchor,
+                    "projection_updated_at": received,
+                }
                 if state == "in_review":
                     columns["subject_kind"] = "detection"
                     add(
@@ -193,10 +205,12 @@ def _seed(world: LoopWorld) -> Scene:
                     control = interim_control(scope, received)
                     add(control, "interim_control", subject_id=subject, review_due_at=due)
                 if state == "closed":
-                    columns["closed_at"] = received
+                    # La de antes se cerró ya en enero.
+                    columns["closed_at"] = START + timedelta(hours=1)
                 built = finding_state(scope, moment, state=state, finding_state_id=row)
                 add(built, "finding_state", **columns)
                 cases[row] = subjects[subject] = (name, state, moment)
+    arrived(world.stack.execute, organization.organization_id, arrivals)
     return Scene(world, organization, zones, cases, subjects, world.stack.database())
 
 
@@ -556,30 +570,81 @@ def test_a_period_is_cut_only_if_it_goes_past_the_date_and_the_date_came(scene: 
     # Diciembre termina justo donde empieza a contar: se ve entero.
     assert cut(end=START, now=LATER) == NO_CUT
     found = cut(end=february, now=START)
-    assert (found.since, found.counts_from) == (START, COUNTS_FROM)
+    assert found.counts_from == COUNTS_FROM
     assert {scene.subjects[subject] for subject in found.subjects} == TRIAL
     scene.counts_from(None)
     assert cut(end=february, now=START) == NO_CUT
 
 
-def test_a_single_occupancy_case_is_placed_by_the_window_that_is_shown(scene: Scene) -> None:
-    """BR-LAZ-06: con la marca exacta se sabría a qué lado de la medianoche ocurrió. La ventana de
-    las 23:59 al día siguiente es del ensayo, aunque dentro de ella pasara a las 00:20."""
-    row = scene.row_of(("dated", "received", BEFORE))
+def test_a_window_that_crosses_midnight_counts(scene: Scene) -> None:
+    """BR-LAZ-06: de una zona unipersonal solo se sabe la ventana. Es del ensayo si **entera** es
+    anterior; si cruza la medianoche no se puede saber de qué lado fue, y cuenta."""
+    case = ("dated", "received", AT)
+    row = scene.row_of(case)
     change = (
-        "UPDATE loop.finding_state SET occurred_at_exact = $2, single_occupancy_zone = $3"
-        " WHERE finding_state_id = $1"
+        "UPDATE loop.finding_state SET occurred_at_exact = $2, occurred_at_bucket = $3,"
+        " single_occupancy_zone = $4, aggregation_window_minutes = $5 WHERE finding_state_id = $1"
     )
     scene.counts_from(COUNTS_FROM)
+    window = START - timedelta(hours=5)
+    """Las 19:00 del 31 en la planta: con ocho horas, hasta las 03:00 del 1."""
+    execute = scene.world.stack.execute
+    with _received(scene, row, BEFORE):
+        try:
+            for exact in (START - timedelta(hours=1), START + 90 * MINUTE):
+                execute(change, row, exact, window, True, 480)
+                assert case in _inbox(scene, LATER, pending_only=True), exact
+            # La que termina justo a medianoche es entera de la víspera.
+            execute(change, row, START - 20 * MINUTE, START - timedelta(hours=1), True, 60)
+            assert case not in _inbox(scene, LATER)
+            execute(change, row, START - 20 * MINUTE, START - 59 * MINUTE, True, 60)
+            assert case in _inbox(scene, LATER)
+        finally:
+            execute(change, row, AT, AT, False, 60)
+
+
+def test_the_real_case_of_a_node_with_a_late_clock_is_pending(scene: Scene) -> None:
+    """El nodo lleva el reloj ocho horas atrasado: a las 07:00 del día 1 manda un caso de verdad con
+    la marca de las 23:00 de la víspera. Está en todas las listas, y en el Historial no es del
+    ensayo. También si su registro no se encuentra: ante la duda, cuenta."""
     case = ("dated", "received", BEFORE)
+    row = scene.row_of(case)
+    scene.counts_from(COUNTS_FROM)
+    context = scene.world.context(scene.organization)
+    history = _service(ClosedFindingsService, scene, LATER)
+
+    def trials() -> set[Case]:
+        page = scene.run(history.page(context, trial=True, limit=200))
+        return {scene.cases[item.finding_state_id] for item in page.items}
+
+    assert case not in _inbox(scene, LATER, pending_only=True) and case in trials()
+    for received in (START, START + timedelta(hours=7), None):
+        with _received(scene, row, received):
+            assert case in _inbox(scene, LATER, pending_only=True), received
+            assert case not in trials()
+            assert ("dated", "to_review", 2) in _pending(scene, LATER)
+    # Un milisegundo antes de la medianoche ya había llegado: es del ensayo.
+    with _received(scene, row, START - timedelta(milliseconds=1)):
+        assert case not in _inbox(scene, LATER)
+
+
+@contextmanager
+def _received(scene: Scene, row: uuid.UUID, at: datetime | None) -> Iterator[None]:
+    """Mientras dura, el registro con que llegó el caso es de ``at`` (``None``: no está)."""
+    execute, fetch = scene.world.stack.execute, scene.world.stack.fetch
+    owner = scene.organization.organization_id
+    anchor = "UPDATE loop.finding_state SET anchor_record_id = $2 WHERE finding_state_id = $1"
+    (found,) = fetch(
+        "SELECT anchor_record_id FROM loop.finding_state WHERE finding_state_id = $1", row
+    )
+    other = uuid.uuid4()
+    if at is not None:
+        arrived(execute, owner, [(other, at)])
+    execute(anchor, row, other)
     try:
-        scene.world.stack.execute(change, row, AT + 20 * MINUTE, True)
-        assert case not in _inbox(scene, START)
-        # La misma marca en una zona que no es unipersonal es del día 1, y cuenta.
-        scene.world.stack.execute(change, row, AT + 20 * MINUTE, False)
-        assert case in _inbox(scene, START)
+        yield
     finally:
-        scene.world.stack.execute(change, row, BEFORE, False)
+        execute(anchor, row, found["anchor_record_id"])
 
 
 # --- la columna -----------------------------------------------------------------------------------
@@ -589,6 +654,12 @@ def test_the_criterion_is_the_same_in_python() -> None:
     assert trial_before(None, "America/Bogota", LATER) is None
     assert trial_before(COUNTS_FROM, "America/Bogota", START - SECOND) is None
     assert trial_before(COUNTS_FROM, "America/Bogota", START) == START
+
+
+def test_the_column_only_takes_the_first_day_of_a_month(scene: Scene) -> None:
+    for day in (date(2027, 1, 2), date(2027, 1, 15), date(2027, 1, 31)):
+        with pytest.raises(CheckViolationError, match="zone_counts_from_first_day"):
+            scene.counts_from(day)
 
 
 def test_the_application_role_changes_only_that_column_and_only_in_its_organization(

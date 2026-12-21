@@ -713,13 +713,30 @@ def test_concurrent_different_definitives_never_replace_the_first(
 
 def test_the_metrics_of_the_month_leave_the_trial_cases_out(stack: ExposureStack) -> None:
     """«Cuenta desde» (A-152), el primer día del mes: un confirmado de la víspera, abierto, no es de
-    las abiertas del mes ni su exposición cuenta, aunque cruce la medianoche. El mes anterior se ve
-    entero. Lo guardado se recalcula al poner la fecha."""
-    org = stack.world.organization()
+    las abiertas del mes ni su exposición cuenta, aunque siguiera pasada la medianoche. El que dice
+    ser de la víspera y llegó después, sí. Lo guardado se recalcula al poner la fecha."""
     start, _ = stack.bounds(stack.period())
-    long = timedelta(seconds=30)
-    stack.finding(org, started=start - timedelta(seconds=15), duration=long)
+    clock = stack.world.stack.authz.sessions.clock
+    now, long = stack.now(), timedelta(seconds=30)
+    clock.set(start - timedelta(hours=1))
+    org = stack.world.organization()
+    clock.set(start - timedelta(seconds=11))
+    first = stack.finding(
+        org, started=start - timedelta(seconds=45), duration=long, confirmed=False
+    )
+    clock.set(now)
+    content = stack.world.classification_content(first)
+    _, applied = stack.world.write(org, "classification", content)
+    assert applied is not None and applied.applied
+    # Su siguiente tramo llegó ya pasada la medianoche.
+    stack.execute(
+        "UPDATE loop.episode SET ended_at = $2, total_condition_duration_ms = 60000"
+        " WHERE episode_id = $1",
+        first.subject_id,
+        start + timedelta(seconds=15),
+    )
     stack.finding(org, started=start + timedelta(hours=9), duration=long)
+    stack.finding(org, started=start - timedelta(hours=1), duration=long)
     context = stack.context(org)
 
     def figures(period: str) -> tuple[Any, ...]:
@@ -732,9 +749,9 @@ def test_the_metrics_of_the_month_leave_the_trial_cases_out(stack: ExposureStack
         return overdue.open_count, exposure.value, in_time.denominator
 
     before = figures(stack.period())
-    assert before[0] == 2 and before[2] == 2
+    assert (before[0], before[2]) == (3, 2)
     day = start.astimezone(ZoneInfo(TIMEZONE)).date()
     stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", org.zone_id, day)
     after = figures(stack.period())
-    assert (after[0], after[2]) == (1, 1)
+    assert (after[0], after[2]) == (2, 2)
     assert (after[1], before[1]) == (pytest.approx(0.5), pytest.approx(0.75))

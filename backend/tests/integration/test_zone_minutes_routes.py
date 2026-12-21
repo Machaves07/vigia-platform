@@ -43,6 +43,7 @@ import httpx
 import pytest
 
 from tests.authz_support import Site
+from tests.counts_from_support import any_day_counts
 from tests.fleet_http_support import FleetStack, fleet_stack
 from tests.integration.conftest import PostgresEndpoint
 from vigia_platform.catalog.adapters.postgres.catalog_query import PostgresCatalogQuery
@@ -739,6 +740,7 @@ def test_the_indicators_add_up_only_from_the_date_the_zone_counts(stack: FleetSt
         return total, body["counts_from"]
 
     assert received(day, after) == (30, None)
+    any_day_counts(stack.execute)
     stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", dated, after)
     assert received(day, after) == (15 + 5, after.isoformat())
     assert received(day, day) == (20, None)

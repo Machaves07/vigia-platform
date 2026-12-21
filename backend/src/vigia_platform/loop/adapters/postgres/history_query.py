@@ -150,7 +150,7 @@ _TEMPLATE: Final = """@SCOPE@page AS (
            f.current_classification_outcome, f.current_reason_category,
            f.current_action_id IS NOT NULL AS has_action,
            f.has_signed_root_cause, f.single_occupancy_zone, f.aggregation_window_minutes,
-           f.occurred_at_exact, f.occurred_at_bucket, @TRIAL@ AS trial
+           f.occurred_at_exact, f.occurred_at_bucket, @MARK@ AS trial
     FROM loop.finding_state f
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
@@ -313,6 +313,7 @@ def closed_findings_statement(*, with_trial: bool = False) -> str:
     return (
         _TEMPLATE.replace("@SCOPE@", _SCOPE)
         .replace("@LISTED@", _FINISHED_OR_TRIAL if with_trial else _FINISHED_STATES)
+        .replace("@MARK@", "@TRIAL@" if with_trial else "false")
         .replace("@MARGIN@", _MARGIN_SQL)
         .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@EXPOSURE@", EXPOSURE_SQL)

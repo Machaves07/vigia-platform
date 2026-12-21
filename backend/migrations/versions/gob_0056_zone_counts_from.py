@@ -5,6 +5,8 @@ es el primer día, en la hora de la planta, en que lo que pasa en la zona cuenta
 «del ensayo» desde que ese día llega (``shared.trial``). Sin fecha, nada cambia: es como están todas
 las zonas al migrar.
 
+- ``zone_counts_from_first_day``: siempre un día 1. Una fecha a mitad de mes partiría un informe
+  mensual, y uno sellado no se rehace.
 - La columna es nula y sin valor por defecto: no reescribe la tabla. Con ``lock_timeout`` de 5 s, si
   una transacción a medias retiene la tabla la migración falla entera y se repite.
 - ``vigia_app``: ``UPDATE`` de esa columna, y nada más (como ``name`` y ``area_id``). La usa
@@ -27,7 +29,8 @@ depends_on: None = None
 
 _STATEMENTS = (
     "SET LOCAL lock_timeout = '5s'",
-    "ALTER TABLE identity.zone ADD COLUMN counts_from date",
+    "ALTER TABLE identity.zone ADD COLUMN counts_from date"
+    " CONSTRAINT zone_counts_from_first_day CHECK (extract(day FROM counts_from) = 1)",
     "GRANT UPDATE (counts_from) ON identity.zone TO vigia_app",
     "COMMENT ON COLUMN identity.zone.counts_from IS 'Primer día, en la hora de la planta, en que"
     " cuenta lo que pasa en la zona; lo anterior es del ensayo (A-152). Nula: cuenta todo'",
