@@ -385,17 +385,25 @@ def test_two_workers_share_the_outbox_and_the_periodic_task(cluster: Cluster) ->
     wait_until(delivered, timeout=120, message="la bandeja no entregó los efectos")
     effect_lines = Counter(e["event_id"] for e in read_lines(cluster.directory / "effects.jsonl"))
     assert all(effect_lines[event] == 1 for event in published), "cada efecto, una sola vez"
-    statuses = {
-        row["status"]
-        for row in env.fetch(
-            "SELECT d.status FROM shared.outbox_delivery d JOIN shared.outbox_event e"
-            " ON e.event_id = d.event_id WHERE e.event_name = $1 AND e.created_at >= $2"
-            " AND d.consumer_name = 'resilience_effect'",
-            EFFECT_EVENT,
-            started - timedelta(seconds=5),
-        )
-    }
-    assert statuses == {"delivered"}
+
+    # El consumidor escribe el efecto antes de que el worker confirme la entrega: se espera a eso.
+    def statuses() -> set[str]:
+        return {
+            row["status"]
+            for row in env.fetch(
+                "SELECT d.status FROM shared.outbox_delivery d JOIN shared.outbox_event e"
+                " ON e.event_id = d.event_id WHERE e.event_name = $1 AND e.created_at >= $2"
+                " AND d.consumer_name = 'resilience_effect'",
+                EFFECT_EVENT,
+                started - timedelta(seconds=5),
+            )
+        }
+
+    wait_until(
+        lambda: statuses() == {"delivered"},
+        timeout=120,
+        message="la bandeja no marcó las entregas",
+    )
     for name in cluster.worker_ports:
         assert cluster.group.spawned[name].process.poll() is None, f"{name} sigue vivo"
 
