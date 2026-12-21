@@ -246,14 +246,12 @@ async function open({
           to,
           (wanted.length === 0 ? all : wanted).map((zone) => {
             const index = all.indexOf(zone);
-            const first = since[zone] ?? null;
-            const starts = first !== null && first > from && first <= to ? first : from;
-            const month = measuredMonth(zone, starts, to, {
+            const month = measuredMonth(zone, from, to, {
               seconds: 30 * (index + 1),
               confirmed: index + 1,
               missing: has ? (index === 0 ? missing : 0) : 31,
             });
-            return { ...month, counts_from: first };
+            return { ...month, counts_from: since[zone] ?? null };
           }),
         ),
       );
@@ -722,17 +720,6 @@ describe('Reunión del mes · qué meses', { timeout: 60_000 }, () => {
       expect(basis.includes('su informe todavía no ha salido')).toBe(!trial);
     },
   );
-
-  it.each([
-    ['trial_crossing', { [FIRST]: '2026-03-05', [SECOND]: '2026-03-05' }],
-    ['trial_some', { [SECOND]: '2026-03-05' }],
-  ] as const)('un mes partido dice desde cuándo se suma: %s', async (key, since) => {
-    const view = await open({ since });
-    await view.shown('zones_table');
-    expect((await view.shown('trial_crossing')).textContent).toBe(
-      fill(`common.${key}`, { day: 'jueves 5 de marzo' }),
-    );
-  });
 
   it('m_sellado_no_se_recalcula: enseña lo del informe, dice lo que no guardó y no lo calcula', async () => {
     const view = await open({

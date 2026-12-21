@@ -52,6 +52,22 @@ export function mswPath(path: string): string {
 
 const examples = new Map<string, unknown>();
 
+/**
+ * Un caso y una zona de ejemplo cuentan (A-152): «ensayo» es la excepción y cambia toda la pantalla,
+ * así que no sale al azar. La prueba que lo quiere lo pone.
+ */
+function counting(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(counting);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, own]) => {
+      if (key === 'trial' && typeof own === 'boolean') return [key, false];
+      if (key === 'trial' && typeof own === 'number') return [key, 0];
+      return [key, key === 'counts_from' ? null : counting(own)];
+    }),
+  );
+}
+
 /** El ejemplo (fijo) del cuerpo de `status` de una operación; `undefined` si no tiene cuerpo. */
 export function exampleFor(operationId: string, status?: string): unknown {
   const operation = apiOperation(operationId);
@@ -67,7 +83,7 @@ export function exampleFor(operationId: string, status?: string): unknown {
     example =
       type === 'application/pdf'
         ? MINIMAL_PDF
-        : fc.sample(apiSchemaArbitrary(schema), { seed: seedOf(key), numRuns: 1 })[0];
+        : counting(fc.sample(apiSchemaArbitrary(schema), { seed: seedOf(key), numRuns: 1 })[0]);
   }
   // /me describe la construcción simulada, no una versión aleatoria del generador de esquemas.
   if (operationId === 'me_me_get' && /^2\d\d$/.test(code)) {

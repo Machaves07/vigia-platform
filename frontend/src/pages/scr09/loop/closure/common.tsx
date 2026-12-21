@@ -7,6 +7,7 @@ import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator
 import { opensSteps } from '@/pages/shared/observationDoor';
 import { useWhole } from '@/pages/shared/useWhole';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { allowedOn, TrialNote } from '@/pages/shared/Trial';
 import { ToObservation } from '@/pages/shared/ToObservation';
 import {
   closureClock,
@@ -135,6 +136,8 @@ export function ClosureScreen({
       data === undefined ? Promise.resolve([]) : readHistory(data, context.organizationId, signal),
   });
   const timeZone = context.plants.find((p) => p.plant_id === data?.plant_id)?.timezone;
+  // Un caso del ensayo se consulta: ni evidencia, ni cierre, ni reapertura (A-152).
+  const allowed = { ...context, permissions: allowedOn(context.permissions, data?.trial) };
   const load = () => {
     if (requested) {
       void detail.refresh();
@@ -165,7 +168,7 @@ export function ClosureScreen({
               <Failure error={records.error} />
               {timeZone !== undefined &&
                 header?.({
-                  context,
+                  context: allowed,
                   detail: data,
                   timeZone,
                   records: records.data ?? [],
@@ -177,7 +180,9 @@ export function ClosureScreen({
                 timeZone={timeZone ?? 'UTC'}
                 canReadAttachments={context.permissions.includes('closure_attachments.read')}
               />
-              {timeZone === undefined ? (
+              {data.trial ? (
+                <TrialNote />
+              ) : timeZone === undefined ? (
                 <ScreenState state="loading" />
               ) : (
                 children({

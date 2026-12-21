@@ -3,13 +3,14 @@
  * en el Historial, se abre entero y no pide nada; una semana o un mes partidos no se confunden con
  * días sin dato. Datos sintéticos. Cada garantía lleva el nombre de su mutación.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { RealUse } from '@/pages/scr05/gates/RealUse';
+import RootCausePage from '@/pages/scr11/root_cause';
 import Metrics from '@/pages/scr13/metrics';
 import { fill, longDay } from '@/pages/scr13/metrics/format';
 import Weekly from '@/pages/scr13/weekly';
@@ -23,6 +24,18 @@ import { findingId, measured, measuredDay, measuredZone } from '../support/measu
 import { datesBetween, summary, summaryDay, summaryZone } from '../support/measured_summary';
 import { closedRow, lists } from './coordinator/lists_support';
 import { fixture as detailFixture, detail, WAIT as DETAIL_WAIT } from './scr08/detail_support';
+import { detail as closureDetail, load, renderClosure } from './scr09/closure_support';
+import { analysis, fakeLoop, providers as rootCauseFixture, renderAt } from './scr11/support';
+import {
+  areaIndicators,
+  echo,
+  FABRICATION,
+  fixture as processFixture,
+  FOSO,
+  IndicatorsHost,
+  POPE,
+  READ,
+} from './scr13/process_support';
 import { reviewing, scene, SEEN } from './scr13/review_support';
 import { API, fixture, OTHER, PLANT, WAIT, ZONE } from './scr13/support';
 
@@ -295,6 +308,92 @@ describe('«Ensayo»', { timeout: 60_000 }, () => {
     const { container } = render(<Weekly />, { wrapper: f.Wrapper });
     await waitFor(() => {
       expect(note(container)?.textContent).toContain(longDay('2026-04-01'));
+    }, WAIT);
+  });
+
+  it.each([true, false])('el cierre no ofrece evidencia ni firma; ensayo: %s', async (trial) => {
+    const { container } = await renderClosure('closure', {
+      detail: { ...closureDetail, lifecycle_state: 'action_assigned', trial },
+    });
+    await load();
+    await waitFor(() => {
+      expect(note(container) !== null).toBe(trial);
+      expect(container.querySelectorAll('form').length > 0).toBe(!trial);
+    }, WAIT);
+  });
+
+  it.each([true, false])('la reapertura no ofrece su formulario; ensayo: %s', async (trial) => {
+    const { container } = await renderClosure('reopening', {
+      detail: { ...closureDetail, lifecycle_state: 'closed', trial },
+    });
+    await load();
+    await waitFor(() => {
+      expect(note(container) !== null).toBe(trial);
+    }, WAIT);
+    const form = screen.queryByRole('form', { name: text('scr09.reopening.title') });
+    expect(form !== null).toBe(!trial);
+  });
+
+  it.each([
+    ['sin empezar', true, null],
+    ['sin empezar', false, null],
+    ['guardado', true, analysis()],
+    ['guardado', false, analysis()],
+  ] as const)(
+    'el análisis de causa %s no se empieza ni se retoma; ensayo: %s',
+    async (_, trial, saved) => {
+      const f = await rootCauseFixture();
+      const loop = fakeLoop();
+      loop.state.inProgressResponse = () =>
+        HttpResponse.json({ analysis: saved, assistant_request_id: null, trial });
+      loop.install(f.clock);
+      const { container } = renderAt(<RootCausePage />, f.Providers);
+      const action = text(saved === null ? 'scr11.start' : 'scr11.continue');
+      await waitFor(() => {
+        expect(note(container) !== null).toBe(trial);
+        expect(screen.queryByRole('button', { name: action }) !== null).toBe(!trial);
+      }, WAIT);
+    },
+  );
+
+  it.each([
+    ['todas, con el periodo entero anterior', '2027-01-01', '2027-01-01', null, 'trial_note'],
+    ['solo una zona', '2027-01-01', null, null, 'trial_some'],
+    ['el servidor cortó el periodo', '2026-12-01', '2026-12-01', '2026-12-01', 'trial_crossing'],
+    ['sin fecha', null, null, null, null],
+  ] as const)('Indicadores dice si es del ensayo: %s', async (_, pope, foso, cut, said) => {
+    const f = await processFixture([...READ, 'catalog.read']);
+    server.use(
+      http.get(`${API}/zones/standing`, () =>
+        HttpResponse.json({
+          zones: [
+            standing({ zone_id: POPE, counts_from: pope }),
+            standing({ zone_id: FOSO, counts_from: foso }),
+          ],
+        }),
+      ),
+      http.get(`${API}/indicators/shifts`, ({ request }) =>
+        HttpResponse.json(
+          echo({ ...areaIndicators('day'), counts_from: cut }, new URL(request.url).searchParams),
+        ),
+      ),
+    );
+    const { container } = render(<IndicatorsHost />, { wrapper: f.Wrapper });
+    await screen.findByRole('option', { name: 'Fabricación' }, WAIT);
+    fireEvent.change(screen.getByLabelText(text('area_filter.label')), {
+      target: { value: FABRICATION },
+    });
+    fireEvent.click(screen.getByRole('button', { name: text('scr13_process.indicators.consult') }));
+    const day = longDay(cut ?? '2027-01-01');
+    await waitFor(() => {
+      expect(container.querySelector('[data-part="indicators"]')).not.toBeNull();
+      const whole = note(container)?.textContent ?? null;
+      const partial = container.querySelector('[data-part="trial_crossing"]')?.textContent ?? null;
+      if (said === null) expect([whole, partial]).toEqual([null, null]);
+      else if (said === 'trial_note') {
+        expect(whole).toContain(fill('common.trial_before', { day }));
+        expect(partial).toBeNull();
+      } else expect([whole, partial]).toEqual([null, fill(`common.${said}`, { day })]);
     }, WAIT);
   });
 

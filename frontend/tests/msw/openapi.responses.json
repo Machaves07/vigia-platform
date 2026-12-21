@@ -4107,6 +4107,10 @@
               "type": "null"
             }
           ]
+        },
+        "trial": {
+          "type": "boolean",
+          "default": false
         }
       },
       "type": "object",

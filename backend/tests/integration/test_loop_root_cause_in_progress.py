@@ -28,6 +28,7 @@ from typing import Any, Final
 import httpx
 import pytest
 
+from tests.counts_from_support import count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject
 from tests.loop_assistant_support import AssistantStack, assistant_stack
@@ -99,6 +100,7 @@ def test_without_an_analysis_there_is_nothing_in_progress(
     assert _body(_read(base, coordinator, subject)) == {
         "analysis": None,
         "assistant_request_id": None,
+        "trial": False,
     }
     assert _writes(base) == writes
 
@@ -112,7 +114,7 @@ def test_the_saved_analysis_is_returned_exactly_as_its_last_step(
     last = _step(base, coordinator, analysis_id, 2)
     writes = _writes(base)
     body = _body(_read(base, coordinator, subject))
-    assert body == {"analysis": last, "assistant_request_id": None}
+    assert body == {"analysis": last, "assistant_request_id": None, "trial": False}
     assert body["analysis"]["state"] == "draft"
     assert [step["statement"] for step in body["analysis"]["why_steps"]] == list(STATEMENTS[:2])
     assert body["analysis"]["next_step_index"] == 3
@@ -147,6 +149,7 @@ def test_a_pending_analysis_is_in_progress_and_a_signed_one_is_not(
     assert _body(_read(base, coordinator, subject)) == {
         "analysis": None,
         "assistant_request_id": None,
+        "trial": False,
     }
 
 
@@ -239,3 +242,23 @@ def test_the_service_itself_requires_root_cause_analyze_on_the_zone(
     ):
         with pytest.raises(ResourceNotFound):
             base.run(base.root_cause.in_progress(base.context(who), finding))
+
+
+# --- del ensayo: al final, porque deja pasar un día y las sesiones de las demás caducan -------------
+
+
+def test_a_trial_case_says_so_with_and_without_an_analysis(base: RootCauseStack) -> None:
+    """«Cuenta desde» (A-152): la consola no ofrece empezar ni retomar el análisis de un caso del
+    ensayo; lo sabe por aquí, sin otra lectura auditada."""
+    world = base.world
+    organization = world.organization()
+    who = base.member(organization, Role.COORDINATOR_SST)
+    subject = world.ingest_finding(organization)
+    world.project(subject)
+    assert _body(_read(base, who, subject))["trial"] is False
+    count_from_tomorrow(world.stack.execute, organization.zone_id, world.stack.now())
+    assert _body(_read(base, who, subject))["trial"] is False
+    world.stack.tick(24 * 3600)
+    who = base.member(organization, Role.COORDINATOR_SST)
+    body = _body(_read(base, who, subject))
+    assert (body["analysis"], body["trial"]) == (None, True)

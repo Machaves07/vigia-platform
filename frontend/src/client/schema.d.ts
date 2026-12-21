@@ -3153,6 +3153,11 @@ export interface components {
         | null;
       /** Assistant Request Id */
       assistant_request_id: string | null;
+      /**
+       * Trial
+       * @default false
+       */
+      trial: boolean;
     };
     /**
      * AnalysisSignatureBody

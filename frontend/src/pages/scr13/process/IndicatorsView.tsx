@@ -16,7 +16,10 @@ import {
 import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText, monthText } from '@/components/DateFields/parse';
 import { MetricsChart } from '@/components/MetricsChart/MetricsChart';
+import { longDay } from '@/pages/scr13/metrics/format';
 import { validTimeZone } from '@/pages/shared/timeZone';
+import { TrialNote, trialUntil } from '@/pages/shared/Trial';
+import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import {
   processClock,
   processPort,
@@ -284,8 +287,11 @@ function Results({
   names,
   facts,
   scope,
+  zones,
 }: {
   readonly applied: Applied;
+  /** Las zonas de lo pedido. */
+  readonly zones: readonly string[];
   readonly names: ReadonlyMap<string, string>;
   readonly facts: ReadonlyMap<string, ZoneFacts>;
   readonly scope: ScopeProps;
@@ -318,6 +324,14 @@ function Results({
     },
   });
   const data = indicators.data;
+  // El servidor dice la fecha si corta el periodo; si es entero anterior no corta nada, y se marca
+  // con lo que dice cada zona (A-152).
+  const standings = useZoneStanding().data?.zones;
+  const asked =
+    standings === undefined ? [] : standings.filter((zone) => zones.includes(zone.zone_id));
+  const crossing = data?.counts_from ?? null;
+  const since = crossing ?? trialUntil(asked, applied.to);
+  const together = asked.every((zone) => zone.counts_from === since);
   return (
     <ProblemOr query={indicators} route="indicators">
       {data !== undefined && (
@@ -328,11 +342,16 @@ function Results({
               count: data.groups.length,
             })}
           </p>
-          {data.counts_from != null && (
-            <p role="note" data-part="trial_crossing">
-              {fill('common.trial_crossing', { day: dateText(data.counts_from) })}
-            </p>
-          )}
+          {since !== null &&
+            (crossing === null && together ? (
+              <TrialNote since={since} />
+            ) : (
+              <p role="note" data-part="trial_crossing">
+                {fill(together ? 'common.trial_crossing' : 'common.trial_some', {
+                  day: longDay(since),
+                })}
+              </p>
+            ))}
           {data.day_basis === 'calendar' && <p>{text('scr13_process.indicators.calendar')}</p>}
           {data.day_basis === 'mixed' && <p>{text('scr13_process.indicators.mixed')}</p>}
           {data.groups.length === 0 ? (
@@ -560,6 +579,7 @@ export function IndicatorsView(props: IndicatorsProps) {
           names={names}
           facts={facts}
           scope={props}
+          zones={zones}
         />
       )}
     </section>

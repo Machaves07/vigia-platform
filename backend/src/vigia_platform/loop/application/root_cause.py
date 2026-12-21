@@ -127,6 +127,7 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.ids import uuid7
 from vigia_platform.shared.outbox.publish import NewEvent
 from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "ANALYSIS_RESOURCE_KIND",
@@ -188,6 +189,10 @@ _SUBJECT: Final = text(
     " anchor_record_id, family, tier, standard_id, standard_version,"
     " observability_state_at_event FROM loop.finding_state"
     " WHERE organization_id = :organization_id AND finding_state_id = :finding_state_id"
+)
+_TRIAL_SUBJECT: Final = text(
+    "SELECT @TRIAL@ AS trial FROM loop.finding_state AS f WHERE f.finding_state_id ="
+    " :finding_state_id AND f.organization_id = :organization_id".replace("@TRIAL@", trial_sql("f"))
 )
 _ANCHOR: Final = text(
     "SELECT anchor_record_id FROM loop.finding_state"
@@ -381,6 +386,8 @@ class InProgressView:
     analysis: AnalysisView | None
     assistant_request_id: uuid.UUID | None
     """La solicitud cuyo borrador marcado se vuelve a consultar al retomar; ``None`` sin ninguna."""
+    trial: bool = False
+    """El caso es del ensayo (``shared.trial``, A-152): se consulta, no se le pide un análisis."""
 
 
 def _uuid(value: object) -> uuid.UUID:
@@ -693,8 +700,18 @@ class RootCauseService:
                 "subject_id": subject.subject_id,
             },
         )
+        (found,) = await self._database.read(
+            authorized,
+            _TRIAL_SUBJECT,
+            {
+                "organization_id": subject.organization_id,
+                "finding_state_id": finding_state_id,
+                "now": self._clock.now(),
+            },
+        )
+        trial = bool(found._mapping["trial"])
         if not rows:
-            return InProgressView(analysis=None, assistant_request_id=None)
+            return InProgressView(analysis=None, assistant_request_id=None, trial=trial)
         row = _row(rows[0])
         requests = await self._database.read(
             authorized,
@@ -706,7 +723,7 @@ class RootCauseService:
             },
         )
         request_id = _uuid(requests[0]._mapping["request_id"]) if requests else None
-        return InProgressView(analysis=_view(row), assistant_request_id=request_id)
+        return InProgressView(analysis=_view(row), assistant_request_id=request_id, trial=trial)
 
     # --- SUP-U05-17 ------------------------------------------------------------------------------
 

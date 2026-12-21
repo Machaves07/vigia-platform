@@ -7171,6 +7171,10 @@
               "format": "uuid"
             - "type": "null"
           "title": "Assistant Request Id"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
       "type": "object"
       "required":
         - "analysis"
