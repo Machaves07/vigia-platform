@@ -9,6 +9,8 @@
  * - «Por franja horaria»: las horas de los turnos de la planta, nunca su nombre.
  * - De las señales, solo «no cambió» o «se abrió con la máquina en marcha»: nunca un porcentaje.
  * - Cada gráfico tiene su tabla; nada se dice solo con el color.
+ * - Si la zona empieza a contar dentro del periodo (A-152), el servidor suma desde ese día y no manda
+ *   los anteriores: aquí salen como «Ensayo», nunca como «Sin dato».
  */
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -17,6 +19,7 @@ import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { signalName } from '@/pages/scr13/shared/signalName';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { TrialNote, trialUntil } from '@/pages/shared/Trial';
 import {
   measuredClock,
   readSummary,
@@ -43,10 +46,16 @@ import own from './period.module.css';
 /** Las horas resaltadas en «A qué horas pasa más». */
 const TOP_HOURS = 3;
 
-type Kind = 'measured' | 'idle' | 'none' | 'future';
+type Kind = 'measured' | 'idle' | 'none' | 'future' | 'trial';
 
-/** Cómo se dibuja un día: con su barra, con dato y sin marcha, sin dato, o aún por llegar. */
-function kindOf(day: MeasuredSummaryDay | undefined, at: string, today: string): Kind {
+/** Cómo se dibuja un día: con su barra, con dato y sin marcha, sin dato, del ensayo, o por llegar. */
+function kindOf(
+  day: MeasuredSummaryDay | undefined,
+  at: string,
+  today: string,
+  since: string | null,
+): Kind {
+  if (day === undefined && since !== null && at < since) return 'trial';
   if (at > today || (day?.elapsed_minutes === 0 && at >= today)) return 'future';
   if (day === undefined || day.totals.minutes_received === 0) return 'none';
   return day.totals.exposure_ratio === null ? 'idle' : 'measured';
@@ -108,11 +117,32 @@ interface Row {
   /** El nombre de la fila, si hay varias zonas. */
   readonly name: string | null;
   readonly days: readonly MeasuredSummaryDay[];
+  /** El día desde el que cuenta, si ya llegó. */
+  readonly since: string | null;
 }
 
+const rowOf = (zone: MeasuredSummaryZone, name: string | null): Row => ({
+  zoneId: zone.zone_id,
+  name,
+  days: zone.days,
+  since: zone.counts_from ?? null,
+});
+
+const GAPS = {
+  future: 'scr13_day.not_yet',
+  trial: 'common.trial',
+  none: 'scr13_day.no_data',
+} as const;
+
 /** Lo que no tiene barra, en tramos seguidos del mismo tipo. */
-function Gap({ kind, span }: { readonly kind: Kind; readonly span: number }): ReactNode {
-  const label = text(kind === 'future' ? 'scr13_day.not_yet' : 'scr13_day.no_data');
+function Gap({
+  kind,
+  span,
+}: {
+  readonly kind: keyof typeof GAPS;
+  readonly span: number;
+}): ReactNode {
+  const label = text(GAPS[kind]);
   return (
     <li className={own.gap} data-kind={kind} style={{ gridColumn: `span ${String(span)}` }}>
       <span className={span >= 3 ? undefined : styles.hidden}>{label}</span>
@@ -134,7 +164,7 @@ function DayRow({
   readonly dayPath: (zoneId: string, day: string) => string;
 }): ReactNode {
   const byDay = new Map(row.days.map((day) => [day.day, day]));
-  const kinds = dates.map((at) => kindOf(byDay.get(at), at, today));
+  const kinds = dates.map((at) => kindOf(byDay.get(at), at, today, row.since));
   const ratios = dates.map((at, index) =>
     kinds[index] === 'measured' ? (byDay.get(at)?.totals.exposure_ratio ?? 0) : -1,
   );
@@ -144,7 +174,7 @@ function DayRow({
   for (let index = 0; index < dates.length;) {
     const kind = kinds[index];
     const at = dates[index] ?? '';
-    if (kind === 'none' || kind === 'future') {
+    if (kind === 'none' || kind === 'future' || kind === 'trial') {
       let span = 1;
       while (kinds[index + span] === kind) span += 1;
       cells.push(<Gap key={at} kind={kind} span={span} />);
@@ -200,8 +230,14 @@ function DayRow({
   );
 }
 
-function dayCells(day: MeasuredSummaryDay | undefined, at: string, today: string): string[] {
-  const kind = kindOf(day, at, today);
+function dayCells(
+  day: MeasuredSummaryDay | undefined,
+  at: string,
+  today: string,
+  since: string | null,
+): string[] {
+  const kind = kindOf(day, at, today, since);
+  if (kind === 'trial') return [text('common.trial'), '', '', '', ''];
   if (day === undefined || kind === 'future') return [text('scr13_day.not_yet'), '', '', '', ''];
   if (kind === 'none') return [text('scr13_day.no_data'), '', '', '', ''];
   const { totals, counts } = day;
@@ -284,7 +320,10 @@ function DaysCard({
                   : `${text('scr13_period.days.table')} · ${row.name}`
               }
               head={head}
-              rows={dates.map((at) => [longDay(at), ...dayCells(byDay.get(at), at, today)])}
+              rows={dates.map((at) => [
+                longDay(at),
+                ...dayCells(byDay.get(at), at, today, row.since),
+              ])}
             />
           );
         })}
@@ -629,14 +668,29 @@ function Body({ data, ...props }: PeriodProps & { readonly data: MeasuredSummary
       name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
     }));
   const entry = zoneId === null ? undefined : entries.find(({ zone }) => zone.zone_id === zoneId);
+  const shown = (entry === undefined ? entries : [entry]).map(({ zone }) => zone);
+  /** Desde cuándo se suma: si todas empiezan a contar el mismo día del periodo, la frase lo dice. */
+  const since = trialUntil(shown, period.from);
+  const together = shown.every((zone) => zone.counts_from === since);
+  const crossing = since !== null && together && since <= period.to ? since : null;
+  const counted: Period = crossing === null ? period : { ...period, from: crossing };
+  const note =
+    since === null ? null : together && crossing === null ? (
+      <TrialNote since={since} />
+    ) : (
+      <p role="note" data-part="trial_crossing">
+        {fill(together ? 'common.trial_crossing' : 'common.trial_some', { day: longDay(since) })}
+      </p>
+    );
   if (entry !== undefined)
     return (
       <>
-        <Say speech={zonePeriodSpeech(entry, period)} />
+        {note}
+        <Say speech={zonePeriodSpeech(entry, counted)} />
         <Cards zone={entry.zone} />
         <DaysCard
           period={period}
-          rows={[{ zoneId: entry.zone.zone_id, name: null, days: entry.zone.days }]}
+          rows={[rowOf(entry.zone, null)]}
           today={today}
           dayPath={dayPath}
         />
@@ -649,10 +703,11 @@ function Body({ data, ...props }: PeriodProps & { readonly data: MeasuredSummary
     );
   return (
     <>
-      <Say speech={allPeriodSpeech(entries, data.nodes, period)} />
+      {note}
+      <Say speech={allPeriodSpeech(entries, data.nodes, counted)} />
       <DaysCard
         period={period}
-        rows={entries.map(({ zone, name }) => ({ zoneId: zone.zone_id, name, days: zone.days }))}
+        rows={entries.map(({ zone, name }) => rowOf(zone, name))}
         today={today}
         dayPath={dayPath}
       />

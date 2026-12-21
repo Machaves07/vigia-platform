@@ -10,6 +10,7 @@ import { StatusChip } from '@/components/StatusChip/StatusChip';
 import { FindingActions } from '@/pages/shared/FindingActions';
 import { doorTo, opensSteps, stopOf } from '@/pages/shared/observationDoor';
 import type { Origin } from '@/pages/shared/observationOrigin';
+import { TrialMark } from '@/pages/shared/Trial';
 import {
   gateDisplay,
   showsFindings,
@@ -233,6 +234,7 @@ export function FindingsView({
                         dueAt={finding.due_at}
                         {...(now === undefined ? {} : { now })}
                       />
+                      {finding.trial && <TrialMark />}
                     </td>
                     <td>
                       {finding.age_days} {text('scr08.inbox.days')}
@@ -255,12 +257,14 @@ export function FindingsView({
                       )}
                     </td>
                     <td className={styles.sticky}>
-                      <FindingActions
-                        findingId={finding.finding_state_id}
-                        state={finding.lifecycle_state}
-                        permissions={permissions}
-                        door={stop === null ? null : { stop, origin }}
-                      />
+                      {!finding.trial && (
+                        <FindingActions
+                          findingId={finding.finding_state_id}
+                          state={finding.lifecycle_state}
+                          permissions={permissions}
+                          door={stop === null ? null : { stop, origin }}
+                        />
+                      )}
                     </td>
                   </tr>
                 );

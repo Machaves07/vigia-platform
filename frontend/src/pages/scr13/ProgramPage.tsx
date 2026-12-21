@@ -7,7 +7,9 @@ import { useFormCheck } from '@/components/DateFields/useFormCheck';
 import { RefreshIndicator } from '@/components/RefreshIndicator/RefreshIndicator';
 import { HomeCards } from '@/pages/shared/HomeCards';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { TrialNote, trialUntil } from '@/pages/shared/Trial';
 import { useRealZones } from '@/pages/shared/useRealZones';
+import { useZoneStanding } from '@/pages/shared/useZoneStanding';
 import {
   acceptsOrganization,
   metricsClock,
@@ -241,6 +243,9 @@ function Results({
       return data;
     },
   });
+  // Un mes entero anterior al día desde el que cuenta la zona se ve completo, con la marca (A-152).
+  const standing = useZoneStanding().data?.zones.find((zone) => zone.zone_id === zoneId);
+  const trial = trialUntil(standing === undefined ? [] : [standing], `${month}-31`);
   const [cursor, setCursor] = useState<string | null>(null);
   const [previousItems, setPreviousItems] = useState<Overdue['items']>([]);
   const overdue = useScreenQuery({
@@ -270,6 +275,7 @@ function Results({
   });
   return (
     <>
+      {trial !== null && <TrialNote since={trial} />}
       {weekly && canMetrics && metrics.data !== undefined && (
         <WeeklyIndicators values={metrics.data.zones[0]?.values ?? []} />
       )}

@@ -80,6 +80,7 @@ export function finding(index = 1): Finding {
     answer_last_day: null,
     action: null,
     unclosable_review_day: null,
+    trial: false,
   };
 }
 export function page(items: Finding[] = []): InboxPage {

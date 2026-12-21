@@ -102,6 +102,7 @@ export function history(items = [classification(1), classification(2)]): Classif
 export function detail(): FindingDetail {
   return {
     finding_state_id: FINDING,
+    trial: false,
     subject_kind: 'finding',
     subject_id: RECORD,
     plant_id: PLANT,

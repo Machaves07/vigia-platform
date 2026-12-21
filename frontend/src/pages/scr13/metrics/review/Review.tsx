@@ -73,6 +73,7 @@ import type { InterimControlBody } from '@/pages/scr09/loop/loopReads';
 import { opensSteps, stopOf } from '@/pages/shared/observationDoor';
 import { readOrigin, type QueueKind, type Stop } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { allowedOn, TrialNote } from '@/pages/shared/Trial';
 import { useUiSession } from '@/state/session';
 import { loadScreenTexts, text } from '@/texts';
 import { duration, fill, longDay } from '../format';
@@ -205,7 +206,7 @@ const asksControl = (state: unknown): boolean =>
 const NO_ANSWER: AnswerDraft = { ...EMPTY_DRAFT, help: null };
 
 export default function Review(props: ReviewProps): ReactNode {
-  const { entry, measured, id, permissions, onMove, onClose, onLanded, onStale } = props;
+  const { entry, measured, id, onMove, onClose, onLanded, onStale } = props;
   const { zone, day } = entry;
   const location = useLocation();
   const navigate = useNavigate();
@@ -224,7 +225,7 @@ export default function Review(props: ReviewProps): ReactNode {
     concession: props.concession,
     findingId: id,
     organizationId,
-    permissions,
+    permissions: props.permissions,
   };
   const detail = useFindingDetail(
     context,
@@ -233,6 +234,9 @@ export default function Review(props: ReviewProps): ReactNode {
     measured === null || observation !== undefined,
   );
   const found = detail.data;
+  /** Del ensayo (A-152): se ve entera y no se le pide nada. */
+  const trial = found?.trial === true;
+  const permissions = allowedOn(props.permissions, found?.trial);
   const records = useLoopRecords(
     context,
     found,
@@ -601,7 +605,7 @@ export default function Review(props: ReviewProps): ReactNode {
   }, []);
 
   // Quien la responde tiene aquí todo lo que había en la pantalla anterior (R-1).
-  const steps = opensSteps(new Set(permissions));
+  const steps = opensSteps(new Set(props.permissions));
   const [technical, setTechnical] = useState(false);
   const canAct = permissions.includes('actions.manage');
   const canSign = permissions.includes('findings.close_and_sign');
@@ -783,7 +787,9 @@ export default function Review(props: ReviewProps): ReactNode {
     .filter((part) => part !== null)
     .join(' · ');
   const signed = found?.analyses.findLast((each) => each.state === 'signed');
-  const permissionNote = <p data-part="not_yours">{text('scr13_steps.not_yours')}</p>;
+  const permissionNote = trial ? null : (
+    <p data-part="not_yours">{text('scr13_steps.not_yours')}</p>
+  );
 
   const controlForm = (): ReactNode => {
     title = text(`scr13_control.title_${control === null ? 'new' : 'again'}`);
@@ -1265,14 +1271,14 @@ export default function Review(props: ReviewProps): ReactNode {
                 time: where.time,
               })}
         </h2>
-        {kind !== null && waiting.length > 0 && (
+        {kind !== null && !trial && waiting.length > 0 && (
           <span className={metrics.muted} data-part="left" data-value={waiting.length}>
             {fill(kind === 'doubtful' ? 'scr13_doubt.queue' : `scr13_steps.queue.${kind}`, {
               count: waiting.length,
             })}
           </span>
         )}
-        {next !== null && kind !== null && (
+        {next !== null && kind !== null && !trial && (
           <button
             type="button"
             className={metrics.secondary}
@@ -1352,6 +1358,7 @@ export default function Review(props: ReviewProps): ReactNode {
               </p>
             )}
           </div>
+          {trial && <TrialNote />}
           {clash !== null && !detail.isFetching && (
             <div role="alert" className={styles.warning} data-part="clash">
               <p>{text(clash === 'answer' ? 'scr13_review.clash' : 'scr13_steps.clash')}</p>
@@ -1408,6 +1415,7 @@ export default function Review(props: ReviewProps): ReactNode {
             )}
           {found !== undefined &&
             action !== null &&
+            !trial &&
             shown === 'evidence' &&
             WITH_ACTION.has(found.lifecycle_state) && (
               <Owed
@@ -1420,6 +1428,7 @@ export default function Review(props: ReviewProps): ReactNode {
           {/* El control temporal, antes que el formulario de la evidencia: es lo que protege ya. */}
           {found !== undefined &&
             controls !== null &&
+            !(trial && control === null) &&
             shown === 'evidence' &&
             inside !== 'control' &&
             WITH_ACTION.has(found.lifecycle_state) && (

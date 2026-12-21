@@ -28,6 +28,7 @@ import layout from '@/pages/shared/findingLayout.module.css';
 import { openRequested, requestedAnswer } from '@/pages/shared/NextStepPanel';
 import panel from '@/pages/shared/NextStepPanel.module.css';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
+import { TrialNote } from '@/pages/shared/Trial';
 import { useWhole } from '@/pages/shared/useWhole';
 import {
   CLASSIFICATION_REASON_LIMITS,
@@ -340,8 +341,13 @@ function Anterior() {
   // Solo la primera clasificación (o la cola, en revisión) se ofrece abierta: todo lo demás es una
   // reclasificación, que suspende o reanuda el lazo (BR-LAZ-24) y no se abre por descuido.
   const intentional = state === undefined || findingAccess(state).includes('reclassify');
+  // Un caso del ensayo se consulta: ni se clasifica ni se reclasifica (A-152).
+  const trial = detail.data?.trial === true;
   const formShown =
-    state !== undefined && !controlled && (reclassifying || (!intentional && written === null));
+    state !== undefined &&
+    !controlled &&
+    !trial &&
+    (reclassifying || (!intentional && written === null));
   return (
     <main className={layout.page}>
       <LoopNav findingId={context.findingId} />
@@ -410,7 +416,8 @@ function Anterior() {
                   timeZone={timeZone}
                 />
               )}
-              {intentional && state !== undefined && (
+              {trial && <TrialNote />}
+              {intentional && state !== undefined && !trial && (
                 <button
                   type="button"
                   className={panel.secondary}

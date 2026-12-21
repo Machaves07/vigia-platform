@@ -217,6 +217,7 @@ function timeline(changes: Partial<FindingTimeline> = {}): FindingTimeline {
     time_aggregated: false,
     aggregation_window_minutes: null,
     truncated: false,
+    trial: false,
     summary: {
       received_at: iso(0),
       closed_at: null,

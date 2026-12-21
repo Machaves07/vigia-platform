@@ -4180,6 +4180,11 @@ export interface components {
       /** Closed At */
       closed_at: string | null;
       action: components['schemas']['ListedActionOut'] | null;
+      /**
+       * Trial
+       * @default false
+       */
+      trial: boolean;
     };
     /** ClosedFindingsPageOut */
     ClosedFindingsPageOut: {
@@ -6027,6 +6032,11 @@ export interface components {
       applied_treatment?: components['schemas']['AppliedTreatmentOut'] | null;
       doubt?: components['schemas']['DoubtOut'] | null;
       photos_gone?: components['schemas']['PhotosGoneOut'] | null;
+      /**
+       * Trial
+       * @default false
+       */
+      trial: boolean;
     };
     /**
      * FindingLifecycleState
@@ -6160,6 +6170,11 @@ export interface components {
       aggregation_window_minutes: number | null;
       /** Truncated */
       truncated: boolean;
+      /**
+       * Trial
+       * @default false
+       */
+      trial: boolean;
       summary: components['schemas']['TimelineSummaryOut'];
       /** Milestones */
       milestones: components['schemas']['TimelineMilestoneOut'][];
@@ -6583,6 +6598,11 @@ export interface components {
       action: components['schemas']['ListedActionOut'] | null;
       /** Unclosable Review Day */
       unclosable_review_day: string | null;
+      /**
+       * Trial
+       * @default false
+       */
+      trial: boolean;
     };
     /**
      * InboxOrder
@@ -6658,6 +6678,8 @@ export interface components {
       day_basis: string;
       /** Groups */
       groups: components['schemas']['IndicatorGroupOut'][];
+      /** Counts From */
+      counts_from?: string | null;
     };
     /** InstallerMeasurementsBody */
     InstallerMeasurementsBody: {
@@ -7539,6 +7561,8 @@ export interface components {
       bands: components['schemas']['MeasuredSummaryBandOut'][] | null;
       /** Signals */
       signals: components['schemas']['MeasuredSummarySignalOut'][] | null;
+      /** Counts From */
+      counts_from?: string | null;
     };
     /**
      * MeasuredTotalsOut
@@ -7602,6 +7626,8 @@ export interface components {
       counts: components['schemas']['MeasuredCountsOut'];
       /** Days */
       days: components['schemas']['MeasuredDayOut'][];
+      /** Counts From */
+      counts_from?: string | null;
     };
     /**
      * MetricKey
@@ -11381,6 +11407,8 @@ export interface components {
       site_test_repeat: boolean;
       /** Agreement Approved At */
       agreement_approved_at: string | null;
+      /** Counts From */
+      counts_from?: string | null;
     };
     /** ZoneStateView */
     ZoneStateView: {
@@ -11411,6 +11439,11 @@ export interface components {
       discarded: number;
       /** Controlled Risk */
       controlled_risk: number;
+      /**
+       * Trial
+       * @default 0
+       */
+      trial: number;
     };
     /** ZoneView */
     ZoneView: {
@@ -17352,6 +17385,7 @@ export interface operations {
         cursor?: string | null;
         limit?: number;
         closed_in?: string | null;
+        trial?: boolean;
       };
       header?: never;
       path?: never;

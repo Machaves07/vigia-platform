@@ -328,6 +328,11 @@ function Results({
               count: data.groups.length,
             })}
           </p>
+          {data.counts_from != null && (
+            <p role="note" data-part="trial_crossing">
+              {fill('common.trial_crossing', { day: dateText(data.counts_from) })}
+            </p>
+          )}
           {data.day_basis === 'calendar' && <p>{text('scr13_process.indicators.calendar')}</p>}
           {data.day_basis === 'mixed' && <p>{text('scr13_process.indicators.mixed')}</p>}
           {data.groups.length === 0 ? (

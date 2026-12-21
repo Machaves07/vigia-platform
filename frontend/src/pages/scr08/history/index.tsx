@@ -17,6 +17,7 @@ import { KeysetTable, type KeysetFilterField } from '@/components/KeysetTable/Ke
 import type { KeysetFilters, KeysetRequest } from '@/components/KeysetTable/keyset';
 import type { Origin } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { TrialMark } from '@/pages/shared/Trial';
 import { reasonList } from '@/ports/scr08Detail';
 import type { Plant } from '@/ports/scr08Findings';
 import {
@@ -198,6 +199,12 @@ function HistoryTable({
         cell: (finding: ClosedFinding) => (
           <span data-part="state" data-value={finding.lifecycle_state}>
             {findingLabel('state', finding.lifecycle_state)}
+            {finding.trial && (
+              <>
+                {' '}
+                <TrialMark />
+              </>
+            )}
           </span>
         ),
       },

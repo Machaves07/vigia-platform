@@ -7,6 +7,7 @@ import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { duration } from '@/pages/scr13/metrics/format';
+import { TrialMark } from '@/pages/shared/Trial';
 import { text } from '@/texts';
 
 import { dayTitle } from './rows';
@@ -28,6 +29,8 @@ export interface ObservationRowProps {
   readonly action: string;
   /** Espera una respuesta. */
   readonly strong?: boolean;
+  /** Es del ensayo (A-152). */
+  readonly trial?: boolean | undefined;
   readonly to: string;
   readonly state?: unknown;
   /** De la que se vuelve. */
@@ -51,6 +54,7 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         <b>{time}</b>
         {props.dated === true && <small>{dayTitle(day)}</small>}
         {props.showZone && <small>{props.zoneName}</small>}
+        {props.trial === true && <TrialMark />}
       </span>
       <span className={styles.exposure} data-part="exposure">
         {exposureMs !== null && (

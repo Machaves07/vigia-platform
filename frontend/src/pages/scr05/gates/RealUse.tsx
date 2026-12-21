@@ -38,7 +38,7 @@ const SIGNATORIES = 'GET /plants/{plant_id}/signatory-policy';
 const GATES = 'GET /zones/{zone_id}/gates';
 
 /** Cómo funciona hoy. Solo dice que funciona si está en uso: aprobada y con datos de su equipo. */
-function standingText(zone: ZoneStanding, day: (instant: string) => string): string {
+function standingText(zone: ZoneStanding, day: (instant: string) => string, now: number): string {
   const { not_in_use: reason, usage_decided_at: decided, last_heartbeat_at: heard } = zone;
   if (reason === 'usage_not_approved')
     return zone.usage_status === 'revoked' && decided !== null
@@ -47,15 +47,22 @@ function standingText(zone: ZoneStanding, day: (instant: string) => string): str
   if (reason === 'mounting_not_approved') return text('scr05_real.mounting');
   if (reason !== null)
     return fill(`scr05_real.${reason}`, { day: heard === null ? '' : day(heard) });
+  // «En uso desde»: el día desde el que cuenta, si lo tiene; si no, el de la aprobación (A-152).
+  const since = zone.counts_from ?? null;
   return fill(`scr05_real.${isTrial(zone) ? 'trial' : 'real'}`, {
-    day: decided === null ? text('common.unknown') : day(decided),
+    day:
+      since !== null
+        ? dayOf(`${since}T12:00:00Z`, 'UTC', now)
+        : decided === null
+          ? text('common.unknown')
+          : day(decided),
   });
 }
 
 /** Lo que se dice arriba: cómo funciona hoy y cuántos obligatorios faltan. */
-function headline(zone: ZoneStanding, day: (instant: string) => string) {
+function headline(zone: ZoneStanding, day: (instant: string) => string, now: number) {
   const { total, missing, toCheck } = mandatoryOf(zone);
-  const said = standingText(zone, day);
+  const said = standingText(zone, day, now);
   const rest =
     missing > 0
       ? toCheck > 0
@@ -293,7 +300,7 @@ export function RealUse({ zoneId }: { readonly zoneId: string }): ReactNode {
     );
   };
   const body = (found: ZoneStanding) => {
-    const { said, rest } = headline(found, day);
+    const { said, rest } = headline(found, day, standings.now);
     const steps = stepsOf(found).map((step, index) => ({ step, number: index + 1 }));
     const list = (own: typeof steps) => (
       <ol className={styles.steps}>

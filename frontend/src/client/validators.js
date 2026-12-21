@@ -15804,6 +15804,7 @@ const schema112 = {
     closed_in: {
       anyOf: [{ type: 'string', pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }, { type: 'null' }],
     },
+    trial: { type: 'boolean' },
   },
   additionalProperties: false,
 };
@@ -16588,17 +16589,33 @@ function validate198(
         }
       }
     }
+    if (data.trial !== undefined) {
+      if (typeof data.trial !== 'boolean') {
+        const err33 = {
+          instancePath: instancePath + '/trial',
+          schemaPath: '#/properties/trial/type',
+          keyword: 'type',
+          params: { type: 'boolean' },
+        };
+        if (vErrors === null) {
+          vErrors = [err33];
+        } else {
+          vErrors.push(err33);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err33 = {
+    const err34 = {
       instancePath,
       schemaPath: '#/type',
       keyword: 'type',
       params: { type: 'object' },
     };
     if (vErrors === null) {
-      vErrors = [err33];
+      vErrors = [err34];
     } else {
-      vErrors.push(err33);
+      vErrors.push(err34);
     }
     errors++;
   }

@@ -14,11 +14,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 
-import { conjunction, counted, fill } from '@/pages/scr13/metrics/format';
+import { conjunction, counted, fill, longDay } from '@/pages/scr13/metrics/format';
 import coordinator from '@/pages/shared/coordinator.module.css';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { Title } from '@/pages/shared/Title';
+import { trialOfAll } from '@/pages/shared/Trial';
 import {
   SUMMARY_ZONES,
   useClosedInMonth,
@@ -180,6 +181,11 @@ export default function Page(): ReactNode {
     !endedHasData &&
     (before.data === undefined || (before.data.unread?.length ?? 0) > 0);
   const months = monthsOf(current, sealed, endedHasData);
+  /** El mes que terminó es del ensayo: no tiene informe ni lo va a tener (A-152). */
+  const trial = trialOfAll(
+    before.data?.zones.filter((zone) => zoneIds.includes(zone.zone_id)) ?? [],
+    `${ended}-31`,
+  );
   const month: Month | undefined = monthAt(params.get('m'), months);
   const rows = sealed.filter((row) => row.period === month?.period);
   const live = month !== undefined && month.kind !== 'sealed' && !asking && zones.length > 0;
@@ -228,8 +234,10 @@ export default function Page(): ReactNode {
     setParams({ m: period });
   };
   const nameOfMonth = (each: Month) =>
-    each.kind === 'current'
-      ? fill('scr12_month.option.current', { month: capital(monthName(each.period)) })
+    each.kind === 'current' || (each.kind === 'ended' && trial !== null)
+      ? fill(`scr12_month.option.${each.kind === 'current' ? 'current' : 'trial'}`, {
+          month: capital(monthName(each.period)),
+        })
       : capital(monthName(each.period));
 
   const bar = (shown: Month) => (
@@ -252,11 +260,15 @@ export default function Page(): ReactNode {
       </label>
       <p data-part="basis">
         <b>{nameOfMonth(shown)}.</b>{' '}
-        {fill(`scr12_month.basis.${shown.kind}`, {
-          day: formatInTimeZone(readAt, timeZone, 'dd/MM/yyyy'),
-          time: formatInTimeZone(readAt, timeZone, 'HH:mm'),
-          next: monthOnly(shiftMonth(shown.period, 1)),
-        })}
+        {fill(
+          `scr12_month.basis.${shown.kind === 'ended' && trial !== null ? 'trial' : shown.kind}`,
+          {
+            since: trial === null ? '' : longDay(trial),
+            day: formatInTimeZone(readAt, timeZone, 'dd/MM/yyyy'),
+            time: formatInTimeZone(readAt, timeZone, 'HH:mm'),
+            next: monthOnly(shiftMonth(shown.period, 1)),
+          },
+        )}
       </p>
       <button
         type="button"

@@ -16,6 +16,7 @@ import {
 import { gapsOf } from '@/pages/scr13/metrics/gaps';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { trialUntil } from '@/pages/shared/Trial';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import type {
   MeasuredSummaryZone,
@@ -292,6 +293,9 @@ export function Happened({
     zones.find((zone) => zone.zone_id === id)?.name ?? text('common.unknown');
   const found = exposure.data === undefined ? undefined : measuredOf(exposure.data, ids);
   const unread = exposure.data?.unread ?? [];
+  /** Alguna zona empieza a contar un día del mes que no es el 1 (A-152): se dice desde cuándo. */
+  const since = trialUntil(found ?? [], `${month.period}-01`);
+  const together = found?.every((zone) => zone.counts_from === since) === true;
   const inMonth = `/metrics?v=mes&d=${month.kind === 'current' ? today : `${month.period}-01`}`;
   /** Con una lectura incompleta el número es un mínimo, y un cero no se sabe. */
   const atLeast = (value: number | undefined, partial: boolean) =>
@@ -380,6 +384,13 @@ export function Happened({
             <p role="status" data-part="unread">
               {counted('scr12_month.unread', unread.length, {
                 zones: conjunction(unread.map(nameOf)),
+              })}
+            </p>
+          )}
+          {since?.startsWith(month.period) === true && (
+            <p role="note" data-part="trial_crossing">
+              {fill(together ? 'common.trial_crossing' : 'common.trial_some', {
+                day: longDay(since),
               })}
             </p>
           )}

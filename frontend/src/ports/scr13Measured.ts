@@ -93,12 +93,16 @@ export async function readSummary(
     { query: { from, to, ...(zoneIds === null ? {} : { zone_id: [...zoneIds] }) } },
     signal,
   );
-  const length =
-    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+  const spans = (first: string) =>
+    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86_400_000) + 1;
   if (
     data.from !== from ||
     data.to !== to ||
-    data.zones.some((zone) => zone.days.length !== length || zone.days[0]?.day !== from)
+    data.zones.some(({ days, counts_from: since }) => {
+      // Si la zona empieza a contar dentro del periodo, sus días son los de esa fecha en adelante (A-152).
+      const first = since != null && since > from && since <= to ? since : from;
+      return days.length !== spans(first) || days[0]?.day !== first;
+    })
   )
     throw new Error('Resumen de otro periodo.');
   if (zoneIds !== null && data.zones.map((zone) => zone.zone_id).join() !== zoneIds.join())

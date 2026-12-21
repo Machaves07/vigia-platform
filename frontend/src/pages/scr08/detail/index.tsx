@@ -32,6 +32,7 @@ import { NextStepPanel } from '@/pages/shared/NextStepPanel';
 import { asksForWhole, opensSteps } from '@/pages/shared/observationDoor';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { TrialMark, TrialNote } from '@/pages/shared/Trial';
 import { detailClock, detailFailure, detailPort, type Plant } from '@/ports/scr08Detail';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -168,6 +169,7 @@ function Anterior() {
               now={detailClock().now()}
             />
           )}
+          {data?.trial === true && <TrialMark />}
         </div>
         <PageRefresh
           screen="scr08"
@@ -232,15 +234,19 @@ function Anterior() {
         </div>
         {data !== undefined && (
           <aside className={styles.aside}>
-            <NextStepPanel
-              findingId={context.findingId}
-              state={data.lifecycle_state}
-              permissions={context.permissions}
-              dueAt={data.due_at}
-              assignee={currentAssignee(data.actions)}
-              detectionId={data.subject_kind === 'detection' ? data.subject_id : null}
-              timeZone={timeZone}
-            />
+            {data.trial ? (
+              <TrialNote />
+            ) : (
+              <NextStepPanel
+                findingId={context.findingId}
+                state={data.lifecycle_state}
+                permissions={context.permissions}
+                dueAt={data.due_at}
+                assignee={currentAssignee(data.actions)}
+                detectionId={data.subject_kind === 'detection' ? data.subject_id : null}
+                timeZone={timeZone}
+              />
+            )}
           </aside>
         )}
       </div>

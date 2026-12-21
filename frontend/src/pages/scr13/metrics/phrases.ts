@@ -13,6 +13,7 @@ import type {
   MeasuredNode,
   MeasuredZone,
 } from '@/ports/scr13Measured';
+import { isTrialDay } from '@/pages/shared/Trial';
 import { text } from '@/texts';
 import { clockAt, counted, decimal, duration, fill, percent, rich, weekday } from './format';
 
@@ -113,7 +114,10 @@ export function zoneSpeech(entry: ZoneDay, today: string, canClassify: boolean):
  * riesgo controlado y, entre iguales, la que más tiene por revisar.
  */
 export function startingZone(zones: readonly ZoneDay[]): ZoneDay | null {
-  const pending = zones.filter(({ day }) => day.counts.pending > 0);
+  // Lo del ensayo no espera respuesta (A-152).
+  const pending = zones.filter(
+    ({ zone, day }) => day.counts.pending > 0 && !isTrialDay(zone, day.day),
+  );
   return (
     [...pending].sort(
       (a, b) =>

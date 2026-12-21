@@ -180,6 +180,7 @@ function timeline(milestones: TimelineMilestone[]): FindingTimeline {
     time_aggregated: false,
     aggregation_window_minutes: null,
     truncated: false,
+    trial: false,
     summary: {
       received_at: new Date(START).toISOString(),
       closed_at: null,

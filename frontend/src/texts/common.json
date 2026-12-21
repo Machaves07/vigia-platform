@@ -14,5 +14,10 @@
   "common.unknown": "Desconocido",
   "common.technical_details": "Datos técnicos",
   "common.identifier": "Identificador",
-  "common.retired_zone": "{name} (retirada)"
+  "common.retired_zone": "{name} (retirada)",
+  "common.trial": "Ensayo",
+  "common.trial_case": "Es del ensayo: puedes consultarlo, pero no espera nada.",
+  "common.trial_before": "Cuenta desde el {day}. Esto es anterior: puedes consultarlo, pero no espera nada.",
+  "common.trial_crossing": "Cuenta desde el {day}. Los días anteriores son del ensayo y no se suman.",
+  "common.trial_some": "Hay zonas que cuentan desde el {day}. En ellas, lo anterior es del ensayo."
 }
