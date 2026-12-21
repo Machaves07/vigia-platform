@@ -311,6 +311,7 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "answer_last_day",
         "action",
         "unclosable_review_day",
+        "trial",
     }
     assert (item["family"], item["tier"], item["lifecycle_state"]) == (
         row["family"],
@@ -719,6 +720,7 @@ def test_the_statement_uses_the_partial_inbox_index(stack: InboxStack) -> None:
                     "after_bucket": None,
                     "after_id": None,
                     "limit": 201,
+                    "now": stack.now(),
                 },
             )
             return result.scalar_one()
