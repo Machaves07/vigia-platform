@@ -57,5 +57,7 @@
   "scr14_dossier.small": "menos de 1 MB",
   "scr14_dossier.technical": "Comprobar la integridad y ver las firmas digitales",
   "scr14_dossier.technical_hint": "Volver a comprobar ahora, puntos de control, claves públicas y el verificador para auditores.",
-  "scr14_dossier.technical_open": "Abrir la comprobación"
+  "scr14_dossier.technical_open": "Abrir la comprobación",
+  "scr14_dossier.with_retired": "Incluir también las zonas retiradas ({count})",
+  "scr14_dossier.all_zones_with_retired": "Todas las zonas, también las retiradas"
 }

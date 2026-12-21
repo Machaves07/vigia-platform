@@ -6,13 +6,16 @@
  */
 import { Link } from 'react-router';
 import { HomeCards, useIsHome } from '@/pages/shared/HomeCards';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { text } from '@/texts';
 import { descriptor } from '../descriptor';
 import { TransparencyRefresh, TransparencyResult, useTransparencyContext } from '../shared';
 import styles from '../scr16.module.css';
 
 export default function Page() {
-  const { hierarchy, plants } = useTransparencyContext();
+  // Solo las zonas reales: las retiradas no se ofrecen.
+  const hierarchy = useRealZones(useTransparencyContext().hierarchy);
+  const plants = hierarchy.data?.plants ?? [];
   const withZones = plants.filter((plant) => plant.zones.length > 0);
   const isHome = useIsHome(descriptor, 'entry');
   return (

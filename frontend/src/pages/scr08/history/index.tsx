@@ -51,11 +51,15 @@ function yesNo(value: boolean): string {
  * Los filtros aplicados en la forma del servidor; `null` si una fecha no es válida. Los días se
  * cuentan en la hora de la planta de la zona elegida (S3-11).
  */
-function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): HistoryFilters | null {
+function historyFilters(
+  applied: KeysetFilters,
+  plants: readonly Plant[],
+  choices: readonly Plant[],
+): HistoryFilters | null {
   const zone = applied.zone ?? '';
-  // Área (TASK-622): sus zonas actuales, salvo que se haya elegido una zona.
+  // Área (TASK-622): sus zonas reales actuales, como en la bandeja, salvo que se haya elegido una.
   const area = applied.area ?? '';
-  const areaZones = zone === '' && area !== '' ? zonesOfArea(plants, area) : [];
+  const areaZones = zone === '' && area !== '' ? zonesOfArea(choices, area) : [];
   const timeZone = filterTimeZone(plants, zone === '' ? null : zone);
   const family = FAMILIES.find((value) => value === applied.family);
   const tier = TIERS.find((value) => value === applied.tier);
@@ -76,7 +80,14 @@ function historyFilters(applied: KeysetFilters, plants: readonly Plant[]): Histo
   };
 }
 
-function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
+function HistoryTable({
+  plants,
+  choices,
+}: {
+  readonly plants: readonly Plant[];
+  /** Las que ofrece el filtro: sin las retiradas. */
+  readonly choices: readonly Plant[];
+}) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [initialFilters] = useState(() => {
@@ -92,10 +103,10 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
       // aviso y ninguna petición, como la bandeja.
       const zone = request.filters.zone ?? '';
       const area = request.filters.area ?? '';
-      const noZones = zone === '' && area !== '' && zonesOfArea(plants, area).length === 0;
+      const noZones = zone === '' && area !== '' && zonesOfArea(choices, area).length === 0;
       setEmptyArea(noZones);
       if (noZones) return { items: [], nextCursor: null };
-      const filters = historyFilters(request.filters, plants);
+      const filters = historyFilters(request.filters, plants, choices);
       setInvalidPeriod(filters === null);
       if (filters === null) return { items: [], nextCursor: null };
       const page = await readClosedPage(
@@ -110,25 +121,26 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
         nextCursor: page.next_cursor === null ? null : { cursor: page.next_cursor },
       };
     },
-    [plants],
+    [plants, choices],
   );
   const zones = useMemo(() => plants.flatMap((plant) => plant.zones), [plants]);
+  const offered = useMemo(() => choices.flatMap((plant) => plant.zones), [choices]);
   const filterFields = useMemo<readonly KeysetFilterField[]>(
     () => [
       {
         name: 'zone',
         label: text('scr08.history.zone'),
         kind: 'select',
-        options: zones.map((zone) => ({ value: zone.zone_id, label: zone.name })),
+        options: offered.map((zone) => ({ value: zone.zone_id, label: zone.name })),
       },
-      ...(areaChoices(plants).length === 0
+      ...(areaChoices(choices).length === 0
         ? []
         : [
             {
               name: 'area',
               label: text('area_filter.label'),
               kind: 'select',
-              options: areaChoices(plants).map((choice) => ({
+              options: areaChoices(choices).map((choice) => ({
                 value: choice.areaId,
                 label: choice.label,
               })),
@@ -145,7 +157,7 @@ function HistoryTable({ plants }: { readonly plants: readonly Plant[] }) {
       { name: 'from', label: text('scr08.history.from'), kind: 'date' },
       { name: 'to', label: text('scr08.history.to'), kind: 'date' },
     ],
-    [zones, plants],
+    [offered, choices],
   );
   const view = searchParams.toString();
   // A esta lista se vuelve desde la observación que se abra de ella (A-141).
@@ -291,7 +303,7 @@ export default function Page() {
       {context.hierarchy.data === undefined && context.hierarchy.error === null ? (
         <ScreenState state="loading" />
       ) : (
-        <HistoryTable plants={context.plants} />
+        <HistoryTable plants={context.plants} choices={context.choices} />
       )}
     </main>
   );

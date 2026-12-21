@@ -154,6 +154,8 @@ export async function setup(
     downloadPaths: [] as string[],
   };
   server.use(
+    // Ninguna zona retirada por omisión (`retired_zones.test.tsx`).
+    http.get('http://localhost/zones/standing', () => HttpResponse.json({ zones: [] })),
     http.get('http://localhost/hierarchy', () =>
       HttpResponse.json({
         organization: me.organization,

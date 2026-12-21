@@ -13,5 +13,6 @@
   "common.observability_legend": "Observable no significa zona despejada",
   "common.unknown": "Desconocido",
   "common.technical_details": "Datos técnicos",
-  "common.identifier": "Identificador"
+  "common.identifier": "Identificador",
+  "common.retired_zone": "{name} (retirada)"
 }

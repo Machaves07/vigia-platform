@@ -79,6 +79,8 @@ export async function integrityFixture(path = '/integrity', realRouter = false) 
     },
   ];
   server.use(
+    // Ninguna zona retirada por omisión (`retired_zones.test.tsx`).
+    http.get(`${API}/zones/standing`, () => HttpResponse.json({ zones: [] })),
     http.get(`${API}/hierarchy`, () =>
       HttpResponse.json({ organization: me.organization, plants, nodes: [] }),
     ),

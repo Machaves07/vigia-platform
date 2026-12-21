@@ -224,7 +224,7 @@ export default function Page(): ReactNode {
           <p className={styles.lead}>{text('scr08_lists.history.lead')}</p>
         </div>
         <ZoneFilter
-          plants={plants}
+          plants={context.choicesWith(zoneId)}
           zoneId={zoneId}
           onPick={(next) => {
             go({ zoneId: next, pages: 1, open: null });

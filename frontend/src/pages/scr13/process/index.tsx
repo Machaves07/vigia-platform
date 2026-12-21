@@ -8,6 +8,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 
 import { guardChunkLoad } from '@/app/chunkLoadGuard';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { metricsFailure, metricsPort } from '@/ports/scr13Metrics';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -26,16 +27,19 @@ export default function Page(): ReactNode {
   const { principal } = useUiSession();
   const organizationId = principal?.organization.organization_id ?? '';
   const concession = principal?.concession_id ?? null;
-  const hierarchy = useScreenQuery({
-    key: screenKey({
-      screen: 'scr13',
-      operation: 'GET /hierarchy',
-      scope: organizationId,
-      concession,
+  // Sin las retiradas: el selector ofrece las zonas reales.
+  const hierarchy = useRealZones(
+    useScreenQuery({
+      key: screenKey({
+        screen: 'scr13',
+        operation: 'GET /hierarchy',
+        scope: organizationId,
+        concession,
+      }),
+      policy: policyFor('GET /hierarchy'),
+      read: ({ signal }) => metricsPort.hierarchy.read({}, signal),
     }),
-    policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => metricsPort.hierarchy.read({}, signal),
-  });
+  );
   let body: ReactNode;
   if (hierarchy.data !== undefined)
     body = (

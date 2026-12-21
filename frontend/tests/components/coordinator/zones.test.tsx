@@ -209,11 +209,11 @@ describe('«Zonas»', { timeout: 40_000 }, () => {
     expect(card.querySelector('h2')?.textContent).toBe(zoneName(1));
     const rest = await view.shown('rest');
     expect((rest as HTMLDetailsElement).open).toBe(false);
-    expect(rest.querySelector('summary')?.textContent).toBe('Otras zonas, sin usar (3)');
+    // La quinta tiene el montaje revocado: está retirada y no se ofrece (`retired_zones.test.tsx`).
+    expect(rest.querySelector('summary')?.textContent).toBe('Otras zonas, sin usar (2)');
     expect([...rest.querySelectorAll('button small')].map((each) => each.textContent)).toEqual([
       'Su uso no está aprobado',
       'Su uso no está aprobado',
-      'El montaje de su cámara no está aprobado',
     ]);
     expect(view.part('blind')).toBeNull();
     await waitFor(() => {

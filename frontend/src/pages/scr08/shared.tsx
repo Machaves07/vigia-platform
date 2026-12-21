@@ -1,8 +1,10 @@
 /** Contexto y estados de las dos vistas de proyección de SCR-08. */
 import { fromZonedTime } from 'date-fns-tz';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { withoutRetired } from '@/pages/shared/realZones';
+import { useRetiredZones } from '@/pages/shared/useRealZones';
 import { findingsFailure, findingsPort, readOverdue } from '@/ports/scr08Findings';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { useUiSession } from '@/state/session';
@@ -22,11 +24,21 @@ export function useFindingsContext() {
     policy: policyFor('GET /hierarchy'),
     read: ({ signal }) => findingsPort.hierarchy.read({}, signal),
   });
+  const plants = useMemo(() => hierarchy.data?.plants ?? [], [hierarchy.data]);
+  const { retired } = useRetiredZones();
+  // Estables entre pintadas: el histórico pide su página con ellas.
+  const choices = useMemo(() => withoutRetired(plants, retired), [plants, retired]);
   return {
     scope,
     concession,
     hierarchy,
-    plants: hierarchy.data?.plants ?? [],
+    /** Todas, también las retiradas: para nombrar lo que ya existe. */
+    plants,
+    /** Las que ofrecen los filtros: sin las retiradas. */
+    choices,
+    /** Como `choices`, pero la zona que trae la dirección queda, marcada si está retirada. */
+    choicesWith: (zoneId: string | null) =>
+      zoneId === null ? choices : withoutRetired(plants, retired, zoneId),
     permissions: principal?.effective_permissions ?? [],
   };
 }

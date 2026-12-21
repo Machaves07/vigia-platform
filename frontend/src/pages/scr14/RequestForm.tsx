@@ -4,6 +4,8 @@ import { fromZonedTime } from 'date-fns-tz';
 import { useId, useState } from 'react';
 import { AreaFilter, zonesOfArea } from '@/components/AreaFilter/AreaFilter';
 import { FieldNotice, NoticeStack } from '@/components/NoticeStack/NoticeStack';
+import { fill } from '@/pages/scr13/metrics/format';
+import { retiredName, withoutRetired } from '@/pages/shared/realZones';
 import {
   exportsClock,
   exportNotice,
@@ -18,6 +20,8 @@ import { useFormDraft } from '@/state/session';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { Result } from './shared';
+
+const NO_RETIRED: ReadonlySet<string> = new Set();
 
 function textValue(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -68,12 +72,16 @@ function ZoneOption({
 }
 
 export function RequestForm({
-  plants,
+  plants: every,
+  retired = NO_RETIRED,
   scope,
   concession,
   onRequested,
 }: {
+  /** Todas, también las retiradas. */
   readonly plants: readonly Plant[];
+  /** Las retiradas: solo se ofrecen si se piden. */
+  readonly retired?: ReadonlySet<string>;
   readonly scope: string;
   readonly concession: string | null;
   readonly onRequested: (job: ExportJob) => void;
@@ -105,7 +113,12 @@ export function RequestForm({
   const [invalid, setInvalid] = useState(false);
   // TASK-622: elegir un área marca sus zonas actuales de la planta (se pueden ajustar después).
   const [area, setArea] = useState('');
+  const withRetired = draft.values.with_retired === true;
+  const plants = withRetired ? every : withoutRetired(every, retired);
   const plant = plants.find((item) => item.plant_id === plantId);
+  const retiredHere = (every.find((item) => item.plant_id === plantId)?.zones ?? []).filter(
+    (zone) => retired.has(zone.zone_id),
+  );
   // Una sola entrada agregada: veinte observadores individuales superarían el LRU por pantalla.
   const gates = useScreenQuery({
     key: screenKey({
@@ -210,7 +223,7 @@ export function RequestForm({
         {plant?.zones.map((zone) => (
           <ZoneOption
             key={zone.zone_id}
-            zone={zone}
+            zone={retired.has(zone.zone_id) ? { ...zone, name: retiredName(zone.name) } : zone}
             warning={gates.data?.[zone.zone_id] ?? null}
             selected={zones.includes(zone.zone_id)}
             onChange={() => {
@@ -223,6 +236,22 @@ export function RequestForm({
             }}
           />
         ))}
+        {retiredHere.length > 0 && (
+          <label data-part="with_retired">
+            <input
+              type="checkbox"
+              checked={withRetired}
+              onChange={(event) => {
+                const { checked } = event.target;
+                dispatch({ type: 'set_value', field: 'with_retired', value: checked });
+                // Sin ellas, tampoco quedan elegidas.
+                if (!checked) setZones((old) => old.filter((value) => !retired.has(value)));
+                mutation.reset();
+              }}
+            />{' '}
+            {fill('scr14.with_retired', { count: retiredHere.length })}
+          </label>
+        )}
         {notice?.field === 'zones' && <FieldNotice id={`${id}-zones`} notice={notice} />}
       </fieldset>
       <fieldset aria-describedby={notice?.field === 'period' ? `${id}-period` : undefined}>

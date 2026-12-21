@@ -91,7 +91,7 @@ export function InboxScreen({
   const operation = 'GET /loop/findings';
   // El área, por sus zonas actuales (nunca por el nombre); una zona elegida prevalece.
   const areaZones =
-    area === '' || context.hierarchy.data === undefined ? null : zonesOfArea(context.plants, area);
+    area === '' || context.hierarchy.data === undefined ? null : zonesOfArea(context.choices, area);
   const filters: InboxFilters =
     selection.filters.zone_id === undefined && areaZones !== null && areaZones.length > 0
       ? { ...selection.filters, zone_id: [...areaZones] }
@@ -196,10 +196,10 @@ export function InboxScreen({
             }}
           >
             <option value="">{text('scr08.inbox.all')}</option>
-            <ZoneOptions plants={context.plants} />
+            <ZoneOptions plants={context.choicesWith(zoneId === '' ? null : zoneId)} />
           </select>
         </label>
-        <AreaFilter plants={context.plants} value={areaDraft} onChange={setAreaDraft} />
+        <AreaFilter plants={context.choices} value={areaDraft} onChange={setAreaDraft} />
         {(['family', 'tier', 'state'] as const).map((kind) => (
           <label key={kind}>
             {text(`scr08.inbox.${kind}`)}

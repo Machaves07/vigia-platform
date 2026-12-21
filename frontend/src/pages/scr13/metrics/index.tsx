@@ -33,6 +33,7 @@ import {
   type Stop,
 } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { useRealZones } from '@/pages/shared/useRealZones';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { BlindZones, nextOpening, useZonesNow } from '@/pages/shared/ZoneNow';
@@ -226,11 +227,15 @@ function Trail({
   );
 }
 
-/** Las zonas de la respuesta con su nombre, agrupadas por nodo. */
+/**
+ * Las zonas de la respuesta con su nombre, agrupadas por nodo. Las retiradas no salen, ni el nodo que
+ * solo tenía retiradas.
+ */
 function nodesOf(
   data: Measured,
   plants: readonly HierarchyPlant[],
   nodes: readonly HierarchyNode[],
+  retired: ReadonlySet<string>,
 ): readonly NodeDay[] {
   const names = new Map(
     plants.flatMap((plant) => plant.zones.map((zone) => [zone.zone_id, zone.name] as const)),
@@ -238,17 +243,21 @@ function nodesOf(
   const entries = new Map<string, ZoneDay>();
   for (const zone of data.zones) {
     const day = zone.days[0];
-    if (day !== undefined)
+    if (day !== undefined && !retired.has(zone.zone_id))
       entries.set(zone.zone_id, {
         zone,
         day,
         name: names.get(zone.zone_id) ?? text('scr13_day.zone'),
       });
   }
-  const loose = data.nodes.filter((node) => node.node_id === null).length;
-  return data.nodes.map((node) => {
+  const shown = data.nodes.filter(
+    (node) => node.zone_ids.length === 0 || node.zone_ids.some((id) => !retired.has(id)),
+  );
+  const loose = shown.filter((node) => node.node_id === null).length;
+  return shown.map((node) => {
+    // La planta de cualquiera de sus zonas a la vista: la primera puede ser una retirada.
     const plant = plants.find((each) =>
-      each.zones.some((zone) => zone.zone_id === node.zone_ids[0]),
+      each.zones.some((zone) => node.zone_ids.includes(zone.zone_id)),
     );
     return {
       node,
@@ -275,16 +284,22 @@ function Metrics(): ReactNode {
   const doubtful = place.view === 'day' && place.review !== null && place.doubtful === true;
   const origin = readOrigin(location.state) ?? (doubtful ? DOUBTFUL_ORIGIN : null);
 
-  const hierarchy = useScreenQuery({
-    key: screenKey({
-      screen: 'scr13',
-      operation: 'GET /hierarchy',
-      scope: organizationId,
-      concession,
+  // Solo las zonas reales: las retiradas ni se ofrecen ni salen en el resumen de todas. La que pide
+  // la dirección (un enlace a una observación) se enseña aunque esté retirada, con su nombre.
+  const hierarchy = useRealZones(
+    useScreenQuery({
+      key: screenKey({
+        screen: 'scr13',
+        operation: 'GET /hierarchy',
+        scope: organizationId,
+        concession,
+      }),
+      policy: policyFor('GET /hierarchy'),
+      read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
     }),
-    policy: policyFor('GET /hierarchy'),
-    read: ({ signal }) => measuredPort.hierarchy.read({}, signal),
-  });
+    { keep: place.zoneId },
+  );
+  const { retired } = hierarchy;
   const plants = useMemo(() => hierarchy.data?.plants ?? [], [hierarchy.data]);
   const zones = plants.flatMap((plant) => plant.zones);
   const declared =
@@ -346,8 +361,8 @@ function Metrics(): ReactNode {
     () =>
       measured.data === undefined
         ? []
-        : nodesOf(measured.data, plants, hierarchy.data?.nodes ?? []),
-    [measured.data, plants, hierarchy.data],
+        : nodesOf(measured.data, plants, hierarchy.data?.nodes ?? [], retired),
+    [measured.data, plants, hierarchy.data, retired],
   );
 
   /** La última observación que se abrió: al volver, la lista la enseña. */
@@ -428,6 +443,7 @@ function Metrics(): ReactNode {
         period={period}
         zoneId={place.zoneId}
         names={new Map(zones.map((zone) => [zone.zone_id, zone.name]))}
+        retired={retired}
         today={today}
         organizationId={organizationId}
         concession={concession}
@@ -538,7 +554,7 @@ function Metrics(): ReactNode {
   // Desde el Resumen ya se tiene el día de la zona: vale mientras llega el suyo, o si no llega.
   const known =
     served ??
-    (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, [])));
+    (overview.data === undefined ? undefined : inZone(nodesOf(overview.data, plants, [], retired)));
   const entry =
     known === undefined || settled.data !== measured.data ? known : withSettled(known, settled);
   const reviewed = place.review === null ? undefined : entry;

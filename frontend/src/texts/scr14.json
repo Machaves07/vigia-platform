@@ -38,5 +38,6 @@
   "scr14.checkpoint_hash": "Hash del punto de control",
   "scr14.expires": "Vigente hasta",
   "scr14.no_checkpoints": "No hay puntos de control disponibles.",
-  "scr14.no_removal": "La descarga caduca; el paquete y su registro no se borran."
+  "scr14.no_removal": "La descarga caduca; el paquete y su registro no se borran.",
+  "scr14.with_retired": "Incluir las zonas retiradas ({count})"
 }
