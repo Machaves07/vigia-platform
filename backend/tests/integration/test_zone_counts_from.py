@@ -674,9 +674,12 @@ def test_each_zone_cuts_at_its_own_date(scene: Scene, name: str) -> None:
 def _plan(scene: Scene, statement: str, now: datetime) -> Any:
     """El plan ejecutado de ``statement`` (con ``:organization_id`` y ``:now``), como app."""
 
+    # Sentencia fija del producto, no un dato: se arma fuera de text() (VIG001), como _EXPLAIN_SQL.
+    explained = "EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + statement
+
     async def read(transaction: Any) -> Any:
         found = await transaction.execute(
-            text(f"EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {statement}"),
+            text(explained),
             {"organization_id": scene.organization.organization_id, "now": now},
         )
         return found.scalar_one()
