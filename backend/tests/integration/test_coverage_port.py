@@ -934,7 +934,8 @@ def test_the_planner_settings_of_the_coverage_do_not_stay_in_the_session(
     environment: Environment,
 ) -> None:
     """``enable_sort`` y ``jit`` se apagan solo en la transacción de la cobertura (O-79, O-83): la
-    conexión vuelve al pool como estaba, también si la consulta falla."""
+    conexión vuelve al pool como estaba, también si la consulta falla. ``jit`` ya sale apagado de
+    cada conexión (``shared.db``); el ``SET LOCAL`` de la cobertura lo garantiza aunque cambie."""
     zone: Zone = environment.run(_insert_zone(environment))
     context = whole(environment)
 
@@ -951,7 +952,7 @@ def test_the_planner_settings_of_the_coverage_do_not_stay_in_the_session(
         return tuple(row)
 
     original = environment.run(session())
-    assert original[1:3] == ("on", "on")
+    assert original[1:3] == ("on", "off")  # jit apagado en toda la plataforma
     seen: list[str] = []
     service = CoverageService(
         database=environment.env.database, audit=cast(Any, _FailingAudit(seen))
