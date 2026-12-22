@@ -26,9 +26,11 @@ from typing import Any
 import pytest
 
 from tests.accreditation_db import AccreditationScope, monthly_package
+from tests.counts_from_support import arrived
 from tests.fleet_enrollment_support import EnrollmentWorld, enrollment_world
 from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_admin_node_configuration import Admin
+from tests.loop_db import LoopScope, finding_state
 from tests.verify_support import CHECKPOINT_KEY, StaticKeys, system_context
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
@@ -107,6 +109,18 @@ class Zone:
                 )
 
         authz.run(insert())
+
+    def case(self, at: datetime) -> None:
+        """Un caso que pasó y llegó a la plataforma en ``at``."""
+        scope = LoopScope(
+            self.organization, self.plant, self.zone, uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        )
+        sql, values = finding_state(scope, at)
+        self.admin.authz.execute(sql, *values)
+        anchor = values[
+            [*sql[sql.index("(") + 1 : sql.index(")")].split(", ")].index("anchor_record_id")
+        ]
+        arrived(self.admin.authz.execute, self.organization, [(anchor, at)])
 
     def order(
         self, *argv: str, answer: str = "", organization: uuid.UUID | None = None
@@ -270,6 +284,35 @@ def test_it_tells_the_months_the_change_would_seal_before_confirming(admin: Admi
         code, out = zone.order("--clear", "--clear-started", "--yes")
         assert (code, out["will_seal"]) == (ExitCode.OK, ["2026-11", "2026-12"])
         assert zone.stored() is None
+    finally:
+        clock.set(before)
+
+
+def test_postponing_a_date_that_came_says_how_many_cases_stop_counting(admin: Admin) -> None:
+    """El 10 de enero, con la zona contando desde el 1: retrasarla al 1 de febrero devolvería al
+    ensayo los casos reales de enero. Exige ``--clear-started`` y dice cuántos son."""
+    zone = Zone(admin)
+    clock = admin.authz.sessions.clock
+    before = clock.now()
+    try:
+        clock.set(datetime(2026, 11, 20, 15, tzinfo=UTC))
+        zone.operates()
+        clock.set(datetime(2027, 1, 10, 15, tzinfo=UTC))
+        assert zone.order("--from", "2027-01-01", "--yes")[0] == ExitCode.OK
+        for at in (datetime(2027, 1, 5, 15, tzinfo=UTC), datetime(2027, 1, 6, 15, tzinfo=UTC)):
+            zone.case(at)
+        zone.case(datetime(2026, 12, 20, 15, tzinfo=UTC))
+        code, out = zone.order("--from", "2027-02-01", "--dry-run")
+        assert (code, out["stop_counting"]) == (ExitCode.OK, 2)
+        assert "2 casos que ya cuentan vuelven al ensayo" in zone.told
+        code, out = zone.order("--from", "2027-02-01", "--yes")
+        assert (code, out["error"]) == (ExitCode.REJECTED, "already_counting")
+        assert zone.stored() == date(2027, 1, 1)
+        # Adelantarla no aparta ningún caso, y no lo pide.
+        assert zone.order("--from", "2026-12-01", "--dry-run")[1]["stop_counting"] == 0
+        code, out = zone.order("--from", "2027-02-01", "--clear-started", "--yes")
+        assert (code, out["stop_counting"]) == (ExitCode.OK, 2)
+        assert zone.stored() == date(2027, 2, 1)
     finally:
         clock.set(before)
 

@@ -241,6 +241,7 @@ def _seed(site: Site, urgency: str) -> dict[str, uuid.UUID]:
         at: datetime,
         event_name: str = "finding_received",
         case: uuid.UUID | None = None,
+        event: dict[str, str] | None = None,
     ) -> uuid.UUID:
         found = site.world.seed_delivery(
             site.organization,
@@ -251,6 +252,35 @@ def _seed(site: Site, urgency: str) -> dict[str, uuid.UUID]:
             created_at=at,
             event_name=event_name,
         )
+        if event is not None:
+            source = uuid.uuid4()
+
+            async def publish() -> None:
+                # Sin el catálogo de eventos de la plataforma: solo presta su carga.
+                connection = await site.world.superuser()
+                try:
+                    await connection.execute("SET session_replication_role = replica")
+                    await connection.execute(
+                        "INSERT INTO shared.outbox_event (event_id, organization_id, plant_id,"
+                        " event_name, payload, correlation_id, created_at)"
+                        " VALUES ($1, $2, $3, $4, $5::jsonb, $1, $6)",
+                        source,
+                        site.organization,
+                        site.plant,
+                        event_name,
+                        json.dumps(event),
+                        at,
+                    )
+                finally:
+                    await connection.close()
+
+            site.world.run(publish())
+            site._execute(
+                "UPDATE notifications.notification SET source_event_id = $2"
+                " WHERE notification_id = $1",
+                found,
+                source,
+            )
         if case is not None:
             site._execute(
                 "UPDATE notifications.notification SET deep_link_ref = $2::jsonb"
@@ -261,10 +291,16 @@ def _seed(site: Site, urgency: str) -> dict[str, uuid.UUID]:
         return found
 
     early = site.start - 2 * SECOND
-    trial, _ = site.case(site.dated, site.start - MINUTE)
-    crossing, _ = site.case(site.dated, site.start - timedelta(hours=5), window=480)
+    trial, subject = site.case(site.dated, site.start - MINUTE)
+    crossing, crossing_subject = site.case(site.dated, site.start - timedelta(hours=5), window=480)
     return {
-        "del ensayo": notice(site.dated, early),
+        "sin caso": notice(site.dated, early),
+        "del ensayo, por su evento": notice(
+            site.dated, early, "finding_confirmed", event={"subject_id": str(subject)}
+        ),
+        "de una ventana que cruza, por su evento": notice(
+            site.dated, early, event={"episode_id": str(crossing_subject)}
+        ),
         "del ensayo, con su enlace": notice(site.dated, early, case=trial),
         "de una ventana que cruza": notice(site.dated, early, case=crossing),
         "de después": notice(site.dated, site.start),
@@ -273,8 +309,11 @@ def _seed(site: Site, urgency: str) -> dict[str, uuid.UUID]:
     }
 
 
+# Se ocultan solo los que se identifican con un caso del ensayo, por su enlace o por su evento. El
+# que no se identifica con ninguno (llegó antes que la proyección y guardó el enlace de su zona) se
+# sigue viendo: ante la duda, cuenta.
 def _of_the_trial(notices: dict[str, uuid.UUID]) -> set[uuid.UUID]:
-    return {notices["del ensayo"], notices["del ensayo, con su enlace"]}
+    return {notices["del ensayo, por su evento"], notices["del ensayo, con su enlace"]}
 
 
 def test_the_list_drops_the_notices_of_trial_cases_and_only_those(

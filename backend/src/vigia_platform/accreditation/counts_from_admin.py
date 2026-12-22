@@ -15,8 +15,9 @@ fecha todavía sin llegar no hay ninguno, y se corrige las veces que haga falta.
 
 **Lo que se sellaría** (``will_seal``): adelantar o quitar la fecha deja pendientes meses que ella
 apartaba, y la próxima pasada del informe mensual los sella. Antes de confirmar se dicen uno a uno,
-con la misma cuenta que hace esa pasada (``monthly.task.due_periods``). Quitar una fecha que ya
-llegó exige además ``--clear-started``.
+con la misma cuenta que hace esa pasada (``monthly.task.due_periods``). Quitar o retrasar una fecha
+que ya llegó exige además ``--clear-started``: los casos reales desde la que había volverían al
+ensayo, y la orden dice cuántos.
 
 La tarea del informe mensual corre a las 04:00 UTC: la orden no se lanza mientras compone.
 """
@@ -26,8 +27,9 @@ from __future__ import annotations
 import argparse
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -52,7 +54,7 @@ from vigia_platform.ledger.application.audit_writer import AuditOperation, Resou
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.shared.context import ActorUnit
 from vigia_platform.shared.db import Transaction
-from vigia_platform.shared.trial import trial_before
+from vigia_platform.shared.trial import trial_before, trial_sql
 
 __all__ = ["COMMAND", "add_parser", "run"]
 
@@ -68,6 +70,14 @@ _SEALED_SINCE: Final = text(
     " WHERE organization_id = :organization_id AND zone_id = :zone_id AND state = 'sealed'"
     " AND period >= date_trunc('month', CAST(:since AS date))"
 )
+_LEAVING: Final = text(
+    "SELECT count(*) FROM loop.finding_state AS f"
+    " WHERE f.organization_id = :organization_id AND f.zone_id = :zone_id"
+    " AND @LATER@ AND NOT @EARLIER@".replace(
+        "@LATER@", trial_sql("f", before="CAST(:later AS timestamptz)")
+    ).replace("@EARLIER@", trial_sql("f", before="CAST(:earlier AS timestamptz)"))
+)
+"""Los casos que cuentan con la fecha que había y serían del ensayo con la nueva, más tarde."""
 _SET: Final = text(
     "UPDATE identity.zone SET counts_from = :counts_from"
     " WHERE organization_id = :organization_id AND zone_id = :zone_id"
@@ -117,10 +127,16 @@ def add_parser(commands: Any) -> None:
     parser.add_argument(
         "--clear-started",
         action="store_true",
-        help="con --clear, quita también una fecha que ya llegó: lo del ensayo vuelve a contar",
+        help="quita o retrasa también una fecha que ya llegó (los casos de entre las dos fechas"
+        " vuelven al ensayo)",
     )
     _add_operator(parser)
     _add_common(parser, confirm=True)
+
+
+def _start(day: date, timezone: str) -> datetime:
+    """El instante en que empieza ``day`` en la planta."""
+    return datetime.combine(day, time(), tzinfo=ZoneInfo(timezone)).astimezone(UTC)
 
 
 async def _will_seal(
@@ -169,12 +185,24 @@ async def _change(
                     ExitCode.REJECTED,
                 )
         plant_id = uuid.UUID(str(row.plant_id))
-        started = trial_before(previous, str(row.timezone), runtime.clock.now()) is not None
-        if started and chosen is None and not args.clear_started and not args.dry_run:
+        timezone = str(row.timezone)
+        since = trial_before(previous, timezone, runtime.clock.now())
+        later = since is not None and chosen is not None and chosen > previous  # type: ignore[operator]
+        leaving = 0
+        if since is not None and chosen is not None and later:
+            parameters = {**scope, "earlier": since, "later": _start(chosen, timezone)}
+            leaving = int((await transaction.execute(_LEAVING, parameters)).scalar() or 0)
+        dropping = (chosen is None or later) and since is not None
+        if dropping and not args.clear_started and not args.dry_run:
+            what = (
+                "quitarla devuelve el ensayo a las cifras"
+                if chosen is None
+                else f"retrasarla devuelve al ensayo {leaving} casos que ya cuentan"
+            )
             raise AdminError(
                 "already_counting",
-                "la zona ya cuenta desde esa fecha: quitarla devuelve el ensayo a las cifras;"
-                " si es lo que quieres, añade --clear-started",
+                f"la zona ya cuenta desde esa fecha: {what}; si es lo que quieres, añade"
+                " --clear-started",
                 ExitCode.REJECTED,
             )
         place: dict[str, Any] = {**scope, "plant_id": plant_id}
@@ -186,6 +214,7 @@ async def _change(
             "previous": None if previous is None else previous.isoformat(),
             "counts_from": None if chosen is None else chosen.isoformat(),
             "changed": previous != chosen,
+            "stop_counting": leaving,
             "will_seal": await _will_seal(
                 transaction,
                 runtime,
@@ -218,6 +247,11 @@ async def run(
         streams.stderr.write(
             f"Con este cambio, la próxima pasada del informe mensual sella: {months}."
             " Un informe sellado no se rehace.\n"
+        )
+    if output["stop_counting"]:
+        streams.stderr.write(
+            f"Con este cambio, {output['stop_counting']} casos que ya cuentan vuelven al ensayo:"
+            " dejan Pendientes, los avisos y las cifras.\n"
         )
     if not args.dry_run and output["changed"]:
         before, after = output["previous"] or "sin fecha", output["counts_from"] or "sin fecha"

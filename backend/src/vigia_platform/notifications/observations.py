@@ -99,24 +99,46 @@ _FIND: Final = text(
 
 
 _NAMES: Final = ", ".join(f"'{name}'" for name in sorted(OBSERVATION_EVENTS))
+_UUID_TEXT: Final = "'^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'"
+
+
+def _uuid_sql(value: str) -> str:
+    """``value`` (una expresión de texto del código) como ``uuid``, o nulo si no lo es."""
+    return f"CASE WHEN {value} ~ {_UUID_TEXT} THEN CAST({value} AS uuid) END"
+
+
+_NAMED: Final = ", ".join(
+    f"({_uuid_sql(f"event.payload ->> '{name}'")})" for name in _SUBJECT_FIELDS
+)
 COUNTED_NOTICE_SQL: Final = (
     "NOT (notification.event_name IN (@NAMES@) AND EXISTS ("
     "SELECT 1 FROM identity.zone AS z WHERE z.organization_id = notification.organization_id"
     " AND z.zone_id = notification.zone_id AND z.counts_from IS NOT NULL"
     " AND notification.created_at < @BEFORE@)"
-    " AND NOT EXISTS (SELECT 1 FROM loop.finding_state AS f"
+    " AND (EXISTS (SELECT 1 FROM loop.finding_state AS f"
     " WHERE f.organization_id = notification.organization_id"
-    " AND (f.finding_state_id = CAST(notification.deep_link_ref ->> 'id' AS uuid)"
-    " OR f.subject_id = CAST(notification.deep_link_ref ->> 'id' AS uuid))"
-    " AND NOT @TRIAL@))".replace("@NAMES@", _NAMES)
+    " AND (f.finding_state_id = @LINK@ OR f.subject_id = @LINK@) AND @TRIAL@)"
+    " OR EXISTS (SELECT 1 FROM shared.outbox_event AS event"
+    " CROSS JOIN LATERAL (VALUES @NAMED@, ((SELECT CAST(r.content_json -> 'episode'"
+    " ->> 'episode_id' AS uuid) FROM ledger.ledger_record AS r"
+    " WHERE r.organization_id = event.organization_id"
+    " AND r.record_id = @RECORD@))) AS named (subject_id)"
+    " JOIN loop.finding_state AS f ON f.organization_id = event.organization_id"
+    " AND f.subject_kind IN ('finding', 'detection') AND f.subject_id = named.subject_id"
+    " WHERE event.organization_id = notification.organization_id"
+    " AND event.event_id = notification.source_event_id AND @TRIAL@)))".replace("@NAMES@", _NAMES)
+    .replace("@NAMED@", _NAMED)
+    .replace("@RECORD@", _uuid_sql("event.payload ->> 'platform_record_id'"))
+    .replace("@LINK@", "CAST(notification.deep_link_ref ->> 'id' AS uuid)")
     .replace("@BEFORE@", trial_before_sql("z"))
     .replace("@TRIAL@", trial_sql("f"))
 )
 """La fila de ``notifications.notification`` no es un aviso de un caso del ensayo (A-152).
 
-El que se creó antes de que la zona empezara a contar es de un caso que ya había llegado: es del
-ensayo, salvo que su enlace lleve a uno que cuenta (una ventana unipersonal que cruza la medianoche,
-o un nodo con el reloj adelantado). Los que llegarían después los para ``NotificationEngine``."""
+Se oculta solo si se creó antes de que la zona empezara a contar **y** se identifica con un caso que
+es del ensayo: por su enlace o por el sujeto de su evento, como ``NotificationReader`` (el que llegó
+antes que la proyección guardó el enlace de su zona). Si no se identifica con ninguno, ante la duda
+se muestra. Los avisos que llegarían después los para ``NotificationEngine``."""
 
 
 class ReadRows(Protocol):
