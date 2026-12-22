@@ -189,6 +189,9 @@ DELEGATING_FUNCTIONS: frozenset[str] = frozenset(
         "vigia_platform.accreditation.adoption.task.counting_since",
         "vigia_platform.accreditation.trial.period_cut",
         "vigia_platform.accreditation.monthly.task.due_periods",
+        # A-152: si alguna zona ya cuenta, por la ``Transaction`` dada y la organización de su
+        # contexto; la abren ``EmailGroupingTask`` y ``DigestWeeklyTask``.
+        "vigia_platform.notifications.grouping.zones_counting",
     }
 )
 """Funciones de módulo con operación de datos que delegan en una operación guardada.

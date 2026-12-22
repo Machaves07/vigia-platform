@@ -20,6 +20,17 @@ que respeta la fecha desde que se pone (``accreditation.monthly.task``).
 
 Solo se aplica **al leer**: no lo conocen ni el expediente, ni la proyección, ni la exportación, ni
 la auditoría. Las sentencias que lo usan reciben el reloj de la lectura en ``:now``.
+
+**Coste por zona, nunca por fila.** Sin ``before``, ``trial_sql`` no lee la zona de cada fila:
+las zonas con fecha que ya llegó y su instante de corte se leen **una vez por sentencia** (dos
+subconsultas sin correlación, que PostgreSQL evalúa una sola vez como *InitPlan*) y cada fila solo
+busca su zona en esa lista corta; la recepción solo se busca, por la clave del expediente, para los
+hechos anteriores al corte. Aun así, el criterio encarece la **estimación** del plan (la búsqueda
+de la recepción cuenta como si se hiciera en cada fila) y, con decenas de miles de filas, eso basta
+para que PostgreSQL compile la sentencia con JIT: medio segundo o varios en cada ejecución. Por eso
+las lecturas grandes preguntan antes ``counting_sql`` y, si ninguna zona cuenta aún, dejan el
+criterio fuera: la bandeja de avisos, los correos agrupados, el Historial y los medidores del
+trabajador.
 """
 
 from __future__ import annotations
@@ -28,7 +39,14 @@ from datetime import UTC, date, datetime, time
 from typing import Final
 from zoneinfo import ZoneInfo
 
-__all__ = ["counts_from_sql", "trial_before", "trial_before_sql", "trial_sql"]
+__all__ = [
+    "counting_sql",
+    "counts_from_sql",
+    "trial_before",
+    "trial_before_sql",
+    "trial_sql",
+    "zone_trial_before_sql",
+]
 
 
 def trial_before(counts_from: date | None, timezone: str, now: datetime) -> datetime | None:
@@ -55,16 +73,48 @@ _TRIAL: Final = (
     " WHERE arrival.organization_id = @ROW@.organization_id"
     " AND arrival.record_id = @ROW@.anchor_record_id AND arrival.received_at < @BEFORE@))"
 )
-_TRIAL_OF_ITS_ZONE: Final = (
-    "EXISTS (SELECT 1 FROM (SELECT @START@ AS at FROM identity.zone AS counted"
-    " WHERE counted.organization_id = @ROW@.organization_id AND counted.zone_id = @ROW@.zone_id"
-    " AND counted.counts_from IS NOT NULL OFFSET 0) AS since WHERE @TRIAL@)"
+_DATED: Final = (
+    "(SELECT array_agg(@WHAT@ ORDER BY dated.zone_id) FROM identity.zone AS dated"
+    " JOIN identity.plant AS place ON place.organization_id = dated.organization_id"
+    " AND place.plant_id = dated.plant_id WHERE dated.counts_from IS NOT NULL"
+    " AND CAST(dated.counts_from AS timestamp) AT TIME ZONE place.timezone"
+    " <= CAST(:now AS timestamptz))"
+)
+"""Algo de cada zona con fecha que ya llegó, en el orden de ``zone_id``; nulo si no hay ninguna.
+Sin correlación con la fila: una sola lectura por sentencia (``InitPlan``)."""
+_START: Final = "CAST(dated.counts_from AS timestamp) AT TIME ZONE place.timezone"
+_ZONE_BEFORE: Final = "(@STARTS@)[array_position(@ZONES@, @ZONE_ID@)]".replace(
+    "@STARTS@", _DATED.replace("@WHAT@", _START)
+).replace("@ZONES@", _DATED.replace("@WHAT@", "dated.zone_id"))
+"""``trial_before`` de la zona ``@ZONE_ID@`` (``zone_id`` es la clave de ``identity.zone``) sin
+leerla por fila: su instante en la lista de zonas con fecha, o nulo si no está en ella."""
+
+
+_COUNTING: Final = (
+    "SELECT EXISTS (SELECT 1 FROM identity.zone AS z WHERE z.organization_id = :organization_id"
+    " AND z.counts_from IS NOT NULL AND @BEFORE@ IS NOT NULL)"
 )
 
 
 def trial_before_sql(zone: str) -> str:
     """``trial_before`` de la fila ``zone`` de ``identity.zone`` (un alias, nunca un dato)."""
     return _BEFORE.replace("@ZONE@", zone)
+
+
+def zone_trial_before_sql(zone_id: str) -> str:
+    """``trial_before`` de la zona cuyo identificador es la expresión ``zone_id`` (del código, nunca
+    un dato), sin leer ``identity.zone`` por fila; nulo si no tiene fecha o aún no llegó."""
+    return _ZONE_BEFORE.replace("@ZONE_ID@", zone_id)
+
+
+def counting_sql() -> str:
+    """La sentencia «¿alguna zona de ``:organization_id`` cuenta ya desde una fecha, a ``:now``?».
+
+    Lee solo las zonas. Si dice que no, ningún caso es del ensayo y quien lee **puede omitir el
+    criterio** de su sentencia: es el corto circuito de las listas grandes (la bandeja de avisos,
+    los correos agrupados, el Historial), cuyo plan con el criterio dentro cuesta más aunque no
+    aparte nada."""
+    return _COUNTING.replace("@BEFORE@", trial_before_sql("z"))
 
 
 def counts_from_sql(zone: str) -> str:
@@ -76,9 +126,8 @@ def trial_sql(row: str, *, before: str | None = None) -> str:
     """¿Es del ensayo la fila ``row`` de ``loop.finding_state``? Nunca nulo. (``row`` es un alias y
     ``before`` una expresión del código, nunca datos.)
 
-    ``before``: donde la sentencia ya tiene ``trial_before_sql`` de su zona; sin ella, se busca aquí
-    con ``organization_id`` y ``zone_id`` de la fila."""
+    ``before``: donde la sentencia ya tiene ``trial_before_sql`` de su zona; sin ella, el corte sale
+    de la lista de zonas con fecha (``zone_trial_before_sql``) por el ``zone_id`` de la fila."""
     if before is None:
-        found = _TRIAL_OF_ITS_ZONE.replace("@TRIAL@", _TRIAL.replace("@BEFORE@", "since.at"))
-        return found.replace("@START@", trial_before_sql("counted")).replace("@ROW@", row)
-    return _TRIAL.replace("@ROW@", row).replace("@BEFORE@", before)
+        before = zone_trial_before_sql("@ROW@.zone_id")
+    return _TRIAL.replace("@BEFORE@", before).replace("@ROW@", row)

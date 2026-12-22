@@ -29,7 +29,7 @@ import pytest
 from asyncpg.exceptions import CheckViolationError
 from sqlalchemy import text
 
-from tests.counts_from_support import arrived
+from tests.counts_from_support import arrived, reads
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization, LoopWorld, loop_world
 from tests.loop_db import (
@@ -645,6 +645,67 @@ def _received(scene: Scene, row: uuid.UUID, at: datetime | None) -> Iterator[Non
         yield
     finally:
         execute(anchor, row, found["anchor_record_id"])
+
+
+# --- el coste: por zona, nunca por fila -----------------------------------------------------------
+
+EARLIER: Final = date(2026, 12, 1)
+"""Una fecha de ``plain`` que ya llegó y no aparta ninguno de sus casos: todos son de después."""
+OPEN: Final = ("received", "in_review", *OPEN_ACTIONS)
+"""Los estados que miran los medidores del trabajador."""
+
+
+@pytest.mark.parametrize("name", LISTS)
+def test_each_zone_cuts_at_its_own_date(scene: Scene, name: str) -> None:
+    """Con dos zonas con fecha, cada caso se corta por la de **su** zona: los cortes salen de una
+    sola lectura de las zonas por sentencia y no se cruzan."""
+    read, states = LISTS[name]
+    expected = {case for case in _cases(states) if case[0] == "plain" or case[2] == AT}
+    scene.counts_from(COUNTS_FROM)
+    assert read(scene, LATER) == expected
+    change = "UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1"
+    scene.world.stack.execute(change, scene.zones["plain"], EARLIER)
+    try:
+        assert read(scene, LATER) == expected
+    finally:
+        scene.world.stack.execute(change, scene.zones["plain"], None)
+
+
+def _plan(scene: Scene, statement: str, now: datetime) -> Any:
+    """El plan ejecutado de ``statement`` (con ``:organization_id`` y ``:now``), como app."""
+
+    async def read(transaction: Any) -> Any:
+        found = await transaction.execute(
+            text(f"EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {statement}"),
+            {"organization_id": scene.organization.organization_id, "now": now},
+        )
+        return found.scalar_one()
+
+    return scene.inside(read)
+
+
+@pytest.mark.parametrize(
+    ("day", "now"),
+    [(None, LATER), (COUNTS_FROM, START - SECOND), (COUNTS_FROM, LATER)],
+    ids=["sin_fecha", "la_vispera", "con_fecha"],
+)
+def test_the_criterion_reads_the_zones_once_per_statement_not_per_row(
+    scene: Scene, day: date | None, now: datetime
+) -> None:
+    """Los medidores del trabajador miran cada caso abierto de la organización. El corte de cada
+    zona sale de leer las zonas una vez por sentencia (una por planta, como mucho), nunca una por
+    caso; sin una fecha que ya llegó no se busca la recepción de ninguno, y con ella, solo la de
+    los anteriores al corte."""
+    plants = 1
+    cases = [case for case in scene.cases.values() if case[1] in OPEN]
+    assert len(cases) > plants
+    scene.counts_from(day)
+    plan = _plan(scene, str(_FINDINGS), now)
+    zones = reads(plan, "identity.zone")
+    assert zones and max(zones) <= plants, zones
+    counting = day is not None and now >= START
+    earlier = [case for case in cases if counting and case[0] == "dated" and case[2] == BEFORE]
+    assert max(reads(plan, "ledger.ledger_record"), default=0) <= len(earlier)
 
 
 # --- la columna -----------------------------------------------------------------------------------

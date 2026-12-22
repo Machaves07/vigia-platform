@@ -30,10 +30,11 @@ from vigia_platform.loop.adapters.postgres.inbox_query import SessionScope
 from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.notifications.catalog import OBSERVATION_EVENTS
-from vigia_platform.shared.trial import trial_before_sql, trial_sql
+from vigia_platform.shared.trial import counting_sql, trial_sql, zone_trial_before_sql
 
 __all__ = [
     "COUNTED_NOTICE_SQL",
+    "COUNTING_ZONES",
     "Observation",
     "ObservationRef",
     "find_observations",
@@ -111,10 +112,8 @@ _NAMED: Final = ", ".join(
     f"({_uuid_sql(f"event.payload ->> '{name}'")})" for name in _SUBJECT_FIELDS
 )
 COUNTED_NOTICE_SQL: Final = (
-    "NOT (notification.event_name IN (@NAMES@) AND EXISTS ("
-    "SELECT 1 FROM identity.zone AS z WHERE z.organization_id = notification.organization_id"
-    " AND z.zone_id = notification.zone_id AND z.counts_from IS NOT NULL"
-    " AND notification.created_at < @BEFORE@)"
+    "NOT (notification.event_name IN (@NAMES@)"
+    " AND COALESCE(notification.created_at < @BEFORE@, false)"
     " AND (EXISTS (SELECT 1 FROM loop.finding_state AS f"
     " WHERE f.organization_id = notification.organization_id"
     " AND (f.finding_state_id = @LINK@ OR f.subject_id = @LINK@) AND @TRIAL@)"
@@ -130,7 +129,7 @@ COUNTED_NOTICE_SQL: Final = (
     .replace("@NAMED@", _NAMED)
     .replace("@RECORD@", _uuid_sql("event.payload ->> 'platform_record_id'"))
     .replace("@LINK@", "CAST(notification.deep_link_ref ->> 'id' AS uuid)")
-    .replace("@BEFORE@", trial_before_sql("z"))
+    .replace("@BEFORE@", zone_trial_before_sql("notification.zone_id"))
     .replace("@TRIAL@", trial_sql("f"))
 )
 """La fila de ``notifications.notification`` no es un aviso de un caso del ensayo (A-152).
@@ -138,7 +137,12 @@ COUNTED_NOTICE_SQL: Final = (
 Se oculta solo si se creó antes de que la zona empezara a contar **y** se identifica con un caso que
 es del ensayo: por su enlace o por el sujeto de su evento, como ``NotificationReader`` (el que llegó
 antes que la proyección guardó el enlace de su zona). Si no se identifica con ninguno, ante la duda
-se muestra. Los avisos que llegarían después los para ``NotificationEngine``."""
+se muestra. Los avisos que llegarían después los para ``NotificationEngine``.
+
+Solo se pone en la sentencia si ``COUNTING_ZONES`` dice que alguna zona ya cuenta: sin ninguna no
+aparta nada, y con él cada página de 20 000 avisos tardaba cinco veces más (A-152)."""
+COUNTING_ZONES: Final = text(counting_sql())
+"""¿Alguna zona de ``:organization_id`` cuenta ya desde una fecha, a ``:now``? (``shared.trial``)"""
 
 
 class ReadRows(Protocol):

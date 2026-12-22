@@ -83,6 +83,7 @@ from vigia_platform.notifications.catalog import ASKS_COORDINATOR, OBSERVATION_E
 from vigia_platform.notifications.facts import Fact, Place, fact_of, find_places
 from vigia_platform.notifications.observations import (
     COUNTED_NOTICE_SQL,
+    COUNTING_ZONES,
     Observation,
     find_observations,
     observation_ref,
@@ -269,8 +270,14 @@ class NotificationReader:
         ]
         if not include_archived:
             conditions.append(n.c.archived_at.is_(None))
-        # Los de un caso del ensayo ya no le dicen nada (A-152).
-        conditions.append(text(COUNTED_NOTICE_SQL).bindparams(now=self._clock.now()))
+        # Los de un caso del ensayo ya no le dicen nada (A-152); si ninguna zona cuenta aún desde
+        # una fecha, no hay ninguno y el criterio no entra en la sentencia.
+        now = self._clock.now()
+        counting = await self._database.read(
+            context, COUNTING_ZONES, {"organization_id": context.organization_id, "now": now}
+        )
+        if counting[0][0]:
+            conditions.append(text(COUNTED_NOTICE_SQL).bindparams(now=now))
         if asks:
             conditions.append(asking)
         if status is NotificationStatusFilter.UNREAD:

@@ -65,7 +65,7 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
-from vigia_platform.shared.trial import trial_before_sql, trial_sql
+from vigia_platform.shared.trial import counting_sql, trial_before_sql, trial_sql
 
 __all__ = [
     "CLOSED_STATES",
@@ -226,6 +226,7 @@ trials AS MATERIALIZED (
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
      AND f.zone_id = z.zone_id
     WHERE f.organization_id = :organization_id AND CAST(:before AS date) IS NULL
+      AND EXISTS (SELECT 1 FROM zones d WHERE d.trial_before IS NOT NULL)
       AND f.occurred_at_bucket < z.trial_before AND @TRIAL@
       AND f.zone_gate_status_at_event = 'approved'
       AND NOT EXISTS (SELECT 1 FROM partition_health h
@@ -307,9 +308,12 @@ SELECT
 """
 
 
-def closed_findings_statement(*, with_trial: bool = False) -> str:
+def closed_findings_statement(*, with_trial: bool = False, counting: bool = True) -> str:
     """La sentencia del histórico (solo constantes); ``with_trial``, la que puede traer lo del
-    ensayo. Van aparte para que la de siempre siga en el índice parcial de lo terminado."""
+    ensayo. Van aparte para que la de siempre siga en el índice parcial de lo terminado. Con
+    ``counting=False`` (ninguna zona cuenta aún desde una fecha) el criterio es ``false``: no
+    hay casos del ensayo y el plan no carga con él."""
+    trial = _TRIAL_SQL if counting else "false"
     return (
         _TEMPLATE.replace("@SCOPE@", _SCOPE)
         .replace("@LISTED@", _FINISHED_OR_TRIAL if with_trial else _FINISHED_STATES)
@@ -319,12 +323,14 @@ def closed_findings_statement(*, with_trial: bool = False) -> str:
         .replace("@EXPOSURE@", EXPOSURE_SQL)
         .replace("@ACTION@", ACTION_SQL)
         .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
-        .replace("@TRIAL@", _TRIAL_SQL)
+        .replace("@TRIAL@", trial)
     )
 
 
-def closed_summary_statement() -> str:
-    """La sentencia del resumen del histórico (solo constantes)."""
+def closed_summary_statement(*, counting: bool = True) -> str:
+    """La sentencia del resumen del histórico (solo constantes); ``counting`` como en
+    ``closed_findings_statement``."""
+    trial = _TRIAL_SQL if counting else "false"
     return (
         _SUMMARY.replace("@SCOPE@", _SCOPE)
         .replace("@STATES@", _STATES_SQL)
@@ -333,7 +339,7 @@ def closed_summary_statement() -> str:
         .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@MONTH_BEFORE@", _MONTH_BEFORE)
         .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
-        .replace("@TRIAL@", _TRIAL_SQL)
+        .replace("@TRIAL@", trial)
         .replace("@COVERS@", covers_sql("n.minute", "e"))
         .replace("@OTHER_COVERS@", covers_sql("m.minute", "o"))
     )
@@ -341,7 +347,20 @@ def closed_summary_statement() -> str:
 
 _STATEMENT: Final = text(closed_findings_statement())
 _WITH_TRIAL: Final = text(closed_findings_statement(with_trial=True))
+_PLAIN: Final = text(closed_findings_statement(counting=False))
+_DATED: Final = text(counting_sql())
+"""¿Alguna zona de la organización cuenta ya desde una fecha? Sin ninguna, ningún caso es del
+ensayo: la sentencia con lo del ensayo y la de siempre dan lo mismo que ``_PLAIN``, sin criterio."""
+
+
+async def _dated(transaction: Transaction, organization_id: uuid.UUID, now: datetime) -> bool:
+    """``_DATED``: una lectura de las zonas, nunca de los casos."""
+    found = await transaction.execute(_DATED, {"organization_id": organization_id, "now": now})
+    return bool(found.scalar())
+
+
 _SUMMARY_STATEMENT: Final = text(closed_summary_statement())
+_SUMMARY_PLAIN: Final = text(closed_summary_statement(counting=False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,9 +417,12 @@ class ClosedFindingsQuery:
             if filters.lifecycle_states is None
             else [state.value for state in filters.lifecycle_states]
         )
-        with_trial = trial or filters.period_to is not None or closed_in is not None
+        # Lo del ensayo sale con el periodo o el mes de cierre, si alguna zona ya cuenta (A-152).
+        counting = await _dated(transaction, organization_id, now)
+        asked = filters.period_to is not None or closed_in is not None
+        with_trial = trial or (asked and counting)
         result = await transaction.execute(
-            _WITH_TRIAL if with_trial else _STATEMENT,
+            _WITH_TRIAL if with_trial else _STATEMENT if counting else _PLAIN,
             {
                 "organization_id": organization_id,
                 "organization_wide": scope.organization_wide,
@@ -437,8 +459,9 @@ class ClosedFindingsQuery:
         now: datetime,
         closed_in: str | None = None,
     ) -> SummaryRows:
+        counting = await _dated(transaction, organization_id, now)
         result = await transaction.execute(
-            _SUMMARY_STATEMENT,
+            _SUMMARY_STATEMENT if counting else _SUMMARY_PLAIN,
             {
                 "organization_id": organization_id,
                 "organization_wide": scope.organization_wide,

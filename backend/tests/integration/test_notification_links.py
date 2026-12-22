@@ -691,8 +691,9 @@ def test_m_una_por_aviso_a_page_is_resolved_with_one_read(links: Links) -> None:
     assert {item["deep_link_ref"]["id"] for item in items} == {
         str(links.stack.finding_state_id(subject))
     }
-    # La lista, sus observaciones y sus zonas: tres lecturas, sean cuantos sean los avisos.
-    assert links.database.reads == 3
+    # Si alguna zona cuenta ya desde una fecha (A-152), la lista, sus observaciones y sus zonas:
+    # cuatro lecturas, sean cuantos sean los avisos.
+    assert links.database.reads == 4
 
 
 def _signed_by(links: Links, user: uuid.UUID) -> str:

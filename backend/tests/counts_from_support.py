@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -9,9 +11,28 @@ from typing import Any
 
 from vigia_contracts.canonical import canonicalize
 
-__all__ = ["any_day_counts", "arrived", "count_everything", "count_from_tomorrow"]
+__all__ = ["any_day_counts", "arrived", "count_everything", "count_from_tomorrow", "reads"]
 
 _NO_HASH = "0" * 64
+
+
+def reads(plan: Any, table: str) -> list[int]:
+    """Cuántas veces leyó ``table`` (``esquema.tabla``; con sus particiones) cada nodo del plan
+    ejecutado de ``EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON)``; 0 el que no se ejecutó."""
+    schema, name = table.split(".")
+    relations = re.compile(rf"{re.escape(name)}(_\d{{4}}_\d{{2}}|_default)?")
+    found: list[int] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        relation = str(node.get("Relation Name", ""))
+        if node.get("Schema") == schema and relations.fullmatch(relation):
+            found.append(int(node.get("Actual Loops", 0)))
+        for child in node.get("Plans", ()):
+            walk(child)
+
+    for entry in json.loads(plan) if isinstance(plan, str) else plan:
+        walk(entry["Plan"])
+    return found
 
 
 def any_day_counts(execute: Callable[..., Any]) -> None:

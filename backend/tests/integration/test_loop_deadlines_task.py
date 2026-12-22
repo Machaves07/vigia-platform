@@ -947,3 +947,42 @@ def test_the_deadline_of_a_trial_case_is_never_declared(stack: DeadlinesStack) -
     count_everything(world.stack.execute, organization.zone_id)
     assert {item.action_id for item in stack.evaluate(organization)} == {action_id}
     assert len(stack.overdue_records(finding)) == 2
+
+
+def test_the_meters_leave_the_trial_cases_out(
+    stack: DeadlinesStack, capture: MetricCapture
+) -> None:
+    """Los medidores del trabajador (A-152): cuando la fecha llega, el caso del ensayo deja de
+    contar como sin clasificar; sin fecha, vuelve. Con una zona que ya cuenta la sentencia lleva el
+    criterio; sin ninguna, no (``_COUNTING``), y las dos cuentan lo mismo."""
+    world = stack.actions.world
+    organization = world.organization()
+    received = world.ingest_finding(organization)
+    world.project(received)
+    telemetry = LoopWorkerTelemetry(
+        database=stack.actions.database,
+        contexts=world.stack.authz.contexts,
+        clock=world.stack.authz.sessions.clock,
+        task=stack.task,
+    )
+    where = {
+        "organization_id": str(organization.organization_id),
+        "plant_id": str(organization.plant_id),
+    }
+
+    def unclassified() -> float:
+        stack.run(telemetry.report_once())
+        (point,) = [
+            p for p in capture.points("loop_unclassified_findings") if p.attributes == where
+        ]
+        return float(point.value)
+
+    assert unclassified() == 1
+    count_from_tomorrow(world.stack.execute, organization.zone_id, stack.now())
+    try:
+        assert unclassified() == 1
+        stack.tick_to(stack.now() + DAY)
+        assert unclassified() == 0
+    finally:
+        count_everything(world.stack.execute, organization.zone_id)
+    assert unclassified() == 1

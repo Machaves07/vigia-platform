@@ -31,8 +31,11 @@ _ZONE: Final = text(
 _SUBJECTS: Final = text(
     "SELECT f.subject_id FROM loop.finding_state AS f"
     " WHERE f.organization_id = :organization_id AND f.zone_id = :zone_id"
+    " AND f.occurred_at_bucket < CAST(:since AS timestamptz)"
     " AND @TRIAL@".replace("@TRIAL@", trial_sql("f", before="CAST(:since AS timestamptz)"))
 )
+"""El prefiltro por cubo no cambia nada (el cubo nunca pasa del instante exacto y la ventana es de
+15 minutos o más) y deja fuera, por partición e índice, lo posterior al corte."""
 
 
 @dataclass(frozen=True, slots=True)

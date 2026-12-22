@@ -23,8 +23,9 @@ from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import text
 
-from tests.counts_from_support import any_day_counts, arrived
+from tests.counts_from_support import any_day_counts, arrived, reads
 from tests.integration.conftest import PostgresEndpoint
 from tests.loop_db import LoopScope, episode, finding_state, insert
 from tests.notification_support import (
@@ -37,6 +38,7 @@ from vigia_platform.identity.authz.authorize import Authorizer
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.notifications.digest import DigestWeeklyTask
 from vigia_platform.notifications.grouping import EmailGroupingTask
+from vigia_platform.notifications.observations import COUNTED_NOTICE_SQL
 from vigia_platform.notifications.reader import NotificationReader
 from vigia_platform.shared.context import Role, ScopeLevel
 
@@ -305,6 +307,8 @@ def _seed(site: Site, urgency: str) -> dict[str, uuid.UUID]:
         "de una ventana que cruza": notice(site.dated, early, case=crossing),
         "de después": notice(site.dated, site.start),
         "sin fecha": notice(site.plain, early),
+        # Se corta por la fecha de la zona del aviso, no por la del caso al que lleva.
+        "sin fecha, con el enlace del ensayo": notice(site.plain, early, case=trial),
         "de la zona": notice(site.dated, early, "zone_activated"),
     }
 
@@ -325,6 +329,48 @@ def test_the_list_drops_the_notices_of_trial_cases_and_only_those(
     assert _listed(site) == set(notices.values())
     site.clock_to(site.start)
     assert _listed(site) == set(notices.values()) - _of_the_trial(notices)
+
+
+def test_each_notice_is_cut_at_the_date_of_its_zone(world: NotificationWorld) -> None:
+    """Con fecha también en ``plain`` (una que ya llegó y no aparta nada), la lista oculta lo mismo:
+    el corte de cada aviso es el de su zona, de una sola lectura de las zonas."""
+    site = Site(world)
+    notices = _seed(site, "normal")
+    site._execute(
+        "UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1",
+        site.plain,
+        site.day - 30 * DAY,
+    )
+    site.clock_to(site.start)
+    assert _listed(site) == set(notices.values()) - _of_the_trial(notices)
+
+
+def test_the_list_reads_the_zones_once_and_not_once_per_notice(world: NotificationWorld) -> None:
+    """El criterio de la lista lee las zonas una vez por sentencia, no una por aviso. Antes de que
+    llegue la fecha no busca ningún caso, evento ni registro: no cuesta nada."""
+    site = Site(world)
+    notices = _seed(site, "normal")
+    shown = (
+        "SELECT count(*) FROM notifications.notification AS notification"  # noqa: S608
+        " WHERE notification.organization_id = :organization_id AND " + COUNTED_NOTICE_SQL
+    )
+    context = world.member_context(site.member)
+
+    def read(sql: str, moment: datetime) -> Any:
+        parameters = {"organization_id": site.organization, "now": moment}
+        ((value,),) = world.run(world.database.read(context, text(sql), parameters))
+        return value
+
+    for moment in (site.start - SECOND, site.start):
+        site.clock_to(moment)
+        trial = _of_the_trial(notices) if moment >= site.start else set()
+        assert read(shown, moment) == len(notices) - len(trial)
+        plan = read(f"EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {shown}", moment)
+        zones = reads(plan, "identity.zone")
+        assert zones and max(zones) <= 1, zones
+        if not trial:
+            for table in ("loop.finding_state", "shared.outbox_event", "ledger.ledger_record"):
+                assert sum(reads(plan, table)) == 0, table
 
 
 @pytest.mark.parametrize("kind", ["normal", "digest"])
