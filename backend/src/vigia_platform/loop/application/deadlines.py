@@ -100,6 +100,7 @@ from vigia_platform.shared.outbox.registries import (
     TaskIteration,
 )
 from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "ACTION_OVERDUE",
@@ -160,13 +161,17 @@ _CANDIDATES: Final = text(
     " WHERE organization_id = :organization_id"
     " AND lifecycle_state IN ('action_assigned', 'overdue')"
     " AND current_action_id IS NOT NULL AND due_at IS NOT NULL AND due_at <= :now"
+    " AND NOT @TRIAL@"
     " AND (CAST(:after_plant AS uuid) IS NULL"
     " OR (plant_id, due_at, finding_state_id)"
     " > (CAST(:after_plant AS uuid), CAST(:after_due AS timestamptz),"
     " CAST(:after_id AS uuid)))"
-    " ORDER BY plant_id, due_at, finding_state_id LIMIT :limit"
+    " ORDER BY plant_id, due_at, finding_state_id LIMIT :limit".replace(
+        "@TRIAL@", trial_sql("finding_state")
+    )
 )
-"""Fase 1: el índice parcial ``finding_state_overdue`` (organización, planta, ``due_at``)."""
+"""Fase 1: el índice parcial ``finding_state_overdue`` (organización, planta, ``due_at``). Un caso
+del ensayo no vence: ni registro ni aviso (``shared.trial``, A-152)."""
 _WRITTEN_KEYS: Final = text(
     "SELECT source_key FROM ledger.record_source_key"
     " WHERE organization_id = :organization_id AND record_type = 'action_overdue'"
@@ -649,13 +654,14 @@ _ITEMS: Final = text(
     " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
     " AND f.current_action_id IS NOT NULL AND f.due_at IS NOT NULL"
     " AND COALESCE(f.overdue_since, f.due_at) <= :latest_due"
+    " AND NOT @TRIAL@"
     " AND (CAST(:zone_ids AS uuid[]) IS NULL OR f.zone_id = ANY(CAST(:zone_ids AS uuid[])))"
     " AND (CAST(:due_from AS timestamptz) IS NULL OR f.due_at >= CAST(:due_from AS timestamptz))"
     " AND (CAST(:due_to AS timestamptz) IS NULL OR f.due_at < CAST(:due_to AS timestamptz))"
     " AND (CAST(:after_due AS timestamptz) IS NULL"
     " OR (f.due_at, f.finding_state_id)"
     " > (CAST(:after_due AS timestamptz), CAST(:after_id AS uuid)))"
-    " ORDER BY f.due_at, f.finding_state_id LIMIT :limit"
+    " ORDER BY f.due_at, f.finding_state_id LIMIT :limit".replace("@TRIAL@", trial_sql("f"))
 )
 """Las acciones vencidas de la planta, por el índice parcial ``finding_state_overdue``."""
 _BY_ZONE: Final = text(
@@ -670,10 +676,11 @@ _BY_ZONE: Final = text(
     " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
     " AND f.current_action_id IS NOT NULL AND f.due_at IS NOT NULL"
     " AND COALESCE(f.overdue_since, f.due_at) <= :latest_due"
+    " AND NOT @TRIAL@"
     " AND (CAST(:zone_ids AS uuid[]) IS NULL OR f.zone_id = ANY(CAST(:zone_ids AS uuid[])))"
     " AND (CAST(:due_from AS timestamptz) IS NULL OR f.due_at >= CAST(:due_from AS timestamptz))"
     " AND (CAST(:due_to AS timestamptz) IS NULL OR f.due_at < CAST(:due_to AS timestamptz))"
-    " GROUP BY f.zone_id ORDER BY f.zone_id"
+    " GROUP BY f.zone_id ORDER BY f.zone_id".replace("@TRIAL@", trial_sql("f"))
 )
 """El recuento por zona con el mismo filtro que ``_ITEMS`` (todas las páginas)."""
 _LATE_REVIEWS: Final = text(
@@ -685,7 +692,9 @@ _LATE_REVIEWS: Final = text(
     " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
     " AND NOT EXISTS (SELECT 1 FROM loop.interim_control AS n"
     " WHERE n.organization_id = c.organization_id AND n.previous_control_id = c.control_id)"
-    " AND @LATE@".replace("@LATE@", LATE_REVIEW_SQL)
+    " AND @LATE@ AND NOT @TRIAL@".replace("@LATE@", LATE_REVIEW_SQL).replace(
+        "@TRIAL@", trial_sql("f")
+    )
 )
 _PARTITION: Final = text(
     "SELECT state FROM loop.loop_projection_checkpoint"
@@ -771,6 +780,7 @@ class OverdueService:
             parameters = {
                 "organization_id": organization_id,
                 "plant_id": plant_id,
+                "now": now,
                 "latest_due": now - filters.min_overdue_days * _ONE_DAY,
                 "zone_ids": None
                 if filters.zone_ids is None

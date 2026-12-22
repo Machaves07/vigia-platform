@@ -23,6 +23,7 @@ import { readObservation } from '@/pages/shared/observationOrigin';
 import { findingTitle } from '@/pages/shared/findingTitle';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { ToObservation } from '@/pages/shared/ToObservation';
+import { TrialMark } from '@/pages/shared/Trial';
 import { detailClock, detailFailure, detailPort, type Plant } from '@/ports/scr08Detail';
 import { timelineNotice, timelinePort } from '@/ports/scr08Timeline';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -153,6 +154,7 @@ export default function Page() {
             <>
               <p data-part="finding_title">{findingTitle(data.family, zone?.name ?? null)}</p>
               <StatusChip state={data.lifecycle_state} />
+              {data.trial && <TrialMark />}
             </>
           )}
         </div>
@@ -197,7 +199,10 @@ export default function Page() {
             concession={concession}
             now={detailClock().now()}
             reopen={
-              steps && granted.has('actions.manage') && data.lifecycle_state === 'closed'
+              steps &&
+              !data.trial &&
+              granted.has('actions.manage') &&
+              data.lifecycle_state === 'closed'
                 ? stepsLink(data, timeZone)
                 : null
             }

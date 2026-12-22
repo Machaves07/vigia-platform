@@ -272,6 +272,8 @@ class FindingTimeline:
     truncated: bool
     summary: TimelineSummary
     milestones: tuple[Milestone, ...]
+    trial: bool = False
+    """Es del ensayo (``shared.trial``)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -818,6 +820,7 @@ def finding_timeline(inputs: TimelineInputs) -> FindingTimeline:
         truncated=inputs.truncated,
         summary=_summary(walk, rule, state),
         milestones=tuple(walk.milestones),
+        trial=bool(subject.get("trial")),
     )
 
 

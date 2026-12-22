@@ -37,6 +37,8 @@ aplicación** que la interfaz (``OrganizationGenesis``, ``SigningService``, ``De
 - ``declare-unrecoverable-attachment --organization --plant --attachment --sha256 --detected-at
   --operator`` (VIG-274, runbook 7.3, paso 4): escribe ``closure_attachment_unrecoverable`` en el
   expediente con el contexto de U-04, como la anterior; ``--dry-run`` y ``--yes`` igual.
+- ``zone-counts-from --organization --zone --from|--clear --operator`` (A-152,
+  ``accreditation.counts_from_admin``): el día desde el que cuenta una zona, auditado.
 
 **Rotaciones siempre auditadas** (revisión de VIG-93): una clave Ed25519 se rota solo si el
 almacén escribe sus registros y su auditoría ``key_rotated`` en la **misma** transacción que la
@@ -963,6 +965,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_operator(publish)
     _add_common(publish)
     _node_configuration_module().add_parser(commands)
+    _zone_counts_from_module().add_parser(commands)
     return parser
 
 
@@ -1787,6 +1790,19 @@ async def _node_configuration(
     await _node_configuration_module().run(args, config, runtime, streams)
 
 
+def _zone_counts_from_module() -> Any:
+    """``accreditation.counts_from_admin``: importa este módulo, así que va al usarlo."""
+    from vigia_platform.accreditation import counts_from_admin
+
+    return counts_from_admin
+
+
+async def _zone_counts_from(
+    args: argparse.Namespace, config: AdminConfig, runtime: AdminRuntime, streams: Streams
+) -> None:
+    await _zone_counts_from_module().run(args, config, runtime, streams)
+
+
 type Command = Callable[[argparse.Namespace, AdminConfig, AdminRuntime, Streams], Awaitable[None]]
 
 COMMANDS: Final[Mapping[str, Command]] = {
@@ -1802,6 +1818,7 @@ COMMANDS: Final[Mapping[str, Command]] = {
     "record-restore-drill": _record_restore_drill,
     "set-node-rate-brake": _set_node_rate_brake,
     "node-configuration": _node_configuration,
+    "zone-counts-from": _zone_counts_from,
     "regenerate-revocation-list": _regenerate_revocation_list,
     "revocation-list": _regenerate_revocation_list,
 }

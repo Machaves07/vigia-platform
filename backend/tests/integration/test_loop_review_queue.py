@@ -29,6 +29,7 @@ from typing import Any, Final
 
 import pytest
 
+from tests.counts_from_support import count_everything, count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject
 from tests.loop_classification_support import BLOCKED_REASON, BLOCKED_REJECTION
@@ -599,3 +600,19 @@ def test_out_of_scope_answers_like_missing_and_writes_nothing(
     assert _untouched(stack, detection) == before_own
     zone_coordinator = stack.member(world.a, Role.COORDINATOR_SST, ScopeLevel.ZONE, site.zone_id)
     assert stack.resolve(zone_coordinator, detection).status_code == 201
+
+
+def test_a_trial_case_is_neither_in_the_queue_nor_reminded(stack: ReviewQueueStack) -> None:
+    """«Cuenta desde» (A-152): una dudosa del ensayo que nadie resolvió, con el plazo vencido."""
+    organization = stack.world.organization()
+    detection = stack.in_review(organization)
+    _make_overdue(stack, detection)
+    count_from_tomorrow(stack.world.stack.execute, organization.zone_id, stack.world.stack.now())
+    stack.tick(24 * 3600)
+    reminder = _reminder(stack)
+    assert stack.run(_remind(stack, reminder, organization)) == ()
+    row = stack.queue_row(detection)
+    assert row is not None and (row["reminders_sent"], row["state"]) == (0, "pending")
+    assert stack.overdue_events(organization, detection.subject_id) == []
+    count_everything(stack.world.stack.execute, organization.zone_id)
+    assert len(stack.run(_remind(stack, reminder, organization))) == 1

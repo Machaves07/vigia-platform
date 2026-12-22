@@ -206,6 +206,8 @@ class InboxItemOut(_Strict):
     action: ListedActionOut | None
     unclosable_review_day: date | None
     """El día en que toca volver a mirar lo que no se puede cerrar."""
+    trial: bool = False
+    """Es del ensayo: pasó antes del día desde el que cuenta su zona (A-152)."""
 
 
 class ZoneOut(_Strict):
@@ -301,6 +303,7 @@ def item_view(item: InboxItem) -> InboxItemOut:
         answer_last_day=item.answer_last_day,
         action=listed_action_out(item.action),
         unclosable_review_day=item.unclosable_review_day,
+        trial=item.trial,
     )
 
 
@@ -593,6 +596,8 @@ class FindingDetailOut(_Strict):
     """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E, O-99)."""
     photos_gone: PhotosGoneOut | None = None
     """Solo si ya no queda ninguna foto porque cumplieron su plazo; si no llegaron, ``null``."""
+    trial: bool = False
+    """Es del ensayo: se consulta, pero no espera nada (A-152)."""
 
 
 class ReviewResolutionItemOut(_Strict):
@@ -841,6 +846,7 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
             )
         ),
         doubt=doubt_view(detail.doubt),
+        trial=detail.trial,
         photos_gone=(
             None
             if detail.photos_gone is None

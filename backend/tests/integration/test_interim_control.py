@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
+from tests.counts_from_support import count_everything, count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import IngestedSubject
 from tests.loop_unclosable_support import UnclosableStack, Who, unclosable_stack
@@ -536,3 +537,20 @@ def test_m_incerrable_nuevo_a_declaration_is_no_longer_accepted(stack: Unclosabl
         )
     assert rejected.value.detail_code.value == "loop_unclosable_no_longer_accepted"
     assert stack.untouched(subject) == before
+
+
+def test_the_review_of_a_trial_control_is_not_told(stack: UnclosableStack) -> None:
+    """«Cuenta desde» (A-152): el control se puso en el ensayo y su revisión cae después."""
+    subject = stack.assigned()
+    who, action = stack.member(subject.organization, Role.COORDINATOR_SST), _action(stack, subject)
+    assert _record(stack, who, action, review_days=2).status_code == 201
+    zone = subject.organization.zone_id
+    count_from_tomorrow(stack.execute, zone, stack.now())
+    try:
+        stack.tick(3 * DAY.total_seconds())
+        assert _mark(stack, subject) == 0
+        assert _due_events(stack, subject) == []
+    finally:
+        count_everything(stack.execute, zone)
+    _mark(stack, subject)
+    assert len(_due_events(stack, subject)) == 1

@@ -19,6 +19,7 @@ import { doubtOf } from '@/pages/shared/safeWrite';
 import { opensSteps } from '@/pages/shared/observationDoor';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { ToObservation } from '@/pages/shared/ToObservation';
+import { TrialNote } from '@/pages/shared/Trial';
 import {
   correlationIdOf,
   plantTimeZone,
@@ -169,6 +170,7 @@ export function RootCause({
     start.status === 'idle' &&
     left !== null &&
     current.status === 'ready' &&
+    !current.value.trial &&
     current.value.analysis?.analysis_id === left
       ? {
           status: 'started',
@@ -217,6 +219,8 @@ export function RootCause({
     );
   };
   const saved = current.status === 'ready' ? current.value.analysis : null;
+  // Un caso del ensayo se consulta: ni se empieza ni se retoma su análisis (A-152).
+  const trial = current.status === 'ready' && current.value.trial;
   const embedded = onSigned !== undefined;
   const Wrapper = embedded ? 'div' : 'main';
   return (
@@ -274,7 +278,8 @@ export function RootCause({
               })}
         />
       ) : null}
-      {saved !== null && current.status === 'ready' ? (
+      {trial ? <TrialNote /> : null}
+      {saved !== null && current.status === 'ready' && !trial ? (
         <InProgress
           analysis={saved}
           hasDraft={current.value.assistant_request_id !== null}
@@ -287,7 +292,7 @@ export function RootCause({
           }}
         />
       ) : null}
-      {current.status === 'ready' && saved === null ? (
+      {current.status === 'ready' && saved === null && !trial ? (
         <>
           <button type="button" disabled={pending} onClick={run}>
             {text(

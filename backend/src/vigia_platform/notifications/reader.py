@@ -47,7 +47,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, case, cast, column, exists, not_, or_, select, table, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    TextClause,
+    and_,
+    case,
+    cast,
+    column,
+    exists,
+    not_,
+    or_,
+    select,
+    table,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import Executable
 
@@ -67,6 +82,8 @@ from vigia_platform.notifications.adapters.postgres.tables import (
 from vigia_platform.notifications.catalog import ASKS_COORDINATOR, OBSERVATION_EVENTS
 from vigia_platform.notifications.facts import Fact, Place, fact_of, find_places
 from vigia_platform.notifications.observations import (
+    COUNTED_NOTICE_SQL,
+    COUNTING_ZONES,
     Observation,
     find_observations,
     observation_ref,
@@ -247,12 +264,20 @@ class NotificationReader:
             ),
         )
         asking = or_(immediate, and_(n.c.event_name.in_(sorted(ASKS_COORDINATOR)), not_(own)))
-        conditions = [
+        conditions: list[ColumnElement[bool] | TextClause] = [
             n.c.organization_id == context.organization_id,
             n.c.recipient_user_id == context.actor.id,
         ]
         if not include_archived:
             conditions.append(n.c.archived_at.is_(None))
+        # Los de un caso del ensayo ya no le dicen nada (A-152); si ninguna zona cuenta aún desde
+        # una fecha, no hay ninguno y el criterio no entra en la sentencia.
+        now = self._clock.now()
+        counting = await self._database.read(
+            context, COUNTING_ZONES, {"organization_id": context.organization_id, "now": now}
+        )
+        if counting[0][0]:
+            conditions.append(text(COUNTED_NOTICE_SQL).bindparams(now=now))
         if asks:
             conditions.append(asking)
         if status is NotificationStatusFilter.UNREAD:

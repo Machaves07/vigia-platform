@@ -82,7 +82,11 @@ from vigia_platform.notifications.delivery import (
     email_plan,
     write_notification,
 )
-from vigia_platform.notifications.observations import find_observations, observation_ref
+from vigia_platform.notifications.observations import (
+    Observation,
+    find_observations,
+    observation_ref,
+)
 from vigia_platform.notifications.recipients import (
     DeepLink,
     EventScope,
@@ -104,6 +108,7 @@ from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.outbox.publish import OutboxEvent
 from vigia_platform.shared.outbox.registries import Consumer, ConsumerRegistry
+from vigia_platform.shared.trial import trial_before_sql, trial_sql
 
 __all__ = [
     "NOTIFICATION_ENGINE",
@@ -131,6 +136,16 @@ _SUBJECT_STATE: Final = text(
     " AND subject_kind = 'finding' AND subject_id = :subject_id"
 )
 """El estado del sujeto del hallazgo si la proyección ya lo creó (TASK-619)."""
+_COUNTING: Final = text(
+    "SELECT @TRIAL_BEFORE@ IS NOT NULL FROM identity.zone AS z"
+    " WHERE z.organization_id = :organization_id AND z.zone_id = :zone_id".replace(
+        "@TRIAL_BEFORE@", trial_before_sql("z")
+    )
+)
+_TRIAL_CASE: Final = text(
+    "SELECT @TRIAL@ FROM loop.finding_state AS f WHERE f.organization_id = :organization_id"
+    " AND f.finding_state_id = :finding_state_id".replace("@TRIAL@", trial_sql("f"))
+)
 _LINK_FIELDS: Final[Mapping[str, tuple[str, str]]] = {
     "export_available": ("export", "export_id"),
     "monthly_package_available": ("package", "package_id"),
@@ -264,6 +279,8 @@ class NotificationEngine:
             event, transaction
         ):
             return 0
+        if await self._trial(event, transaction):
+            return 0
         urgency = entry.urgency_for(event.payload)
         # Un plazo se dice por su último día, que depende de la hora de la planta (A-141).
         timezone = (
@@ -323,9 +340,44 @@ class NotificationEngine:
             created += await self._write(transaction, draft, sorted(local), plan)
         return created
 
+    async def _trial(self, event: OutboxEvent, transaction: Transaction) -> bool:
+        """``True`` si el evento es de un caso del ensayo (``shared.trial``, A-152): de él no sale
+        ningún aviso, aunque se registre algo cuando la zona ya cuenta.
+
+        Es el mismo criterio que el de las listas y sobre la misma fila: lo que está en Pendientes
+        avisa. Si la proyección aún no tiene el caso, se avisa: el silencio nunca es el valor por
+        defecto."""
+        zone_id = _uuid(event.payload.get("zone_id"))
+        if event.event_name not in OBSERVATION_EVENTS or zone_id is None:
+            return False
+        scope = {"organization_id": event.organization_id, "now": self._clock.now()}
+        counting = await transaction.execute(_COUNTING, {**scope, "zone_id": zone_id})
+        if not counting.scalar():
+            return False
+        observation = await self._observation(event, transaction)
+        if observation is None:
+            return False
+        found = await transaction.execute(
+            _TRIAL_CASE, {**scope, "finding_state_id": observation.finding_state_id}
+        )
+        return bool(found.scalar())
+
     async def _observation_link(
         self, event: OutboxEvent, transaction: Transaction
     ) -> DeepLink | None:
+        """El enlace a la observación del evento, si ya se encuentra."""
+        observation = await self._observation(event, transaction)
+        if observation is None:
+            return None
+        return (
+            DeepLink("queue_item", observation.subject_id)
+            if observation.in_review
+            else DeepLink("finding", observation.finding_state_id)
+        )
+
+    async def _observation(
+        self, event: OutboxEvent, transaction: Transaction
+    ) -> Observation | None:
         """La observación del evento en la proyección, o ``None`` si aún no está o no se pudo leer.
 
         Va en una transacción **propia**, como las lecturas de la identidad: si falla, el aviso sale
@@ -351,13 +403,7 @@ class NotificationEngine:
                 event_id=str(event.event_id),
             )
             return None
-        if observation is None:
-            return None
-        return (
-            DeepLink("queue_item", observation.subject_id)
-            if observation.in_review
-            else DeepLink("finding", observation.finding_state_id)
-        )
+        return observation
 
     async def _controlled_risk(self, event: OutboxEvent, transaction: Transaction) -> bool:
         """``True`` si el hallazgo del evento queda en «Riesgo controlado» (TASK-619).

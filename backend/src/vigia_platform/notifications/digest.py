@@ -47,6 +47,7 @@ from vigia_platform.notifications.grouping import (
     DigestGrouperBase,
     candidates_statement,
     last_window_to,
+    zones_counting,
 )
 from vigia_platform.notifications.preferences import preference_for
 from vigia_platform.shared.clock import Clock
@@ -86,9 +87,13 @@ class DigestWeeklyTask(DigestGrouperBase):
 
     async def run(self, transaction: Transaction) -> None:
         organization_id = transaction.context.organization_id
+        now = self._clock.now()
+        counting = await zones_counting(transaction, now)
         rows = (
             await transaction.execute(
-                candidates_statement(organization_id, NotificationUrgency.DIGEST)
+                candidates_statement(
+                    organization_id, NotificationUrgency.DIGEST, now, counting=counting
+                )
             )
         ).all()
         by_recipient: dict[uuid.UUID, list[Row[Any]]] = defaultdict(list)

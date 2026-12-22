@@ -71,6 +71,7 @@ export function closedRow(
     exposure_ms: 10_000,
     closed_at: '2026-03-10T15:00:00.000Z',
     action: { ...ACTION, has_evidence: true },
+    trial: false,
     ...changes,
   };
 }
@@ -166,9 +167,10 @@ export async function lists({
       asked.closed.push(searchParams);
       const states = searchParams.getAll('lifecycle_state');
       const wanted = searchParams.getAll('zone_id');
+      const trial = searchParams.get('trial') === 'true';
       const found = closed.filter(
         (each) =>
-          states.includes(each.lifecycle_state) &&
+          (trial ? each.trial : states.includes(each.lifecycle_state)) &&
           (wanted.length === 0 || wanted.includes(each.zone_id)) &&
           each.occurred_at >= (searchParams.get('from') ?? '') &&
           each.occurred_at < (searchParams.get('to') ?? '9'),

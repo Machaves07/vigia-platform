@@ -31,6 +31,11 @@ que abre cada fila sí se audita. **Alcance** (BR-LAZ-01): la seguridad a nivel 
 organización; las zonas son las del alcance de la sesión con ``findings.read`` y, de ellas, las
 pedidas. **BR-LAZ-12**: solo filas con la compuerta de uso ``approved`` en el instante del hecho.
 
+**Lo del ensayo** (``shared.trial``, A-152) no cuenta con lo terminado y se pide aparte: con
+``trial``, la lista son **todos** los casos del ensayo, en cualquier estado, también los que
+quedaron abiertos o sin responder. Sin él también salen, marcados, si lo que se pide (el periodo o
+el mes de cierre) termina antes de la fecha desde la que cuenta su zona. El resumen los cuenta.
+
 La sentencia es fija: los filtros ausentes viajan como ``NULL`` y se construye aquí, al importar,
 con constantes (nunca con datos de la petición).
 """
@@ -41,7 +46,7 @@ import json
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -60,6 +65,7 @@ from vigia_platform.loop.domain.enums import FindingLifecycleState
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import counting_sql, trial_before_sql, trial_sql
 
 __all__ = [
     "CLOSED_STATES",
@@ -93,9 +99,11 @@ _OTHER_STATES_SQL: Final = ", ".join(
 _MARGIN_SQL: Final = f"interval '{MAX_WINDOW_MINUTES} minutes'"
 """Prefiltro por cubo del borde inferior del periodo, como la bandeja (``inbox_query``)."""
 
+_TRIAL_SQL: Final = trial_sql("f", before="z.trial_before")
+
 _SCOPE: Final = """
 WITH zones AS (
-    SELECT z.organization_id, z.plant_id, z.zone_id
+    SELECT z.organization_id, z.plant_id, z.zone_id, @TRIAL_BEFORE@ AS trial_before
     FROM identity.zone z
     WHERE z.organization_id = :organization_id
       AND (CAST(:organization_wide AS boolean)
@@ -124,6 +132,17 @@ _CLOSED_IN: Final = """(f.lifecycle_state = 'closed' AND f.closed_at IS NOT NULL
                = CAST(:closed_in AS text))"""
 """Se cerró en el mes ``:closed_in`` (``AAAA-MM``), en la hora de su planta. La misma condición en
 la lista y en el resumen: cuentan lo mismo."""
+_MONTH_BEFORE: Final = """(to_date(CAST(:closed_in AS text) || '-01', 'YYYY-MM-DD')
+           + interval '1 month') AT TIME ZONE pl.timezone <= z.trial_before"""
+"""El mes ``:closed_in`` terminó antes de que la zona empezara a contar: se ve entero."""
+_FINISHED_STATES: Final = f"f.lifecycle_state IN ({_STATES_SQL})\n      AND NOT @TRIAL@"
+"""Lo terminado que cuenta, con los estados como literal para el índice parcial."""
+_FINISHED_OR_TRIAL: Final = f"""CASE WHEN @TRIAL@
+           THEN CAST(:trial AS boolean)
+                OR COALESCE(CAST(:period_to AS timestamptz) <= z.trial_before, false)
+                OR COALESCE({_MONTH_BEFORE}, false)
+           ELSE NOT CAST(:trial AS boolean) AND f.lifecycle_state IN ({_STATES_SQL}) END"""
+"""Con lo del ensayo que se pidió, en cualquier estado."""
 
 _TEMPLATE: Final = """@SCOPE@page AS (
     SELECT f.finding_state_id, f.plant_id, f.zone_id, f.subject_kind, f.subject_id,
@@ -131,7 +150,7 @@ _TEMPLATE: Final = """@SCOPE@page AS (
            f.current_classification_outcome, f.current_reason_category,
            f.current_action_id IS NOT NULL AS has_action,
            f.has_signed_root_cause, f.single_occupancy_zone, f.aggregation_window_minutes,
-           f.occurred_at_exact, f.occurred_at_bucket
+           f.occurred_at_exact, f.occurred_at_bucket, @MARK@ AS trial
     FROM loop.finding_state f
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
@@ -139,7 +158,7 @@ _TEMPLATE: Final = """@SCOPE@page AS (
     JOIN identity.plant pl
       ON pl.organization_id = f.organization_id AND pl.plant_id = f.plant_id
     WHERE f.organization_id = :organization_id
-      AND f.lifecycle_state IN (@STATES@)
+      AND @LISTED@
       AND f.zone_gate_status_at_event = 'approved'
       AND NOT EXISTS (SELECT 1 FROM partition_health h
                       WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
@@ -179,7 +198,8 @@ SELECT
 
 _SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
     SELECT f.plant_id, f.zone_id, f.lifecycle_state, f.subject_kind, f.subject_id,
-           f.single_occupancy_zone, @CLOSED_IN@ AS closed_in_month,
+           f.single_occupancy_zone, @TRIAL@ AS trial,
+           @CLOSED_IN@ AND (NOT @TRIAL@ OR @MONTH_BEFORE@) AS closed_in_month,
            (CASE WHEN f.single_occupancy_zone
                  THEN date_bin(make_interval(mins => f.aggregation_window_minutes),
                                f.occurred_at_exact, TIMESTAMPTZ 'epoch')
@@ -199,16 +219,30 @@ _SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
            OR (f.lifecycle_state = 'controlled_risk'
                AND f.occurred_at_bucket < CAST(:before AS date) + interval '2 days'))
 ),
+trials AS MATERIALIZED (
+    SELECT f.zone_id, count(*) AS total
+    FROM loop.finding_state f
+    JOIN zones z
+      ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
+     AND f.zone_id = z.zone_id
+    WHERE f.organization_id = :organization_id AND CAST(:before AS date) IS NULL
+      AND EXISTS (SELECT 1 FROM zones d WHERE d.trial_before IS NOT NULL)
+      AND f.occurred_at_bucket < z.trial_before AND @TRIAL@
+      AND f.zone_gate_status_at_event = 'approved'
+      AND NOT EXISTS (SELECT 1 FROM partition_health h
+                      WHERE h.plant_id = f.plant_id AND h.state <> 'healthy')
+    GROUP BY f.zone_id
+),
 earlier AS MATERIALIZED (
     SELECT DISTINCT f.day FROM finished f
-    WHERE f.lifecycle_state = 'controlled_risk'
+    WHERE f.lifecycle_state = 'controlled_risk' AND NOT f.trial
       AND (CAST(:before AS date) IS NULL OR f.day < CAST(:before AS date))
     ORDER BY f.day DESC LIMIT @DAYS@ + 1
 ),
 shown AS MATERIALIZED (SELECT e.day FROM earlier e ORDER BY e.day DESC LIMIT @DAYS@),
 controlled AS MATERIALIZED (
     SELECT f.* FROM finished f JOIN shown s ON s.day = f.day
-    WHERE f.lifecycle_state = 'controlled_risk'
+    WHERE f.lifecycle_state = 'controlled_risk' AND NOT f.trial
 ),
 others AS MATERIALIZED (
     SELECT f.zone_id, o.started_at, o.ended_at
@@ -258,8 +292,9 @@ days AS (
 SELECT
     (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.zone_id, t.lifecycle_state), '[]'::jsonb)
        FROM (SELECT f.zone_id, f.lifecycle_state, count(*) AS total
-               FROM finished f WHERE CAST(:before AS date) IS NULL
+               FROM finished f WHERE CAST(:before AS date) IS NULL AND NOT f.trial
               GROUP BY f.zone_id, f.lifecycle_state) t) AS totals,
+    (SELECT COALESCE(jsonb_object_agg(t.zone_id, t.total), '{}'::jsonb) FROM trials t) AS trials,
     (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.zone_id), '[]'::jsonb)
        FROM (SELECT f.zone_id, count(*) AS total FROM finished f WHERE f.closed_in_month
               GROUP BY f.zone_id) t) AS closed_in_month,
@@ -273,33 +308,59 @@ SELECT
 """
 
 
-def closed_findings_statement() -> str:
-    """La sentencia del histórico (solo constantes)."""
+def closed_findings_statement(*, with_trial: bool = False, counting: bool = True) -> str:
+    """La sentencia del histórico (solo constantes); ``with_trial``, la que puede traer lo del
+    ensayo. Van aparte para que la de siempre siga en el índice parcial de lo terminado. Con
+    ``counting=False`` (ninguna zona cuenta aún desde una fecha) el criterio es ``false``: no
+    hay casos del ensayo y el plan no carga con él."""
+    trial = _TRIAL_SQL if counting else "false"
     return (
         _TEMPLATE.replace("@SCOPE@", _SCOPE)
-        .replace("@STATES@", _STATES_SQL)
+        .replace("@LISTED@", _FINISHED_OR_TRIAL if with_trial else _FINISHED_STATES)
+        .replace("@MARK@", "@TRIAL@" if with_trial else "false")
         .replace("@MARGIN@", _MARGIN_SQL)
         .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@EXPOSURE@", EXPOSURE_SQL)
         .replace("@ACTION@", ACTION_SQL)
+        .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
+        .replace("@TRIAL@", trial)
     )
 
 
-def closed_summary_statement() -> str:
-    """La sentencia del resumen del histórico (solo constantes)."""
+def closed_summary_statement(*, counting: bool = True) -> str:
+    """La sentencia del resumen del histórico (solo constantes); ``counting`` como en
+    ``closed_findings_statement``."""
+    trial = _TRIAL_SQL if counting else "false"
     return (
         _SUMMARY.replace("@SCOPE@", _SCOPE)
         .replace("@STATES@", _STATES_SQL)
         .replace("@OTHER_STATES@", _OTHER_STATES_SQL)
         .replace("@DAYS@", str(CONTROLLED_DAYS))
         .replace("@CLOSED_IN@", _CLOSED_IN)
+        .replace("@MONTH_BEFORE@", _MONTH_BEFORE)
+        .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
+        .replace("@TRIAL@", trial)
         .replace("@COVERS@", covers_sql("n.minute", "e"))
         .replace("@OTHER_COVERS@", covers_sql("m.minute", "o"))
     )
 
 
 _STATEMENT: Final = text(closed_findings_statement())
+_WITH_TRIAL: Final = text(closed_findings_statement(with_trial=True))
+_PLAIN: Final = text(closed_findings_statement(counting=False))
+_DATED: Final = text(counting_sql())
+"""¿Alguna zona de la organización cuenta ya desde una fecha? Sin ninguna, ningún caso es del
+ensayo: la sentencia con lo del ensayo y la de siempre dan lo mismo que ``_PLAIN``, sin criterio."""
+
+
+async def _dated(transaction: Transaction, organization_id: uuid.UUID, now: datetime) -> bool:
+    """``_DATED``: una lectura de las zonas, nunca de los casos."""
+    found = await transaction.execute(_DATED, {"organization_id": organization_id, "now": now})
+    return bool(found.scalar())
+
+
 _SUMMARY_STATEMENT: Final = text(closed_summary_statement())
+_SUMMARY_PLAIN: Final = text(closed_summary_statement(counting=False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,6 +377,8 @@ class SummaryRows:
     """La fila única del resumen, ya decodificada."""
 
     totals: tuple[dict[str, Any], ...]
+    trials: dict[str, int]
+    """Por zona, cuántos casos del ensayo hay, en cualquier estado; vacío con ``before``."""
     closed_in_month: tuple[dict[str, Any], ...]
     """Por zona, las que se cerraron en el mes pedido; vacía sin mes."""
     days: tuple[dict[str, Any], ...]
@@ -345,15 +408,21 @@ class ClosedFindingsQuery:
         filters: InboxFilters,
         after: InboxCursor | None,
         limit: int,
+        now: datetime,
         closed_in: str | None = None,
+        trial: bool = False,
     ) -> ClosedRows:
         states = (
             None
             if filters.lifecycle_states is None
             else [state.value for state in filters.lifecycle_states]
         )
+        # Lo del ensayo sale con el periodo o el mes de cierre, si alguna zona ya cuenta (A-152).
+        counting = await _dated(transaction, organization_id, now)
+        asked = filters.period_to is not None or closed_in is not None
+        with_trial = trial or (asked and counting)
         result = await transaction.execute(
-            _STATEMENT,
+            _WITH_TRIAL if with_trial else _STATEMENT if counting else _PLAIN,
             {
                 "organization_id": organization_id,
                 "organization_wide": scope.organization_wide,
@@ -369,6 +438,8 @@ class ClosedFindingsQuery:
                 "after_id": None if after is None else after.finding_state_id,
                 "limit": limit,
                 "closed_in": closed_in,
+                "now": now,
+                **({"trial": trial} if with_trial else {}),
             },
         )
         row = result.one()
@@ -385,10 +456,12 @@ class ClosedFindingsQuery:
         organization_id: uuid.UUID,
         scope: SessionScope,
         before: date | None,
+        now: datetime,
         closed_in: str | None = None,
     ) -> SummaryRows:
+        counting = await _dated(transaction, organization_id, now)
         result = await transaction.execute(
-            _SUMMARY_STATEMENT,
+            _SUMMARY_STATEMENT if counting else _SUMMARY_PLAIN,
             {
                 "organization_id": organization_id,
                 "organization_wide": scope.organization_wide,
@@ -397,11 +470,18 @@ class ClosedFindingsQuery:
                 "zone_ids": None,
                 "before": before,
                 "closed_in": closed_in,
+                "now": now,
             },
         )
         row = result.one()
         return SummaryRows(
             totals=tuple(dict(entry) for entry in _loaded(row.totals)),
+            trials={
+                str(zone): int(total)
+                for zone, total in (
+                    json.loads(row.trials) if isinstance(row.trials, str | bytes) else row.trials
+                ).items()
+            },
             closed_in_month=tuple(dict(entry) for entry in _loaded(row.closed_in_month)),
             days=tuple(dict(entry) for entry in _loaded(row.days)),
             next_before=row.next_before,

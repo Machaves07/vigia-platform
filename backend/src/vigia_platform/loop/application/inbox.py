@@ -156,6 +156,8 @@ class InboxItem:
     action: ListedAction | None
     unclosable_review_day: date | None
     """El día de la planta en que toca volver a mirar lo que no se puede cerrar."""
+    trial: bool
+    """Es del ensayo: pasó antes del día desde el que cuenta su zona (``shared.trial``)."""
     cursor: InboxCursor
 
 
@@ -368,6 +370,7 @@ def inbox_item(
             else None,
             timezone,
         ),
+        trial=bool(row.get("trial")),
         cursor=InboxCursor(_instant(row["occurred_at_bucket"]), finding_state_id),
     )
 
@@ -445,6 +448,7 @@ class InboxService:
         )
         if reduced is None:
             await self._authorizer.deny(context, _READ, Resource.organization(organization_id))
+        now = self._clock.now()
         async with self._database.transaction(reduced) as transaction:
             rows = await self._query.page(
                 transaction,
@@ -453,6 +457,7 @@ class InboxService:
                 filters=filters,
                 after=after,
                 limit=limit + 1,
+                now=now,
                 newest_first=newest_first,
                 pending_only=pending_only,
             )
@@ -465,7 +470,6 @@ class InboxService:
                     await self._authorizer.deny(
                         reduced, _READ, Resource(organization_id, "zone", zone_id)
                     )
-        now = self._clock.now()
         items = tuple(
             inbox_item(row, rows.configurations.get(str(row["plant_id"])), now)
             for row in rows.items[:limit]

@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any, Final
 
 from sqlalchemy import text
 
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import counts_from_sql
 
 __all__ = ["ZoneStandingQuery"]
 
@@ -39,7 +41,7 @@ _STANDING: Final = text(
            CAST(g.mounting ->> 'decided_at' AS timestamptz) AS mounting_decided_at,
            g.usage ->> 'status' AS usage_status,
            CAST(g.usage ->> 'decided_at' AS timestamptz) AS usage_decided_at,
-           a.node_id, i.last_heartbeat_at,
+           a.node_id, i.last_heartbeat_at, @COUNTS_FROM@ AS counts_from,
            (SELECT v.catalog_version FROM catalog.zone_catalog_version v
              WHERE v.organization_id = z.organization_id AND v.zone_id = z.zone_id
                AND v.superseded_at IS NULL
@@ -86,7 +88,7 @@ _STANDING: Final = text(
            OR z.plant_id = ANY(CAST(:plant_ids AS uuid[]))
            OR z.zone_id = ANY(CAST(:zone_ids AS uuid[])))
     ORDER BY z.plant_id, z.zone_id
-    """
+    """.replace("@COUNTS_FROM@", counts_from_sql("z"))
 )
 
 
@@ -102,6 +104,7 @@ class ZoneStandingQuery:
         organization_wide: bool,
         plant_ids: Sequence[uuid.UUID],
         zone_ids: Sequence[uuid.UUID],
+        now: datetime,
     ) -> tuple[Mapping[str, Any], ...]:
         result = await transaction.execute(
             _STANDING,
@@ -110,6 +113,7 @@ class ZoneStandingQuery:
                 "organization_wide": organization_wide,
                 "plant_ids": list(plant_ids),
                 "zone_ids": list(zone_ids),
+                "now": now,
             },
         )
         return tuple(dict(row._mapping) for row in result)

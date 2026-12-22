@@ -159,6 +159,8 @@ interface Options {
   readonly held?: Partial<Record<'before' | 'pending' | 'exposure' | 'actions', Promise<void>>>;
   /** El resumen que pide esta zona no llega. */
   readonly unreadable?: string;
+  /** Desde qué día cuenta cada zona (A-152). */
+  readonly since?: Readonly<Record<string, string>>;
 }
 
 function Where() {
@@ -187,6 +189,7 @@ async function open({
   all = ZONES,
   held = {},
   unreadable,
+  since = {},
 }: Options = {}) {
   const unread = partitions ? [{ plant_id: PLANT, notice: 'projection_rebuilding' }] : [];
   const f = await fixture([...COORDINATOR], {
@@ -243,11 +246,12 @@ async function open({
           to,
           (wanted.length === 0 ? all : wanted).map((zone) => {
             const index = all.indexOf(zone);
-            return measuredMonth(zone, from, to, {
+            const month = measuredMonth(zone, from, to, {
               seconds: 30 * (index + 1),
               confirmed: index + 1,
               missing: has ? (index === 0 ? missing : 0) : 31,
             });
+            return { ...month, counts_from: since[zone] ?? null };
           }),
         ),
       );
@@ -698,6 +702,24 @@ describe('Reunión del mes · qué meses', { timeout: 60_000 }, () => {
       'su informe todavía no ha salido: sale en los primeros días de marzo',
     );
   });
+
+  it.each([
+    ['las dos en uso', { [FIRST]: '2026-03-01', [SECOND]: '2026-03-01' }, true],
+    ['solo una', { [FIRST]: '2026-03-01' }, false],
+  ] as const)(
+    'm_promete_informe: el mes que terminó es del ensayo si lo es en %s',
+    async (_, since, trial) => {
+      const view = await open({ measured: ['2026-02', '2026-03'], since });
+      await view.shown('zones_table');
+      expect(months()[1]).toBe(trial ? 'Febrero de 2026, ensayo' : 'Febrero de 2026');
+      fireEvent.change(screen.getByLabelText(text('scr12_month.month')), {
+        target: { value: '2026-02' },
+      });
+      const basis = (await view.shown('basis')).textContent;
+      expect(basis.includes('es del ensayo y no tiene informe')).toBe(trial);
+      expect(basis.includes('su informe todavía no ha salido')).toBe(!trial);
+    },
+  );
 
   it('m_sellado_no_se_recalcula: enseña lo del informe, dice lo que no guardó y no lo calcula', async () => {
     const view = await open({

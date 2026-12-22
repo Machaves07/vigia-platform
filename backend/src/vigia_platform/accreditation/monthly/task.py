@@ -27,16 +27,23 @@ para siempre sin ellos (BR-LAZ-102) y rompería el orden del más antiguo al má
 (PAT-LAZ-RES-05). Con el primer mes de operación, un mes imposible ya no frena la zona para
 siempre. Una zona sin configuración de lazo todavía (``plant_config is None``) se omite, sin romper
 el ciclo de la organización.
+
+**Si la zona tiene «cuenta desde»** (``identity.zone.counts_from``, A-152), el primer informe es el
+del mes de esa fecha, **haya llegado o no**. Es la única lectura que la respeta antes de que llegue:
+un mes sellado no se rehace (BR-LAZ-102), así que un informe de los meses del ensayo no tendría
+vuelta atrás. ``due_periods`` es también lo que enseña ``vigia-admin zone-counts-from`` antes de
+cambiarla.
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Final
 
 from vigia_platform.accreditation.monthly.package import MonthlyPackageComposer
 from vigia_platform.accreditation.monthly.repository import MonthlyPackageRepository, ZoneRef
-from vigia_platform.loop.calendar import local_date, today
+from vigia_platform.loop.calendar import local_date
+from vigia_platform.loop.config.parameters import PlantLoopConfiguration
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, repository
@@ -49,6 +56,7 @@ __all__ = [
     "MONTHLY_PACKAGE",
     "MONTHLY_PACKAGE_SCHEDULE",
     "MonthlyPackageTask",
+    "due_periods",
     "register_monthly_package",
 ]
 
@@ -111,6 +119,32 @@ def _due_periods(
     return sorted(due)
 
 
+async def due_periods(
+    transaction: Transaction,
+    zone: ZoneRef,
+    plant_config: PlantLoopConfiguration,
+    repository: MonthlyPackageRepository,
+    now: datetime,
+    max_months: int = MAX_CATCHUP_MONTHS,
+) -> list[str]:
+    """Los meses que la pasada de las ``now`` sellaría de ``zone``, del más antiguo al más
+    reciente."""
+    since = await repository.operating_since(transaction, zone.zone_id)
+    if since is None:
+        # Nunca tuvo el uso aprobado: no opera, no hay programa que acreditar (O-94).
+        return []
+    first = local_date(since, plant_config.timezone)
+    if zone.counts_from is not None:
+        first = max(first, zone.counts_from)
+    return _due_periods(
+        local_date(now, plant_config.timezone),
+        plant_config.value("monthly_package_generation_day"),
+        await repository.sealed_periods(transaction, zone.zone_id),
+        max_months,
+        first_period=_period_of_month(first.year, first.month),
+    )
+
+
 @repository
 class MonthlyPackageTask:
     """El manejador de ``monthly_package`` para la transacción de una organización."""
@@ -142,29 +176,20 @@ class MonthlyPackageTask:
     async def run(self, transaction: Transaction) -> None:
         """Una pasada sobre todas las zonas de la organización de ``transaction``."""
         zones = await self._repository.zones_of_organization(transaction)
+        # Una sola hora para toda la pasada: a medianoche, dos lecturas podrían ser de días (y de
+        # meses) distintos.
+        now = self._clock.now()
         for zone in zones:
-            await self._process_zone(transaction, zone)
+            await self._process_zone(transaction, zone, now)
 
-    async def _process_zone(self, transaction: Transaction, zone: ZoneRef) -> None:
+    async def _process_zone(self, transaction: Transaction, zone: ZoneRef, now: datetime) -> None:
         context = transaction.context
         plant_config = await self._config.current(transaction, zone.plant_id)
         if plant_config is None:
             # Sin configuración del lazo todavía: nada que generar, y no rompe el ciclo.
             return
-        since = await self._repository.operating_since(transaction, zone.zone_id)
-        if since is None:
-            # Nunca tuvo el uso aprobado: no opera, no hay programa que acreditar (O-94).
-            return
-        operating = local_date(since, plant_config.timezone)
-        today_local = today(self._clock, plant_config.timezone)
-        generation_day = plant_config.value("monthly_package_generation_day")
-        already_sealed = await self._repository.sealed_periods(transaction, zone.zone_id)
-        due = _due_periods(
-            today_local,
-            generation_day,
-            already_sealed,
-            self._max_catchup_months,
-            first_period=_period_of_month(operating.year, operating.month),
+        due = await due_periods(
+            transaction, zone, plant_config, self._repository, now, self._max_catchup_months
         )
         if not due:
             return

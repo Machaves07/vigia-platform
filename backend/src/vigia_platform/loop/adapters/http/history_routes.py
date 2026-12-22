@@ -117,6 +117,8 @@ class ClosedFindingOut(_Strict):
     closed_at: str | None
     """Cuándo se firmó el cierre; ``null`` si no se cerró."""
     action: ListedActionOut | None
+    trial: bool = False
+    """Es del ensayo: pasó antes del día desde el que cuenta su zona (A-152)."""
 
 
 class ClosedFindingsPageOut(_Strict):
@@ -145,6 +147,7 @@ def _item_view(item: ClosedFinding) -> ClosedFindingOut:
         exposure_ms=item.exposure_ms,
         closed_at=None if item.closed_at is None else format_timestamp(item.closed_at),
         action=listed_action_out(item.action),
+        trial=item.trial,
     )
 
 
@@ -165,6 +168,8 @@ class ZoneTotalsOut(_Strict):
     closed: int
     discarded: int
     controlled_risk: int
+    trial: int = 0
+    """Los casos del ensayo, en cualquier estado; aparte de los otros tres (A-152)."""
 
 
 class ZoneClosedOut(_Strict):
@@ -203,6 +208,7 @@ def closed_summary_view(summary: ClosedSummary) -> ClosedSummaryOut:
                 closed=zone.closed,
                 discarded=zone.discarded,
                 controlled_risk=zone.controlled_risk,
+                trial=zone.trial,
             )
             for zone in summary.zones
         ),
@@ -258,6 +264,7 @@ def closed_findings_router() -> APIRouter:
                     "cursor",
                     "limit",
                     "closed_in",
+                    "trial",
                     repeatable=("zone_id", "lifecycle_state"),
                 )
             ),
@@ -277,6 +284,7 @@ def closed_findings_router() -> APIRouter:
         cursor: Annotated[str | None, Query(max_length=MAX_CURSOR_CHARS)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_HISTORY_PAGE)] = DEFAULT_HISTORY_PAGE,
         closed_in: Annotated[str | None, Query(pattern=_MONTH_PATTERN)] = None,
+        trial: bool = False,
     ) -> ClosedFindingsPageOut:
         no_store(response)
         filters = InboxFilters(
@@ -294,6 +302,7 @@ def closed_findings_router() -> APIRouter:
                 after=None if cursor is None else decode_inbox_cursor(cursor),
                 limit=limit,
                 closed_in=closed_in,
+                trial=trial,
             )
         except HistoryRequestInvalid:
             raise ApiError(ApiErrorCode.INVALID_REQUEST) from None

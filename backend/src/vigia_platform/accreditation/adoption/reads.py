@@ -32,7 +32,7 @@ from typing import Any, Final, Protocol
 from sqlalchemy import text
 
 from vigia_platform.accreditation.adoption.streak import silence_streak
-from vigia_platform.accreditation.adoption.task import ZoneActivations
+from vigia_platform.accreditation.adoption.task import ZoneActivations, counting_since
 from vigia_platform.identity.authz.authorize import Authorizer, Resource
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.loop.calendar import local_date, today
@@ -247,7 +247,17 @@ class AdoptionReads:
                 )
             ).all()
             last = (await transaction.execute(_LAST, parameters)).all()
-            active = await self._activations.active_zones(transaction, plant_id)
+            active = await counting_since(
+                transaction,
+                plant_id,
+                {
+                    zone: local_date(at, timezone)
+                    for zone, at in (
+                        await self._activations.active_zones(transaction, plant_id)
+                    ).items()
+                },
+                self._clock.now(),
+            )
         evaluated = today(self._clock, timezone)
         return AdoptionReport(
             plant_id=plant_id,
@@ -255,7 +265,7 @@ class AdoptionReads:
             period_to=period_to,
             evaluated_day=evaluated,
             threshold_days=settings["adoption_silence_days"],
-            zones=_zones(zones, days, last, active, evaluated, timezone),
+            zones=_zones(zones, days, last, active, evaluated),
         )
 
 
@@ -263,9 +273,8 @@ def _zones(
     zones: Sequence[uuid.UUID],
     days: Sequence[Any],
     last: Sequence[Any],
-    active: Mapping[uuid.UUID, datetime],
+    active: Mapping[uuid.UUID, date],
     evaluated: date,
-    timezone: str,
 ) -> tuple[AdoptionZone, ...]:
     by_zone: dict[uuid.UUID, list[AdoptionDay]] = {zone: [] for zone in zones}
     for row in days:
@@ -280,7 +289,7 @@ def _zones(
             if since is None
             else silence_streak(
                 today=evaluated,
-                active_since=local_date(since, timezone),
+                active_since=since,
                 last_activity_day=last_day,
             )
         )

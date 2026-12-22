@@ -38,6 +38,7 @@ from typing import Any, Final
 
 import pytest
 
+from tests.counts_from_support import count_everything, count_from_tomorrow
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_metrics_support import MetricCapture, metric_capture, unscoped_rows  # noqa: F401
 from tests.laz_support import IngestedSubject, LoopOrganization
@@ -922,3 +923,66 @@ def test_the_panel_rejects_too_many_or_repeated_parameters(stack: DeadlinesStack
             )
         )
         assert (response.status_code, response.json().get("code")) == _INVALID, query
+
+
+# --- del ensayo -----------------------------------------------------------------------------------
+
+
+def test_the_deadline_of_a_trial_case_is_never_declared(stack: DeadlinesStack) -> None:
+    """«Cuenta desde» (A-152): la acción se puso antes de la fecha y vence después. Ni registro en
+    el expediente, ni evento, ni cambio de estado, tampoco al llegar al umbral del gerente."""
+    world = stack.actions.world
+    organization = world.organization()
+    coordinator, assignee = _people(stack, organization)
+    finding, action_id, due_at = stack.with_action(organization, coordinator, assignee)
+    count_from_tomorrow(world.stack.execute, organization.zone_id, stack.now())
+    before = len(stack.actions.subject_records(finding))
+    for moment in (due_at, due_at + 45 * DAY):
+        stack.tick_to(moment)
+        assert stack.evaluate(organization) == ()
+    assert stack.overdue_records(finding) == []
+    assert len(stack.actions.subject_records(finding)) == before
+    assert stack.state(finding) == "action_assigned"
+    # Es la fecha lo que lo para: sin ella, los dos niveles se declaran.
+    count_everything(world.stack.execute, organization.zone_id)
+    assert {item.action_id for item in stack.evaluate(organization)} == {action_id}
+    assert len(stack.overdue_records(finding)) == 2
+
+
+def test_the_meters_leave_the_trial_cases_out(
+    stack: DeadlinesStack, capture: MetricCapture
+) -> None:
+    """Los medidores del trabajador (A-152): cuando la fecha llega, el caso del ensayo deja de
+    contar como sin clasificar; sin fecha, vuelve. Con una zona que ya cuenta la sentencia lleva el
+    criterio; sin ninguna, no (``_COUNTING``), y las dos cuentan lo mismo."""
+    world = stack.actions.world
+    organization = world.organization()
+    received = world.ingest_finding(organization)
+    world.project(received)
+    telemetry = LoopWorkerTelemetry(
+        database=stack.actions.database,
+        contexts=world.stack.authz.contexts,
+        clock=world.stack.authz.sessions.clock,
+        task=stack.task,
+    )
+    where = {
+        "organization_id": str(organization.organization_id),
+        "plant_id": str(organization.plant_id),
+    }
+
+    def unclassified() -> float:
+        stack.run(telemetry.report_once())
+        (point,) = [
+            p for p in capture.points("loop_unclassified_findings") if p.attributes == where
+        ]
+        return float(point.value)
+
+    assert unclassified() == 1
+    count_from_tomorrow(world.stack.execute, organization.zone_id, stack.now())
+    try:
+        assert unclassified() == 1
+        stack.tick_to(stack.now() + DAY)
+        assert unclassified() == 0
+    finally:
+        count_everything(world.stack.execute, organization.zone_id)
+    assert unclassified() == 1

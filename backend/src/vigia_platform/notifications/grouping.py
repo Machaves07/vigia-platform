@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, func, select, text, true, update
 from sqlalchemy.engine import Row
 
 from vigia_platform.loop.config.parameters import INTEGER_PARAMETERS
@@ -71,6 +71,7 @@ from vigia_platform.notifications.delivery import (
     EmailSenders,
 )
 from vigia_platform.notifications.metrics import record_email
+from vigia_platform.notifications.observations import COUNTED_NOTICE_SQL, COUNTING_ZONES
 from vigia_platform.notifications.preferences import preference_for
 from vigia_platform.notifications.reader import archive_read_notifications
 from vigia_platform.shared.clock import Clock
@@ -97,6 +98,7 @@ __all__ = [
     "compose",
     "last_window_to",
     "register_email_grouping",
+    "zones_counting",
 ]
 
 EMAIL_GROUPING: Final = "email_grouping"
@@ -131,7 +133,25 @@ class Candidate:
     body_es: str
 
 
-def candidates_statement(organization_id: uuid.UUID, urgency: NotificationUrgency) -> Any:
+async def zones_counting(transaction: Transaction, now: datetime) -> bool:
+    """¿Alguna zona de la organización de la transacción cuenta ya desde una fecha? (A-152)"""
+    organization_id = transaction.context.organization_id
+    found = await transaction.execute(
+        COUNTING_ZONES, {"organization_id": organization_id, "now": now}
+    )
+    return bool(found.scalar())
+
+
+def candidates_statement(
+    organization_id: uuid.UUID,
+    urgency: NotificationUrgency,
+    now: datetime,
+    *,
+    counting: bool = True,
+) -> Any:
+    """Lo pendiente de agrupar; de los casos del ensayo, nada (A-152). Con ``counting=False``
+    (ninguna zona cuenta aún desde una fecha: ``zones_counting``) el criterio, que no apartaría
+    nada, se queda fuera."""
     d = NOTIFICATION_DELIVERY
     n = NOTIFICATION
     return (
@@ -159,6 +179,7 @@ def candidates_statement(organization_id: uuid.UUID, urgency: NotificationUrgenc
             d.c.status == NotificationDeliveryStatus.PENDING.value,
             d.c.digest_batch_id.is_(None),
             n.c.urgency == urgency.value,
+            text(COUNTED_NOTICE_SQL).bindparams(now=now) if counting else true(),
         )
         .order_by(n.c.recipient_user_id, n.c.created_at, d.c.notification_id)
     )
@@ -367,9 +388,13 @@ class EmailGroupingTask(DigestGrouperBase):
 
     async def run(self, transaction: Transaction) -> None:
         organization_id = transaction.context.organization_id
+        now = self._clock.now()
+        counting = await zones_counting(transaction, now)
         rows = (
             await transaction.execute(
-                candidates_statement(organization_id, NotificationUrgency.NORMAL)
+                candidates_statement(
+                    organization_id, NotificationUrgency.NORMAL, now, counting=counting
+                )
             )
         ).all()
         by_recipient: dict[uuid.UUID, list[Row[Any]]] = defaultdict(list)

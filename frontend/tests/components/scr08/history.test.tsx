@@ -41,6 +41,7 @@ function closed(index: number, changes: Partial<ClosedFinding> = {}): ClosedFind
     exposure_ms: null,
     closed_at: null,
     action: null,
+    trial: false,
     ...changes,
   };
 }

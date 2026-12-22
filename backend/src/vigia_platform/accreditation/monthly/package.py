@@ -102,6 +102,7 @@ from vigia_platform.accreditation.monthly.sample import (
     SampleDraw,
     draw_sample,
 )
+from vigia_platform.accreditation.trial import period_cut
 from vigia_platform.accreditation.verifier_bundle import (
     MANIFEST_SIGNATURE_DECLARATION,
     VERIFIER_KIND,
@@ -573,7 +574,15 @@ class MonthlyPackageComposer:
         fallo y no se reintenta ni se escribe nada.
         """
         period_from, period_to = month_bounds(plant_timezone, period)
-        records = await self._period_records(context, zone.zone_id, period_from, period_to)
+        async with self._database.transaction(context) as transaction:
+            cut = await period_cut(transaction, zone.zone_id, end=period_to, now=self._clock.now())
+        # Lo registrado este mes sobre un caso del ensayo sigue en el expediente, pero no en el
+        # informe (A-152): se aparta por el caso, no por la fecha del registro.
+        records = tuple(
+            record
+            for record in await self._period_records(context, zone.zone_id, period_from, period_to)
+            if uuid.UUID(str(record.document()["subject_id"])) not in cut.subjects
+        )
         findings = _findings_summary(records)
         recurrence = _recurrence_summary(records)
         candidates = _sample_candidates(records)

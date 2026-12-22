@@ -203,6 +203,11 @@ class AuditOperation(enum.StrEnum):
     es una proyección sin tipo de registro: esta entrada es su rastro, con ``resource`` ``node`` y
     ``filters`` de identificadores y enteros, nunca las fuentes de tiempo. Mismo criterio que
     ``fleet_thresholds_changed`` (A-58)."""
+    ZONE_COUNTS_FROM_CHANGED = "zone_counts_from_changed"
+    """``vigia-admin zone-counts-from`` (A-152): el día desde el que cuenta una zona no tiene tipo
+    de registro; esta entrada es su rastro, con ``resource`` ``zone`` y ``filters``
+    ``{organization_id, plant_id, zone_id, previous, counts_from}``. Mismo criterio que
+    ``node_configuration_changed``."""
     REVOCATION_LIST_REGENERATED = "revocation_list_regenerated"
     """U-03 (TASK-220, NFR-GOB-21): ``vigia-admin regenerate-revocation-list`` (y
     ``revocation-list publish``) regeneró y publicó ``ca/crl.pem`` desde el estado de la base,

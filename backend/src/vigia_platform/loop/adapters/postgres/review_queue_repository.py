@@ -44,6 +44,7 @@ from vigia_platform.loop.projection.fold import (
 )
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "ReminderCandidate",
@@ -68,6 +69,14 @@ _INSERT_PENDING: Final = text(
     " ON CONFLICT DO NOTHING"
 )
 
+_TRIAL_ITEM: Final = (
+    "EXISTS (SELECT 1 FROM loop.finding_state AS f"
+    " WHERE f.organization_id = review_queue_item.organization_id"
+    " AND f.plant_id = review_queue_item.plant_id AND f.subject_id = review_queue_item.detection_id"
+    " AND @TRIAL@)".replace("@TRIAL@", trial_sql("f"))
+)
+"""El elemento es de un caso del ensayo (A-152): ni espera respuesta ni se recuerda."""
+
 _PENDING_PAGE: Final = text(
     "SELECT detection_id, organization_id, plant_id, zone_id, node_id, anchor_record_id, family,"
     " standard_id, standard_version, max_confidence, review_threshold, publication_threshold,"
@@ -76,6 +85,7 @@ _PENDING_PAGE: Final = text(
     " reminder_sent_at, reminders_sent, source_event_id"
     " FROM loop.review_queue_item"
     " WHERE organization_id = :organization_id AND state = 'pending'"
+    " AND NOT @TRIAL@"
     " AND (CAST(:organization_wide AS boolean)"
     "      OR plant_id = ANY(CAST(:scope_plant_ids AS uuid[]))"
     "      OR zone_id = ANY(CAST(:scope_zone_ids AS uuid[])))"
@@ -83,7 +93,7 @@ _PENDING_PAGE: Final = text(
     "      OR (review_due_at, detection_id)"
     "         > (CAST(:after_due_at AS timestamptz), CAST(:after_id AS uuid)))"
     " ORDER BY review_due_at, detection_id"
-    " LIMIT :limit"
+    " LIMIT :limit".replace("@TRIAL@", _TRIAL_ITEM)
 )
 
 _SUBJECT_FOR_RESOLUTION: Final = text(
@@ -108,12 +118,13 @@ _DUE_CANDIDATES: Final = text(
     "SELECT detection_id, plant_id, zone_id, review_due_at, reminder_sent_at, reminders_sent"
     " FROM loop.review_queue_item"
     " WHERE organization_id = :organization_id AND state = 'pending'"
+    " AND NOT @TRIAL@"
     " AND review_due_at <= :now"
     " AND (CAST(:after_due_at AS timestamptz) IS NULL"
     "      OR (review_due_at, detection_id)"
     "         > (CAST(:after_due_at AS timestamptz), CAST(:after_id AS uuid)))"
     " ORDER BY review_due_at, detection_id"
-    " LIMIT :limit"
+    " LIMIT :limit".replace("@TRIAL@", _TRIAL_ITEM)
 )
 
 _SEND_REMINDERS: Final = text(
@@ -375,6 +386,7 @@ class ReviewQueueRepository:
         zone_ids: Sequence[uuid.UUID],
         after: ReviewQueueCursor | None,
         limit: int,
+        now: datetime,
     ) -> list[ReviewQueueItemRow]:
         """La página de elementos pendientes visibles, ordenada por ``review_due_at``."""
         parameters: dict[str, Any] = {
@@ -385,6 +397,7 @@ class ReviewQueueRepository:
             "after_due_at": None if after is None else after.review_due_at,
             "after_id": None if after is None else after.detection_id,
             "limit": limit,
+            "now": now,
         }
         result = await transaction.execute(_PENDING_PAGE, parameters)
         return [_item(row) for row in result.all()]

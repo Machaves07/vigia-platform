@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { MeasuredNode, MeasuredObservation } from '@/ports/scr13Measured';
+import { isTrialDay, TrialMark } from '@/pages/shared/Trial';
 import { ZoneNow, type ZonesNow } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 import { Card, firstPending, Say, statesOf } from './Day';
@@ -84,6 +85,7 @@ function ZoneCard({
       <div className={styles.zoneHead}>
         <div>
           <Heading id={`scr13-${zone.zone_id}`}>{name}</Heading>
+          {isTrialDay(zone, day.day) && <TrialMark />}
           {zone.standard_es !== null && <p className={styles.muted}>{zone.standard_es}</p>}
           <ZoneNow zoneId={zone.zone_id} now={now} timeZone={zone.timezone} />
         </div>

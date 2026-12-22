@@ -470,7 +470,13 @@ class MeasuredExposure:
             with_ids = self._can(context, PermissionKey.FINDINGS_READ, place)
             zones.append(
                 await self.pool.run(
-                    _zone, place, declared[place.zone_id], found, days, now, with_ids=with_ids
+                    _zone,
+                    place,
+                    declared[place.zone_id],
+                    found,
+                    place.counted(days),
+                    now,
+                    with_ids=with_ids,
                 )
             )
         return MeasuredReport(first_day, last_day, _nodes(zones), tuple(zones))
@@ -527,12 +533,14 @@ class MeasuredExposure:
 
         async def read(rows: ReadRows) -> _SummaryRead:
             return await self._summary_read(
-                rows, queries, places, declared, windows, spans, now, (first_day, last_day)
+                rows, queries, places, declared, windows, spans, now, days
             )
 
         found = await self._database.read_many(context, read)
         zones = [
-            await self.pool.run(_zone_summary, place, declared[place.zone_id], found, days, now)
+            await self.pool.run(
+                _zone_summary, place, declared[place.zone_id], found, place.counted(days), now
+            )
             for place in places
         ]
         return MeasuredSummary(first_day, last_day, _nodes(zones), tuple(zones))
@@ -546,7 +554,7 @@ class MeasuredExposure:
         organization_id = context.organization_id
 
         async def places(rows: ReadRows) -> tuple[ZonePlace, ...]:
-            return await queries.places(rows, zone_id)
+            return await queries.places(rows, self._clock.now(), zone_id)
 
         readable = tuple(
             place
@@ -629,9 +637,8 @@ class MeasuredExposure:
         marks: Mapping[uuid.UUID, int],
         spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
         now: datetime,
-        period: tuple[date, date],
+        days: Sequence[date],
     ) -> _SummaryRead:
-        first_day, last_day = period
         start = min(since for since, _ in spans.values())
         last = max(until for _, until in spans.values())
         margin = AGGREGATION_WINDOW_MAX * MINUTE
@@ -656,21 +663,27 @@ class MeasuredExposure:
             minutes = await queries.minutes(
                 rows, {place.zone_id: None for place in single}, {}, start, end
             )
-        return _SummaryRead(
-            slots=await queries.slots(rows, exact, cuts, start, last, now - RECEIVE_GRACE - MINUTE),
-            minutes=minutes,
-            observations=observations,
-            signals=await queries.signal_totals(
+        # Las señales salen sumadas de todo el periodo: cada zona, desde su primer día que cuenta.
+        firsts = {place: place.counted(days)[0] for place in exact}
+        signals: dict[uuid.UUID, Sequence[SignalTotal]] = {}
+        for first_day in sorted(set(firsts.values())):
+            signals |= await queries.signal_totals(
                 rows,
                 {
                     place.zone_id: [
                         signal.signal_code for signal in declared[place.zone_id].signals
                     ]
                     for place in exact
+                    if firsts[place] == first_day
                 },
                 first_day,
-                last_day,
-            ),
+                days[-1],
+            )
+        return _SummaryRead(
+            slots=await queries.slots(rows, exact, cuts, start, last, now - RECEIVE_GRACE - MINUTE),
+            minutes=minutes,
+            observations=observations,
+            signals=signals,
             cuts=cuts,
             windows=windows,
         )

@@ -41,6 +41,7 @@ from vigia_platform.accreditation.measured.compute import MinuteInput, Observati
 from vigia_platform.accreditation.measured.summary import PresenceInput, SlotInput
 from vigia_platform.loop.domain.enums import FindingLifecycleState, SubjectKind
 from vigia_platform.shared.db import ReadRows
+from vigia_platform.shared.trial import counts_from_sql
 
 __all__ = ["MeasuredQueries", "SignalDay", "SignalTotal", "ZonePlace", "ZoneSlots"]
 
@@ -51,7 +52,8 @@ SUMMARY_SLICE_ROWS: Final = 7 * 1_440 * 5
 otra, la base y el bucle de eventos atienden a los nodos."""
 
 _PLACES: Final = text(
-    "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone, a.node_id"
+    "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone, a.node_id,"
+    " @COUNTS_FROM@ AS counts_from"
     " FROM identity.zone AS z"
     " JOIN identity.plant AS p ON p.organization_id = z.organization_id"
     " AND p.plant_id = z.plant_id"
@@ -59,7 +61,7 @@ _PLACES: Final = text(
     " AND a.zone_id = z.zone_id AND a.unassigned_at IS NULL"
     " WHERE z.organization_id = :organization_id"
     " AND (CAST(:zone_id AS uuid) IS NULL OR z.zone_id = CAST(:zone_id AS uuid))"
-    " ORDER BY p.code, z.code, z.zone_id"
+    " ORDER BY p.code, z.code, z.zone_id".replace("@COUNTS_FROM@", counts_from_sql("z"))
 )
 _SCHEDULES: Final = text(
     "SELECT plant_id, version, shifts, effective_from FROM fleet.plant_shift_schedule"
@@ -203,6 +205,14 @@ class ZonePlace:
     """El nodo asignado hoy, como en ``GET /hierarchy``."""
     timezone: str
     created_at: datetime
+    counts_from: date | None = None
+    """El día desde el que cuenta, si ya llegó (``shared.trial``)."""
+
+    def counted(self, days: Sequence[date]) -> tuple[date, ...]:
+        """De ``days``, los que se suman: si el periodo cruza el día desde el que cuenta la zona,
+        desde él. Un periodo entero anterior se ve entero."""
+        since = self.counts_from
+        return tuple(day for day in days if since is None or day >= since) or tuple(days)
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,9 +270,9 @@ class MeasuredQueries:
         return {"organization_id": self._organization_id, **parameters}
 
     async def places(
-        self, rows: ReadRows, zone_id: uuid.UUID | None = None
+        self, rows: ReadRows, now: datetime, zone_id: uuid.UUID | None = None
     ) -> tuple[ZonePlace, ...]:
-        found = await rows(_PLACES, self._scope(zone_id=zone_id))
+        found = await rows(_PLACES, self._scope(zone_id=zone_id, now=now))
         return tuple(
             ZonePlace(
                 _uuid(row.zone_id),
@@ -270,6 +280,7 @@ class MeasuredQueries:
                 None if row.node_id is None else _uuid(row.node_id),
                 str(row.timezone),
                 row.created_at,
+                row.counts_from,
             )
             for row in found
         )

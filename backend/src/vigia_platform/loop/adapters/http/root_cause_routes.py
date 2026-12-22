@@ -286,6 +286,8 @@ class AnalysisInProgressOut(BaseModel):
     """El análisis sin firmar más reciente; ``None`` si no hay ninguno."""
     assistant_request_id: uuid.UUID | None
     """La última solicitud al asistente de ese análisis, para volver a mostrar su borrador."""
+    trial: bool = False
+    """Es del ensayo (A-152): se consulta y no se le pide nada."""
 
 
 def _refs(refs: tuple[EvidenceReference, ...]) -> list[EvidenceRefOut]:
@@ -393,6 +395,7 @@ def root_cause_router() -> APIRouter:
         return AnalysisInProgressOut(
             analysis=None if result.analysis is None else view(result.analysis),
             assistant_request_id=result.assistant_request_id,
+            trial=result.trial,
         )
 
     @router.put(

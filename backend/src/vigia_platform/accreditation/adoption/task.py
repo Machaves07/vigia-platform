@@ -77,6 +77,7 @@ from vigia_platform.shared.outbox.registries import (
     TaskIteration,
 )
 from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
+from vigia_platform.shared.trial import counts_from_sql
 
 __all__ = [
     "ADOPTION_CHECK",
@@ -88,6 +89,7 @@ __all__ = [
     "ProductiveZones",
     "ZoneActivations",
     "activation_instant",
+    "counting_since",
     "register_adoption_check",
 ]
 
@@ -139,6 +141,32 @@ _PRODUCTIVE_ZONES: Final = text(
     " AND plant_id = :plant_id AND resulting_mode = 'productive' ORDER BY zone_id"
 )
 """Las zonas activas de la planta: montaje y uso aprobados (``zone_activated``)."""
+
+
+_COUNTING: Final = text(
+    "SELECT z.zone_id, @COUNTS_FROM@ AS counts_from FROM identity.zone AS z"
+    " WHERE z.organization_id = :organization_id AND z.plant_id = :plant_id"
+    " AND z.counts_from IS NOT NULL".replace("@COUNTS_FROM@", counts_from_sql("z"))
+)
+
+
+async def counting_since(
+    transaction: Transaction, plant_id: uuid.UUID, active: Mapping[uuid.UUID, date], now: datetime
+) -> dict[uuid.UUID, date]:
+    """Desde qué día se le cuenta el silencio a cada zona de ``active``: el de su activación o, si
+    ya llegó y es posterior, el día desde el que cuenta (``shared.trial``): el del ensayo no."""
+    rows = (
+        await transaction.execute(
+            _COUNTING,
+            {
+                "organization_id": transaction.context.organization_id,
+                "plant_id": plant_id,
+                "now": now,
+            },
+        )
+    ).all()
+    starts = {_uuid(row.zone_id): row.counts_from for row in rows if row.counts_from is not None}
+    return {zone: max(since, starts.get(zone, since)) for zone, since in active.items()}
 
 
 class ZoneActivations(Protocol):
@@ -265,7 +293,12 @@ class AdoptionCheck:
         day = today(self._clock, plant.timezone)
         zones = sorted(active)
         since = day - self._max_catchup_days * _ONE_DAY
-        active_since = {zone: local_date(at, plant.timezone) for zone, at in active.items()}
+        active_since = await counting_since(
+            transaction,
+            plant.plant_id,
+            {zone: local_date(at, plant.timezone) for zone, at in active.items()},
+            now,
+        )
         closed = await self._closed_streaks(
             transaction, plant.plant_id, active_since, threshold, since
         )

@@ -20,7 +20,7 @@ import { Limit } from './Limit';
 import { recordTarget } from './target';
 
 type Day = ClosedSummary['controlled_days'][number];
-type List = ReturnType<typeof useListPlace<'closed' | 'excluded' | 'controlled'>>;
+type List = ReturnType<typeof useListPlace<'closed' | 'excluded' | 'controlled' | 'trial'>>;
 type Context = ReturnType<typeof useFindingsContext>;
 
 const CLOSED = 'GET /loop/closed-findings';

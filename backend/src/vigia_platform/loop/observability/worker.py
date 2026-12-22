@@ -19,10 +19,11 @@ from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.outbox.dispatcher import TransactionSource
 from vigia_platform.shared.outbox.registries import PeriodicTask
 from vigia_platform.shared.signing.keys import to_millisecond
+from vigia_platform.shared.trial import counting_sql, trial_sql
 from vigia_platform.shared.worker.scheduler import TaskContexts
 
 _ORGANIZATIONS: Final = text("SELECT organization_id FROM shared.vigia_active_organizations()")
-_FINDINGS: Final = text(
+_FINDINGS_TEMPLATE: Final = (
     "SELECT p.plant_id,"
     " count(f.finding_state_id) FILTER (WHERE f.lifecycle_state IN ('received', 'in_review'))"
     " AS unclassified,"
@@ -33,8 +34,16 @@ _FINDINGS: Final = text(
     " AND COALESCE(f.overdue_since, f.due_at) <= :now) AS overdue"
     " FROM identity.plant p LEFT JOIN loop.finding_state f"
     " ON f.organization_id = p.organization_id AND f.plant_id = p.plant_id"
+    " AND f.lifecycle_state IN ('received', 'in_review', 'action_assigned', 'overdue')"
+    " @TRIAL@"
     " WHERE p.organization_id = :organization_id GROUP BY p.plant_id"
 )
+_FINDINGS: Final = text(_FINDINGS_TEMPLATE.replace("@TRIAL@", "AND NOT " + trial_sql("f")))
+"""Lo pendiente de cada planta, sin los casos del ensayo (``shared.trial``, A-152)."""
+_FINDINGS_COUNTING_ALL: Final = text(_FINDINGS_TEMPLATE.replace("@TRIAL@", ""))
+"""La misma cuenta cuando ninguna zona cuenta aún desde una fecha (``_COUNTING``): no hay casos del
+ensayo y el criterio, que costaría con cada caso abierto, se queda fuera."""
+_COUNTING: Final = text(counting_sql())
 _PENDING: Final = text(
     "SELECT d.consumer_name, count(*) AS pending, min(e.created_at) AS oldest"
     " FROM shared.outbox_delivery d JOIN shared.outbox_event e ON e.event_id = d.event_id"
@@ -103,7 +112,9 @@ class LoopWorkerTelemetry:
                 "cutoff": now - timedelta(hours=1),
             }
             async with self._database.transaction(context) as tx:
-                findings = (await tx.execute(_FINDINGS, parameters)).all()
+                counting = (await tx.execute(_COUNTING, parameters)).scalar()
+                statement = _FINDINGS if counting else _FINDINGS_COUNTING_ALL
+                findings = (await tx.execute(statement, parameters)).all()
                 deliveries = (await tx.execute(_PENDING, parameters)).all()
                 unhealthy = (await tx.execute(_EXPORT, parameters)).scalar_one()
             for row in findings:

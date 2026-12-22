@@ -5626,6 +5626,13 @@
                 "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
               - "type": "null"
             "title": "Closed In"
+        - "name": "trial"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+            "title": "Trial"
       "responses":
         "200":
           "description": "Successful Response"
@@ -7164,6 +7171,10 @@
               "format": "uuid"
             - "type": "null"
           "title": "Assistant Request Id"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
       "type": "object"
       "required":
         - "analysis"
@@ -8899,6 +8910,10 @@
           "anyOf":
             - "$ref": "#/components/schemas/ListedActionOut"
             - "type": "null"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
       "additionalProperties": false
       "type": "object"
       "required":
@@ -12195,6 +12210,10 @@
           "anyOf":
             - "$ref": "#/components/schemas/PhotosGoneOut"
             - "type": "null"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
       "additionalProperties": false
       "type": "object"
       "required":
@@ -12455,6 +12474,10 @@
         "truncated":
           "type": "boolean"
           "title": "Truncated"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
         "summary":
           "$ref": "#/components/schemas/TimelineSummaryOut"
         "milestones":
@@ -13187,6 +13210,10 @@
               "format": "date"
             - "type": "null"
           "title": "Unclosable Review Day"
+        "trial":
+          "type": "boolean"
+          "title": "Trial"
+          "default": false
       "additionalProperties": false
       "type": "object"
       "required":
@@ -13340,6 +13367,12 @@
             "$ref": "#/components/schemas/IndicatorGroupOut"
           "type": "array"
           "title": "Groups"
+        "counts_from":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Counts From"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -15087,6 +15120,12 @@
               "type": "array"
             - "type": "null"
           "title": "Signals"
+        "counts_from":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Counts From"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -15215,6 +15254,12 @@
             "$ref": "#/components/schemas/MeasuredDayOut"
           "type": "array"
           "title": "Days"
+        "counts_from":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Counts From"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -22302,6 +22347,12 @@
             - "type": "string"
             - "type": "null"
           "title": "Agreement Approved At"
+        "counts_from":
+          "anyOf":
+            - "type": "string"
+              "format": "date"
+            - "type": "null"
+          "title": "Counts From"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -22365,6 +22416,10 @@
         "controlled_risk":
           "type": "integer"
           "title": "Controlled Risk"
+        "trial":
+          "type": "integer"
+          "title": "Trial"
+          "default": 0
       "additionalProperties": false
       "type": "object"
       "required":

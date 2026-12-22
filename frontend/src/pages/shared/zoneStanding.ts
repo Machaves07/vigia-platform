@@ -47,9 +47,12 @@ export function mandatoryOf(zone: ZoneStanding): {
   };
 }
 
-/** Está en uso, pero sin todos sus registros: lo que se guarda sirve para probar. */
+/**
+ * Está en uso, pero sin todos sus registros: lo que se guarda sirve para probar. Desde el día en que
+ * la zona cuenta (`counts_from`, A-152) ya no es un ensayo: lo que falte se sigue diciendo aparte.
+ */
 export function isTrial(zone: ZoneStanding): boolean {
-  return zone.in_use && mandatoryOf(zone).missing > 0;
+  return zone.in_use && zone.counts_from == null && mandatoryOf(zone).missing > 0;
 }
 
 /**

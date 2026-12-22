@@ -141,6 +141,7 @@ describe('los códigos de rol no se muestran crudos', () => {
       time_aggregated: false,
       aggregation_window_minutes: null,
       truncated: false,
+      trial: false,
       summary: {
         received_at: '2026-12-14T14:00:00.000Z',
         closed_at: null,

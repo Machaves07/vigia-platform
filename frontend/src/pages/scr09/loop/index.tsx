@@ -24,6 +24,7 @@ import layout from '@/pages/shared/findingLayout.module.css';
 import { LifecycleSteps } from '@/pages/shared/LifecycleSteps';
 import { NextStepPanel, openRequested } from '@/pages/shared/NextStepPanel';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
+import { TrialNote } from '@/pages/shared/Trial';
 import { readHistory } from '@/ports/scr09Closure';
 import { classifyClock, classifyPort, type Action } from '@/ports/scr09Classify';
 import { policyFor, screenKey, useScreenQuery, type ReadOperation } from '@/state/query';
@@ -131,7 +132,8 @@ function Anterior() {
   // El formulario de la acción se abre desde el panel (o al llegar del detalle con ese paso).
   const [actionOpen, setActionOpen] = useState(() => openRequested(location.state, 'action'));
   const form = useRef<HTMLDivElement>(null);
-  const offersAction = data !== undefined && loopAccess(data.lifecycle_state).includes('action');
+  const offersAction =
+    data !== undefined && !data.trial && loopAccess(data.lifecycle_state).includes('action');
   const showForm = canAssign && offersAction && actionOpen;
   useEffect(() => {
     if (showForm) form.current?.querySelector('select')?.focus();
@@ -205,23 +207,27 @@ function Anterior() {
               <LoopView detail={data} zone={zoneName(context, data.zone_id)} timeZone={timeZone} />
             </div>
             <aside className={layout.aside}>
-              <NextStepPanel
-                findingId={context.findingId}
-                state={data.lifecycle_state}
-                permissions={granted}
-                dueAt={data.due_at}
-                assignee={currentAssignee(data.actions)}
-                detectionId={data.subject_kind === 'detection' ? data.subject_id : null}
-                commitment={unclosable ? unclosableCommitment(records.data ?? []) : null}
-                timeZone={timeZone}
-                {...(canAssign
-                  ? {
-                      onAction: () => {
-                        setActionOpen(true);
-                      },
-                    }
-                  : {})}
-              />
+              {data.trial ? (
+                <TrialNote />
+              ) : (
+                <NextStepPanel
+                  findingId={context.findingId}
+                  state={data.lifecycle_state}
+                  permissions={granted}
+                  dueAt={data.due_at}
+                  assignee={currentAssignee(data.actions)}
+                  detectionId={data.subject_kind === 'detection' ? data.subject_id : null}
+                  commitment={unclosable ? unclosableCommitment(records.data ?? []) : null}
+                  timeZone={timeZone}
+                  {...(canAssign
+                    ? {
+                        onAction: () => {
+                          setActionOpen(true);
+                        },
+                      }
+                    : {})}
+                />
+              )}
             </aside>
           </div>
         )}

@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from tests.api_support import World
 from tests.exposure_support import TIMEZONE, ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
+from tests.ledger_clock_support import ledger_clock
 from tests.loop_actions_support import production_free_text
 from vigia_platform.accreditation.adapters.http.services import (
     ACCREDITATION_STATE_KEY,
@@ -48,43 +50,11 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture(scope="module")
 def metrics_database(postgres_endpoint: PostgresEndpoint) -> Iterator[ExposureStack]:
-    with exposure_stack(postgres_endpoint, "program_metrics") as built:
-        # Solo esta base desechable: el disparador y sus valores por defecto leen una
-        # copia del Clock inyectado. Se conservan exclusión, secuencias, hashes y RLS;
-        # no se reescribe ninguna recepción ni se desactiva append-only.
-        (row,) = built.fetch("SELECT pg_get_functiondef('ledger.vigia_chain_link()'::regprocedure)")
-        original = row[0]
-        assert "clock_timestamp()" in original
-        built.execute("CREATE TABLE ledger.metrics_test_clock (at timestamptz NOT NULL)")
-        built.execute("INSERT INTO ledger.metrics_test_clock VALUES ($1)", built.now())
-        built.execute(
-            "CREATE FUNCTION ledger.metrics_test_now() RETURNS timestamptz LANGUAGE sql"
-            " STABLE SECURITY DEFINER SET search_path=pg_catalog"
-            " AS 'SELECT at FROM ledger.metrics_test_clock'"
-        )
-        built.execute(original.replace("clock_timestamp()", "ledger.metrics_test_now()"))
-        built.execute(
-            "ALTER TABLE ledger.ledger_record ALTER COLUMN received_at"
-            " SET DEFAULT date_trunc('milliseconds', ledger.metrics_test_now())"
-        )
-        built.execute(
-            "ALTER TABLE shared.audit_entry ALTER COLUMN occurred_at"
-            " SET DEFAULT date_trunc('milliseconds', ledger.metrics_test_now())"
-        )
-        try:
-            yield built
-        finally:
-            built.execute(original)
-            built.execute(
-                "ALTER TABLE ledger.ledger_record ALTER COLUMN received_at"
-                " SET DEFAULT date_trunc('milliseconds', clock_timestamp())"
-            )
-            built.execute(
-                "ALTER TABLE shared.audit_entry ALTER COLUMN occurred_at"
-                " SET DEFAULT date_trunc('milliseconds', clock_timestamp())"
-            )
-            built.execute("DROP FUNCTION ledger.metrics_test_now()")
-            built.execute("DROP TABLE ledger.metrics_test_clock")
+    with (
+        exposure_stack(postgres_endpoint, "program_metrics") as built,
+        ledger_clock(built.execute, built.fetch, built.now()),
+    ):
+        yield built
 
 
 @pytest.fixture(scope="module")
@@ -739,3 +709,49 @@ def test_concurrent_different_definitives_never_replace_the_first(
     assert stack.run(both()) == [None, None]
     assert repository.writes == 0
     assert rows(stack, org.zone_id) == before
+
+
+def test_the_metrics_of_the_month_leave_the_trial_cases_out(stack: ExposureStack) -> None:
+    """«Cuenta desde» (A-152), el primer día del mes: un confirmado de la víspera, abierto, no es de
+    las abiertas del mes ni su exposición cuenta, aunque siguiera pasada la medianoche. El que dice
+    ser de la víspera y llegó después, sí. Lo guardado se recalcula al poner la fecha."""
+    start, _ = stack.bounds(stack.period())
+    clock = stack.world.stack.authz.sessions.clock
+    now, long = stack.now(), timedelta(seconds=30)
+    clock.set(start - timedelta(hours=1))
+    org = stack.world.organization()
+    clock.set(start - timedelta(seconds=11))
+    first = stack.finding(
+        org, started=start - timedelta(seconds=45), duration=long, confirmed=False
+    )
+    clock.set(now)
+    content = stack.world.classification_content(first)
+    _, applied = stack.world.write(org, "classification", content)
+    assert applied is not None and applied.applied
+    # Su siguiente tramo llegó ya pasada la medianoche.
+    stack.execute(
+        "UPDATE loop.episode SET ended_at = $2, total_condition_duration_ms = 60000"
+        " WHERE episode_id = $1",
+        first.subject_id,
+        start + timedelta(seconds=15),
+    )
+    stack.finding(org, started=start + timedelta(hours=9), duration=long)
+    stack.finding(org, started=start - timedelta(hours=1), duration=long)
+    context = stack.context(org)
+
+    def figures(period: str) -> tuple[Any, ...]:
+        values = {
+            value.key: value
+            for value in stack.run(service(stack).snapshot(context, org.zone_id, period)).values
+        }
+        overdue, exposure = values[MetricKey.OVERDUE], values[MetricKey.EXPOSURE]
+        in_time = values[MetricKey.CLASSIFIED_IN_TIME]
+        return overdue.open_count, exposure.value, in_time.denominator
+
+    before = figures(stack.period())
+    assert (before[0], before[2]) == (3, 2)
+    day = start.astimezone(ZoneInfo(TIMEZONE)).date()
+    stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", org.zone_id, day)
+    after = figures(stack.period())
+    assert (after[0], after[2]) == (2, 2)
+    assert (after[1], before[1]) == (pytest.approx(0.5), pytest.approx(0.75))

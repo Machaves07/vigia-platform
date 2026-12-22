@@ -3,6 +3,10 @@
  * evidencias y firmas. Las cerradas con firma y las que no fueron un problema van en su lista; las de
  * riesgo controlado, que son cientos y las clasificó el sistema, aparte y por día.
  *
+ * Los casos del ensayo (A-152) van en su propia pestaña, todos y en cualquier estado: también los que
+ * quedaron abiertos o sin responder. Solo sale si hay alguno. Un mes anterior al inicio, pedido desde
+ * la reunión, se ve entero en «Cerradas con firma», con la marca.
+ *
  * Los números son los del servidor (`GET /loop/closed-findings/summary`) y las listas, por páginas.
  * Leer la lista no se audita; abrir una observación, sí (BR-LAZ-09).
  */
@@ -16,7 +20,13 @@ import { stateOfOutcome } from '@/pages/scr13/metrics/review/queue';
 import { PageRefresh } from '@/pages/shared/PageRefresh';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { reasonList } from '@/ports/scr08Detail';
-import { readClosed, readClosedSummary, type ClosedFinding } from '@/ports/scr08History';
+import {
+  HISTORY_STATES,
+  readClosed,
+  readClosedSummary,
+  type ClosedFinding,
+  type HistoryFilters,
+} from '@/ports/scr08History';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 import { labelInline } from '@/texts/labels';
@@ -37,10 +47,14 @@ import { recordTarget } from './target';
 const CLOSED = 'GET /loop/closed-findings';
 const SUMMARY = 'GET /loop/closed-findings/summary';
 
-const TABS = ['closed', 'excluded', 'controlled'] as const;
+const TABS = ['closed', 'excluded', 'controlled', 'trial'] as const;
 type Tab = (typeof TABS)[number];
-/** El estado del servidor de cada lista. */
-const STATES = { closed: 'closed', excluded: 'discarded' } as const;
+/** Lo que se le pide al servidor en cada lista. */
+const ASKED = {
+  closed: { lifecycle_state: ['closed'] },
+  excluded: { lifecycle_state: ['discarded'] },
+  trial: { trial: true },
+} as const;
 
 const MONTH_YEAR = new Intl.DateTimeFormat('es-CO', {
   month: 'long',
@@ -49,6 +63,9 @@ const MONTH_YEAR = new Intl.DateTimeFormat('es-CO', {
 });
 
 type Context = ReturnType<typeof useFindingsContext>;
+
+/** Los demás solo salen entre los del ensayo: quedaron como estaban. */
+const ENDED: ReadonlySet<string> = new Set(HISTORY_STATES);
 
 /** Cómo terminó: cuándo se firmó y qué se hizo, o por qué no fue un problema. */
 function Ending({ row: { item, timeZone } }: { readonly row: Placed<ClosedFinding> }): ReactNode {
@@ -75,6 +92,7 @@ function Ending({ row: { item, timeZone } }: { readonly row: Placed<ClosedFindin
   return (
     <>
       <b>{stateName(stateOfOutcome(item.classification_outcome))}</b>
+      {!ENDED.has(item.lifecycle_state) && ` · ${text('scr08_lists.trial.left_open')}`}
       {list !== null && item.reason_category !== null && (
         <span> · {labelInline(list, item.reason_category)}</span>
       )}
@@ -89,15 +107,17 @@ function Finished({
   list,
 }: {
   readonly context: Context;
-  readonly tab: 'closed' | 'excluded';
+  readonly tab: keyof typeof ASKED;
   readonly zoneId: string | null;
   readonly list: ReturnType<typeof useListPlace<Tab>>;
 }): ReactNode {
   const { plants, scope, concession, permissions } = context;
   const { pages } = list.place;
   const month = tab === 'closed' ? list.place.month : null;
+  const asked: HistoryFilters =
+    tab === 'trial' ? { trial: true } : { lifecycle_state: [...ASKED[tab].lifecycle_state] };
   const filters = {
-    lifecycle_state: [STATES[tab]],
+    ...asked,
     ...(month === null ? {} : { closed_in: month }),
     ...(zoneId === null ? {} : { zone_id: [zoneId] }),
   };
@@ -121,6 +141,7 @@ function Finished({
   );
   return (
     <Result query={query}>
+      {tab === 'trial' && <p className={styles.muted}>{text('scr08_lists.trial.why')}</p>}
       {month !== null && (
         <p data-part="month">
           {fill('scr08_lists.history.month', {
@@ -162,6 +183,7 @@ function Finished({
                   exposureMs={row.item.exposure_ms}
                   longest={longest}
                   note={<Ending row={row} />}
+                  trial={row.item.trial}
                   action={text('scr08_lists.do.see')}
                   {...recordTarget(row, permissions, list.view(tab, null))}
                   returned={list.place.observation === id}
@@ -209,13 +231,15 @@ export default function Page(): ReactNode {
   const totals = (summary.data?.zones ?? []).filter(
     (zone) => zoneId === null || zone.zone_id === zoneId,
   );
-  const count = (of: 'closed' | 'discarded' | 'controlled_risk') =>
+  const count = (of: 'closed' | 'discarded' | 'controlled_risk' | 'trial') =>
     totals.reduce((sum, zone) => sum + zone[of], 0);
   const counts: Readonly<Record<Tab, number>> = {
     closed: count('closed'),
     excluded: count('discarded'),
     controlled: count('controlled_risk'),
+    trial: count('trial'),
   };
+  const offered = TABS.filter((id) => id !== 'trial' || counts.trial > 0 || tab === 'trial');
   return (
     <main className={styles.page}>
       <header className={styles.head}>
@@ -234,7 +258,7 @@ export default function Page(): ReactNode {
       <Result query={context.hierarchy.data === undefined ? context.hierarchy : summary}>
         <Tabs
           label={text('scr08_lists.tabs.history')}
-          tabs={TABS.map((id) => ({
+          tabs={offered.map((id) => ({
             id,
             name: text(`scr08_lists.tab.${id}`),
             count: counts[id],

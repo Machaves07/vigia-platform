@@ -23,6 +23,7 @@ Reunión del mes, que pide solo las zonas en uso (O-101). Las mismas cifras que
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -137,6 +138,9 @@ class MeasuredSummaryZoneOut(_Strict):
     bands: tuple[MeasuredSummaryBandOut, ...] | None
     signals: tuple[MeasuredSummarySignalOut, ...] | None
     """``null`` en una zona unipersonal."""
+    counts_from: date | None = None
+    """El día desde el que cuenta, si ya llegó (A-152). Los anteriores son del ensayo: si el periodo
+    lo cruza, ni se suman ni van en ``days``; si es entero anterior, va completo."""
 
 
 class MeasuredSummaryOut(_Strict):
@@ -217,6 +221,7 @@ def _zone(zone: ZoneSummary) -> MeasuredSummaryZoneOut:
             )
             for signal in zone.signals
         ),
+        counts_from=zone.place.counts_from,
     )
 
 

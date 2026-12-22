@@ -82,6 +82,7 @@ from vigia_platform.accreditation.exposure.repository import (
     ZonePlace,
 )
 from vigia_platform.accreditation.manifest.model import RevokedGate
+from vigia_platform.accreditation.trial import period_cut
 from vigia_platform.catalog.domain.catalog_version import ZoneCatalogVersion
 from vigia_platform.catalog.domain.enums import GateKind
 from vigia_platform.catalog.domain.gates import GateInterval
@@ -166,10 +167,12 @@ class ExposureSettings(Protocol):
     ) -> tuple[LoopSettings, int | None]: ...
 
 
-def inputs_digest(*, zone_id: uuid.UUID, period: str, inputs: DigestInputs) -> str:
+def inputs_digest(
+    *, zone_id: uuid.UUID, period: str, inputs: DigestInputs, counts_from: date | None = None
+) -> str:
     """La huella de entradas del cálculo (hex de 64). El ancho de los cubos no entra: lo comprueba
     ``_reusable`` contra lo guardado, también en un mes ya materializado."""
-    document = {
+    document: dict[str, Any] = {
         "formula": _FORMULA,
         "zone_id": str(zone_id),
         "period": period,
@@ -177,6 +180,8 @@ def inputs_digest(*, zone_id: uuid.UUID, period: str, inputs: DigestInputs) -> s
         "projection_sequence": inputs.projection_sequence,
         "projection_state": inputs.projection_state,
     }
+    if counts_from is not None:
+        document["counts_from"] = counts_from.isoformat()
     canonical = json.dumps(document, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -292,9 +297,12 @@ class ExposureService:
             settings, _ = await self._settings.settings_in(transaction, place.plant_id)
             inputs = await self._repository.inputs(transaction, place.plant_id)
             stored = await self._repository.stored(transaction, zone_id=zone_id, period=period.key)
+            cut = await period_cut(transaction, zone_id, end=period.end, now=now)
         single, window = await self._occupancy(context, zone_id, settings, stored)
         width = bucket_width(single_occupancy=single, window_minutes=window)
-        digest = inputs_digest(zone_id=zone_id, period=period.name, inputs=inputs)
+        digest = inputs_digest(
+            zone_id=zone_id, period=period.name, inputs=inputs, counts_from=cut.counts_from
+        )
         if stored is not None and _reusable(
             stored, digest=digest, width=width, now=now, period_end=period.end
         ):
@@ -320,7 +328,7 @@ class ExposureService:
         threshold = settings["exposure_coverage_threshold_percent"]
         figures = compute_exposure(
             period=Span(period.start, period.end),
-            episodes=episodes,
+            episodes=tuple(e for e in episodes if e.episode_id not in cut.subjects),
             observable=tuple(
                 Span(interval.starts_at, interval.ends_at)
                 for interval in timeline.intervals

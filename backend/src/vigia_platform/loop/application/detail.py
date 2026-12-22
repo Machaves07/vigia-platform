@@ -132,6 +132,7 @@ from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.observability.logging import get_logger
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "MAX_DETAIL_RECORDS",
@@ -198,9 +199,11 @@ _SUBJECT: Final = text(
     " walk_test_regression_pending, walk_test_regression_cause, occurred_at_exact,"
     " evidence_flagged, missing_segments_declared,"
     " (SELECT p.timezone FROM identity.plant p WHERE p.organization_id = f.organization_id"
-    " AND p.plant_id = f.plant_id) AS plant_timezone"
+    " AND p.plant_id = f.plant_id) AS plant_timezone, @TRIAL@ AS trial"
     " FROM loop.finding_state f"
-    " WHERE organization_id = :organization_id AND finding_state_id = :finding_state_id"
+    " WHERE organization_id = :organization_id AND finding_state_id = :finding_state_id".replace(
+        "@TRIAL@", trial_sql("f")
+    )
 )
 _EPISODE: Final = text(
     "SELECT episode_id, segment_record_ids, segment_count, expected_segment_count,"
@@ -576,6 +579,8 @@ class FindingDetail:
     """Solo en una detección: qué la hizo dudosa y cómo se resolvió (7E)."""
     photos_gone: GonePhotos | None = None
     """Cuántas fotos se borraron al cumplir su plazo, si ya no queda ninguna (R-3)."""
+    trial: bool = False
+    """Es del ensayo (``shared.trial``): se ve entero y no se le pide nada."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1148,6 +1153,7 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
         ),
         doubt=_doubt(inputs, shown),
         photos_gone=inputs.photos_gone,
+        trial=bool(subject.get("trial")),
     )
 
 
@@ -1416,7 +1422,11 @@ class FindingDetailService:
         rows = await self._database.read(
             context,
             _SUBJECT,
-            {"organization_id": context.organization_id, "finding_state_id": finding_state_id},
+            {
+                "organization_id": context.organization_id,
+                "finding_state_id": finding_state_id,
+                "now": self._clock.now(),
+            },
         )
         if not rows:
             raise ResourceNotFound()

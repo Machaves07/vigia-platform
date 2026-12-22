@@ -243,6 +243,7 @@ export function fakeLoop({
             HttpResponse.json({
               analysis: started && current.state !== 'signed' ? current : null,
               assistant_request_id: started && current.state !== 'signed' ? lastRequest : null,
+              trial: false,
             })
           );
         }),

@@ -1,10 +1,14 @@
-"""PR-LAZ-33: fuerza bruta sobre hechos generados, independiente del pliegue del cálculo."""
+"""PR-LAZ-33: fuerza bruta sobre hechos generados, independiente del pliegue del cálculo.
+
+Con un subconjunto cualquiera de casos del ensayo (A-152), las cifras son las de los demás: la
+historia se pliega entera y se aparta al contar."""
 
 import dataclasses
 import uuid
 from datetime import timedelta
 
 from hypothesis import given
+from hypothesis import strategies as st
 
 from tests.properties.laz.strategies.program import (
     END,
@@ -22,7 +26,9 @@ from vigia_platform.loop.domain.enums import MetricKey, MetricStatus, MetricUnit
 from vigia_platform.loop.projection.fold import ProjectionInput
 
 
-def calculate(history: ProgramHistory) -> tuple[MetricValue, ...]:
+def calculate(
+    history: ProgramHistory, trial: frozenset[uuid.UUID] = frozenset()
+) -> tuple[MetricValue, ...]:
     return compute_metrics(
         history.records,
         organization_id=ORG,
@@ -42,13 +48,18 @@ def calculate(history: ProgramHistory) -> tuple[MetricValue, ...]:
             value=history.exposure,
             excluded_unclosable_count=0,
         ),
+        trial_subjects=trial,
     )
 
 
-@given(program_histories())
-def test_pr_laz_33_seven_metrics_match_the_independent_oracle(history: ProgramHistory) -> None:
-    values = {v.key: v for v in calculate(history)}
-    subjects = history.subjects
+@given(program_histories(), st.data())
+def test_pr_laz_33_seven_metrics_match_the_independent_oracle(
+    history: ProgramHistory, data: st.DataObject
+) -> None:
+    known = [subject.subject_id for subject in history.subjects]
+    trial = frozenset(data.draw(st.sets(st.sampled_from(known)))) if known else frozenset()
+    values = {v.key: v for v in calculate(history, trial)}
+    subjects = [subject for subject in history.subjects if subject.subject_id not in trial]
     excluded = sum(s.state == "unclosable" for s in subjects)
     assert len(values) == 7
     assert all(v.excluded_unclosable_count == excluded for v in values.values())

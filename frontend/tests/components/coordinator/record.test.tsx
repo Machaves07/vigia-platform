@@ -28,8 +28,8 @@ const CONTROLLED = {
 } as const;
 const SUMMARY = {
   zones: [
-    { zone_id: ZONE, closed: 60, discarded: 1, controlled_risk: 70 },
-    { zone_id: OTHER, closed: 2, discarded: 3, controlled_risk: 1 },
+    { zone_id: ZONE, closed: 60, discarded: 1, controlled_risk: 70, trial: 0 },
+    { zone_id: OTHER, closed: 2, discarded: 3, controlled_risk: 1, trial: 0 },
   ],
   controlled_days: [
     { day: '2026-03-10', plant_id: PLANT, zone_id: ZONE, count: 70, exposure_ms: 95_000 },

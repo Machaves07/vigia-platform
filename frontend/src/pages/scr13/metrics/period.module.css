@@ -156,6 +156,11 @@
   background: var(--color-surface-muted);
 }
 
+.gap[data-kind='trial'] {
+  border: 1px dashed var(--color-text-muted);
+  color: var(--color-text);
+}
+
 .axis {
   display: grid;
   gap: 3px;

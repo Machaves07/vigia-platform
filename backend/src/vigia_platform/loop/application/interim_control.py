@@ -94,6 +94,7 @@ from vigia_platform.shared.outbox.registries import (
     TaskIteration,
 )
 from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "DETAIL_MAX_CHARS",
@@ -161,7 +162,9 @@ _MARK_DUE: Final = text(
     " AND f.lifecycle_state IN ('action_assigned', 'overdue')"
     " AND NOT EXISTS (SELECT 1 FROM loop.interim_control AS n"
     " WHERE n.organization_id = c.organization_id AND n.previous_control_id = c.control_id)"
-    " RETURNING c.control_id, c.plant_id, c.zone_id, c.subject_id, c.action_id, c.review_due_at"
+    " AND NOT @TRIAL@"
+    " RETURNING c.control_id, c.plant_id, c.zone_id, c.subject_id, c.action_id,"
+    " c.review_due_at".replace("@TRIAL@", trial_sql("f"))
 )
 
 
@@ -409,13 +412,16 @@ class InterimControlService:
 
     async def mark_due(self, transaction: Transaction) -> int:
         """Avisa de los controles vigentes cuya revisión llegó; devuelve cuántos (la segunda
-        ejecución, ninguno). No escribe el expediente ni cambia ningún estado."""
+        ejecución, ninguno). No escribe el expediente ni cambia ningún estado. De un caso del ensayo
+        no avisa (``shared.trial``)."""
+        now = to_millisecond(self._clock.now())
         rows = (
             await transaction.execute(
                 _MARK_DUE,
                 {
                     "organization_id": transaction.context.organization_id,
-                    "at": to_millisecond(self._clock.now()),
+                    "at": now,
+                    "now": now,
                 },
             )
         ).all()

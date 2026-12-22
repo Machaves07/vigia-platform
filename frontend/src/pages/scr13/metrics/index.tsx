@@ -33,6 +33,7 @@ import {
   type Stop,
 } from '@/pages/shared/observationOrigin';
 import { ScreenState } from '@/pages/shared/ScreenState';
+import { allowedOn, TrialNote, trialOfAll } from '@/pages/shared/Trial';
 import { useRealZones } from '@/pages/shared/useRealZones';
 import { scopeOf } from '@/pages/shared/sessionScope';
 import { validTimeZone } from '@/pages/shared/timeZone';
@@ -722,6 +723,15 @@ function Metrics(): ReactNode {
       </main>
     );
   }
+  // El día es del ensayo en todo lo que se ve: se dice arriba y no se pide revisar nada (A-152). Si
+  // solo lo es en algunas zonas, cada una lleva su marca.
+  const seenZones =
+    place.zoneId === null
+      ? entries.flatMap(({ zones: own }) => own.map(({ zone }) => zone))
+      : entry === undefined
+        ? []
+        : [entry.zone];
+  const trialDay = trialOfAll(seenZones, day);
   // El día que ya se tenía sigue valiendo si no se puede actualizar; se dice.
   const usable = measured.data !== undefined || (measured.error !== null && entry !== undefined);
   const outdated = usable && (measured.error !== null || hierarchy.error !== null);
@@ -741,7 +751,7 @@ function Metrics(): ReactNode {
       <Summary
         nodes={entries}
         today={today}
-        canClassify={canClassify}
+        canClassify={canClassify && trialDay === null}
         zonePath={(zoneId) => pathOf({ zoneId })}
         pathTo={pathTo}
         home={
@@ -781,8 +791,12 @@ function Metrics(): ReactNode {
         entry={entry}
         today={today}
         place={{ ...place, observation: seen ?? place.observation }}
-        canClassify={canClassify}
-        session={{ organizationId, concession, permissions }}
+        canClassify={canClassify && trialDay === null}
+        session={{
+          organizationId,
+          concession,
+          permissions: allowedOn(permissions, trialDay !== null),
+        }}
         onFilter={(filter) => {
           go({ filter }, true);
         }}
@@ -809,6 +823,7 @@ function Metrics(): ReactNode {
           {text('scr13_day.outdated')}
         </p>
       )}
+      {trialDay !== null && <TrialNote since={trialDay} />}
       {body}
       {measured.data !== undefined && (
         <footer className={styles.foot}>

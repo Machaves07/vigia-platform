@@ -43,6 +43,7 @@ from vigia_platform.fleet.application.indicators import (
 from vigia_platform.loop.domain.enums import StandardTreatment, SubjectKind
 from vigia_platform.loop.domain.time_aggregation import MAX_WINDOW_MINUTES, widest_window
 from vigia_platform.shared.db import ReadRows
+from vigia_platform.shared.trial import counts_from_sql
 
 __all__ = ["PlantPlace", "ZoneMinuteQueries", "ZonePlace", "ZoneRow"]
 
@@ -61,10 +62,12 @@ _PLANTS: Final = text(
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
 )
 _ZONES: Final = text(
-    "SELECT plant_id, zone_id, area_id, created_at FROM identity.zone"
-    " WHERE organization_id = :organization_id"
+    "SELECT plant_id, zone_id, area_id, created_at, @COUNTS_FROM@ AS counts_from"
+    " FROM identity.zone WHERE organization_id = :organization_id"
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
-    " AND (CAST(:zone_id AS uuid) IS NULL OR zone_id = CAST(:zone_id AS uuid))"
+    " AND (CAST(:zone_id AS uuid) IS NULL OR zone_id = CAST(:zone_id AS uuid))".replace(
+        "@COUNTS_FROM@", counts_from_sql("zone")
+    )
 )
 # Turnos configurados: alguna versión del horario de la planta (gob_0051, TASK-618) rige antes
 # del fin del último día pedido (``until``, en la hora de cada planta).
@@ -187,6 +190,8 @@ class ZoneRow:
     zone_id: uuid.UUID
     area_id: uuid.UUID | None
     created_at: datetime
+    counts_from: date | None = None
+    """El día desde el que cuenta, si ya llegó (``shared.trial``)."""
 
 
 def _uuid(value: Any) -> uuid.UUID:
@@ -250,17 +255,19 @@ class ZoneMinuteQueries:
     async def zones(
         self,
         rows: ReadRows,
+        now: datetime,
         plant_id: uuid.UUID | None = None,
         zone_id: uuid.UUID | None = None,
     ) -> tuple[ZoneRow, ...]:
         """Las zonas de la organización (o de la planta, o una sola)."""
-        found = await rows(_ZONES, self._scope(plant_id=plant_id, zone_id=zone_id))
+        found = await rows(_ZONES, self._scope(plant_id=plant_id, zone_id=zone_id, now=now))
         return tuple(
             ZoneRow(
                 _uuid(row.plant_id),
                 _uuid(row.zone_id),
                 None if row.area_id is None else _uuid(row.area_id),
                 row.created_at,
+                row.counts_from,
             )
             for row in found
         )
