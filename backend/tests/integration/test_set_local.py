@@ -9,6 +9,8 @@
   de espera, y el pool se recupera al reanudarlo.
 - ``lock_timeout`` → ``chain_locked_timeout``; ``statement_timeout`` → ``temporarily_unavailable``;
   la lectura es ``READ ONLY``.
+- Toda conexión de cada pool sale con ``jit = off``, y una transacción puede encenderlo con
+  ``SET LOCAL`` sin que se quede en la conexión.
 
 Solo datos generados. La prueba de pausa usa un contenedor propio para no congelar el de la
 sesión.
@@ -315,6 +317,30 @@ async def test_statement_timeout_is_temporarily_unavailable_without_retry(
     with pytest.raises(TemporarilyUnavailable):
         await database.read(make_context(), text("SELECT pg_sleep(2)"))
     assert counters[PoolClass.PERSON].checkouts == 1  # sin reintento
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("process", [ProcessKind.API, ProcessKind.WORKER])
+async def test_every_pool_connection_has_jit_off(
+    make_database: Callable[..., Database], process: ProcessKind
+) -> None:
+    database = make_database(process=process)
+    for pool_class in database._pools:
+        async with _engine(database, pool_class).connect() as connection:
+            assert (await connection.execute(text("SHOW jit"))).scalar_one() == "off"
+            await connection.rollback()
+
+
+@pytest.mark.asyncio
+async def test_jit_can_be_turned_on_for_one_transaction_and_does_not_stick(
+    make_database: Callable[..., Database],
+) -> None:
+    database = make_database(person_pool_size=1)  # una conexión: la misma antes y después
+    async with database.transaction(make_context()) as transaction:
+        await transaction.execute(text("SET LOCAL jit = on"))
+        assert (await transaction.execute(text("SHOW jit"))).scalar_one() == "on"
+    rows = await database.read(make_context(), text("SHOW jit"))
+    assert rows[0][0] == "off"
 
 
 @pytest.mark.asyncio

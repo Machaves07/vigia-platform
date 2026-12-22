@@ -595,6 +595,11 @@ def _new_engine(settings: DatabaseSettings, pool_class: PoolClass, size: int) ->
             "server_settings": {
                 "statement_timeout": str(settings.effective_statement_timeout_ms),
                 "lock_timeout": str(settings.lock_timeout_ms),
+                # Sin compilación JIT: aquí las consultas son cortas e interactivas, y el JIT
+                # se activa por coste estimado y compila en cada ejecución (1 a 1,6 s por
+                # sentencia con 300 000 casos). Medido sin regresión en los informes pesados.
+                # Un informe que lo necesite lo enciende con SET LOCAL jit = on.
+                "jit": "off",
                 "application_name": f"vigia-{settings.process.value}-{pool_class.value}",
             },
         },
