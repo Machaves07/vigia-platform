@@ -554,7 +554,13 @@ jobs:
           uv venv --python 3.12 "$RUNNER_TEMP/herramientas"
           uv pip install --python "$RUNNER_TEMP/herramientas" --require-hashes -r tools/requirements/pip-audit.txt
           uv export --frozen --all-groups --no-emit-project --no-emit-package vigia-contracts --format requirements-txt -o "$RUNNER_TEMP/requisitos.txt"
-          "$RUNNER_TEMP/herramientas/bin/pip-audit" --strict --require-hashes --disable-pip --progress-spinner off -r "$RUNNER_TEMP/requisitos.txt"
+          # Excepción con caducidad (decisión del dueño, 21-12-2026): GHSA-rr9w-vmjp-9cg9 afecta a pillow <= 13.0.0
+          # y aún no hay versión arreglada. Pillow entra solo por weasyprint y el código no usa ImageMath, donde
+          # está el fallo. Desde el 16-01-2027 la excepción deja de aplicarse sola y el aviso vuelve a frenar:
+          # para entonces, subir pillow en uv.lock y quitar estas líneas.
+          ignorar=()
+          if [[ "$(date -u +%F)" < "2027-01-16" ]]; then ignorar=(--ignore-vuln GHSA-rr9w-vmjp-9cg9); fi
+          "$RUNNER_TEMP/herramientas/bin/pip-audit" --strict --require-hashes --disable-pip --progress-spinner off "${ignorar[@]}" -r "$RUNNER_TEMP/requisitos.txt"
 
   # NFR-NUC-23 y 24: la imagen de producción, construida como la construirá release.yml.
   imagen:
