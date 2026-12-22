@@ -6,8 +6,9 @@
  */
 import type { ReactNode } from 'react';
 
-import { fill, longDay } from '@/pages/scr13/metrics/format';
 import { text } from '@/texts';
+
+import { longDay } from './longDay';
 
 import styles from './zone.module.css';
 
@@ -65,7 +66,7 @@ export function TrialNote({ since = null }: { readonly since?: string | null }):
       <TrialMark />{' '}
       {since === null
         ? text('common.trial_case')
-        : fill('common.trial_before', { day: longDay(since) })}
+        : text('common.trial_before').replaceAll('{day}', longDay(since))}
     </p>
   );
 }

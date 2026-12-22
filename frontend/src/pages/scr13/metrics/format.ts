@@ -101,13 +101,6 @@ export function edgeAt(start: string, offset: number, length: number, timeZone: 
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: 'UTC' });
-const LONG_DAY = new Intl.DateTimeFormat('es-CO', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  timeZone: 'UTC',
-});
-
 const noon = (day: string) => Date.parse(`${day}T12:00:00Z`);
 
 /** «sábado». */
@@ -115,10 +108,7 @@ export function weekday(day: string): string {
   return WEEKDAY.format(noon(day));
 }
 
-/** «sábado 12 de diciembre». */
-export function longDay(day: string): string {
-  return LONG_DAY.format(noon(day)).replace(',', '');
-}
+export { longDay } from '@/pages/shared/longDay';
 
 /** La unidad con su nombre del catálogo de etiquetas; si no lo tiene, tal cual. */
 export function unitName(unit: string | null): string {

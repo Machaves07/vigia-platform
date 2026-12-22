@@ -16,7 +16,7 @@ import {
 import { DateInput } from '@/components/DateFields/DateFields';
 import { dateText, monthText } from '@/components/DateFields/parse';
 import { MetricsChart } from '@/components/MetricsChart/MetricsChart';
-import { longDay } from '@/pages/scr13/metrics/format';
+import { longDay } from '@/pages/shared/longDay';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import { TrialNote, trialUntil } from '@/pages/shared/Trial';
 import { useZoneStanding } from '@/pages/shared/useZoneStanding';
