@@ -97,8 +97,9 @@ def test_the_three_figures_the_timeline_and_the_notice(
     assert response.status_code == 200, response.text
     assert response.headers["Cache-Control"] == "no-store"
     body = response.json()
-    assert body["confirmed_minutes"] == 0.5
-    assert body["pending_classification_minutes"] == 0.2
+    # Tiempo en zona (A-153): 30 s y 12 s de tramo menos la espera de cierre del catálogo (3 s).
+    assert body["confirmed_minutes"] == 0.45
+    assert body["pending_classification_minutes"] == 0.15
     period_ms = (end - start) // timedelta(milliseconds=1)
     observed_ms = (stack.now() - start) // timedelta(milliseconds=1)
     assert body["observable_coverage_percent"] == observed_ms * 100 / period_ms
@@ -111,7 +112,7 @@ def test_the_three_figures_the_timeline_and_the_notice(
     assert timeline["intervals"][-1]["causes"] == ["period_not_elapsed"]
     buckets = body["hourly_distribution"]
     assert {bucket["width_minutes"] for bucket in buckets} == {60}
-    assert sum(bucket["confirmed_minutes"] for bucket in buckets) == 0.5
+    assert sum(bucket["confirmed_minutes"] for bucket in buckets) == 0.45
     local = started.astimezone(ZoneInfo(TIMEZONE))
     (hit,) = [bucket for bucket in buckets if bucket["confirmed_minutes"]]
     assert hit["start_minute_of_day"] == local.hour * 60
@@ -140,7 +141,7 @@ def test_a_single_occupancy_zone_aggregates_its_buckets_even_after_the_computati
     buckets = second.json()["hourly_distribution"]
     assert {bucket["width_minutes"] for bucket in buckets} == {240}
     assert [bucket["start_minute_of_day"] for bucket in buckets] == [0, 240, 480, 720, 960, 1200]
-    assert sum(bucket["confirmed_minutes"] for bucket in buckets) == 0.5
+    assert sum(bucket["confirmed_minutes"] for bucket in buckets) == 0.45
 
 
 def test_a_coverage_gap_or_a_revoked_gate_never_increases_the_confirmed_minutes(
@@ -153,12 +154,12 @@ def test_a_coverage_gap_or_a_revoked_gate_never_increases_the_confirmed_minutes(
     period = stack.period()
 
     full = stack.run(stack.service().indicator(context, organization.zone_id, period))
-    assert full.confirmed_minutes == 0.5
+    assert full.confirmed_minutes == 0.45
 
     coverage.gaps.append((started + timedelta(seconds=10), started + timedelta(seconds=20)))
     stack.advance(16 * 60)
     gap = stack.run(stack.service().indicator(context, organization.zone_id, period))
-    assert gap.confirmed_minutes == 20 / 60
+    assert gap.confirmed_minutes == 17 / 60
     coverage.gaps.clear()
 
     revoked = RevokedGates(organization.organization_id, started + timedelta(seconds=15))
@@ -232,7 +233,7 @@ def test_the_current_month_is_reused_for_15_minutes_unless_the_plant_writes(
         organization, started=stack.now() - timedelta(minutes=5), duration=timedelta(seconds=30)
     )
     after_write = stack.get(coordinator, params).json()
-    assert after_write["confirmed_minutes"] == 1.0
+    assert after_write["confirmed_minutes"] == 0.9
     assert after_write["recomputed_at"] != first["recomputed_at"]
     assert coverage.calls == calls + 1
 
@@ -242,7 +243,7 @@ def test_the_current_month_is_reused_for_15_minutes_unless_the_plant_writes(
     stack.advance(61)
     expired = stack.get(coordinator, params).json()
     assert expired["recomputed_at"] != after_write["recomputed_at"]
-    assert expired["confirmed_minutes"] == 1.0
+    assert expired["confirmed_minutes"] == 0.9
     assert len(stack.rows(organization.zone_id)) == 1
 
 
@@ -271,7 +272,7 @@ def test_two_simultaneous_first_computations_leave_one_row(
     rows = stack.rows(organization.zone_id)
     assert len(rows) == 1
     assert first.exposure_id == second.exposure_id == rows[0]["exposure_id"]
-    assert first.confirmed_minutes == second.confirmed_minutes == 0.5
+    assert first.confirmed_minutes == second.confirmed_minutes == 0.45
 
 
 def test_episodes_of_another_zone_of_the_same_plant_never_count(
@@ -288,8 +289,8 @@ def test_episodes_of_another_zone_of_the_same_plant_never_count(
 
     indicator = stack.run(stack.service().indicator(context, organization.zone_id, stack.period()))
 
-    assert indicator.confirmed_minutes == 0.5
-    assert sum(bucket.confirmed_ms for bucket in indicator.hourly_distribution) == 30_000
+    assert indicator.confirmed_minutes == 0.45
+    assert sum(bucket.confirmed_ms for bucket in indicator.hourly_distribution) == 27_000
 
 
 def test_scope_not_found_and_invalid_requests(
@@ -431,7 +432,7 @@ def test_without_gate_history_or_coverage_it_fails_closed_and_stores_nothing(
     # Con los dos puertos de vuelta, el mismo mes se calcula y se guarda.
     response = stack.get(coordinator, params)
     assert response.status_code == 200, response.text
-    assert response.json()["confirmed_minutes"] == 0.5
+    assert response.json()["confirmed_minutes"] == 0.45
     assert len(stack.rows(organization.zone_id)) == 1
 
 
@@ -450,7 +451,7 @@ def test_without_the_single_occupancy_port_it_aggregates_never_finer_than_served
     service._catalog = FailingOccupancy(service._catalog)
     fallback = stack.run(service.indicator(context, organization.zone_id, period))
     assert {bucket.width_minutes for bucket in fallback.hourly_distribution} == {240}
-    assert sum(bucket.confirmed_ms for bucket in fallback.hourly_distribution) == 30_000
+    assert sum(bucket.confirmed_ms for bucket in fallback.hourly_distribution) == 27_000
 
     # Una zona que ya sirvió cubos de 480: la caída (ventana por defecto 60) no los afina.
     wide = stack.world.organization()
@@ -535,7 +536,7 @@ def test_a_closed_month_is_materialized_once_and_never_overwritten_by_the_curren
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["confirmed_minutes"] == 0.5
+    assert body["confirmed_minutes"] == 0.45
     assert body["observable_coverage_percent"] == 100.0
     assert body["status"] == "computed"
     assert body["recomputed_at"] is None
@@ -584,7 +585,7 @@ def test_a_closed_month_is_materialized_once_and_never_overwritten_by_the_curren
     coordinator = closed.member(organization)
     aggregated = closed.get(coordinator, params).json()
     assert {bucket["width_minutes"] for bucket in aggregated["hourly_distribution"]} == {120}
-    assert aggregated["confirmed_minutes"] == 0.5
+    assert aggregated["confirmed_minutes"] == 0.45
     assert aggregated["recomputed_at"] is None
     (rematerialized,) = closed.rows(organization.zone_id)
     assert rematerialized["materialized_at"] > row["materialized_at"]

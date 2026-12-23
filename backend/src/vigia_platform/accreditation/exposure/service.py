@@ -19,7 +19,14 @@ mismo cálculo sin la comprobación de permiso de una persona.
   (``repository.save``);
 - en los dos casos, lo guardado solo se sirve si sus cubos tienen el ancho que exige **hoy** la
   privacidad de la zona: una zona que pasa a unipersonal nunca sirve cubos más finos que su
-  ventana (PAT-LAZ-MAN-05), aunque su mes ya esté materializado.
+  ventana (PAT-LAZ-MAN-05), aunque su mes ya esté materializado;
+- ``recompute`` (``vigia-admin recompute-exposure``) recalcula un mes aunque esté materializado:
+  es como un mes guardado con una regla anterior pasa a la vigente (A-153).
+
+**Tiempo en zona** (A-153): cada episodio entra con su intervalo en zona
+(``repository.EpisodeFacts.input``), con la espera de cierre de su catálogo y los fines de la línea
+observable del periodo (``loop.domain.time_in_zone.observable_ends``) para saber si cerró por
+perder la cobertura.
 
 **Orden del cálculo**: la huella de entradas se lee **antes** que los insumos (una escritura entre
 medias deja una huella vieja y la petición siguiente recalcula, nunca al revés). Después, la
@@ -94,6 +101,7 @@ from vigia_platform.loop.calendar import month_bounds
 from vigia_platform.loop.config.parameters import LoopSettings
 from vigia_platform.loop.detail_codes import LoopDetailCode, U04DetailCode
 from vigia_platform.loop.domain.enums import ExposureStatus
+from vigia_platform.loop.domain.time_in_zone import observable_ends
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -104,6 +112,7 @@ __all__ = [
     "HARD_SIGNAL_ROLES",
     "ExposureInputMissing",
     "ExposurePeriodInvalid",
+    "ExposureRecomputation",
     "ExposureService",
     "inputs_digest",
 ]
@@ -115,10 +124,21 @@ HARD_SIGNAL_ROLES: Final = frozenset(
 )
 """Una señal dura es una señal declarada no auxiliar: ``auxiliary`` nunca entra en un predicado
 (U-01) y ``tier_1`` exige una señal no auxiliar válida (BR-CTR-05)."""
-_FORMULA: Final = "exposure-v1"
-"""Versión del cálculo dentro de ``inputs_digest``: cambiar ``compute`` cambia la huella."""
+_FORMULA: Final = "exposure-v2"
+"""Versión del cálculo dentro de ``inputs_digest``: cambiar ``compute`` cambia la huella.
+``exposure-v2`` (A-153): el tiempo en zona, con unión por zona, en vez de la cota ``C - E`` de la
+duración de la condición. Con la huella nueva, el mes en curso se recalcula en la petición
+siguiente; un mes ya materializado no se recalcula solo (``recompute``)."""
 _MS: Final = timedelta(milliseconds=1)
 _READ: Final = PermissionKey.EXPOSURE_READ
+
+
+@dataclass(frozen=True, slots=True)
+class ExposureRecomputation:
+    """``recompute``: lo que estaba guardado (``None`` si nada) y lo calculado de nuevo."""
+
+    before: ExposureIndicator | None
+    after: ExposureIndicator
 
 
 class ExposurePeriodInvalid(Exception):
@@ -287,8 +307,31 @@ class ExposureService:
             raise ExposurePeriodInvalid()
         return _Period(period, start, end)
 
+    async def recompute(
+        self, context: ScopeContext, zone_id: uuid.UUID, period: str, *, write: bool
+    ) -> ExposureRecomputation:
+        """El indicador de ``period`` calculado de nuevo con la regla vigente, aunque esté
+        materializado (``vigia-admin recompute-exposure``, A-153). Con ``write``, lo guarda y un
+        mes terminado queda materializado otra vez; sin él, solo lo calcula. Sin permiso de
+        persona: lo llama la orden de mantenimiento con el contexto de iteración de U-04."""
+        place = await self._place(context, zone_id)
+        bounds = self._period(place, period, _floor_ms(self._clock.now()))
+        async with self._database.transaction(context) as transaction:
+            before = await self._repository.stored(transaction, zone_id=zone_id, period=bounds.key)
+        after = await self._indicator(context, zone_id, period, place, force=True, write=write)
+        return ExposureRecomputation(
+            before=None if before is None else _from_stored(before, bounds), after=after
+        )
+
     async def _indicator(
-        self, context: ScopeContext, zone_id: uuid.UUID, period_name: str, place: ZonePlace
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        period_name: str,
+        place: ZonePlace,
+        *,
+        force: bool = False,
+        write: bool = True,
     ) -> ExposureIndicator:
         now = _floor_ms(self._clock.now())
         period = self._period(place, period_name, now)
@@ -303,8 +346,10 @@ class ExposureService:
         digest = inputs_digest(
             zone_id=zone_id, period=period.name, inputs=inputs, counts_from=cut.counts_from
         )
-        if stored is not None and _reusable(
-            stored, digest=digest, width=width, now=now, period_end=period.end
+        if (
+            not force
+            and stored is not None
+            and _reusable(stored, digest=digest, width=width, now=now, period_end=period.end)
         ):
             return _from_stored(stored, period)
         reason = await self._no_hard_signal(context, zone_id, min(now, period.end) - _MS)
@@ -326,14 +371,20 @@ class ExposureService:
                 period_end=period.end,
             )
         threshold = settings["exposure_coverage_threshold_percent"]
+        observable = tuple(
+            Span(interval.starts_at, interval.ends_at)
+            for interval in timeline.intervals
+            if interval.state is CoverageState.OBSERVABLE
+        )
+        # Dónde termina la línea observable (A-153): lo leído acaba en el fin del periodo o ahora,
+        # y ese borde no es una pérdida de cobertura.
+        ends = observable_ends(
+            ((span.start, span.end) for span in observable), cut=min(now, period.end)
+        )
         figures = compute_exposure(
             period=Span(period.start, period.end),
-            episodes=tuple(e for e in episodes if e.episode_id not in cut.subjects),
-            observable=tuple(
-                Span(interval.starts_at, interval.ends_at)
-                for interval in timeline.intervals
-                if interval.state is CoverageState.OBSERVABLE
-            ),
+            episodes=tuple(e.input(ends) for e in episodes if e.episode_id not in cut.subjects),
+            observable=observable,
             revoked=tuple(Span(gate.since, gate.until or period.end) for gate in gates),
             hard_signal=True,
             threshold_percent=threshold,
@@ -375,6 +426,8 @@ class ExposureService:
             "recomputed_at": None if definitive else now,
             "inputs_digest": digest,
         }
+        if not write:
+            return _from_stored(_unsaved(context, values), period)
         async with self._database.transaction(context) as transaction:
             saved = await self._repository.save(
                 transaction, values=values, definitive=definitive, period_end=period.end
@@ -470,6 +523,29 @@ def _from_stored(stored: StoredExposure, period: _Period) -> ExposureIndicator:
         materialized_at=stored.materialized_at,
         recomputed_at=stored.recomputed_at,
         inputs_digest=stored.inputs_digest,
+    )
+
+
+def _unsaved(context: ScopeContext, values: Mapping[str, Any]) -> StoredExposure:
+    """La fila que ``save`` escribiría con ``values``, sin escribirla (``recompute`` sin
+    ``write``)."""
+    return StoredExposure(
+        exposure_id=values["exposure_id"],
+        organization_id=context.organization_id,
+        plant_id=values["plant_id"],
+        zone_id=values["zone_id"],
+        period=values["period"],
+        status=values["status"],
+        confirmed_minutes=values["confirmed_minutes"],
+        pending_classification_minutes=values["pending_classification_minutes"],
+        observable_coverage_percent=values["observable_coverage_percent"],
+        coverage_timeline_ref=values["coverage_timeline_ref"],
+        hourly_distribution=values["hourly_distribution"],
+        partial_reason_es=values["partial_reason_es"],
+        usage_notice_es=values["usage_notice_es"],
+        materialized_at=values["computed_at"],
+        recomputed_at=values["recomputed_at"],
+        inputs_digest=values["inputs_digest"],
     )
 
 

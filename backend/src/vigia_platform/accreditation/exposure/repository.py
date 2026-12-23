@@ -5,6 +5,11 @@ PAT-LAZ-REN-01).
 - ``episodes``: los episodios de ``loop.episode`` de la zona que se solapan con el periodo, de
   ``coexistence``/``dwell`` y ``tier_1``, con la última clasificación de su hallazgo
   (``loop.finding_state``); sin fila de estado todavía, cuenta como pendiente (nunca se omite).
+  Cada uno trae, para su tiempo en zona (A-153), si su último tramo sigue (``continues_open``) y
+  la **espera de cierre** (``episode.grouping_window_ms``) de la versión del catálogo de la zona
+  vigente en su ``ended_at``: el registro del hallazgo cita el estándar, no la versión del
+  catálogo, y el nodo compara la espera con el catálogo del ciclo en que cierra. Sin versión
+  vigente, ``None`` (``EpisodeFacts.input`` no resta nada y marca la cifra aproximada).
 - ``inputs``: lo que entra en ``inputs_digest``: el último ``chain_sequence`` de la cadena de la
   planta (toda escritura del mes lo mueve: clasificaciones, cobertura, compuerta, catálogo,
   configuración) y el punto de aplicación de la proyección del lazo, que avanza cuando la
@@ -36,11 +41,19 @@ from vigia_platform.accreditation.exposure.compute import (
     COUNTED_TIER,
     EpisodeInput,
 )
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.domain.enums import ClassificationOutcome
+from vigia_platform.loop.domain.time_in_zone import closes_unobservable, time_in_zone
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 
-__all__ = ["DigestInputs", "ExposureRepository", "StoredExposure", "ZonePlace"]
+__all__ = [
+    "DigestInputs",
+    "EpisodeFacts",
+    "ExposureRepository",
+    "StoredExposure",
+    "ZonePlace",
+]
 
 _ZONE: Final = text(
     "SELECT z.plant_id, z.created_at, p.timezone FROM identity.zone AS z"
@@ -49,19 +62,21 @@ _ZONE: Final = text(
     " WHERE z.organization_id = :organization_id AND z.zone_id = :zone_id"
 )
 _EPISODES: Final = text(
-    "SELECT e.episode_id, e.family, e.tier, e.started_at, e.ended_at,"
-    " e.total_condition_duration_ms, fs.current_classification_outcome"
+    "SELECT e.episode_id, e.family, e.tier, e.started_at, e.ended_at, e.continues_open,"
+    " e.total_condition_duration_ms, fs.current_classification_outcome, w.closing_wait_ms"
     " FROM loop.episode AS e"
     " LEFT JOIN loop.finding_state AS fs"
     " ON fs.organization_id = e.organization_id AND fs.plant_id = e.plant_id"
     " AND fs.zone_id = e.zone_id AND fs.subject_kind = 'finding' AND fs.subject_id = e.episode_id"
+    "@WAIT@"
     " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
     " AND e.zone_id = :zone_id AND e.family = ANY(CAST(:families AS text[])) AND e.tier = :tier"
     " AND e.started_at < :period_end AND e.ended_at > :period_start"
     " AND (fs.current_classification_outcome IS NULL"
     " OR fs.current_classification_outcome = :confirmed)"
-    " ORDER BY e.started_at, e.episode_id"
+    " ORDER BY e.started_at, e.episode_id".replace("@WAIT@", CLOSING_WAIT_JOIN)
 )
+"""Con la espera de cierre del catálogo vigente en ``e.ended_at`` (``CLOSING_WAIT_JOIN``)."""
 _LEDGER_HEAD: Final = text(
     "SELECT max(chain_sequence) AS last_sequence FROM ledger.ledger_record"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
@@ -106,6 +121,44 @@ _SAVE_SQL: Final = (
     f" RETURNING {_COLUMNS}"
 )
 _SAVE: Final = text(_SAVE_SQL)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EpisodeFacts:
+    """Un episodio leído de la proyección, antes de fijar su intervalo en zona."""
+
+    episode_id: uuid.UUID
+    family: str
+    tier: str
+    started_at: datetime
+    ended_at: datetime
+    continues_open: bool
+    closing_wait_ms: int | None
+    """``episode.grouping_window_ms`` del catálogo vigente en ``ended_at``; ``None`` sin versión."""
+    condition_duration_ms: int
+    classification_outcome: str | None
+
+    def input(self, ends: Sequence[datetime]) -> EpisodeInput:
+        """La entrada del cálculo: su intervalo en zona con ``ends``, los fines de la línea
+        observable (``loop.domain.time_in_zone.observable_ends``)."""
+        in_zone = time_in_zone(
+            started_at=self.started_at,
+            ended_at=self.ended_at,
+            closing_wait_ms=self.closing_wait_ms,
+            continues_open=self.continues_open,
+            unobservable_at_close=closes_unobservable(self.ended_at, ends),
+        )
+        return EpisodeInput(
+            episode_id=self.episode_id,
+            family=self.family,
+            tier=self.tier,
+            started_at=self.started_at,
+            ended_at=self.ended_at,
+            last_seen_at=in_zone.last_seen_at,
+            approximate=in_zone.approximate,
+            condition_duration_ms=self.condition_duration_ms,
+            classification_outcome=self.classification_outcome,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,7 +255,7 @@ class ExposureRepository:
         zone_id: uuid.UUID,
         period_start: datetime,
         period_end: datetime,
-    ) -> tuple[EpisodeInput, ...]:
+    ) -> tuple[EpisodeFacts, ...]:
         """Los episodios que cuentan o están pendientes y se solapan con ``[start, end)``."""
         rows = (
             await transaction.execute(
@@ -220,12 +273,14 @@ class ExposureRepository:
             )
         ).all()
         return tuple(
-            EpisodeInput(
+            EpisodeFacts(
                 episode_id=_uuid(row.episode_id),
                 family=str(row.family),
                 tier=str(row.tier),
                 started_at=row.started_at,
                 ended_at=row.ended_at,
+                continues_open=bool(row.continues_open),
+                closing_wait_ms=None if row.closing_wait_ms is None else int(row.closing_wait_ms),
                 condition_duration_ms=int(row.total_condition_duration_ms),
                 classification_outcome=row.current_classification_outcome,
             )

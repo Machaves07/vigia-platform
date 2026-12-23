@@ -12,11 +12,19 @@ Sobre ``coverage_inputs`` con inserciones (``strategies.exposure``):
 - sin señal dura, para **cualquier** entrada: ``not_computable`` sin ninguna cifra (``None``, nunca
   cero) y sin distribución horaria;
 - con señal, ``partial`` si y solo si ``observable·100 < umbral·periodo``, con los bordes exactos.
+
+Con el tiempo en zona (A-153), además:
+
+- añadir un episodio confirmado nunca baja los confirmados, y añadir cualquier episodio nunca baja
+  la suma de confirmados y pendientes (un pendiente que pasa a confirmado se mueve, no se pierde);
+- alargar el intervalo en zona de un episodio (no restar la espera) nunca baja los confirmados ni
+  la suma.
 """
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from zoneinfo import ZoneInfo
 
 from hypothesis import given
@@ -26,6 +34,7 @@ from tests.properties.laz.strategies.exposure import (
     ExposureCase,
     GeneratedEpisode,
     at,
+    episodes_with_segments,
     exposure_cases,
 )
 from vigia_platform.accreditation.exposure.compute import (
@@ -130,11 +139,39 @@ def test_pr_laz_37_below_the_threshold_it_is_partial_never_presented_as_complete
     assert result.status is (ExposureStatus.PARTIAL if below else ExposureStatus.COMPUTED)
 
 
+@given(exposure_cases(), episodes_with_segments())
+def test_pr_laz_37_a_new_episode_never_lowers_the_confirmed_nor_the_total(
+    case: ExposureCase, more: tuple[GeneratedEpisode, ...]
+) -> None:
+    before = figures(case)
+    after = figures(case.with_episodes((*case.episodes, *more)))
+    assert before.confirmed_ms is not None and before.pending_ms is not None
+    assert after.confirmed_ms is not None and after.pending_ms is not None
+    assert after.confirmed_ms >= before.confirmed_ms
+    assert after.confirmed_ms + after.pending_ms >= before.confirmed_ms + before.pending_ms
+
+
+@given(exposure_cases(), st.data())
+def test_pr_laz_37_a_longer_time_in_zone_never_lowers_the_figures(
+    case: ExposureCase, data: st.DataObject
+) -> None:
+    longer = tuple(
+        replace(episode, last_seen=data.draw(st.integers(episode.last_seen, episode.end)))
+        for episode in case.episodes
+    )
+    before = figures(case)
+    after = figures(case.with_episodes(longer))
+    assert before.confirmed_ms is not None and before.pending_ms is not None
+    assert after.confirmed_ms is not None and after.pending_ms is not None
+    assert after.confirmed_ms >= before.confirmed_ms
+    assert after.confirmed_ms + after.pending_ms >= before.confirmed_ms + before.pending_ms
+
+
 def _confirmed(start: int, end: int) -> GeneratedEpisode:
     return GeneratedEpisode(
         start=start,
         end=end,
-        condition_ms=(end - start) * 1000,
+        last_seen=end,
         family="coexistence",
         tier="tier_1",
         outcome="confirmed",

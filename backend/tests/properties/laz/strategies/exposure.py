@@ -1,11 +1,14 @@
-"""Generadores del indicador de exposición (TASK-322; PR-LAZ-36 a 38): ``episodes_with_segments``,
-``coverage_inputs`` y el oráculo de fuerza bruta.
+"""Generadores del indicador de exposición (TASK-322 y A-153; PR-LAZ-36 a 38):
+``episodes_with_segments``, ``coverage_inputs`` y el oráculo de fuerza bruta.
 
 Todo se genera sobre una cuadrícula de **segundos** a partir de ``ORIGIN`` (medianoche de Bogotá):
-los extremos de periodo, cobertura, revocaciones y episodios son segundos enteros, y la duración de
-la condición, cualquier milisegundo hasta la duración del episodio. Así el oráculo puede recorrer
-el tiempo **segundo a segundo** (``brute_force``) con conjuntos de enteros, sin ninguna aritmética
-de intervalos: es independiente de ``accreditation.exposure.compute``.
+los extremos de periodo, cobertura, revocaciones y episodios, y la última detección de cada
+episodio, son segundos enteros. Así el oráculo puede recorrer el tiempo **segundo a segundo**
+(``brute_force``) con conjuntos de enteros, sin ninguna aritmética de intervalos: es independiente
+de ``accreditation.exposure.compute``.
+
+Los episodios se solapan a menudo y, a veces, se **repiten** con otro ``episode_id`` y las mismas
+horas: es el hallazgo de otro estándar en el mismo tramo, que el indicador cuenta una sola vez.
 
 Solo datos generados.
 """
@@ -54,11 +57,13 @@ def at(second: int) -> datetime:
 class GeneratedEpisode:
     start: int
     end: int
-    condition_ms: int
+    last_seen: int
+    """La última detección: ``start ≤ last_seen ≤ end``."""
     family: str
     tier: str
     outcome: str | None
     episode_id: uuid.UUID
+    condition_ms: int = 0
 
     def input(self) -> EpisodeInput:
         return EpisodeInput(
@@ -67,9 +72,14 @@ class GeneratedEpisode:
             tier=self.tier,
             started_at=at(self.start),
             ended_at=at(self.end),
+            last_seen_at=at(self.last_seen),
             condition_duration_ms=self.condition_ms,
             classification_outcome=self.outcome,
         )
+
+    @property
+    def counts(self) -> bool:
+        return self.family in _COUNTED_FAMILIES and self.tier == "tier_1"
 
 
 @dataclass(frozen=True)
@@ -119,40 +129,49 @@ def coverage_inputs(draw: st.DrawFn) -> tuple[tuple[tuple[int, int], ...], ...]:
 
 
 @st.composite
-def episodes_with_segments(draw: st.DrawFn) -> tuple[GeneratedEpisode, ...]:
-    """Episodios de cualquier familia, tier y clasificación, dentro o a caballo del periodo.
+def _episode(draw: st.DrawFn) -> GeneratedEpisode:
+    start, end = _pair(draw, 0, _HORIZON)
+    last_seen = draw(
+        st.one_of(
+            st.just(end),
+            st.just(start),
+            st.integers(start, end),
+            st.integers(max(start, end - 30), end),
+        )
+    )
+    span_ms = (end - start) * UNIT_MS
+    return GeneratedEpisode(
+        start=start,
+        end=end,
+        last_seen=last_seen,
+        family=draw(
+            st.one_of(st.sampled_from(("coexistence", "dwell")), st.sampled_from(FAMILIES))
+        ),
+        tier=draw(st.one_of(st.just("tier_1"), st.sampled_from(("tier_1", "tier_2")))),
+        outcome=draw(st.one_of(st.sampled_from(("confirmed", None)), st.sampled_from(OUTCOMES))),
+        episode_id=uuid.UUID(int=draw(st.integers(0, 2**64))),
+        condition_ms=draw(st.integers(0, 2 * span_ms)),
+    )
 
-    Con sesgo hacia los que cuentan (``coexistence``/``dwell``, ``tier_1``, confirmados o
-    pendientes), para que la suma rara vez sea trivial; la condición puede ser la duración entera,
-    cualquier parte de ella o, en un episodio anómalo (tramos solapados), **mayor** que su
-    intervalo: el indicador nunca cuenta más que sus instantes contados."""
+
+@st.composite
+def episodes_with_segments(draw: st.DrawFn) -> tuple[GeneratedEpisode, ...]:
+    """Episodios de cualquier familia, tier y clasificación, dentro o a caballo del periodo, con
+    sesgo hacia los que cuentan (``coexistence``/``dwell``, ``tier_1``, confirmados o pendientes),
+    para que la suma rara vez sea trivial. A veces un episodio se repite con otro ``episode_id``,
+    las mismas horas y quizá otra clasificación: otro estándar del mismo tramo."""
     episodes: list[GeneratedEpisode] = []
     for _ in range(draw(st.integers(0, 6))):
-        start, end = _pair(draw, 0, _HORIZON)
-        span_ms = (end - start) * UNIT_MS
-        condition = draw(
-            st.one_of(
-                st.just(span_ms),
-                st.just(0),
-                st.integers(0, span_ms),
-                st.integers(0, 2 * span_ms),
+        episode = draw(_episode())
+        episodes.append(episode)
+        if draw(st.integers(0, 3)) == 0:
+            episodes.append(
+                replace(
+                    episode,
+                    episode_id=uuid.UUID(int=draw(st.integers(2**64 + 1, 2**65))),
+                    outcome=draw(st.sampled_from(("confirmed", None, episode.outcome))),
+                )
             )
-        )
-        episodes.append(
-            GeneratedEpisode(
-                start=start,
-                end=end,
-                condition_ms=condition,
-                family=draw(
-                    st.one_of(st.sampled_from(("coexistence", "dwell")), st.sampled_from(FAMILIES))
-                ),
-                tier=draw(st.one_of(st.just("tier_1"), st.sampled_from(("tier_1", "tier_2")))),
-                outcome=draw(
-                    st.one_of(st.sampled_from(("confirmed", None)), st.sampled_from(OUTCOMES))
-                ),
-                episode_id=uuid.UUID(int=draw(st.integers(0, 2**64))),
-            )
-        )
     return tuple(episodes)
 
 
@@ -177,8 +196,10 @@ class Oracle:
     pending_ms: int
     observable_ms: int
     period_ms: int
+    counted_ms: int
+    """Los segundos contados del periodo (observables y sin revocación)."""
     contributions: tuple[tuple[GeneratedEpisode, int], ...]
-    """Cada episodio confirmado que cuenta, con lo que aporta."""
+    """Cada episodio confirmado que cuenta, con lo que aporta a la unión."""
 
 
 def _inside(second: int, pairs: tuple[tuple[int, int], ...]) -> bool:
@@ -186,28 +207,38 @@ def _inside(second: int, pairs: tuple[tuple[int, int], ...]) -> bool:
 
 
 def brute_force(case: ExposureCase) -> Oracle:
-    """Suma directa, segundo a segundo, de lo que el indicador debe contar."""
+    """Suma directa, segundo a segundo, de lo que el indicador debe contar: un segundo contado
+    cuenta una vez si algún episodio confirmado que cuenta lo tiene en su intervalo en zona
+    ``[start, last_seen)``, y va al que empezó primero (desempate por ``episode_id``); los
+    pendientes, aparte y sin los segundos ya confirmados."""
     low, high = case.period
     observable = {s for s in range(low, high) if _inside(s, case.observable)}
     counted = {s for s in observable if not _inside(s, case.revoked)}
-    confirmed = pending = 0
-    contributions: list[tuple[GeneratedEpisode, int]] = []
-    for episode in case.episodes:
-        if episode.family not in _COUNTED_FAMILIES or episode.tier != "tier_1":
-            continue
-        seconds = range(episode.start, episode.end)
-        inside = sum(1 for s in seconds if s in counted) * UNIT_MS
-        outside = len(seconds) * UNIT_MS - inside
-        amount = min(inside, max(0, episode.condition_ms - outside))
-        if episode.outcome == "confirmed":
-            confirmed += amount
-            contributions.append((episode, amount))
-        elif episode.outcome is None:
-            pending += amount
+    confirmed = sorted(
+        (e for e in case.episodes if e.counts and e.outcome == "confirmed"),
+        key=lambda e: (e.start, e.episode_id),
+    )
+    pending = [e for e in case.episodes if e.counts and e.outcome is None]
+    owner: dict[int, GeneratedEpisode] = {}
+    for episode in confirmed:
+        for second in range(episode.start, episode.last_seen):
+            if second in counted:
+                owner.setdefault(second, episode)
+    pending_seconds = {
+        second
+        for episode in pending
+        for second in range(episode.start, episode.last_seen)
+        if second in counted and second not in owner
+    }
+    contributions = tuple(
+        (episode, sum(UNIT_MS for owned in owner.values() if owned is episode))
+        for episode in confirmed
+    )
     return Oracle(
-        confirmed_ms=confirmed,
-        pending_ms=pending,
+        confirmed_ms=len(owner) * UNIT_MS,
+        pending_ms=len(pending_seconds) * UNIT_MS,
         observable_ms=len(observable) * UNIT_MS,
         period_ms=(high - low) * UNIT_MS,
-        contributions=tuple(contributions),
+        counted_ms=len(counted) * UNIT_MS,
+        contributions=contributions,
     )
