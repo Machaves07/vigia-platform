@@ -151,6 +151,8 @@ def test_the_end_of_what_was_read_is_not_a_loss_of_coverage() -> None:
     # La línea observable «termina» en el fin del periodo (o ahora): eso no es perder cobertura.
     assert observable_ends(((_s(0), _s(60)),), cut=_s(60)) == ()
     assert observable_ends(((_s(0), _s(30)), (_s(30), _s(50))), cut=_s(60)) == (_s(50),)
+    # Con un hueco entre dos tramos, la línea termina dos veces.
+    assert observable_ends(((_s(40), _s(50)), (_s(0), _s(30))), cut=_s(60)) == (_s(30), _s(50))
 
 
 def test_without_knowing_the_coverage_it_subtracts_and_marks_approximate() -> None:
