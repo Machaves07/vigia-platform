@@ -18,7 +18,10 @@
  * `m_pide_al_montar_en_la_ficha`, `m_una_peticion_por_foto`, `m_img_src`, `m_sin_permiso_pide`,
  * `m_not_found_saca_de_la_pantalla`; de O-76, `duracion_total_como_tiempo_real`,
  * `inventa_el_tiempo_sin_dato`, `tramo_desconocido_en_la_ficha` y `uuid_antes_que_el_codigo`; de
- * O-77, `portada_por_posicion`.
+ * O-77, `portada_por_posicion`; de A-153 (tiempo en zona), `m_total_del_tramo_con_tiempo_en_zona`,
+ * `m_sin_marca_aproximada`, `m_reproductor_sin_tiempo_en_zona` y `m_revision_sin_tiempo_en_zona`;
+ * de la ronda 2, `m_episodio_despues_del_tramo` (las filas del episodio entre las del tramo) y
+ * `m_abierto_sin_hasta_ahora` (con `continues_open`, «sin la espera de cierre»).
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -33,6 +36,8 @@ import {
   type PanelPhoto,
 } from '@/components/EpisodePhotoPanel/EpisodePhotoPanel';
 import { PhotoKeeping, PhotosGone } from '@/components/EpisodePhotoPanel/PhotoKeeping';
+import type { TimeInZone } from '@/components/EpisodePhotoPanel/TimeInZone';
+import { formatDuration } from '@/texts/duration';
 import { DetailView } from '@/pages/scr08/detail/DetailView';
 import { Pair } from '@/pages/scr08/timeline/LifeSheet';
 import { TimelineView } from '@/pages/scr08/timeline/TimelineView';
@@ -1084,3 +1089,236 @@ describe(
     });
   },
 );
+
+describe('tiempo en zona del episodio (A-153)', { timeout: TEST_TIMEOUT }, () => {
+  /** Episodio sintético: 42 s en la zona y 30 s de espera antes del cierre. */
+  const ENTERED = '2026-11-23T13:40:00.000Z';
+  const LAST_SEEN = '2026-11-23T13:40:42.000Z';
+  const CLOSED = '2026-11-23T13:41:12.000Z';
+  const IN_ZONE: TimeInZone = {
+    enteredAt: ENTERED,
+    lastSeenAt: LAST_SEEN,
+    ms: 42_000,
+    approximate: false,
+    continues: false,
+  };
+  const EPISODE: NonNullable<FindingDetail['episode']> = {
+    episode_id: '0190a1b2-1530-7000-8000-000000000001',
+    segment_record_ids: [recordOf(0)],
+    segment_count: 1,
+    expected_segment_count: 1,
+    missing_segment_indexes: [],
+    started_at: ENTERED,
+    ended_at: CLOSED,
+    total_episode_duration_ms: 72_000,
+    total_condition_duration_ms: 12_500,
+    continues_open: false,
+    entered_at: ENTERED,
+    last_seen_at: LAST_SEEN,
+    time_in_zone_ms: 42_000,
+    time_in_zone_approximate: false,
+  };
+  const IN_ZONE_ROWS = [
+    'fact_frame_at',
+    'fact_camera',
+    'fact_classified_as',
+    'fact_family',
+    'fact_standard',
+    'fact_max_confidence',
+    'fact_entered_at',
+    'fact_last_seen_at',
+    'fact_time_in_zone',
+    'fact_segment',
+    'fact_condition_duration',
+    'fact_started_at',
+    'fact_ended_at',
+    'fact_received_at',
+    'fact_photo',
+  ];
+  const exact = () =>
+    `${formatDuration(42_000) ?? fail()} · ${text('episode_photo_panel.time_in_zone_hint')}`;
+  const approximate = () =>
+    `${text('episode_photo_panel.approximate_mark')} ${formatDuration(42_000) ?? fail()} · ${text(
+      'episode_photo_panel.time_in_zone_approximate',
+    )}`;
+
+  function panel(inZone: TimeInZone | null) {
+    const shown = photo(0, { episode_duration_ms: 72_000, condition_duration_ms: 12_500 });
+    return render(
+      <EpisodePhotoPanel
+        mode="finding"
+        photo={shown}
+        segment={1}
+        durationMs={shown.episode_duration_ms}
+        conditionMs={shown.condition_duration_ms}
+        inZone={inZone}
+        instant={(value) => <time dateTime={value}>{value}</time>}
+        media={<p>foto</p>}
+      />,
+    );
+  }
+
+  function value(root: ParentNode, part: string): Element {
+    return root.querySelector(`[data-part="fact_${part}"] dd`) ?? fail();
+  }
+
+  it('entró, última vez vista y tiempo en zona; la condición aparte y sin la total (m_total_del_tramo_con_tiempo_en_zona)', () => {
+    const view = panel(IN_ZONE);
+    const facts = view.container.querySelector('[data-part="episode_photo_panel"]') ?? fail();
+    expect(parts(facts)).toEqual(IN_ZONE_ROWS);
+    expect(keys(facts)).not.toContain('episode_photo_panel.duration');
+    expect(value(facts, 'entered_at').querySelector('time')?.getAttribute('dateTime')).toBe(
+      ENTERED,
+    );
+    expect(value(facts, 'last_seen_at').querySelector('time')?.getAttribute('dateTime')).toBe(
+      LAST_SEEN,
+    );
+    expect(value(facts, 'time_in_zone').textContent).toBe(exact());
+    expect(
+      value(facts, 'time_in_zone')
+        .querySelector('[data-part="time_in_zone"]')
+        ?.getAttribute('data-approximate'),
+    ).toBe('false');
+    expect(value(facts, 'time_in_zone').querySelector('[data-part="approximate_mark"]')).toBeNull();
+    expect(value(facts, 'condition_duration').textContent).toBe(
+      `${formatDuration(12_500) ?? fail()} · ${text('episode_photo_panel.condition_duration_secondary_hint')}`,
+    );
+  });
+
+  it('aproximado: «≈» oculto al lector de pantalla y la aclaración en palabras (m_sin_marca_aproximada)', async () => {
+    const view = panel({ ...IN_ZONE, approximate: true });
+    const shown = value(view.container, 'time_in_zone');
+    expect(shown.textContent).toBe(approximate());
+    expect(
+      shown.querySelector('[data-part="time_in_zone"]')?.getAttribute('data-approximate'),
+    ).toBe('true');
+    expect(shown.querySelector('[data-part="approximate_mark"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(shown.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.time_in_zone_approximate',
+    );
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('las filas del episodio van antes del tramo y lo dicen; la condición es «este tramo» (m_episodio_despues_del_tramo)', () => {
+    const view = panel(IN_ZONE);
+    const facts = view.container.querySelector('[data-part="episode_photo_panel"]') ?? fail();
+    expect(keys(facts).slice(6, 11)).toEqual([
+      'episode_photo_panel.entered_at',
+      'episode_photo_panel.last_seen_at',
+      'episode_photo_panel.time_in_zone',
+      'episode_photo_panel.segment',
+      'episode_photo_panel.condition_duration_segment',
+    ]);
+  });
+
+  it('episodio abierto: «hasta ahora» y lo último recibido, sin «≈» (m_abierto_sin_hasta_ahora)', () => {
+    const view = panel({
+      ...IN_ZONE,
+      lastSeenAt: '2026-11-23T13:41:12.000Z',
+      ms: 72_000,
+      continues: true,
+    });
+    expect(value(view.container, 'time_in_zone').textContent).toBe(
+      `${formatDuration(72_000) ?? fail()} · ${text('episode_photo_panel.time_in_zone_open')}`,
+    );
+    const seen = value(view.container, 'last_seen_at');
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_open',
+    );
+    expect(view.container.querySelector('[data-part="approximate_mark"]')).toBeNull();
+  });
+
+  it('aproximada, la última vez vista del panel lleva «≈» y su aclaración', () => {
+    const view = panel({ ...IN_ZONE, approximate: true });
+    const seen = value(view.container, 'last_seen_at');
+    expect(seen.querySelector('[data-part="approximate_mark"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_approximate',
+    );
+  });
+
+  it('sin el tiempo en zona, las filas y las aclaraciones de antes', () => {
+    const view = panel(null);
+    const facts = view.container.querySelector('[data-part="episode_photo_panel"]') ?? fail();
+    expect(parts(facts)).toEqual(FINDING_ROWS);
+    expect(value(facts, 'duration').textContent).toBe(
+      `${formatDuration(72_000) ?? fail()} · ${text('episode_photo_panel.duration_hint')}`,
+    );
+    expect(value(facts, 'condition_duration').textContent).toBe(
+      `${formatDuration(12_500) ?? fail()} · ${text('episode_photo_panel.condition_duration_hint')}`,
+    );
+  });
+
+  function review(detail: FindingDetail) {
+    return mount(<Photos detail={detail} timeZone={TIME_ZONE} permissions={['evidence.read']} />);
+  }
+
+  it('revisión con una foto: los datos plegados llevan el tiempo en zona del detalle (m_revision_sin_tiempo_en_zona)', async () => {
+    serve();
+    const view = review(findingDetail([[photo(0)]], { episode: EPISODE }));
+    await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
+    const block = first(view.container);
+    expect(parts(block)).toEqual(IN_ZONE_ROWS);
+    expect(value(block, 'time_in_zone').textContent).toBe(exact());
+    expect(value(block, 'entered_at').querySelector('time')?.getAttribute('dateTime')).toBe(
+      ENTERED,
+    );
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('revisión con la secuencia: el reproductor también los lleva, aproximado (m_reproductor_sin_tiempo_en_zona)', async () => {
+    reducedMotion();
+    const episode = burst(3);
+    serve(undefined, { [recordOf(0)]: episode });
+    const view = review(
+      findingDetail([episode], { episode: { ...EPISODE, time_in_zone_approximate: true } }),
+    );
+    await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+    await settle();
+    const block = first(view.container);
+    expect(parts(block)).toEqual(IN_ZONE_ROWS);
+    expect(value(block, 'time_in_zone').textContent).toBe(approximate());
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('revisión con dos tramos: el tiempo en zona es del episodio entero en cada tramo', async () => {
+    reducedMotion();
+    const one = burst(2);
+    const second = [
+      photo(0, { photo_id: photoId(60), segment_index: 1, condition_duration_ms: 3_000 }),
+      photo(1, { photo_id: photoId(61), segment_index: 1, condition_duration_ms: 3_000 }),
+    ];
+    serve(undefined, { [recordOf(0)]: one, [recordOf(1)]: second });
+    const view = review(
+      findingDetail([one, second], {
+        episode: { ...EPISODE, segment_count: 2, expected_segment_count: 2 },
+      }),
+    );
+    await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+    await settle();
+    const block = first(view.container);
+    expect(parts(block)).toEqual(IN_ZONE_ROWS);
+    expect(value(block, 'segment').textContent).toBe('1');
+    expect(value(block, 'time_in_zone').textContent).toBe(exact());
+    expect(keys(block)).toContain('episode_photo_panel.condition_duration_segment');
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('revisión con una respuesta anterior a A-153: lo de antes, sin inventar', async () => {
+    serve();
+    const old: Record<string, unknown> = { ...EPISODE };
+    delete old.entered_at;
+    delete old.last_seen_at;
+    delete old.time_in_zone_ms;
+    delete old.time_in_zone_approximate;
+    const view = review(
+      findingDetail([[photo(0)]], { episode: old as unknown as FindingDetail['episode'] }),
+    );
+    await screen.findByRole('img', { name: ALT_PEAK() }, WAIT);
+    expect(parts(first(view.container))).toEqual(FINDING_ROWS);
+  });
+});

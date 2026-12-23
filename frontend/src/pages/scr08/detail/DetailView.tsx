@@ -14,6 +14,10 @@
  * Cada tramo lleva la foto del hallazgo con el aspecto de SCR-06 (TASK-590, A-128): la del
  * registro ancla (el primer tramo) se pide al abrir el detalle y la de los demás con «Ver foto».
  * Tras sus señales, los valores de proceso del tramo (TASK-596, A-129), del mismo detalle.
+ *
+ * El resumen da el tiempo en zona del episodio (A-153): cuándo entró, la última vez que se vio y el
+ * tiempo en zona, sin la espera de cierre; la duración hasta el cierre ya no se presenta como
+ * duración del episodio.
  */
 import { DueDay } from '@/components/DueDay/DueDay';
 import type { ReactNode } from 'react';
@@ -21,6 +25,12 @@ import { Link, type LinkProps } from 'react-router';
 import platform from '../../../../../backend/resources/labels.platform.es.json';
 import { ClipGallery } from '@/components/BlurredClipPlayer/ClipGallery';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
+import {
+  Hinted,
+  LastSeenValue,
+  timeInZoneOf,
+  TimeInZoneValue,
+} from '@/components/EpisodePhotoPanel/TimeInZone';
 import { causeLabel } from '@/components/ObservabilityBadge/encoding';
 import { ObservabilityBadge } from '@/components/ObservabilityBadge/ObservabilityBadge';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
@@ -256,6 +266,65 @@ function Notices({
   );
 }
 
+type DetailEpisode = NonNullable<FindingDetail['episode']>;
+
+/**
+ * Los tiempos del episodio (A-153). Con el tiempo en zona: «Entró», «Última vez vista» y «Tiempo
+ * en zona» (la exposición, sin la espera de cierre, con «≈» si es aproximado); la condición después,
+ * como dato aparte, y el fin como hora, «Fin del episodio (incluye la espera de cierre)», no como
+ * duración. Si el episodio sigue abierto (`continues_open`), no hay espera ni fin: la cifra es
+ * «hasta ahora» y no hay fila de fin. Con una respuesta anterior a A-153 (sin esos campos), lo de
+ * antes, sin inventar nada.
+ */
+function EpisodeTimes({
+  episode,
+  timeZone,
+  aggregated,
+}: {
+  readonly episode: DetailEpisode;
+  readonly timeZone: string;
+  readonly aggregated: boolean;
+}) {
+  const inZone = timeInZoneOf(episode);
+  if (inZone === null) {
+    return (
+      <>
+        <Field name={text('scr08.detail.episode_duration')}>
+          {duration(episode.total_episode_duration_ms)}
+        </Field>
+        <Field name={text('scr08.detail.condition_duration')}>
+          {duration(episode.total_condition_duration_ms)}
+        </Field>
+      </>
+    );
+  }
+  return (
+    <>
+      <Field name={text('scr08.detail.entered_at')}>
+        <Instant instant={inZone.enteredAt} timeZone={timeZone} aggregated={aggregated} />
+      </Field>
+      <Field name={text('scr08.detail.last_seen_at')}>
+        <LastSeenValue inZone={inZone}>
+          <Instant instant={inZone.lastSeenAt} timeZone={timeZone} aggregated={aggregated} />
+        </LastSeenValue>
+      </Field>
+      <Field name={text('scr08.detail.time_in_zone')}>
+        <TimeInZoneValue inZone={inZone} />
+      </Field>
+      <Field name={text('scr08.detail.condition_duration')}>
+        <Hinted hint="episode_photo_panel.condition_duration_secondary_hint">
+          {duration(episode.total_condition_duration_ms)}
+        </Hinted>
+      </Field>
+      {!inZone.continues && (
+        <Field name={text('scr08.detail.episode_ended_at')}>
+          <Instant instant={episode.ended_at} timeZone={timeZone} aggregated={aggregated} />
+        </Field>
+      )}
+    </>
+  );
+}
+
 function Summary({
   detail,
   timeZone,
@@ -292,12 +361,7 @@ function Summary({
         </Field>
         {detail.episode !== null && (
           <>
-            <Field name={text('scr08.detail.episode_duration')}>
-              {duration(detail.episode.total_episode_duration_ms)}
-            </Field>
-            <Field name={text('scr08.detail.condition_duration')}>
-              {duration(detail.episode.total_condition_duration_ms)}
-            </Field>
+            <EpisodeTimes episode={detail.episode} timeZone={timeZone} aggregated={aggregated} />
             <Field name={text('scr08.detail.segments')}>
               {detail.episode.segment_count} / {detail.episode.expected_segment_count}
             </Field>
@@ -523,7 +587,7 @@ export function ContractPart({
       <Field name={text('scr08.detail.condition_duration')}>
         {duration(finding.condition_duration_ms)}
       </Field>
-      <Field name={text('scr08.detail.episode_duration')}>
+      <Field name={text('scr08.detail.record_duration')}>
         {duration(finding.episode_duration_ms)}
       </Field>
       <Field name={text('scr08.detail.cameras')}>

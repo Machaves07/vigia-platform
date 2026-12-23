@@ -1,7 +1,11 @@
-/** La secuencia de fotos de siempre, con la foto primero: 16:9 a todo el ancho y ampliable (A-141). */
+/**
+ * La secuencia de fotos de siempre, con la foto primero: 16:9 a todo el ancho y ampliable (A-141).
+ * Sus datos llevan el tiempo en zona del episodio del detalle (A-153), si la respuesta lo trae.
+ */
 import type { ReactNode } from 'react';
 
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
+import { timeInZoneOf } from '@/components/EpisodePhotoPanel/TimeInZone';
 import { classifyClock, type FindingDetail } from '@/pages/scr09/classify/findingReads';
 
 export function Photos({
@@ -37,6 +41,7 @@ export function Photos({
       aggregated={detail.time_aggregated}
       clock={classifyClock()}
       headingLevel={3}
+      inZone={timeInZoneOf(detail.episode)}
     />
   );
 }
