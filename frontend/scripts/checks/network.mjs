@@ -54,6 +54,10 @@ const INERT = [
     reason: 'texto de advertencia de React Router',
   },
   {
+    prefix: 'https://github.com/ungap/url-search-params',
+    reason: 'texto de advertencia de React Router (useSearchParams sin URLSearchParams)',
+  },
+  {
     prefix: 'https://github.com/date-fns/date-fns/blob/master/docs/unicodeTokens.md',
     reason: 'texto de error de date-fns',
   },
