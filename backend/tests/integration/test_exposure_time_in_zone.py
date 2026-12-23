@@ -109,6 +109,14 @@ def test_two_findings_of_the_same_segment_count_once(stack: ExposureStack) -> No
     )
     assert len(episodes) == 3
 
+    # Sin nada guardado, ``recompute`` sin escribir lo dice y no deja fila.
+    preview = stack.run(
+        stack.service().recompute(context, organization.zone_id, stack.period(), write=False)
+    )
+    assert preview.before is None
+    assert preview.after.confirmed_minutes == 0.45
+    assert stack.rows(organization.zone_id) == []
+
     indicator = stack.run(stack.service().indicator(context, organization.zone_id, stack.period()))
 
     # 30 s de tramo menos la espera de cierre de 3 s: 27 s, una sola vez.
