@@ -235,7 +235,7 @@ def test_a_timeline_records_ledger_timeline_and_a_failed_one_does_not() -> None:
     timeline = object()
     failure: list[BaseException] = []
 
-    async def composed(*_: Any) -> object:
+    async def composed(*_: Any, **__: Any) -> object:
         clock.advance(0.8)
         if failure:
             raise failure[0]
