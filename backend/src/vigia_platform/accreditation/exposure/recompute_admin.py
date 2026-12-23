@@ -7,11 +7,17 @@ la regla nueva. Recalcula los meses guardados de la zona (o solo ``--period AAAA
 historia entera, como el cálculo normal, y guarda el resultado: el mes terminado vuelve a quedar
 materializado.
 
-- **Un informe sellado manda** (BR-LAZ-102: no se rehace): un mes con informe mensual sellado de
-  la zona no se recalcula y se dice (``sealed``); su cifra ya está firmada en el informe.
+- **Un informe sellado manda** (BR-LAZ-102: no se rehace): un mes con informe mensual sellado o
+  generándose (``sealed`` o ``generating``) no se recalcula y se dice; su cifra ya está, o va a
+  estar, en el informe. La misma comprobación va **en la sentencia que guarda**
+  (``ExposureRepository.save`` con ``unless_reported``): si el informe empieza entre la lectura y
+  el guardado, el mes sale ``report_locked`` y su fila no cambia.
+- Un mes que hoy no es calculable (sin señal dura o sin catálogo) sale ``not_computable``: no se
+  guarda nada.
 - Antes de confirmar dice, mes a mes, lo que había y lo que quedaría; con ``--dry-run`` solo eso.
 - Su rastro es la entrada ``exposure_recomputed`` en la auditoría de la proveedora, con el
-  operador, la zona y los meses, **antes** de escribir (como ``zone_counts_from_changed``): si la
+  operador, la zona y los meses que se van a escribir (y solo esos se recalculan otra vez),
+  **antes** de escribir (como ``zone_counts_from_changed``): si la
   auditoría falla, no se recalcula nada.
 - No escribe el expediente: el indicador es una proyección (``accreditation.exposure_indicator``)
   y su fila se sobrescribe con ``INSERT … ON CONFLICT DO UPDATE``; repetir la orden deja lo mismo.
@@ -24,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -32,6 +39,7 @@ from sqlalchemy import text
 from vigia_platform.accreditation.exposure.indicator import ExposureIndicator
 from vigia_platform.accreditation.exposure.service import (
     ExposureInputMissing,
+    ExposureMonthReported,
     ExposurePeriodInvalid,
     ExposureService,
 )
@@ -52,6 +60,7 @@ from vigia_platform.identity.authz.authorize import ResourceNotFound
 from vigia_platform.ledger.application.audit_writer import AuditOperation, ResourceRef
 from vigia_platform.ledger.application.coverage import CoverageService
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
+from vigia_platform.loop.domain.enums import ExposureStatus
 from vigia_platform.shared.context import ActorUnit
 
 __all__ = ["COMMAND", "add_parser", "run"]
@@ -67,10 +76,12 @@ _STORED: Final = text(
     "SELECT to_char(period, 'YYYY-MM') AS period FROM accreditation.exposure_indicator"
     " WHERE organization_id = :organization_id AND zone_id = :zone_id ORDER BY period"
 )
-_SEALED: Final = text(
-    "SELECT to_char(period, 'YYYY-MM') AS period FROM accreditation.monthly_package"
-    " WHERE organization_id = :organization_id AND zone_id = :zone_id AND state = 'sealed'"
+_REPORTED: Final = text(
+    "SELECT to_char(period, 'YYYY-MM') AS period, state FROM accreditation.monthly_package"
+    " WHERE organization_id = :organization_id AND zone_id = :zone_id"
+    " AND state IN ('generating', 'sealed')"
 )
+"""Los meses cuyo informe mensual se está generando o ya está sellado: no se recalculan."""
 
 
 @dataclass(frozen=True)
@@ -95,7 +106,7 @@ def add_parser(commands: Any) -> None:
         description=(
             "Recalcula los meses guardados del indicador de exposición de la zona (o solo\n"
             "--period) con la regla vigente y los guarda; un mes terminado vuelve a quedar\n"
-            "materializado. Un mes con informe mensual sellado no se toca."
+            "materializado. Un mes con informe mensual sellado o generándose no se toca."
         ),
     )
     parser.add_argument("--organization", required=True, type=_uuid_argument, metavar="UUID")
@@ -144,9 +155,15 @@ def _figures(indicator: ExposureIndicator | None) -> dict[str, object] | None:
 
 
 async def _recompute(
-    args: argparse.Namespace, runtime: AdminRuntime, service: ExposureService, *, write: bool
+    args: argparse.Namespace,
+    runtime: AdminRuntime,
+    service: ExposureService,
+    *,
+    write: bool,
+    only: Sequence[str] | None = None,
 ) -> dict[str, object]:
-    """Cada mes de la zona con lo que había y lo que queda (con ``write``, guardado)."""
+    """Cada mes de la zona con lo que había y lo que queda (con ``write``, guardado). Con
+    ``only``, solo esos meses (los auditados)."""
     scope = {"organization_id": args.organization, "zone_id": args.zone}
     context = runtime.contexts.context_for_organization(_RecomputeTask(), args.organization)
     async with runtime.database.transaction(context) as transaction:
@@ -154,17 +171,26 @@ async def _recompute(
         if zone is None:
             raise ResourceNotFound()
         stored = [str(row.period) for row in (await transaction.execute(_STORED, scope)).all()]
-        sealed = {str(row.period) for row in (await transaction.execute(_SEALED, scope)).all()}
-    periods = [args.period] if args.period is not None else stored
+        reported = {
+            str(row.period): str(row.state)
+            for row in (await transaction.execute(_REPORTED, scope)).all()
+        }
+    if only is not None:
+        periods = list(only)
+    else:
+        periods = [args.period] if args.period is not None else stored
     months: list[dict[str, object]] = []
     for period in periods:
-        if period in sealed:
-            months.append({"period": period, "result": "sealed"})
+        if period in reported:
+            months.append({"period": period, "result": reported[period]})
             continue
         try:
             outcome = await service.recompute(context, args.zone, period, write=write)
         except ExposurePeriodInvalid:
             months.append({"period": period, "result": "invalid_period"})
+            continue
+        except ExposureMonthReported:
+            months.append({"period": period, "result": "report_locked"})
             continue
         except ExposureInputMissing as missing:
             months.append(
@@ -175,10 +201,14 @@ async def _recompute(
                 }
             )
             continue
+        if outcome.after.status is ExposureStatus.NOT_COMPUTABLE:
+            result = "not_computable"
+        else:
+            result = "recomputed" if write else "would_recompute"
         months.append(
             {
                 "period": period,
-                "result": "recomputed" if write else "would_recompute",
+                "result": result,
                 "before": _figures(outcome.before),
                 "after": _figures(outcome.after),
             }
@@ -218,5 +248,10 @@ async def run(
                 "periods": due,
             },
         )
-        output = await _recompute(args, runtime, service, write=True)
+        written = await _recompute(args, runtime, service, write=True, only=due)
+        done: dict[str, Any] = {
+            month["period"]: month
+            for month in written["months"]  # type: ignore[attr-defined]
+        }
+        output["months"] = [done.get(month["period"], month) for month in months]
     _emit(streams, {"command": COMMAND, "dry_run": args.dry_run, **output})

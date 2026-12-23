@@ -12,7 +12,9 @@ Con hallazgos ingresados por la ruta del nodo, proyectados y clasificados por el
   lo recalcula: sin ``write`` no escribe nada; con él guarda la cifra nueva, materializada, y
   repetirlo deja lo mismo;
 - **``vigia-admin recompute-exposure``**: ``--dry-run`` no escribe ni audita; confirmada, deja una
-  entrada ``exposure_recomputed`` y la fila recalculada; un mes con informe sellado no se toca.
+  entrada ``exposure_recomputed`` y la fila recalculada; un mes con el informe generándose o
+  sellado no se toca, tampoco si el informe empieza entre la lectura y el guardado;
+- **un episodio que cierra al borde del mes**: los dos meses ven la misma última detección.
 
 Solo datos generados; reloj simulado desde la hora de la base (retro 14).
 """
@@ -33,6 +35,7 @@ from tests.exposure_support import ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
 from vigia_platform.accreditation.exposure.indicator import USAGE_NOTICE_ES
+from vigia_platform.accreditation.exposure.service import ExposureMonthReported
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
     ExitCode,
@@ -349,9 +352,72 @@ def test_the_admin_order_recomputes_audited_and_never_touches_a_sealed_month(
     sql, values = monthly_package(scope, closed.now(), period=row["period"])
     closed.execute(sql, *values)
     _stale(closed, organization, end)
-    code, out = _order(closed, organization, "--yes", "--period", period)
-    assert code == ExitCode.OK, out
-    assert out["months"] == [{"period": period, "result": "sealed"}]
-    (kept,) = closed.rows(organization.zone_id)
-    assert float(kept["confirmed_minutes"]) == 99.0
+    for state in ("generating", "sealed"):
+        _report_state(closed, organization, row["period"], state)
+        code, out = _order(closed, organization, "--yes", "--period", period)
+        assert code == ExitCode.OK, out
+        assert out["months"] == [{"period": period, "result": state}]
+        (kept,) = closed.rows(organization.zone_id)
+        assert float(kept["confirmed_minutes"]) == 99.0
     assert len(_audited(closed, organization)) == 1
+
+    # Aunque la orden no lo viera (el informe empieza entre la lectura y el guardado), el
+    # guardado del recálculo comprueba el informe en la misma sentencia y no escribe.
+    for state in ("generating", "sealed"):
+        _report_state(closed, organization, row["period"], state)
+        with pytest.raises(ExposureMonthReported):
+            closed.run(
+                closed.service().recompute(
+                    closed.context(organization), organization.zone_id, period, write=True
+                )
+            )
+        (kept,) = closed.rows(organization.zone_id)
+        assert float(kept["confirmed_minutes"]) == 99.0
+    # Un informe fallido no bloquea: se puede recalcular.
+    _report_state(closed, organization, row["period"], "failed")
+    redone = closed.run(
+        closed.service().recompute(
+            closed.context(organization), organization.zone_id, period, write=True
+        )
+    )
+    (kept,) = closed.rows(organization.zone_id)
+    assert float(kept["confirmed_minutes"]) == redone.after.confirmed_minutes != 99.0
+
+
+def _report_state(
+    stack: ExposureStack, organization: LoopOrganization, period: Any, state: str
+) -> None:
+    stack.execute(
+        "UPDATE accreditation.monthly_package SET state = $3 WHERE zone_id = $1 AND period = $2",
+        organization.zone_id,
+        period,
+        state,
+    )
+
+
+def test_an_episode_closing_at_the_month_border_sees_the_same_last_detection(
+    closed: ExposureStack,
+) -> None:
+    """Un episodio que cierra 10 s después del fin del mes, con 30 s de espera, y la zona perdida
+    5 s después del fin: los dos meses ven que no hubo espera completa y no la restan. El primero
+    lo sabe porque lee la línea un poco más allá de su fin."""
+    organization = closed.world.organization()
+    context = closed.context(organization)
+    first = closed.period()
+    _, end = closed.bounds(first)
+    _closing_wait_since(closed, organization, 30_000, end - timedelta(hours=1))
+    closed.advance((end - closed.now()).total_seconds() + 1200)
+    closed.coverage.gaps.append((end + timedelta(seconds=5), end + timedelta(hours=2)))
+    closed.finding(
+        organization, started=end - timedelta(seconds=35), duration=timedelta(seconds=45)
+    )
+    second = closed.period()
+    assert second != first
+
+    before = closed.run(closed.service().indicator(context, organization.zone_id, first))
+    after = closed.run(closed.service().indicator(context, organization.zone_id, second))
+
+    # Sin restar la espera: los 35 s de antes del fin en el primero (restándola, serían 15 s) y,
+    # en el segundo, los 5 s observables de después.
+    assert before.confirmed_minutes == 35 / 60
+    assert after.confirmed_minutes == 5 / 60
