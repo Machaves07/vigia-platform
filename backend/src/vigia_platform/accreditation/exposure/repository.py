@@ -19,7 +19,9 @@ PAT-LAZ-REN-01).
   cálculos simultáneos del mismo periodo dejan una sola fila y ninguno falla. Un valor del mes en
   curso **nunca** sobrescribe la materialización definitiva (``materialized_at ≥ period_to``); la
   definitiva sí sobrescribe cualquier fila. Sin fila afectada (el definitivo ya estaba),
-  ``save`` devuelve ``None`` y el servicio sirve lo guardado.
+  ``save`` devuelve ``None`` y el servicio sirve lo guardado. Con ``unless_reported`` (solo el
+  recálculo de A-153), tampoco escribe si el informe mensual del mes está ``generating`` o
+  ``sealed``.
 
 Toda sentencia nombra la organización del contexto (defensa en profundidad sobre la RLS).
 """
@@ -99,10 +101,13 @@ _STORED_SQL: Final = (
 _STORED: Final = text(_STORED_SQL)
 _SAVE_SQL: Final = (
     f"INSERT INTO accreditation.exposure_indicator AS kept ({_COLUMNS})"  # noqa: S608
-    " VALUES (:exposure_id, :organization_id, :plant_id, :zone_id, :period, :status,"
+    " SELECT :exposure_id, :organization_id, :plant_id, :zone_id, :period, :status,"
     " :confirmed_minutes, :pending_classification_minutes, :observable_coverage_percent,"
     " CAST(:coverage_timeline_ref AS jsonb), CAST(:hourly_distribution AS jsonb), NULL,"
-    " :partial_reason_es, :usage_notice_es, :computed_at, :recomputed_at, :inputs_digest)"
+    " :partial_reason_es, :usage_notice_es, :computed_at, :recomputed_at, :inputs_digest"
+    " WHERE NOT (CAST(:unless_reported AS boolean) AND EXISTS (SELECT 1"
+    " FROM accreditation.monthly_package AS m WHERE m.organization_id = :organization_id"
+    " AND m.zone_id = :zone_id AND m.period = :period AND m.state IN ('generating', 'sealed')))"
     " ON CONFLICT (organization_id, zone_id, period) DO UPDATE SET"
     " status = EXCLUDED.status,"
     " confirmed_minutes = EXCLUDED.confirmed_minutes,"
@@ -138,15 +143,17 @@ class EpisodeFacts:
     condition_duration_ms: int
     classification_outcome: str | None
 
-    def input(self, ends: Sequence[datetime]) -> EpisodeInput:
-        """La entrada del cálculo: su intervalo en zona con ``ends``, los fines de la línea
-        observable (``loop.domain.time_in_zone.observable_ends``)."""
+    def input(self, losses: Sequence[datetime]) -> EpisodeInput:
+        """La entrada del cálculo: su intervalo en zona con ``losses``, las pérdidas de cobertura
+        en orden (``loop.domain.time_in_zone.coverage_losses``)."""
         in_zone = time_in_zone(
             started_at=self.started_at,
             ended_at=self.ended_at,
             closing_wait_ms=self.closing_wait_ms,
             continues_open=self.continues_open,
-            unobservable_at_close=closes_unobservable(self.ended_at, ends),
+            unobservable_at_close=closes_unobservable(
+                self.ended_at, losses, closing_wait_ms=self.closing_wait_ms
+            ),
         )
         return EpisodeInput(
             episode_id=self.episode_id,
@@ -155,7 +162,6 @@ class EpisodeFacts:
             started_at=self.started_at,
             ended_at=self.ended_at,
             last_seen_at=in_zone.last_seen_at,
-            approximate=in_zone.approximate,
             condition_duration_ms=self.condition_duration_ms,
             classification_outcome=self.classification_outcome,
         )
@@ -326,8 +332,11 @@ class ExposureRepository:
         values: Mapping[str, Any],
         definitive: bool,
         period_end: datetime,
+        unless_reported: bool = False,
     ) -> StoredExposure | None:
-        """Inserta o actualiza la fila; ``None`` si ya había una definitiva que no se toca."""
+        """Inserta o actualiza la fila; ``None`` si ya había una definitiva que no se toca o, con
+        ``unless_reported`` (el recálculo), si el informe mensual del mes se está generando o ya
+        está sellado: se comprueba en la misma sentencia que escribe (BR-LAZ-102)."""
         parameters = {
             **values,
             "organization_id": transaction.context.organization_id,
@@ -335,6 +344,7 @@ class ExposureRepository:
             "hourly_distribution": json.dumps(values["hourly_distribution"]),
             "definitive": definitive,
             "period_end": period_end,
+            "unless_reported": unless_reported,
         }
         row = (await transaction.execute(_SAVE, parameters)).first()
         return None if row is None else _stored(row)

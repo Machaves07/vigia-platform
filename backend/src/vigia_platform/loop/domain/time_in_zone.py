@@ -12,9 +12,11 @@ cambia con cada versión publicada del catálogo.
 - el último tramo del episodio sigue (``continues_open``: se cortó por el máximo de duración del
   tramo con la persona aún dentro): el intervalo llega hasta ``ended_at``. La espera se resta una
   sola vez, al cierre real del último tramo (la proyección ya junta los tramos en un episodio);
-- la zona dejó de ser observable **justo al cierre** (``closes_unobservable``): el nodo cierra al
-  perder la cobertura, sin esperar, y la última detección queda entre el último ciclo observado y
-  ``ended_at``. No se resta y la cifra es **aproximada**;
+- la zona dejó de ser observable **durante la espera o justo al cierre** (``closes_unobservable``):
+  un cierre normal exige que la zona siga observable toda la espera. El nodo cierra al perder la
+  cobertura (``not_observable`` en su capa) o al salir de productivo, que la plataforma ve como
+  ``zone_not_active`` desde la hora de la compuerta, y el nodo lo aplica después, con su latido.
+  Ahí no se resta y la cifra es **aproximada**;
 - sin espera conocida (ninguna versión del catálogo regía en ``ended_at``), o con una espera más
   larga que el episodio (una versión distinta de la que tenía el nodo, en un cambio de catálogo):
   no se resta y la cifra es aproximada.
@@ -22,11 +24,17 @@ cambia con cada versión publicada del catálogo.
 Si no se sabe si la zona era observable al cierre (``unobservable_at_close=None``: la cobertura no
 respondió), se resta la espera, que es el caso normal, y la cifra se marca aproximada.
 
-**Tolerancia** (``CLOSE_TOLERANCE``, 1 s): la línea observable «termina en el cierre» si su fin
-cae a 1 s o menos de ``ended_at``. El nodo cierra el episodio y pasa a no observable en el mismo
-ciclo (una fracción de segundo), y las dos marcas salen del reloj del nodo; 1 s cubre el ciclo y el
-redondeo al milisegundo y es menor que la espera más corta que admite el catálogo
-(``grouping_window_ms ≥ 1000``).
+**Pérdida de cobertura** (``coverage_losses``): el fin de un tramo observable seguido de un tramo
+que el nodo ve, ya sea ``not_observable`` de la capa del nodo o ``zone_not_active``. ``degraded``
+no lo es: el nodo sigue observando y no cierra. Tampoco lo son la falta de comunicación (el nodo
+sigue y cierra con su espera), lo que nunca se informó, el periodo aún sin transcurrir ni el fin de
+lo leído.
+
+**Ventana** (``closes_unobservable``): ``[ended_at - espera, ended_at + CLOSE_TOLERANCE]``. Una
+pérdida antes de la ventana no cambia la cifra: la última detección ya cae después de ella y el
+indicador solo cuenta lo observable. La tolerancia de 1 s cubre el ciclo del nodo y el redondeo al
+milisegundo de un cierre por pérdida de cobertura, que el nodo hace en el mismo ciclo. Sin espera
+conocida, la ventana es ``ended_at ± CLOSE_TOLERANCE``.
 
 Los huecos dentro del episodio (persona tapada o que sale y vuelve antes de la espera) cuentan.
 
@@ -36,24 +44,49 @@ Módulo **puro**: sin base, sin reloj y sin marco. Lo usan el indicador de expos
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from bisect import bisect_left
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Final, Protocol
 
 __all__ = [
     "CLOSE_TOLERANCE",
+    "CoverageSpan",
     "TimeInZone",
     "closes_unobservable",
-    "observable_ends",
+    "coverage_losses",
     "time_in_zone",
 ]
 
 CLOSE_TOLERANCE: Final = timedelta(seconds=1)
-"""Distancia máxima entre ``ended_at`` y el fin de la línea observable para tomar el cierre como
-causado por la pérdida de cobertura."""
+"""Margen después de ``ended_at`` (y antes, sin espera conocida) para tomar el cierre como causado
+por la pérdida de cobertura."""
 
 _MS: Final = timedelta(milliseconds=1)
+_OBSERVABLE: Final = "observable"
+_NOT_OBSERVABLE: Final = "not_observable"
+_NODE_LAYER: Final = "node_report"
+_ZONE_NOT_ACTIVE: Final = "zone_not_active"
+
+
+class CoverageSpan(Protocol):
+    """Lo que se lee de un tramo de la línea de tiempo de U-02 (``CoverageInterval``)."""
+
+    @property
+    def starts_at(self) -> datetime: ...
+
+    @property
+    def ends_at(self) -> datetime: ...
+
+    @property
+    def state(self) -> str: ...
+
+    @property
+    def layer(self) -> str: ...
+
+    @property
+    def causes(self) -> tuple[str, ...]: ...
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -102,31 +135,44 @@ def time_in_zone(
     )
 
 
-def observable_ends(
-    observable: Iterable[tuple[datetime, datetime]], *, cut: datetime
-) -> tuple[datetime, ...]:
-    """Los instantes en que termina la línea observable (con sus tramos fusionados), sin los que
-    caen en ``cut`` o después: ``cut`` es el fin de lo leído (el del periodo, o ahora), un borde de
-    la lectura y no una pérdida de cobertura."""
-    ends: list[datetime] = []
-    last_end: datetime | None = None
-    for start, end in sorted(span for span in observable if span[1] > span[0]):
-        if last_end is not None and start <= last_end:
-            last_end = max(last_end, end)
+def _is_loss(span: CoverageSpan) -> bool:
+    """Un tramo que el nodo ve como pérdida de la zona: no observable en su capa, o zona no
+    activa (fuera de productivo)."""
+    if span.layer == _NODE_LAYER:
+        return span.state == _NOT_OBSERVABLE
+    return _ZONE_NOT_ACTIVE in span.causes
+
+
+def coverage_losses(intervals: Iterable[CoverageSpan]) -> tuple[datetime, ...]:
+    """Los instantes, en orden, en que la línea observable termina por una pérdida que el nodo
+    ve: el fin de cada tramo observable (con los contiguos fusionados) seguido sin hueco de un
+    tramo de pérdida (``_is_loss``)."""
+    losses: list[datetime] = []
+    run_end: datetime | None = None
+    for span in sorted(
+        (span for span in intervals if span.ends_at > span.starts_at), key=lambda s: s.starts_at
+    ):
+        if span.state == _OBSERVABLE:
+            if run_end is not None and span.starts_at <= run_end:
+                run_end = max(run_end, span.ends_at)
+            else:
+                run_end = span.ends_at
             continue
-        if last_end is not None:
-            ends.append(last_end)
-        last_end = end
-    if last_end is not None:
-        ends.append(last_end)
-    return tuple(end for end in ends if end < cut)
+        if run_end is not None and span.starts_at == run_end and _is_loss(span):
+            losses.append(run_end)
+        run_end = None
+    return tuple(losses)
 
 
 def closes_unobservable(
     ended_at: datetime,
-    ends: Iterable[datetime],
+    losses: Sequence[datetime],
     *,
+    closing_wait_ms: int | None,
     tolerance: timedelta = CLOSE_TOLERANCE,
 ) -> bool:
-    """¿La línea observable termina a ``tolerance`` o menos de ``ended_at``?"""
-    return any(abs(end - ended_at) <= tolerance for end in ends)
+    """¿Hay una pérdida de cobertura (``coverage_losses``, en orden) en ``[ended_at - espera,
+    ended_at + tolerance]``? Sin espera conocida, en ``ended_at ± tolerance``."""
+    wait = tolerance if closing_wait_ms is None else max(closing_wait_ms * _MS, tolerance)
+    index = bisect_left(losses, ended_at - wait)
+    return index < len(losses) and losses[index] <= ended_at + tolerance

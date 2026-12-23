@@ -125,8 +125,6 @@ class EpisodeInput:
     """Fin del intervalo en zona (``loop.domain.time_in_zone``): la última detección."""
     classification_outcome: str | None
     """``None``: sin clasificar todavía (pendiente)."""
-    approximate: bool = False
-    """El fin del intervalo en zona es aproximado (no se pudo restar la espera de cierre)."""
     condition_duration_ms: int = 0
     """Informativo (A-153): no entra en la cifra."""
 

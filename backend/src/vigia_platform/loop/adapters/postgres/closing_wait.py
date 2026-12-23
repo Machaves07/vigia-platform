@@ -7,6 +7,12 @@ regía en ``e.ended_at`` (la misma comparación que ``CatalogQueryPort.catalog_a
 hallazgo cita el estándar, no la versión del catálogo, y el nodo compara la espera con el catálogo
 del ciclo en que cierra: por eso manda la versión vigente al cierre, nunca la de hoy.
 
+**Límite conocido:** el nodo adopta una versión nueva del catálogo con su latido, un rato después
+de publicarse. Un episodio que cierra en ese rato se calcula con la espera nueva aunque el nodo
+usara la anterior: la diferencia es como mucho la de las dos esperas, y si la nueva es más larga
+que el episodio, la cifra sale aproximada y sin restar (``loop.domain.time_in_zone``). Lo resuelve
+la fase 2 de A-153 (el nodo manda la última detección).
+
 La usan el indicador de exposición (``accreditation.exposure.repository``) y el detalle del
 hallazgo (``loop.application.detail``), para que los dos den el mismo tiempo en zona.
 """

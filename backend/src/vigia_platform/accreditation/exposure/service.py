@@ -24,9 +24,11 @@ mismo cálculo sin la comprobación de permiso de una persona.
   es como un mes guardado con una regla anterior pasa a la vigente (A-153).
 
 **Tiempo en zona** (A-153): cada episodio entra con su intervalo en zona
-(``repository.EpisodeFacts.input``), con la espera de cierre de su catálogo y los fines de la línea
-observable del periodo (``loop.domain.time_in_zone.observable_ends``) para saber si cerró por
-perder la cobertura.
+(``repository.EpisodeFacts.input``), con la espera de cierre de su catálogo y las pérdidas de
+cobertura de la línea del periodo (``loop.domain.time_in_zone.coverage_losses``) para saber si
+cerró por perder la cobertura o salir de productivo. En un mes ya terminado, la línea se lee
+también un poco más allá del fin (``_after_the_period``) para los episodios que cierran al borde:
+los dos meses ven la misma última detección.
 
 **Orden del cálculo**: la huella de entradas se lee **antes** que los insumos (una escritura entre
 medias deja una huella vieja y la petición siguiente recalcula, nunca al revés). Después, la
@@ -84,6 +86,7 @@ from vigia_platform.accreditation.exposure.indicator import (
 )
 from vigia_platform.accreditation.exposure.repository import (
     DigestInputs,
+    EpisodeFacts,
     ExposureRepository,
     StoredExposure,
     ZonePlace,
@@ -96,12 +99,12 @@ from vigia_platform.catalog.domain.gates import GateInterval
 from vigia_platform.catalog.domain.ports import PortLimitExceeded, PortQueryInvalid, SingleOccupancy
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound
 from vigia_platform.identity.authz.matrix import PermissionKey
-from vigia_platform.ledger.domain.coverage import CoverageState
+from vigia_platform.ledger.domain.coverage import CoverageInterval, CoverageState
 from vigia_platform.loop.calendar import month_bounds
 from vigia_platform.loop.config.parameters import LoopSettings
 from vigia_platform.loop.detail_codes import LoopDetailCode, U04DetailCode
 from vigia_platform.loop.domain.enums import ExposureStatus
-from vigia_platform.loop.domain.time_in_zone import observable_ends
+from vigia_platform.loop.domain.time_in_zone import CLOSE_TOLERANCE, coverage_losses
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -111,6 +114,7 @@ __all__ = [
     "FRESHNESS",
     "HARD_SIGNAL_ROLES",
     "ExposureInputMissing",
+    "ExposureMonthReported",
     "ExposurePeriodInvalid",
     "ExposureRecomputation",
     "ExposureService",
@@ -139,6 +143,11 @@ class ExposureRecomputation:
 
     before: ExposureIndicator | None
     after: ExposureIndicator
+
+
+class ExposureMonthReported(Exception):
+    """``recompute`` con ``write``: el informe mensual del mes se está generando o ya está
+    sellado, y su cifra no se toca (BR-LAZ-102)."""
 
 
 class ExposurePeriodInvalid(Exception):
@@ -376,14 +385,15 @@ class ExposureService:
             for interval in timeline.intervals
             if interval.state is CoverageState.OBSERVABLE
         )
-        # Dónde termina la línea observable (A-153): lo leído acaba en el fin del periodo o ahora,
-        # y ese borde no es una pérdida de cobertura.
-        ends = observable_ends(
-            ((span.start, span.end) for span in observable), cut=min(now, period.end)
+        losses = coverage_losses(
+            (
+                *timeline.intervals,
+                *await self._after_the_period(context, zone_id, period, episodes, now),
+            )
         )
         figures = compute_exposure(
             period=Span(period.start, period.end),
-            episodes=tuple(e.input(ends) for e in episodes if e.episode_id not in cut.subjects),
+            episodes=tuple(e.input(losses) for e in episodes if e.episode_id not in cut.subjects),
             observable=observable,
             revoked=tuple(Span(gate.since, gate.until or period.end) for gate in gates),
             hard_signal=True,
@@ -430,8 +440,16 @@ class ExposureService:
             return _from_stored(_unsaved(context, values), period)
         async with self._database.transaction(context) as transaction:
             saved = await self._repository.save(
-                transaction, values=values, definitive=definitive, period_end=period.end
+                transaction,
+                values=values,
+                definitive=definitive,
+                period_end=period.end,
+                unless_reported=force,
             )
+            if saved is None and force:
+                # El recálculo no pisa un mes cuyo informe se está generando o ya está sellado
+                # (BR-LAZ-102): la comprobación va en la misma sentencia que el guardado.
+                raise ExposureMonthReported()
             if saved is None:
                 saved = await self._repository.stored(
                     transaction, zone_id=zone_id, period=period.key
@@ -439,6 +457,38 @@ class ExposureService:
         if saved is None:  # pragma: no cover - la fila existe: el INSERT chocó con ella
             raise RuntimeError("la fila del indicador desapareció entre dos sentencias")
         return _from_stored(saved, period)
+
+    async def _after_the_period(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        period: _Period,
+        episodes: Sequence[EpisodeFacts],
+        now: datetime,
+    ) -> tuple[CoverageInterval, ...]:
+        """La línea de tiempo justo después de un periodo ya terminado, solo para ver las pérdidas
+        de cobertura de los episodios que cierran al borde (A-153): hasta ``period.end`` más la
+        espera más larga de esos episodios y ``CLOSE_TOLERANCE``. Con ella, los dos meses ven la
+        misma última detección de un episodio a caballo. Nada de ella entra en las cifras.
+
+        Solo importan los que cierran después de ``period.end - CLOSE_TOLERANCE`` y cuya última
+        detección, restada la espera, cae antes de ``period.end``: en los demás, la ventana no
+        pasa del periodo o el periodo se cuenta entero hasta su fin con o sin la espera."""
+        closes = [
+            e.ended_at
+            for e in episodes
+            if period.end - CLOSE_TOLERANCE
+            < e.ended_at
+            < period.end + max((e.closing_wait_ms or 0) * _MS, CLOSE_TOLERANCE)
+        ]
+        if not closes or period.end >= now:
+            return ()
+        until = _floor_ms(min(now, max(closes) + CLOSE_TOLERANCE + _MS))
+        try:
+            after = await zone_timeline(self._coverage, context, zone_id, period.end, until, now)
+        except ExportInputUnavailable:
+            raise ExposureInputMissing(AccreditationDetailCode.COVERAGE_UNAVAILABLE) from None
+        return tuple(after.intervals)
 
     async def _occupancy(
         self,
