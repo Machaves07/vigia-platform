@@ -38,7 +38,7 @@
   "scr08.detail.entered_at": "Entró",
   "scr08.detail.last_seen_at": "Última vez vista",
   "scr08.detail.time_in_zone": "Tiempo en zona",
-  "scr08.detail.case_closed_at": "Cierre del caso (incluye la espera)",
+  "scr08.detail.episode_ended_at": "Fin del episodio (incluye la espera de cierre)",
   "scr08.detail.record_duration": "Duración del tramo (puede incluir la espera)",
   "scr08.detail.segments": "Tramos recibidos",
   "scr08.detail.segments_missing": "Tramos que faltan",

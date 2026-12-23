@@ -8,8 +8,10 @@
  *   queda en el cierre y en la duración total. Por eso va antes el tiempo con la condición cierta
  *   y la total dice qué puede incluir. Sin el dato de la condición (la sombra), solo la total.
  * - **Tiempo en zona** (A-153): en el hallazgo, con el episodio del detalle, «Entró», «Última vez
- *   vista» y «Tiempo en zona» (la exposición, sin la espera); la condición queda como dato aparte y
- *   la total del tramo deja de mostrarse. Sin esos campos, lo de antes.
+ *   vista» y «Tiempo en zona», marcadas «(episodio)» y antes del tramo: son del episodio entero,
+ *   mientras que el tramo, su condición, su inicio y su cierre son de la foto que se ve. La
+ *   condición del tramo queda como dato aparte y la total del tramo deja de mostrarse. Sin esos
+ *   campos, lo de antes.
  * - **Nombres, no identificadores** (O-76): la cámara por su código y el estándar por su título con
  *   su versión; el identificador o la versión sola, solo si el catálogo no los da.
  * - `commissioning` (SCR-06): las 13 filas de siempre, con «Habría sido» y «Vencimiento».
@@ -29,7 +31,7 @@ import { label } from '@/texts/labels';
 import { text } from '@/texts';
 
 import styles from './EpisodePhotoPanel.module.css';
-import { TimeInZoneValue, type TimeInZone } from './TimeInZone';
+import { LastSeenValue, TimeInZoneValue, type TimeInZone } from './TimeInZone';
 
 const CONFIDENCE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
 
@@ -165,7 +167,7 @@ interface Row {
   readonly value: ReactNode;
 }
 
-/** Entró, última vez vista y tiempo en zona del episodio (A-153). */
+/** Entró, última vez vista y tiempo en zona del episodio entero (A-153), no del tramo. */
 function inZoneRows(inZone: TimeInZone, instant: InstantView): Row[] {
   return [
     {
@@ -176,7 +178,7 @@ function inZoneRows(inZone: TimeInZone, instant: InstantView): Row[] {
     {
       part: 'last_seen_at',
       key: 'episode_photo_panel.last_seen_at',
-      value: instant(inZone.lastSeenAt),
+      value: <LastSeenValue inZone={inZone}>{instant(inZone.lastSeenAt)}</LastSeenValue>,
     },
     {
       part: 'time_in_zone',
@@ -187,10 +189,11 @@ function inZoneRows(inZone: TimeInZone, instant: InstantView): Row[] {
 }
 
 /**
- * El tramo y sus duraciones. Con el tiempo en zona del episodio (A-153): entró, última vez vista
- * y tiempo en zona; la condición después, como dato aparte, y la total del tramo ya no se presenta
- * (incluye la espera de cierre y su cierre ya está en su fila). Sin él (SCR-06, o una respuesta
- * anterior a A-153), lo de antes: la condición y la total con lo que puede incluir.
+ * El tramo y sus duraciones. Con el tiempo en zona del episodio (A-153): primero entró, última vez
+ * vista y tiempo en zona del episodio; después el tramo y su condición («este tramo»), como dato
+ * aparte, y la total del tramo ya no se presenta (incluye la espera de cierre y su cierre ya está
+ * en su fila). Sin él (SCR-06, o una respuesta anterior a A-153), lo de antes: la condición y la
+ * total con lo que puede incluir.
  */
 function segmentRows({
   segment,
@@ -201,7 +204,7 @@ function segmentRows({
 }: Pick<EpisodePhotoPanelProps, 'segment' | 'durationMs' | 'conditionMs' | 'instant'> & {
   readonly inZone: TimeInZone | null;
 }): Row[] {
-  const list: Row[] = [];
+  const list: Row[] = inZone === null ? [] : inZoneRows(inZone, instant);
   if (segment !== null) {
     list.push({
       part: 'segment',
@@ -209,11 +212,13 @@ function segmentRows({
       value: String(segment),
     });
   }
-  if (inZone !== null) list.push(...inZoneRows(inZone, instant));
   if (conditionMs !== null) {
     list.push({
       part: 'condition_duration',
-      key: 'episode_photo_panel.condition_duration',
+      key:
+        inZone === null
+          ? 'episode_photo_panel.condition_duration'
+          : 'episode_photo_panel.condition_duration_segment',
       value: (
         <ExplainedDuration
           ms={conditionMs}

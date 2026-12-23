@@ -25,7 +25,12 @@ import { Link, type LinkProps } from 'react-router';
 import platform from '../../../../../backend/resources/labels.platform.es.json';
 import { ClipGallery } from '@/components/BlurredClipPlayer/ClipGallery';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
-import { timeInZoneOf, TimeInZoneValue } from '@/components/EpisodePhotoPanel/TimeInZone';
+import {
+  Hinted,
+  LastSeenValue,
+  timeInZoneOf,
+  TimeInZoneValue,
+} from '@/components/EpisodePhotoPanel/TimeInZone';
 import { causeLabel } from '@/components/ObservabilityBadge/encoding';
 import { ObservabilityBadge } from '@/components/ObservabilityBadge/ObservabilityBadge';
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
@@ -266,8 +271,10 @@ type DetailEpisode = NonNullable<FindingDetail['episode']>;
 /**
  * Los tiempos del episodio (A-153). Con el tiempo en zona: «Entró», «Última vez vista» y «Tiempo
  * en zona» (la exposición, sin la espera de cierre, con «≈» si es aproximado); la condición después,
- * como dato aparte, y el cierre como hora, «Cierre del caso (incluye la espera)», no como duración.
- * Con una respuesta anterior a A-153 (sin esos campos), lo de antes, sin inventar nada.
+ * como dato aparte, y el fin como hora, «Fin del episodio (incluye la espera de cierre)», no como
+ * duración. Si el episodio sigue abierto (`continues_open`), no hay espera ni fin: la cifra es
+ * «hasta ahora» y no hay fila de fin. Con una respuesta anterior a A-153 (sin esos campos), lo de
+ * antes, sin inventar nada.
  */
 function EpisodeTimes({
   episode,
@@ -297,17 +304,23 @@ function EpisodeTimes({
         <Instant instant={inZone.enteredAt} timeZone={timeZone} aggregated={aggregated} />
       </Field>
       <Field name={text('scr08.detail.last_seen_at')}>
-        <Instant instant={inZone.lastSeenAt} timeZone={timeZone} aggregated={aggregated} />
+        <LastSeenValue inZone={inZone}>
+          <Instant instant={inZone.lastSeenAt} timeZone={timeZone} aggregated={aggregated} />
+        </LastSeenValue>
       </Field>
       <Field name={text('scr08.detail.time_in_zone')}>
         <TimeInZoneValue inZone={inZone} />
       </Field>
       <Field name={text('scr08.detail.condition_duration')}>
-        {duration(episode.total_condition_duration_ms)}
+        <Hinted hint="episode_photo_panel.condition_duration_secondary_hint">
+          {duration(episode.total_condition_duration_ms)}
+        </Hinted>
       </Field>
-      <Field name={text('scr08.detail.case_closed_at')}>
-        <Instant instant={episode.ended_at} timeZone={timeZone} aggregated={aggregated} />
-      </Field>
+      {!inZone.continues && (
+        <Field name={text('scr08.detail.episode_ended_at')}>
+          <Instant instant={episode.ended_at} timeZone={timeZone} aggregated={aggregated} />
+        </Field>
+      )}
     </>
   );
 }

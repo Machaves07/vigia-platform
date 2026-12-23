@@ -19,7 +19,9 @@
  * `m_not_found_saca_de_la_pantalla`; de O-76, `duracion_total_como_tiempo_real`,
  * `inventa_el_tiempo_sin_dato`, `tramo_desconocido_en_la_ficha` y `uuid_antes_que_el_codigo`; de
  * O-77, `portada_por_posicion`; de A-153 (tiempo en zona), `m_total_del_tramo_con_tiempo_en_zona`,
- * `m_sin_marca_aproximada`, `m_reproductor_sin_tiempo_en_zona` y `m_revision_sin_tiempo_en_zona`.
+ * `m_sin_marca_aproximada`, `m_reproductor_sin_tiempo_en_zona` y `m_revision_sin_tiempo_en_zona`;
+ * de la ronda 2, `m_episodio_despues_del_tramo` (las filas del episodio entre las del tramo) y
+ * `m_abierto_sin_hasta_ahora` (con `continues_open`, «sin la espera de cierre»).
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -1098,6 +1100,7 @@ describe('tiempo en zona del episodio (A-153)', { timeout: TEST_TIMEOUT }, () =>
     lastSeenAt: LAST_SEEN,
     ms: 42_000,
     approximate: false,
+    continues: false,
   };
   const EPISODE: NonNullable<FindingDetail['episode']> = {
     episode_id: '0190a1b2-1530-7000-8000-000000000001',
@@ -1122,10 +1125,10 @@ describe('tiempo en zona del episodio (A-153)', { timeout: TEST_TIMEOUT }, () =>
     'fact_family',
     'fact_standard',
     'fact_max_confidence',
-    'fact_segment',
     'fact_entered_at',
     'fact_last_seen_at',
     'fact_time_in_zone',
+    'fact_segment',
     'fact_condition_duration',
     'fact_started_at',
     'fact_ended_at',
@@ -1198,6 +1201,46 @@ describe('tiempo en zona del episodio (A-153)', { timeout: TEST_TIMEOUT }, () =>
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
+  it('las filas del episodio van antes del tramo y lo dicen; la condición es «este tramo» (m_episodio_despues_del_tramo)', () => {
+    const view = panel(IN_ZONE);
+    const facts = view.container.querySelector('[data-part="episode_photo_panel"]') ?? fail();
+    expect(keys(facts).slice(6, 11)).toEqual([
+      'episode_photo_panel.entered_at',
+      'episode_photo_panel.last_seen_at',
+      'episode_photo_panel.time_in_zone',
+      'episode_photo_panel.segment',
+      'episode_photo_panel.condition_duration_segment',
+    ]);
+  });
+
+  it('episodio abierto: «hasta ahora» y lo último recibido, sin «≈» (m_abierto_sin_hasta_ahora)', () => {
+    const view = panel({
+      ...IN_ZONE,
+      lastSeenAt: '2026-11-23T13:41:12.000Z',
+      ms: 72_000,
+      continues: true,
+    });
+    expect(value(view.container, 'time_in_zone').textContent).toBe(
+      `${formatDuration(72_000) ?? fail()} · ${text('episode_photo_panel.time_in_zone_open')}`,
+    );
+    const seen = value(view.container, 'last_seen_at');
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_open',
+    );
+    expect(view.container.querySelector('[data-part="approximate_mark"]')).toBeNull();
+  });
+
+  it('aproximada, la última vez vista del panel lleva «≈» y su aclaración', () => {
+    const view = panel({ ...IN_ZONE, approximate: true });
+    const seen = value(view.container, 'last_seen_at');
+    expect(seen.querySelector('[data-part="approximate_mark"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_approximate',
+    );
+  });
+
   it('sin el tiempo en zona, las filas y las aclaraciones de antes', () => {
     const view = panel(null);
     const facts = view.container.querySelector('[data-part="episode_photo_panel"]') ?? fail();
@@ -1239,6 +1282,29 @@ describe('tiempo en zona del episodio (A-153)', { timeout: TEST_TIMEOUT }, () =>
     const block = first(view.container);
     expect(parts(block)).toEqual(IN_ZONE_ROWS);
     expect(value(block, 'time_in_zone').textContent).toBe(approximate());
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('revisión con dos tramos: el tiempo en zona es del episodio entero en cada tramo', async () => {
+    reducedMotion();
+    const one = burst(2);
+    const second = [
+      photo(0, { photo_id: photoId(60), segment_index: 1, condition_duration_ms: 3_000 }),
+      photo(1, { photo_id: photoId(61), segment_index: 1, condition_duration_ms: 3_000 }),
+    ];
+    serve(undefined, { [recordOf(0)]: one, [recordOf(1)]: second });
+    const view = review(
+      findingDetail([one, second], {
+        episode: { ...EPISODE, segment_count: 2, expected_segment_count: 2 },
+      }),
+    );
+    await screen.findByRole('button', { name: text('episode_photo_panel.sequence.play') }, WAIT);
+    await settle();
+    const block = first(view.container);
+    expect(parts(block)).toEqual(IN_ZONE_ROWS);
+    expect(value(block, 'segment').textContent).toBe('1');
+    expect(value(block, 'time_in_zone').textContent).toBe(exact());
+    expect(keys(block)).toContain('episode_photo_panel.condition_duration_segment');
     expect(await axe(view.container)).toHaveNoViolations();
   });
 

@@ -1,15 +1,19 @@
 /**
  * SCR-08, el tiempo en zona del episodio en el resumen del detalle (A-153; BR-LAZ-118): «Entró»,
  * «Última vez vista» y «Tiempo en zona», sin la espera de cierre; la condición como dato aparte y
- * el cierre como hora, «Cierre del caso (incluye la espera)». Con MSW y el transporte real; datos
- * solo sintéticos. Las aserciones comparan claves del catálogo, atributos y textos completos, nunca
+ * el fin como hora, «Fin del episodio (incluye la espera de cierre)»; con el episodio abierto
+ * (`continues_open`), «hasta ahora» y sin fila de fin. Con MSW y el transporte real; datos solo
+ * sintéticos. Las aserciones comparan claves del catálogo, atributos y textos completos, nunca
  * subcadenas (VIG-194).
  *
  * Mutaciones con nombre que estas pruebas detectan (ver el PR): `m_total_como_duracion_del_episodio`
  * (la duración hasta el cierre vuelve a presentarse como duración con el tiempo en zona),
  * `m_sin_marca_aproximada`, `m_lectura_no_tolerante` (un campo que falta rompe la pantalla o se
  * rellena), `m_acepta_tipo_ajeno` (un campo con otro tipo cuenta como dato) y
- * `m_cierre_como_ultima_vez` (la última vez vista sale del cierre).
+ * `m_cierre_como_ultima_vez` (la última vez vista sale del cierre); de la ronda 2,
+ * `m_abierto_con_fin` (con `continues_open`, la fila de fin y «sin la espera»),
+ * `m_ultima_vez_sin_marca` (la última vez vista aproximada sin «≈» ni aclaración),
+ * `m_condicion_sin_aclaracion` y `m_ignora_continues` (un `continues_open` ajeno cuenta como dato).
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import { HttpResponse } from 'msw';
@@ -103,14 +107,17 @@ describe('SCR-08 detalle: tiempo en zona del episodio (A-153)', { timeout: 60_00
       'scr08.detail.last_seen_at',
       'scr08.detail.time_in_zone',
       'scr08.detail.condition_duration',
-      'scr08.detail.case_closed_at',
+      'scr08.detail.episode_ended_at',
       'scr08.detail.segments',
     ].map((key) => text(key));
     expect(order.filter((name) => expected.includes(name))).toEqual(expected);
     expect(order).not.toContain(text('scr08.detail.episode_duration'));
     expect(instantOf(field(summary, 'scr08.detail.entered_at'))).toBe(ENTERED);
     expect(instantOf(field(summary, 'scr08.detail.last_seen_at'))).toBe(LAST_SEEN);
-    expect(instantOf(field(summary, 'scr08.detail.case_closed_at'))).toBe(CLOSED);
+    expect(instantOf(field(summary, 'scr08.detail.episode_ended_at'))).toBe(CLOSED);
+    expect(
+      field(summary, 'scr08.detail.last_seen_at').querySelector('[data-part="hint"]'),
+    ).toBeNull();
     const shown = field(summary, 'scr08.detail.time_in_zone');
     expect(shown.textContent).toBe(
       `${formatDuration(42_000) ?? ''} · ${text('episode_photo_panel.time_in_zone_hint')}`,
@@ -120,8 +127,46 @@ describe('SCR-08 detalle: tiempo en zona del episodio (A-153)', { timeout: 60_00
     expect([...summary.querySelectorAll('dd')].map((value) => value.textContent)).not.toContain(
       formatDuration(72_000),
     );
+  });
+
+  it('la condición lleva la aclaración de dato aparte (m_condicion_sin_aclaracion)', async () => {
+    const { summary } = await opened(episode());
     expect(field(summary, 'scr08.detail.condition_duration').textContent).toBe(
-      formatDuration(12_500),
+      `${formatDuration(12_500) ?? ''} · ${text('episode_photo_panel.condition_duration_secondary_hint')}`,
+    );
+  });
+
+  it('episodio abierto: «hasta ahora», lo último recibido y sin fila de fin (m_abierto_con_fin)', async () => {
+    // El servidor da la última vez vista en el fin y la cifra entera, sin restar espera.
+    const { view, summary } = await opened(
+      episode({ continues_open: true, last_seen_at: CLOSED, time_in_zone_ms: 72_000 }),
+    );
+    const order = names(summary);
+    expect(order).not.toContain(text('scr08.detail.episode_ended_at'));
+    expect(order).not.toContain(text('scr08.detail.episode_duration'));
+    const shown = field(summary, 'scr08.detail.time_in_zone');
+    expect(shown.textContent).toBe(
+      `${formatDuration(72_000) ?? ''} · ${text('episode_photo_panel.time_in_zone_open')}`,
+    );
+    expect(shown.querySelector('[data-part="time_in_zone"]')?.getAttribute('data-continues')).toBe(
+      'true',
+    );
+    const seen = field(summary, 'scr08.detail.last_seen_at');
+    expect(instantOf(seen)).toBe(CLOSED);
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_open',
+    );
+    expect(seen.querySelector('[data-part="approximate_mark"]')).toBeNull();
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('una entrada ilegible dice «Fecha no disponible» y la cifra sigue', async () => {
+    const { summary } = await opened(episode({ entered_at: 'no-es-una-fecha' }));
+    const entered = field(summary, 'scr08.detail.entered_at');
+    expect(entered.querySelector('time')).toBeNull();
+    expect(entered.textContent).toBe(text('components_status.timestamp.unavailable'));
+    expect(field(summary, 'scr08.detail.time_in_zone').textContent).toBe(
+      `${formatDuration(42_000) ?? ''} · ${text('episode_photo_panel.time_in_zone_hint')}`,
     );
   });
 
@@ -142,6 +187,20 @@ describe('SCR-08 detalle: tiempo en zona del episodio (A-153)', { timeout: 60_00
     expect(await axe(view.container)).toHaveNoViolations();
   });
 
+  it('aproximada, la última vez vista lleva «≈» y su aclaración (m_ultima_vez_sin_marca)', async () => {
+    const { summary } = await opened(
+      episode({ time_in_zone_approximate: true, last_seen_at: CLOSED, time_in_zone_ms: 72_000 }),
+    );
+    const seen = field(summary, 'scr08.detail.last_seen_at');
+    expect(instantOf(seen)).toBe(CLOSED);
+    expect(seen.querySelector('[data-part="approximate_mark"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(seen.querySelector('[data-part="hint"]')?.getAttribute('data-text-key')).toBe(
+      'episode_photo_panel.last_seen_approximate',
+    );
+  });
+
   it('respuesta anterior a A-153: las duraciones de antes, sin inventar nada (m_lectura_no_tolerante)', async () => {
     const { view, summary } = await opened(before());
     const order = names(summary);
@@ -151,7 +210,7 @@ describe('SCR-08 detalle: tiempo en zona del episodio (A-153)', { timeout: 60_00
       'scr08.detail.entered_at',
       'scr08.detail.last_seen_at',
       'scr08.detail.time_in_zone',
-      'scr08.detail.case_closed_at',
+      'scr08.detail.episode_ended_at',
     ])
       expect(order).not.toContain(text(key));
     expect(field(summary, 'scr08.detail.episode_duration').textContent).toBe(
@@ -182,7 +241,9 @@ describe('timeInZoneOf: lectura tolerante del episodio (A-153)', () => {
       lastSeenAt: LAST_SEEN,
       ms: 42_000,
       approximate: false,
+      continues: false,
     });
+    expect(timeInZoneOf(episode({ continues_open: true }))?.continues).toBe(true);
     expect(timeInZoneOf(episode({ time_in_zone_ms: 0 }))?.ms).toBe(0);
   });
 
@@ -192,15 +253,18 @@ describe('timeInZoneOf: lectura tolerante del episodio (A-153)', () => {
     expect(timeInZoneOf('episodio')).toBeNull();
   });
 
-  it.each(['entered_at', 'last_seen_at', 'time_in_zone_ms', 'time_in_zone_approximate'])(
-    'sin %s, nada: no se rellena (m_lectura_no_tolerante)',
-    (name) => {
-      const partial = Object.fromEntries(
-        Object.entries(episode()).filter(([field]) => field !== name),
-      );
-      expect(timeInZoneOf(partial)).toBeNull();
-    },
-  );
+  it.each([
+    'entered_at',
+    'last_seen_at',
+    'time_in_zone_ms',
+    'time_in_zone_approximate',
+    'continues_open',
+  ])('sin %s, nada: no se rellena (m_lectura_no_tolerante)', (name) => {
+    const partial = Object.fromEntries(
+      Object.entries(episode()).filter(([field]) => field !== name),
+    );
+    expect(timeInZoneOf(partial)).toBeNull();
+  });
 
   it.each([
     ['entered_at', 1_767_268_690_000],
@@ -211,7 +275,9 @@ describe('timeInZoneOf: lectura tolerante del episodio (A-153)', () => {
     ['time_in_zone_ms', Number.POSITIVE_INFINITY],
     ['time_in_zone_approximate', 'false'],
     ['time_in_zone_approximate', 0],
-  ])('%s = %s no cuenta como dato (m_acepta_tipo_ajeno)', (name, wrong) => {
+    ['continues_open', 'true'],
+    ['continues_open', null],
+  ])('%s = %s no cuenta como dato (m_acepta_tipo_ajeno, m_ignora_continues)', (name, wrong) => {
     expect(timeInZoneOf({ ...episode(), [name]: wrong })).toBeNull();
   });
 });
