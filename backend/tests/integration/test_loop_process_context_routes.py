@@ -213,6 +213,7 @@ def test_the_detail_names_each_variable_and_signal_with_the_record_version(
         "standard_version": 1,
         "nodes_by_zone": 1,
         "estado_en": 1,
+        "linea_de_tiempo": 1,
     }
     (record,) = body["records"]
     ((signal_code, signal_name),) = {(s["code"], s["description_es"]) for s in record["signals"]}

@@ -42,6 +42,7 @@ from vigia_platform.ledger.domain.coverage import (
     CoverageStatus,
 )
 from vigia_platform.loop.application.detail import DetailInputs
+from vigia_platform.loop.domain.time_in_zone import time_in_zone
 
 __all__ = ["classification_rows", "detail_inputs", "history_marks", "marks"]
 
@@ -152,6 +153,8 @@ def _episode(draw: st.DrawFn, subject: dict[str, Any]) -> dict[str, Any]:
         "total_episode_duration_ms": draw(st.integers(0, 10**7)),
         "total_condition_duration_ms": draw(st.integers(0, 10**7)),
         "continues_open": draw(st.booleans()),
+        # A-153: la espera de cierre del catálogo vigente al cierre, o ninguna versión.
+        "closing_wait_ms": draw(st.none() | st.sampled_from((1_000, 3_000, 30_000))),
     }
 
 
@@ -310,6 +313,7 @@ def detail_inputs(draw: st.DrawFn, zone: PrivacyZone) -> DetailInputs:
         classifications=draw(classification_rows()),
         actions=draw(st.lists(_action(), max_size=3)),
         analyses=draw(st.lists(_analysis(), max_size=3)),
+        unobservable_at_close=draw(st.sampled_from((None, False, True))),
     )
 
 
@@ -347,7 +351,17 @@ def marks(inputs: DetailInputs) -> list[datetime]:
     for node in inputs.nodes or ():
         found += [node.since, node.last_heartbeat_at]
     if inputs.episode is not None:
-        found += [inputs.episode["started_at"], inputs.episode["ended_at"]]
+        episode = inputs.episode
+        found += [episode["started_at"], episode["ended_at"]]
+        # A-153: la entrada y la última detección del tiempo en zona.
+        in_zone = time_in_zone(
+            started_at=_present(episode["started_at"]),
+            ended_at=_present(episode["ended_at"]),
+            closing_wait_ms=episode.get("closing_wait_ms"),
+            continues_open=bool(episode["continues_open"]),
+            unobservable_at_close=inputs.unobservable_at_close,
+        )
+        found += [in_zone.entered_at, in_zone.last_seen_at]
     for record in inputs.records:
         found += [record.received_at, record.occurred_at]
         found += [signal["read_at"] for signal in record.document()["signals"]]

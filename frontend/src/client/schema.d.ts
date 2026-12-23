@@ -5393,6 +5393,14 @@ export interface components {
       total_condition_duration_ms: number;
       /** Continues Open */
       continues_open: boolean;
+      /** Entered At */
+      entered_at: string;
+      /** Last Seen At */
+      last_seen_at: string;
+      /** Time In Zone Ms */
+      time_in_zone_ms: number;
+      /** Time In Zone Approximate */
+      time_in_zone_approximate: boolean;
     };
     /**
      * EpisodeParameters

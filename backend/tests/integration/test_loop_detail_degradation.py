@@ -47,7 +47,7 @@ from vigia_platform.shared.clock import SystemClock
 
 pytestmark = pytest.mark.integration
 
-_OPTIONAL: Final = ("standard_version", "nodes_by_zone", "estado_en")
+_OPTIONAL: Final = ("standard_version", "nodes_by_zone", "estado_en", "linea_de_tiempo")
 
 
 @pytest.fixture(scope="module")
@@ -287,4 +287,5 @@ def test_with_every_optional_port_and_the_store_down_the_finding_is_still_shown(
         "standard_version": 1,
         "nodes_by_zone": 1,
         "estado_en": 1,
+        "linea_de_tiempo": 1,
     }

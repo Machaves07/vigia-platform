@@ -166,7 +166,32 @@ def test_the_detail_reads_the_ledger_audited_and_calls_u03_at_most_three_times(
         "standard_version": 1,
         "nodes_by_zone": 1,
         "estado_en": 1,
+        "linea_de_tiempo": 1,
     }
+
+
+def test_the_detail_tells_the_time_in_zone_of_the_episode(
+    stack: DetailStack, coordinator: Who
+) -> None:
+    """A-153: de la primera a la última detección, sin la espera de cierre del catálogo (3 s en
+    el mundo de prueba); sin la cobertura del cierre, la misma cifra marcada aproximada."""
+    finding = stack.received()
+    stack.occupancy(stack.finding_state_id(finding), False)
+    episode = _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["episode"]
+    started = datetime.fromisoformat(episode["started_at"].replace("Z", "+00:00"))
+    ended = datetime.fromisoformat(episode["ended_at"].replace("Z", "+00:00"))
+    assert episode["entered_at"] == episode["started_at"]
+    last_seen = datetime.fromisoformat(episode["last_seen_at"].replace("Z", "+00:00"))
+    assert last_seen == ended - timedelta(seconds=3)
+    assert episode["time_in_zone_ms"] == (last_seen - started) // timedelta(milliseconds=1)
+    assert episode["time_in_zone_ms"] == episode["total_episode_duration_ms"] - 3_000
+    assert episode["time_in_zone_approximate"] is False
+    assert episode["continues_open"] is False
+
+    stack.ports.down.add("linea_de_tiempo")
+    unknown = _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["episode"]
+    assert unknown["last_seen_at"] == episode["last_seen_at"]
+    assert unknown["time_in_zone_approximate"] is True
 
 
 def test_the_detail_of_a_detection_reads_its_anchor_record_without_episode(

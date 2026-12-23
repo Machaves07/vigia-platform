@@ -30,6 +30,13 @@
    ``EvidencePort.url_lectura`` da la URL de cada clip (≤ 5 min, auditada, BR-LAZ-08); un clip
    ilegible o sin almacén deja su referencia y ``evidence_url_unavailable``, y los demás clips se
    siguen pidiendo (solo un almacén caído corta el resto).
+   **Tiempo en zona** del episodio (A-153; ``loop.domain.time_in_zone``): ``entered_at``,
+   ``last_seen_at``, ``time_in_zone_ms`` y ``time_in_zone_approximate``, con la espera de cierre
+   del catálogo vigente en ``ended_at`` (``loop.adapters.postgres.closing_wait``, la misma unión
+   que el indicador de exposición) y, si el último tramo ya cerró, la línea de cobertura de U-02
+   en ``ended_at ± CLOSE_TOLERANCE`` (``CoveragePort.linea_de_tiempo``, con el mismo tope que la
+   cobertura del instante) para saber si cerró al perder la cobertura. Sin esa línea, se resta la
+   espera y la cifra se marca aproximada.
 6. **Fotos del hallazgo** (A-128, TASK-589) por ``FindingPhotoPort.record_photos`` (``fleet``, sin
    SQL de ``fleet`` aquí), en **una** consulta para todos los registros leídos: por cada registro,
    las fotos ``productive`` vivas con su ``record_id`` del nodo (``finding_id`` o
@@ -117,7 +124,8 @@ from vigia_platform.ledger.application.evidence_read import (
 )
 from vigia_platform.ledger.application.reader import LedgerRecordView
 from vigia_platform.ledger.application.writer import LedgerDatabase
-from vigia_platform.ledger.domain.coverage import CoverageStatus
+from vigia_platform.ledger.domain.coverage import CoveragePeriod, CoverageState, CoverageStatus
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
 )
@@ -126,6 +134,12 @@ from vigia_platform.loop.calendar import age_in_days
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingDetailNotice, FindingLifecycleState, SubjectKind
 from vigia_platform.loop.domain.time_aggregation import presented
+from vigia_platform.loop.domain.time_in_zone import (
+    CLOSE_TOLERANCE,
+    closes_unobservable,
+    observable_ends,
+    time_in_zone,
+)
 from vigia_platform.loop.domain.treatment import TreatmentVersion
 from vigia_platform.shared.api.errors import ExternalDependencyDown
 from vigia_platform.shared.clock import Clock, SystemClock
@@ -206,12 +220,14 @@ _SUBJECT: Final = text(
     )
 )
 _EPISODE: Final = text(
-    "SELECT episode_id, segment_record_ids, segment_count, expected_segment_count,"
-    " missing_segment_indexes, started_at, ended_at, total_episode_duration_ms,"
-    " total_condition_duration_ms, continues_open"
-    " FROM loop.episode WHERE organization_id = :organization_id AND plant_id = :plant_id"
-    " AND zone_id = :zone_id AND episode_id = :subject_id"
+    "SELECT e.episode_id, e.segment_record_ids, e.segment_count, e.expected_segment_count,"
+    " e.missing_segment_indexes, e.started_at, e.ended_at, e.total_episode_duration_ms,"
+    " e.total_condition_duration_ms, e.continues_open, w.closing_wait_ms"
+    " FROM loop.episode AS e@WAIT@"
+    " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
+    " AND e.zone_id = :zone_id AND e.episode_id = :subject_id".replace("@WAIT@", CLOSING_WAIT_JOIN)
 )
+"""El episodio con la espera de cierre de su catálogo (A-153)."""
 _CLASSIFICATIONS: Final = text(
     "SELECT classification_id, record_id, sequence_in_subject, outcome, reason_category,"
     " reason_text, is_reclassification, reinforced_reason, previous_outcome, effect_on_loop,"
@@ -446,6 +462,15 @@ class EpisodeView:
     total_episode_duration_ms: int
     total_condition_duration_ms: int
     continues_open: bool
+    entered_at: datetime
+    """Tiempo en zona (A-153): la primera detección (presentada como las demás marcas)."""
+    last_seen_at: datetime
+    """La última detección: ``ended_at`` sin la espera de cierre del catálogo."""
+    time_in_zone_ms: int
+    """De la primera a la última detección, exacto (como las demás duraciones)."""
+    time_in_zone_approximate: bool
+    """No se pudo restar la espera con seguridad (cierre al perder la cobertura, sin catálogo o
+    sin cobertura que lo diga)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -633,6 +658,9 @@ class DetailInputs:
     """Sin ninguna foto, las que se borraron al cumplir su plazo."""
     now: datetime | None = None
     """El reloj de la lectura: de él sale la antigüedad, que la proyección no guarda."""
+    unobservable_at_close: bool | None = None
+    """¿La línea observable terminó en el cierre del episodio (A-153)? ``None``: no se sabe (la
+    cobertura no respondió) o no hace falta (el último tramo sigue)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -994,8 +1022,22 @@ def _record(
     )
 
 
-def _episode(row: Mapping[str, Any], shown: _Presenter) -> EpisodeView:
+def _episode(
+    row: Mapping[str, Any], shown: _Presenter, unobservable_at_close: bool | None
+) -> EpisodeView:
+    wait = row.get("closing_wait_ms")
+    in_zone = time_in_zone(
+        started_at=_instant(row["started_at"]),
+        ended_at=_instant(row["ended_at"]),
+        closing_wait_ms=None if wait is None else int(wait),
+        continues_open=bool(row["continues_open"]),
+        unobservable_at_close=unobservable_at_close,
+    )
     return EpisodeView(
+        entered_at=shown(in_zone.entered_at),
+        last_seen_at=shown(in_zone.last_seen_at),
+        time_in_zone_ms=in_zone.time_in_zone_ms,
+        time_in_zone_approximate=in_zone.approximate,
         episode_id=_uuid(row["episode_id"]),
         segment_record_ids=tuple(_uuid(i) for i in row["segment_record_ids"]),
         segment_count=int(row["segment_count"]),
@@ -1139,7 +1181,11 @@ def finding_detail(inputs: DetailInputs) -> FindingDetail:
             )
         ),
         nodes=None if inputs.nodes is None else tuple(_node(n, shown) for n in inputs.nodes),
-        episode=None if inputs.episode is None else _episode(inputs.episode, shown),
+        episode=(
+            None
+            if inputs.episode is None
+            else _episode(inputs.episode, shown, inputs.unobservable_at_close)
+        ),
         records=tuple(
             _record(r, inputs.read_urls, shown, inputs.photos, inputs.declarations.get(r.record_id))
             for r in inputs.records
@@ -1260,6 +1306,7 @@ class FindingDetailService:
                 review_resolution=review_resolution,
                 photos_gone=await self._photos_gone(authorized, subject, records, photos),
                 now=self._clock.now(),
+                unobservable_at_close=await self._closes_unobservable(authorized, zone_id, episode),
             )
         )
 
@@ -1583,6 +1630,41 @@ class FindingDetailService:
         except Exception:
             _log.exception("cobertura del instante no disponible")
             return None
+
+    async def _closes_unobservable(
+        self, context: ScopeContext, zone_id: uuid.UUID, episode: Mapping[str, Any] | None
+    ) -> bool | None:
+        """¿La línea observable de la zona termina en el cierre del episodio (A-153)?
+
+        Una lectura de la línea de tiempo de U-02 en ``[ended_at - CLOSE_TOLERANCE,
+        ended_at + CLOSE_TOLERANCE]`` (hasta ahora, como mucho), con el tope de la cobertura del
+        instante; ``None`` sin episodio, si el último tramo sigue o si la cobertura no responde."""
+        if episode is None or bool(episode["continues_open"]):
+            return None
+        ended_at = _instant(episode["ended_at"])
+        # U-02 exige marcas al milisegundo.
+        start = _floor_ms(ended_at - CLOSE_TOLERANCE)
+        end = _floor_ms(min(ended_at + CLOSE_TOLERANCE + _MILLISECOND, self._clock.now()))
+        if end <= start:
+            return None
+        try:
+            async with asyncio.timeout(COVERAGE_BUDGET_SECONDS):
+                timeline = await self._coverage.linea_de_tiempo(
+                    context, zone_id, CoveragePeriod(start=start, end=end)
+                )
+        except Exception:
+            _log.exception("cobertura del cierre no disponible")
+            return None
+        observable = (
+            (interval.starts_at, interval.ends_at)
+            for interval in timeline.intervals
+            if interval.state is CoverageState.OBSERVABLE
+        )
+        return closes_unobservable(ended_at, observable_ends(observable, cut=end))
+
+
+def _floor_ms(moment: datetime) -> datetime:
+    return moment - timedelta(microseconds=moment.microsecond % 1000)
 
 
 def _facts(record: LedgerRecordView) -> RecordFacts:

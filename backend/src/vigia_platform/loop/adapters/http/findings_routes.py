@@ -484,7 +484,17 @@ class EpisodeOut(_Strict):
     ended_at: str
     total_episode_duration_ms: int
     total_condition_duration_ms: int
+    """Informativo (A-153): la exposición es el tiempo en zona."""
     continues_open: bool
+    entered_at: str
+    """Tiempo en zona (A-153): la primera detección."""
+    last_seen_at: str
+    """La última detección: el cierre sin la espera de cierre del catálogo."""
+    time_in_zone_ms: int
+    """De la primera a la última detección: la exposición del episodio."""
+    time_in_zone_approximate: bool
+    """No se pudo restar la espera con seguridad: la zona dejó de ser observable al cierre, no
+    había catálogo vigente o no se pudo leer la cobertura."""
 
 
 class ClassifiedByOut(_Strict):
@@ -798,6 +808,10 @@ def detail_view(detail: FindingDetail) -> FindingDetailOut:
                 total_episode_duration_ms=episode.total_episode_duration_ms,
                 total_condition_duration_ms=episode.total_condition_duration_ms,
                 continues_open=episode.continues_open,
+                entered_at=format_timestamp(episode.entered_at),
+                last_seen_at=format_timestamp(episode.last_seen_at),
+                time_in_zone_ms=episode.time_in_zone_ms,
+                time_in_zone_approximate=episode.time_in_zone_approximate,
             )
         ),
         records=tuple(_record_view(record) for record in detail.records),
