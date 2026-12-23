@@ -48,6 +48,12 @@ export default {
       'episode',
       'total_episode_duration_ms',
       'total_condition_duration_ms',
+      // A-153: el tiempo en zona del episodio y su cierre, como hora.
+      'entered_at',
+      'last_seen_at',
+      'time_in_zone_ms',
+      'time_in_zone_approximate',
+      'ended_at',
       'segment_count',
       'expected_segment_count',
       'missing_segment_indexes',

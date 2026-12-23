@@ -7,6 +7,9 @@
  * - **Dos duraciones** (O-76): el nodo suele cerrar el tramo tras una espera sin presencia, que
  *   queda en el cierre y en la duración total. Por eso va antes el tiempo con la condición cierta
  *   y la total dice qué puede incluir. Sin el dato de la condición (la sombra), solo la total.
+ * - **Tiempo en zona** (A-153): en el hallazgo, con el episodio del detalle, «Entró», «Última vez
+ *   vista» y «Tiempo en zona» (la exposición, sin la espera); la condición queda como dato aparte y
+ *   la total del tramo deja de mostrarse. Sin esos campos, lo de antes.
  * - **Nombres, no identificadores** (O-76): la cámara por su código y el estándar por su título con
  *   su versión; el identificador o la versión sola, solo si el catálogo no los da.
  * - `commissioning` (SCR-06): las 13 filas de siempre, con «Habría sido» y «Vencimiento».
@@ -26,6 +29,7 @@ import { label } from '@/texts/labels';
 import { text } from '@/texts';
 
 import styles from './EpisodePhotoPanel.module.css';
+import { TimeInZoneValue, type TimeInZone } from './TimeInZone';
 
 const CONFIDENCE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
 
@@ -141,6 +145,11 @@ export interface EpisodePhotoPanelProps {
   readonly durationMs: number | null;
   /** El tiempo del tramo con la condición cierta; `null` (sin fila) si no se conoce. */
   readonly conditionMs: number | null;
+  /**
+   * El tiempo en zona del episodio (A-153), del detalle del hallazgo; `null` o ausente (SCR-06, o
+   * una respuesta anterior a A-153) deja las duraciones de antes.
+   */
+  readonly inZone?: TimeInZone | null;
   readonly instant: InstantView;
   /** Lo que va a la izquierda: la foto (UI-26) o el aviso que la sustituye. */
   readonly media: ReactNode;
@@ -156,12 +165,42 @@ interface Row {
   readonly value: ReactNode;
 }
 
-/** El tramo y sus duraciones: primero el tiempo real con la condición, después la total. */
+/** Entró, última vez vista y tiempo en zona del episodio (A-153). */
+function inZoneRows(inZone: TimeInZone, instant: InstantView): Row[] {
+  return [
+    {
+      part: 'entered_at',
+      key: 'episode_photo_panel.entered_at',
+      value: instant(inZone.enteredAt),
+    },
+    {
+      part: 'last_seen_at',
+      key: 'episode_photo_panel.last_seen_at',
+      value: instant(inZone.lastSeenAt),
+    },
+    {
+      part: 'time_in_zone',
+      key: 'episode_photo_panel.time_in_zone',
+      value: <TimeInZoneValue inZone={inZone} />,
+    },
+  ];
+}
+
+/**
+ * El tramo y sus duraciones. Con el tiempo en zona del episodio (A-153): entró, última vez vista
+ * y tiempo en zona; la condición después, como dato aparte, y la total del tramo ya no se presenta
+ * (incluye la espera de cierre y su cierre ya está en su fila). Sin él (SCR-06, o una respuesta
+ * anterior a A-153), lo de antes: la condición y la total con lo que puede incluir.
+ */
 function segmentRows({
   segment,
   durationMs,
   conditionMs,
-}: Pick<EpisodePhotoPanelProps, 'segment' | 'durationMs' | 'conditionMs'>): Row[] {
+  inZone,
+  instant,
+}: Pick<EpisodePhotoPanelProps, 'segment' | 'durationMs' | 'conditionMs' | 'instant'> & {
+  readonly inZone: TimeInZone | null;
+}): Row[] {
   const list: Row[] = [];
   if (segment !== null) {
     list.push({
@@ -170,20 +209,30 @@ function segmentRows({
       value: String(segment),
     });
   }
+  if (inZone !== null) list.push(...inZoneRows(inZone, instant));
   if (conditionMs !== null) {
     list.push({
       part: 'condition_duration',
       key: 'episode_photo_panel.condition_duration',
       value: (
-        <ExplainedDuration ms={conditionMs} hint="episode_photo_panel.condition_duration_hint" />
+        <ExplainedDuration
+          ms={conditionMs}
+          hint={
+            inZone === null
+              ? 'episode_photo_panel.condition_duration_hint'
+              : 'episode_photo_panel.condition_duration_secondary_hint'
+          }
+        />
       ),
     });
   }
-  list.push({
-    part: 'duration',
-    key: 'episode_photo_panel.duration',
-    value: <ExplainedDuration ms={durationMs} hint="episode_photo_panel.duration_hint" />,
-  });
+  if (inZone === null) {
+    list.push({
+      part: 'duration',
+      key: 'episode_photo_panel.duration',
+      value: <ExplainedDuration ms={durationMs} hint="episode_photo_panel.duration_hint" />,
+    });
+  }
   return list;
 }
 
@@ -193,6 +242,7 @@ function rows({
   segment,
   durationMs,
   conditionMs,
+  inZone,
   instant,
 }: EpisodePhotoPanelProps): Row[] {
   const list: Row[] = [
@@ -220,7 +270,7 @@ function rows({
       key: 'episode_photo_panel.max_confidence',
       value: confidenceOf(photo),
     },
-    ...segmentRows({ segment, durationMs, conditionMs }),
+    ...segmentRows({ segment, durationMs, conditionMs, inZone: inZone ?? null, instant }),
     { part: 'started_at', key: 'episode_photo_panel.started_at', value: instant(photo.started_at) },
     {
       part: 'ended_at',

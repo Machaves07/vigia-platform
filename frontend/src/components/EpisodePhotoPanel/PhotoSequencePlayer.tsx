@@ -44,6 +44,7 @@ import { text } from '@/texts';
 import { Enlargeable } from './Enlargeable';
 import { EpisodePhotoPanel, type InstantView } from './EpisodePhotoPanel';
 import styles from './EpisodePhotoPanel.module.css';
+import type { TimeInZone } from './TimeInZone';
 
 /** Un ritmo de una foto por segundo (cada foto del nodo está ~3 s después de la anterior). */
 const FRAME_MS = 1_000;
@@ -88,6 +89,8 @@ export interface PhotoSequencePlayerProps {
    * secuencia; por omisión, los botones encima.
    */
   readonly layout?: 'controls' | 'stage';
+  /** El tiempo en zona del episodio (A-153); `null` o ausente deja las duraciones de antes. */
+  readonly inZone?: TimeInZone | null;
 }
 
 function reducedMotion(): boolean {
@@ -151,6 +154,7 @@ export function PhotoSequencePlayer({
   instant,
   facts = 'beside',
   layout = 'controls',
+  inZone = null,
 }: PhotoSequencePlayerProps) {
   const [segmentIndex, setSegmentIndex] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -500,6 +504,7 @@ export function PhotoSequencePlayer({
       segment={segment.segment}
       durationMs={metadata.episode_duration_ms}
       conditionMs={metadata.condition_duration_ms}
+      inZone={inZone}
       instant={instant}
       media={
         <div className={styles.media} data-part="photo_media">

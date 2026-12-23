@@ -35,6 +35,7 @@ import { EpisodePhotoPanel } from './EpisodePhotoPanel';
 import styles from './EpisodePhotoPanel.module.css';
 import { PhotoKeeping, PhotosGone } from './PhotoKeeping';
 import { PhotoSequencePlayer, type SequenceSegment } from './PhotoSequencePlayer';
+import type { TimeInZone } from './TimeInZone';
 
 export interface FindingPhotoProps {
   readonly findingStateId: string;
@@ -69,6 +70,11 @@ export interface FindingPhotoProps {
    * secuencia; por omisión, los botones encima.
    */
   readonly layout?: 'controls' | 'stage';
+  /**
+   * El tiempo en zona del episodio (A-153), del detalle del hallazgo: el panel muestra «Entró»,
+   * «Última vez vista» y «Tiempo en zona». `null` o ausente deja las duraciones de antes.
+   */
+  readonly inZone?: TimeInZone | null;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -121,6 +127,7 @@ export function FindingPhoto({
   headingLevel,
   facts = 'beside',
   layout = 'controls',
+  inZone = null,
 }: FindingPhotoProps) {
   const [opened, setOpened] = useState(request === 'on_mount' && !folded);
   const [unfolded, setUnfolded] = useState(!folded);
@@ -254,6 +261,7 @@ export function FindingPhoto({
           instant={instant}
           facts={facts}
           layout={layout}
+          inZone={inZone}
         />
       </div>
     );
@@ -287,6 +295,7 @@ export function FindingPhoto({
         segment={shown.segment}
         durationMs={current.episode_duration_ms}
         conditionMs={current.condition_duration_ms}
+        inZone={inZone}
         instant={instant}
         media={
           <div className={styles.media} ref={mediaRef} tabIndex={-1} data-part="photo_media">
