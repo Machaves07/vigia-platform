@@ -203,6 +203,18 @@ def _place(
     return Place(site, plant, zones, node, day)
 
 
+def _crossing(place: Place, marked: int) -> Place:
+    """El día del sitio, o uno de los anteriores, en que la ventana de ``marked`` minutos que
+    contiene las 00:05 empieza la víspera. La rejilla es fija y 1 440 no es múltiplo de 47: según la
+    fecha, la ventana de 47 minutos de las 00:05 empieza justo después de medianoche (6 de cada 47
+    días), y la prueba no probaría lo que dice. Cada día atrás corre la rejilla 30 minutos."""
+    for back in range(4):
+        day = dataclasses.replace(place, day=place.day - dt.timedelta(days=back))
+        if bucket_start(day.at(5), marked) < day.at(0):
+            return day
+    raise AssertionError(f"ninguna ventana de {marked} minutos cruza la medianoche")
+
+
 def _minute(
     stack: FleetStack,
     place: Place,
@@ -619,7 +631,7 @@ def test_the_window_of_a_marked_finding_that_crosses_midnight_groups_both_days(
     """``m_marca_por_la_hora``: a las 00:05, con una ventana que empieza el día anterior. La
     observación sale en el día de su ventana, y los dos días, agregados: comparar el uno con el otro
     no dice de qué lado de la medianoche ocurrió."""
-    place = _place(stack)
+    place = _crossing(_place(stack), marked)
     zone = place.zones[0]
     _minute(stack, place, zone, 5, 7_000)
     _observation(stack, place, zone, 5.0, 5.5, marked=marked)
@@ -642,7 +654,7 @@ def test_the_minute_by_minute_groups_the_eve_of_a_window_that_crosses_midnight(
     """``m_minutos_por_la_hora``: la misma regla en ``GET /zones/{zone_id}/minutes``. Con la hora
     del hallazgo (00:05) y no su ventana, la víspera salía al minuto y, restada de la ventana, decía
     de qué lado de la medianoche ocurrió."""
-    place = _place(stack)
+    place = _crossing(_place(stack), marked)
     zone = place.zones[0]
     _minute(stack, place, zone, 5, 7_000)
     _minute(stack, place, zone, -3, 4_000)
