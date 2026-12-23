@@ -194,6 +194,16 @@ def test_two_findings_of_the_same_segment_count_once_and_pending_loses_what_is_c
     assert (result.confirmed_ms, result.pending_ms) == (30_000, 30_000)
 
 
+def test_a_short_episode_inside_a_long_one_never_reopens_what_the_long_one_covers() -> None:
+    # [0, 100) cubre a [10, 20) y a [30, 40): la unión son 100 s, todos de quien empezó primero.
+    long = _episode(0, 103, "confirmed", last_seen=100)
+    inner = _episode(10, 23, "confirmed", last_seen=20)
+    later = _episode(30, 43, "confirmed", last_seen=40)
+    result = figures(ExposureCase((0, 3600), ((0, 3600),), (), (long, inner, later), 0))
+    assert result.confirmed_ms == 100_000
+    assert [bucket.confirmed_ms for bucket in result.hourly if bucket.confirmed_ms] == [100_000]
+
+
 def test_other_families_tier_2_and_discarded_outcomes_never_count() -> None:
     counted = _episode(0, 60, "confirmed")
     episodes = (
