@@ -28,7 +28,10 @@ from vigia_platform.ledger.domain.coverage import (
     CoverageState,
     CoverageSummary,
 )
-from vigia_platform.loop.application.detail import FindingDetailService
+from vigia_platform.loop.application.detail import (
+    COVERAGE_STATEMENT_TIMEOUT,
+    FindingDetailService,
+)
 
 _CLOSE = datetime(2026, 11, 3, 15, 0, 30, tzinfo=UTC)
 _ZONE = uuid.uuid5(uuid.NAMESPACE_URL, "vigia/detail-time-in-zone/zone")
@@ -57,8 +60,14 @@ class _Coverage:
     periods: list[CoveragePeriod] = field(default_factory=list)
 
     async def linea_de_tiempo(
-        self, context: Any, zone_id: uuid.UUID, period: CoveragePeriod
+        self,
+        context: Any,
+        zone_id: uuid.UUID,
+        period: CoveragePeriod,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageTimeline:
+        assert statement_timeout == COVERAGE_STATEMENT_TIMEOUT
         self.periods.append(period)
         return CoverageTimeline(
             organization_id=uuid.UUID(int=0),
@@ -74,10 +83,16 @@ class _Coverage:
         )
 
 
-def _ask(coverage: _Coverage, *, continues: bool = False, now: datetime | None = None) -> Any:
+def _ask(
+    coverage: _Coverage,
+    *,
+    continues: bool = False,
+    now: datetime | None = None,
+    wait_ms: int | None = None,
+) -> Any:
     clock = SimpleNamespace(now=lambda: now if now is not None else _CLOSE + timedelta(hours=1))
     service = SimpleNamespace(_clock=clock, _coverage=coverage)
-    episode = {"ended_at": _CLOSE, "continues_open": continues}
+    episode = {"ended_at": _CLOSE, "continues_open": continues, "closing_wait_ms": wait_ms}
     return asyncio.run(
         FindingDetailService._closes_unobservable(service, object(), _ZONE, episode)  # type: ignore[arg-type]
     )
@@ -88,11 +103,22 @@ def test_only_the_observable_line_tells_the_close() -> None:
     observable = _Coverage(CoverageState.OBSERVABLE, near)
     assert _ask(observable) is True
     (period,) = observable.periods
+    # Sin espera conocida, la ventana es el cierre ± 1 s, con 1 s más de margen antes.
     assert period == CoveragePeriod(
-        start=_CLOSE - timedelta(seconds=1), end=_CLOSE + timedelta(seconds=1, milliseconds=1)
+        start=_CLOSE - timedelta(seconds=2), end=_CLOSE + timedelta(seconds=1, milliseconds=1)
     )
     # Un tramo degradado que termina en el cierre no es la línea observable: cierre normal.
     assert _ask(_Coverage(CoverageState.DEGRADED, near)) is False
+
+
+def test_the_window_covers_the_whole_closing_wait() -> None:
+    # Con 30 s de espera, una pérdida a los 20 s de empezarla lo hace aproximado; la lectura
+    # empieza 1 s antes de la espera.
+    during = _Coverage(CoverageState.OBSERVABLE, _CLOSE - timedelta(seconds=10))
+    assert _ask(during, wait_ms=30_000) is True
+    assert during.periods[0].start == _CLOSE - timedelta(seconds=31)
+    before = _Coverage(CoverageState.OBSERVABLE, _CLOSE - timedelta(seconds=30, milliseconds=1))
+    assert _ask(before, wait_ms=30_000) is False
 
 
 def test_an_open_segment_never_asks_for_the_coverage() -> None:

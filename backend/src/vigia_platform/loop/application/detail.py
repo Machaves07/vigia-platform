@@ -34,9 +34,10 @@
    ``last_seen_at``, ``time_in_zone_ms`` y ``time_in_zone_approximate``, con la espera de cierre
    del catálogo vigente en ``ended_at`` (``loop.adapters.postgres.closing_wait``, la misma unión
    que el indicador de exposición) y, si el último tramo ya cerró, la línea de cobertura de U-02
-   en ``ended_at ± CLOSE_TOLERANCE`` (``CoveragePort.linea_de_tiempo``, con el mismo tope que la
-   cobertura del instante) para saber si cerró al perder la cobertura. Sin esa línea, se resta la
-   espera y la cifra se marca aproximada.
+   en la espera y hasta ``ended_at + CLOSE_TOLERANCE`` (``CoveragePort.linea_de_tiempo``, con el
+   ``statement_timeout`` de la cobertura del instante, en paralelo con ella y bajo el mismo
+   tope) para saber si cerró al perder la cobertura o salir de productivo. Sin esa línea, se
+   resta la espera y la cifra se marca aproximada.
 6. **Fotos del hallazgo** (A-128, TASK-589) por ``FindingPhotoPort.record_photos`` (``fleet``, sin
    SQL de ``fleet`` aquí), en **una** consulta para todos los registros leídos: por cada registro,
    las fotos ``productive`` vivas con su ``record_id`` del nodo (``finding_id`` o
@@ -124,7 +125,7 @@ from vigia_platform.ledger.application.evidence_read import (
 )
 from vigia_platform.ledger.application.reader import LedgerRecordView
 from vigia_platform.ledger.application.writer import LedgerDatabase
-from vigia_platform.ledger.domain.coverage import CoveragePeriod, CoverageState, CoverageStatus
+from vigia_platform.ledger.domain.coverage import CoveragePeriod, CoverageStatus
 from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.adapters.postgres.treatment_repository import (
     PostgresStandardTreatmentRepository,
@@ -137,7 +138,7 @@ from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.loop.domain.time_in_zone import (
     CLOSE_TOLERANCE,
     closes_unobservable,
-    observable_ends,
+    coverage_losses,
     time_in_zone,
 )
 from vigia_platform.loop.domain.treatment import TreatmentVersion
@@ -1283,13 +1284,16 @@ class FindingDetailService:
             authorized, subject, (_facts(r) for r in records)
         )
         treatments, cited = await self._treatments(authorized, subject)
+        coverage, unobservable_at_close = await self._coverage_reads(
+            authorized, zone_id, occurred_at, episode
+        )
         return finding_detail(
             DetailInputs(
                 subject=subject,
                 gate=gate,
                 standard=await self._standard(authorized, subject),
                 nodes=await self._nodes(authorized, zone_id),
-                coverage=await self._coverage_at(authorized, zone_id, occurred_at),
+                coverage=coverage,
                 episode=episode,
                 records=records,
                 records_limited=limited,
@@ -1306,7 +1310,7 @@ class FindingDetailService:
                 review_resolution=review_resolution,
                 photos_gone=await self._photos_gone(authorized, subject, records, photos),
                 now=self._clock.now(),
-                unobservable_at_close=await self._closes_unobservable(authorized, zone_id, episode),
+                unobservable_at_close=unobservable_at_close,
             )
         )
 
@@ -1613,20 +1617,43 @@ class FindingDetailService:
             _log.exception("estado del nodo no disponible")
             return None
 
+    async def _coverage_reads(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        at: datetime,
+        episode: Mapping[str, Any] | None,
+    ) -> tuple[CoverageStatus | None, bool | None]:
+        """Las dos lecturas de U-02 del detalle, **a la vez y bajo un solo tope**: la cobertura
+        del instante (``_coverage_at``) y si la zona se perdió al cierre del episodio
+        (``_closes_unobservable``, A-153).
+
+        Con tope: el formulario de clasificar no espera a la cobertura (O-79). Cada sentencia la
+        corta el servidor a los ``COVERAGE_STATEMENT_TIMEOUT``; las dos juntas, incluida la espera
+        de una conexión, ``COVERAGE_BUDGET_SECONDS``. Lo que no llegue a tiempo es ``None``, y lo
+        que sí llegó se usa."""
+        instant = asyncio.ensure_future(self._coverage_at(context, zone_id, at))
+        close = asyncio.ensure_future(self._closes_unobservable(context, zone_id, episode))
+        done, pending = await asyncio.wait((instant, close), timeout=COVERAGE_BUDGET_SECONDS)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+            _log.warning("cobertura del detalle fuera de su tope")
+        return (
+            instant.result() if instant in done else None,
+            close.result() if close in done else None,
+        )
+
     async def _coverage_at(
         self, context: ScopeContext, zone_id: uuid.UUID, at: datetime
     ) -> CoverageStatus | None:
         """``CoveragePort.estado_en`` (U-02); sin ella, la zona nunca se presenta como observada.
-
-        Con tope: el formulario de clasificar no espera a la cobertura (O-79). Cada sentencia la
-        corta el servidor a los ``COVERAGE_STATEMENT_TIMEOUT``; el total, incluida la espera de una
-        conexión, ``COVERAGE_BUDGET_SECONDS``. La transacción es solo de la cobertura.
-        """
+        La transacción es solo de la cobertura."""
         try:
-            async with asyncio.timeout(COVERAGE_BUDGET_SECONDS):
-                return await self._coverage.estado_en(
-                    context, zone_id, at, statement_timeout=COVERAGE_STATEMENT_TIMEOUT
-                )
+            return await self._coverage.estado_en(
+                context, zone_id, at, statement_timeout=COVERAGE_STATEMENT_TIMEOUT
+            )
         except Exception:
             _log.exception("cobertura del instante no disponible")
             return None
@@ -1634,33 +1661,37 @@ class FindingDetailService:
     async def _closes_unobservable(
         self, context: ScopeContext, zone_id: uuid.UUID, episode: Mapping[str, Any] | None
     ) -> bool | None:
-        """¿La línea observable de la zona termina en el cierre del episodio (A-153)?
+        """¿La zona se perdió en la espera o justo al cierre del episodio (A-153)?
 
-        Una lectura de la línea de tiempo de U-02 en ``[ended_at - CLOSE_TOLERANCE,
-        ended_at + CLOSE_TOLERANCE]`` (hasta ahora, como mucho), con el tope de la cobertura del
-        instante; ``None`` sin episodio, si el último tramo sigue o si la cobertura no responde."""
+        Una lectura de la línea de tiempo de U-02 que cubre la ventana de
+        ``closes_unobservable`` (``[ended_at - espera, ended_at + CLOSE_TOLERANCE]``) con
+        ``CLOSE_TOLERANCE`` de margen antes, para ver el tramo observable que termina en su
+        borde, y hasta ahora como mucho; ``None`` sin episodio, si el último tramo sigue o si la
+        cobertura no responde."""
         if episode is None or bool(episode["continues_open"]):
             return None
         ended_at = _instant(episode["ended_at"])
+        wait = episode.get("closing_wait_ms")
+        closing_wait_ms = None if wait is None else int(wait)
+        before = max((closing_wait_ms or 0) * _MILLISECOND, CLOSE_TOLERANCE) + CLOSE_TOLERANCE
         # U-02 exige marcas al milisegundo.
-        start = _floor_ms(ended_at - CLOSE_TOLERANCE)
+        start = _floor_ms(ended_at - before)
         end = _floor_ms(min(ended_at + CLOSE_TOLERANCE + _MILLISECOND, self._clock.now()))
         if end <= start:
             return None
         try:
-            async with asyncio.timeout(COVERAGE_BUDGET_SECONDS):
-                timeline = await self._coverage.linea_de_tiempo(
-                    context, zone_id, CoveragePeriod(start=start, end=end)
-                )
+            timeline = await self._coverage.linea_de_tiempo(
+                context,
+                zone_id,
+                CoveragePeriod(start=start, end=end),
+                statement_timeout=COVERAGE_STATEMENT_TIMEOUT,
+            )
         except Exception:
             _log.exception("cobertura del cierre no disponible")
             return None
-        observable = (
-            (interval.starts_at, interval.ends_at)
-            for interval in timeline.intervals
-            if interval.state is CoverageState.OBSERVABLE
+        return closes_unobservable(
+            ended_at, coverage_losses(timeline.intervals), closing_wait_ms=closing_wait_ms
         )
-        return closes_unobservable(ended_at, observable_ends(observable, cut=end))
 
 
 def _floor_ms(moment: datetime) -> datetime:

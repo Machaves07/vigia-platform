@@ -165,13 +165,14 @@ class DetailPorts(InstrumentedPorts):
         period: CoveragePeriod,
         *,
         all_subjects: bool = False,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageTimeline:
         """La línea de tiempo alrededor del cierre del episodio (A-153), caída con ``down``."""
         if self._failed("linea_de_tiempo"):
             raise PortUnavailable("linea_de_tiempo")
         self._count("linea_de_tiempo")
         timeline: CoverageTimeline = await self.wrapped.coverage.linea_de_tiempo(
-            context, zone_id, period, all_subjects=all_subjects
+            context, zone_id, period, all_subjects=all_subjects, statement_timeout=statement_timeout
         )
         return timeline
 
