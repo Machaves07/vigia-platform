@@ -47,7 +47,7 @@ from vigia_platform.shared.clock import SystemClock
 
 pytestmark = pytest.mark.integration
 
-_OPTIONAL: Final = ("standard_version", "nodes_by_zone", "estado_en")
+_OPTIONAL: Final = ("standard_version", "nodes_by_zone", "estado_en", "linea_de_tiempo")
 
 
 @pytest.fixture(scope="module")
@@ -244,6 +244,25 @@ def test_the_slow_coverage_query_is_cut_by_the_server_and_the_finding_is_shown(
     assert _codes(again) == []
 
 
+def test_the_slow_closing_coverage_is_cut_by_the_server_and_the_instant_one_is_kept(
+    stack: DetailStack, coordinator: Who, finding: IngestedSubject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A-153: la lectura de la línea de tiempo del cierre con su sentencia colgada. La corta el
+    servidor (``statement_timeout``) antes del tope, la cifra sale aproximada y la cobertura del
+    instante, leída a la vez, se usa."""
+    monkeypatch.setattr(detail_module, "COVERAGE_STATEMENT_TIMEOUT", timedelta(milliseconds=200))
+    with monkeypatch.context() as patched:
+        patched.setattr(coverage_module, "_ASSIGNMENTS_IN_PERIOD", text("SELECT pg_sleep(8)"))
+        started = SystemClock().monotonic()
+        body = _detail(stack, coordinator, finding)
+        assert SystemClock().monotonic() - started < detail_module.COVERAGE_BUDGET_SECONDS
+    assert body["episode"]["time_in_zone_approximate"] is True
+    assert body["coverage_at_event"] is not None
+    assert _codes(body) == []
+    again = _detail(stack, coordinator, finding)
+    assert again["episode"]["time_in_zone_approximate"] is False
+
+
 def test_a_coverage_that_never_answers_does_not_hold_the_finding(
     stack: DetailStack, coordinator: Who, finding: IngestedSubject, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -287,4 +306,5 @@ def test_with_every_optional_port_and_the_store_down_the_finding_is_still_shown(
         "standard_version": 1,
         "nodes_by_zone": 1,
         "estado_en": 1,
+        "linea_de_tiempo": 1,
     }

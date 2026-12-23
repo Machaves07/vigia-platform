@@ -136,6 +136,7 @@ class CoveragePort(Protocol):
         period: CoveragePeriod,
         *,
         all_subjects: bool = False,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageTimeline: ...
 
     async def estado_en(
@@ -677,8 +678,12 @@ class CoverageService:
         period: CoveragePeriod,
         *,
         all_subjects: bool = False,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageTimeline:
         """La línea de tiempo de la zona en ``period``; escribe una entrada ``coverage_read``.
+
+        Con ``statement_timeout``, como ``estado_en``: la sentencia que lo supere la cancela el
+        servidor y la transacción, que es solo de esta lectura, se revierte sin auditoría.
 
         El estado compuesto y el resumen no dependen de ``all_subjects``, que solo añade a
         ``node_intervals`` los tramos de cámaras, señales, reloj y cola y, para saber cuál regía
@@ -688,7 +693,9 @@ class CoverageService:
         devolverla; una entrada inválida, una zona fuera del alcance o un fallo no se miden.
         """
         started = self._clock.monotonic()
-        timeline = await self._timeline(context, zone_id, period, all_subjects)
+        timeline = await self._timeline(
+            context, zone_id, period, all_subjects, statement_timeout=statement_timeout
+        )
         metrics = self._metrics if self._metrics is not None else get_metrics()
         metrics.record_operation(Operation.LEDGER_TIMELINE, self._clock.monotonic() - started)
         return timeline
@@ -699,6 +706,8 @@ class CoverageService:
         zone_id: uuid.UUID,
         period: CoveragePeriod,
         all_subjects: bool,
+        *,
+        statement_timeout: timedelta | None = None,
     ) -> CoverageTimeline:
         context = _require_context(context)
         zone = _zone_id(zone_id)
@@ -715,6 +724,9 @@ class CoverageService:
             "period_end": period.end,
         }
         async with self._database.transaction(context) as transaction:
+            if statement_timeout is not None:
+                milliseconds = max(1, statement_timeout // timedelta(milliseconds=1))
+                await transaction.execute(_STATEMENT_TIMEOUT, {"milliseconds": str(milliseconds)})
             plant_id = await self._visible_zone(transaction, context, zone)
             if plant_id is None:
                 await self._audited(transaction, context, filters, None, None, 0)

@@ -754,4 +754,6 @@ def test_the_metrics_of_the_month_leave_the_trial_cases_out(stack: ExposureStack
     stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", org.zone_id, day)
     after = figures(stack.period())
     assert (after[0], after[2]) == (2, 2)
-    assert (after[1], before[1]) == (pytest.approx(0.5), pytest.approx(0.75))
+    # Tiempo en zona (A-153), con 3 s de espera de cierre: 27 s del de las 9 h y, antes de la
+    # fecha, 12 s más del de la víspera dentro del mes.
+    assert (after[1], before[1]) == (pytest.approx(0.45), pytest.approx(0.65))

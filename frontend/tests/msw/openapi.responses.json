@@ -8934,6 +8934,18 @@
         },
         "continues_open": {
           "type": "boolean"
+        },
+        "entered_at": {
+          "type": "string"
+        },
+        "last_seen_at": {
+          "type": "string"
+        },
+        "time_in_zone_ms": {
+          "type": "integer"
+        },
+        "time_in_zone_approximate": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -8948,7 +8960,11 @@
         "ended_at",
         "total_episode_duration_ms",
         "total_condition_duration_ms",
-        "continues_open"
+        "continues_open",
+        "entered_at",
+        "last_seen_at",
+        "time_in_zone_ms",
+        "time_in_zone_approximate"
       ]
     },
     "EpisodeParameters": {

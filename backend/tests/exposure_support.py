@@ -132,10 +132,15 @@ class GatedRepository(ExposureRepository):
         values: Any,
         definitive: bool,
         period_end: datetime,
+        unless_reported: bool = False,
     ) -> StoredExposure | None:
         await asyncio.wait_for(self.barrier.wait(), timeout=60)
         return await super().save(
-            transaction, values=values, definitive=definitive, period_end=period_end
+            transaction,
+            values=values,
+            definitive=definitive,
+            period_end=period_end,
+            unless_reported=unless_reported,
         )
 
 

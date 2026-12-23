@@ -39,6 +39,9 @@ aplicación** que la interfaz (``OrganizationGenesis``, ``SigningService``, ``De
   expediente con el contexto de U-04, como la anterior; ``--dry-run`` y ``--yes`` igual.
 - ``zone-counts-from --organization --zone --from|--clear --operator`` (A-152,
   ``accreditation.counts_from_admin``): el día desde el que cuenta una zona, auditado.
+- ``recompute-exposure --organization --zone [--period AAAA-MM] --operator`` (A-153,
+  ``accreditation.exposure.recompute_admin``): recalcula con la regla vigente el indicador de
+  exposición guardado de una zona, auditado; un mes con informe sellado no se toca.
 
 **Rotaciones siempre auditadas** (revisión de VIG-93): una clave Ed25519 se rota solo si el
 almacén escribe sus registros y su auditoría ``key_rotated`` en la **misma** transacción que la
@@ -966,6 +969,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(publish)
     _node_configuration_module().add_parser(commands)
     _zone_counts_from_module().add_parser(commands)
+    _recompute_exposure_module().add_parser(commands)
     return parser
 
 
@@ -1803,6 +1807,19 @@ async def _zone_counts_from(
     await _zone_counts_from_module().run(args, config, runtime, streams)
 
 
+def _recompute_exposure_module() -> Any:
+    """``accreditation.exposure.recompute_admin``: importa este módulo, así que va al usarlo."""
+    from vigia_platform.accreditation.exposure import recompute_admin
+
+    return recompute_admin
+
+
+async def _recompute_exposure(
+    args: argparse.Namespace, config: AdminConfig, runtime: AdminRuntime, streams: Streams
+) -> None:
+    await _recompute_exposure_module().run(args, config, runtime, streams)
+
+
 type Command = Callable[[argparse.Namespace, AdminConfig, AdminRuntime, Streams], Awaitable[None]]
 
 COMMANDS: Final[Mapping[str, Command]] = {
@@ -1819,6 +1836,7 @@ COMMANDS: Final[Mapping[str, Command]] = {
     "set-node-rate-brake": _set_node_rate_brake,
     "node-configuration": _node_configuration,
     "zone-counts-from": _zone_counts_from,
+    "recompute-exposure": _recompute_exposure,
     "regenerate-revocation-list": _regenerate_revocation_list,
     "revocation-list": _regenerate_revocation_list,
 }

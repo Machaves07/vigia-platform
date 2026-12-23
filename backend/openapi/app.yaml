@@ -11085,6 +11085,18 @@
         "continues_open":
           "type": "boolean"
           "title": "Continues Open"
+        "entered_at":
+          "type": "string"
+          "title": "Entered At"
+        "last_seen_at":
+          "type": "string"
+          "title": "Last Seen At"
+        "time_in_zone_ms":
+          "type": "integer"
+          "title": "Time In Zone Ms"
+        "time_in_zone_approximate":
+          "type": "boolean"
+          "title": "Time In Zone Approximate"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -11098,6 +11110,10 @@
         - "total_episode_duration_ms"
         - "total_condition_duration_ms"
         - "continues_open"
+        - "entered_at"
+        - "last_seen_at"
+        - "time_in_zone_ms"
+        - "time_in_zone_approximate"
       "title": "EpisodeOut"
     "EpisodeParameters":
       "properties":

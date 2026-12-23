@@ -108,6 +108,27 @@ vigia-admin zone-counts-from --organization "$ORG_ID" --zone "$ZONE_ID" --from A
 
 **Peligro al volver a la imagen anterior.** No conoce la fecha: lo del ensayo vuelve a contar y su tarea de las 04:00 UTC **sella el mes del ensayo si ya terminó**. Un mes sellado no se rehace. Si hay que volver atrás después de la fecha, para `vigia-worker` antes de las 04:00 UTC y no lo arranques con esa imagen.
 
+## Recalcular el indicador de exposición (A-153)
+
+La exposición de un episodio es su **tiempo en zona**: de la primera a la última detección, sin la espera de cierre del catálogo (`episode.grouping_window_ms` de la versión vigente al cierre). El indicador suma la unión de esos ratos por zona, así que dos hallazgos del mismo tramo cuentan una vez.
+
+- **El mes en curso** se recalcula solo en la primera consulta tras instalar la versión: la regla entra en la huella del cálculo (`exposure-v2`).
+- **Un mes ya terminado** está materializado y se sirve tal cual. Para pasarlo a la regla nueva:
+
+```sh
+vigia-admin recompute-exposure --organization "$ORG_ID" --zone "$ZONE_ID" --operator "$OPERATOR_ID" --dry-run
+```
+
+- Sin `--period AAAA-MM`, recorre todos los meses guardados de la zona. Con `--dry-run` enseña, mes a mes, la cifra que había (`before`) y la que quedaría (`after`), y no escribe nada.
+- Sin `--dry-run`, pide el código de la zona, deja `exposure_recomputed` en la auditoría de la proveedora y guarda las cifras nuevas. Repetirla deja lo mismo.
+- **Un mes con el informe mensual generándose o sellado no se toca** (`generating`, `sealed`): su cifra ya está, o va a estar, en el informe. Si el informe empieza mientras corre la orden, el guardado lo ve en la misma sentencia y el mes sale `report_locked`, sin cambios. Un informe `failed` no bloquea.
+- Un mes que hoy no es calculable (sin señal dura) sale `not_computable`. La auditoría lleva solo los meses que se van a escribir, y solo esos se recalculan otra vez al confirmar.
+- El recálculo solo cambia la fila del indicador. El expediente, los informes sellados y la exportación quedan igual.
+
+**Cifra aproximada.** Un cierre normal exige que la zona siga observable toda la espera. Hay dos casos en que el nodo cierra sin esperar: si la zona se perdió en la espera o hasta 1 s después del cierre, o si salió de productivo. Salir de productivo la plataforma lo ve como «zona no activa» desde la hora de la compuerta, y el nodo lo aplica después, con su latido. En los dos casos no se resta la espera y el detalle del hallazgo marca `time_in_zone_approximate`. Lo mismo si no había versión del catálogo vigente al cierre o si no se pudo leer la cobertura. La falta de comunicación y la zona degradada no cuentan: el nodo sigue y cierra con su espera.
+
+**Límite: el nodo tarda en adoptar un catálogo nuevo.** La espera es la de la versión del catálogo vigente en la plataforma al cierre. El nodo adopta una versión nueva con su latido, unos segundos o minutos después de publicarla. Un episodio que cierra en ese rato se calcula con la espera nueva aunque el nodo usara la anterior. Si la nueva es más larga que el episodio, la cifra sale aproximada y sin restar. Si no, la diferencia es como mucho la diferencia entre las dos esperas. La fase 2 de A-153, en la que el nodo manda la última detección, lo resuelve.
+
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 
 El entorno de integración (A-76 D3) no tiene KMS persistente: LocalStack comunitario recrea sus claves en cada reinicio. Allí la clave de la autoridad vive en un archivo `0600`, con `VIGIA_NODE_CA_BACKEND=file`, `VIGIA_NODE_CA_KEY_FILE=/ruta/node-ca.pem` y `VIGIA_NODE_CA_KEY_ARN=file:node-ca` (TASK-543). Fuera de `VIGIA_ENVIRONMENT` `local` o `integration` el proceso no arranca: `node_ca_backend_forbidden`. En producción sigue valiendo que la clave privada nunca existe fuera de KMS.

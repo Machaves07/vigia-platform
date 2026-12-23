@@ -92,6 +92,7 @@ def test_pr_laz_38_the_indicator_uses_the_zone_window(
         tier="tier_1",
         started_at=started_at,
         ended_at=started_at + timedelta(minutes=5),
+        last_seen_at=started_at + timedelta(minutes=5),
         condition_duration_ms=300_000,
         classification_outcome="confirmed",
     )

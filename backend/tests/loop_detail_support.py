@@ -65,11 +65,11 @@ from vigia_platform.fleet.application.inventory_read import FleetInventory
 from vigia_platform.fleet.domain.ingest_order import IngestKind
 from vigia_platform.identity.adapters.authz_store import LedgerProviderQueryLedger
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
-from vigia_platform.ledger.application.coverage import CoverageService
+from vigia_platform.ledger.application.coverage import CoverageService, CoverageTimeline
 from vigia_platform.ledger.application.evidence_read import EvidenceService
 from vigia_platform.ledger.application.reader import LectorExpediente
 from vigia_platform.ledger.application.writer import EscritorExpediente
-from vigia_platform.ledger.domain.coverage import CoverageStatus
+from vigia_platform.ledger.domain.coverage import CoveragePeriod, CoverageStatus
 from vigia_platform.ledger.evidence import EvidenceVerifier
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.application.classification import ClassificationService
@@ -105,7 +105,8 @@ STANDARD_TITLE: Final = "Zona de prensa"
 STANDARD_TEXT: Final = "Ninguna persona dentro del perímetro con la máquina energizada."
 LATER_TEXT: Final = "Ninguna persona dentro del perímetro ampliado con la prensa energizada."
 U03_OPERATIONS: Final = frozenset({"state_at", "standard_version", "nodes_by_zone"})
-"""Las operaciones de U-03 que el detalle invoca; ``estado_en`` es de U-02."""
+"""Las operaciones de U-03 que el detalle invoca; ``estado_en`` y ``linea_de_tiempo`` son de
+U-02."""
 
 
 @dataclass
@@ -156,6 +157,24 @@ class DetailPorts(InstrumentedPorts):
         return await super().estado_en(
             context, zone_id, instant, statement_timeout=statement_timeout
         )
+
+    async def linea_de_tiempo(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        period: CoveragePeriod,
+        *,
+        all_subjects: bool = False,
+        statement_timeout: timedelta | None = None,
+    ) -> CoverageTimeline:
+        """La línea de tiempo alrededor del cierre del episodio (A-153), caída con ``down``."""
+        if self._failed("linea_de_tiempo"):
+            raise PortUnavailable("linea_de_tiempo")
+        self._count("linea_de_tiempo")
+        timeline: CoverageTimeline = await self.wrapped.coverage.linea_de_tiempo(
+            context, zone_id, period, all_subjects=all_subjects, statement_timeout=statement_timeout
+        )
+        return timeline
 
     async def standard_version(self, *args: Any) -> Any:
         if self._failed("standard_version"):

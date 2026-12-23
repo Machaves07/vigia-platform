@@ -59,6 +59,7 @@ def _episode(outcome: str | None) -> EpisodeInput:
         tier="tier_1",
         started_at=started,
         ended_at=started + timedelta(minutes=10),
+        last_seen_at=started + timedelta(minutes=10),
         condition_duration_ms=10 * 60_000,
         classification_outcome=outcome,
     )

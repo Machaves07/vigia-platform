@@ -90,7 +90,8 @@ def test_h41_a_zone_without_hard_signal_is_not_computable_and_never_zero(
     response = stack.get(manager, params)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["confirmed_minutes"] == 0.5
+    # Tiempo en zona (A-153): 30 s de tramo menos los 3 s de espera de cierre del catálogo.
+    assert body["confirmed_minutes"] == 0.45
     assert body["pending_classification_minutes"] == 0.0
     assert body["status"] in {"computed", "partial"}
     assert len(stack.rows(organization.zone_id)) == 1

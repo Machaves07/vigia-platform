@@ -208,6 +208,11 @@ class AuditOperation(enum.StrEnum):
     de registro; esta entrada es su rastro, con ``resource`` ``zone`` y ``filters``
     ``{organization_id, plant_id, zone_id, previous, counts_from}``. Mismo criterio que
     ``node_configuration_changed``."""
+    EXPOSURE_RECOMPUTED = "exposure_recomputed"
+    """``vigia-admin recompute-exposure`` (A-153): el indicador de exposición de una zona se
+    recalcula con la regla vigente; el indicador es una proyección sin tipo de registro y esta
+    entrada es su rastro, escrita antes de recalcular, con ``resource`` ``zone`` y ``filters``
+    ``{organization_id, zone_id, periods}``. Mismo criterio que ``zone_counts_from_changed``."""
     REVOCATION_LIST_REGENERATED = "revocation_list_regenerated"
     """U-03 (TASK-220, NFR-GOB-21): ``vigia-admin regenerate-revocation-list`` (y
     ``revocation-list publish``) regeneró y publicó ``ca/crl.pem`` desde el estado de la base,
