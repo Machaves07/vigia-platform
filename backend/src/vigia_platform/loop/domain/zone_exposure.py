@@ -49,7 +49,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Final
+from typing import Final, NamedTuple
 
 from vigia_platform.loop.domain.enums import ClassificationOutcome
 from vigia_platform.loop.domain.time_aggregation import (
@@ -65,6 +65,7 @@ __all__ = [
     "MINUTES_PER_DAY",
     "MINUTE_MS",
     "EpisodeState",
+    "LocalHour",
     "MinuteSlice",
     "Span",
     "StateTotals",
@@ -413,17 +414,30 @@ def by_local_day(series: Iterable[MinuteSlice], timezone: tzinfo) -> Mapping[dat
     return fold(series, lambda piece: _local(piece, timezone).date())
 
 
+class LocalHour(NamedTuple):
+    """Una hora de la planta: su día y su hora de pared, con el desfase con UTC en minutos.
+
+    El desfase separa lo que el reloj de pared junta: el día del cambio de hora, la hora repetida
+    sale dos veces y la que se salta, ninguna. En un huso de cuarto de hora que cambia a mitad de
+    hora (Chatham, de +12:45 a +13:45 a las 02:45), el trozo de hora de antes del cambio y el de
+    después salen aparte."""
+
+    day: date
+    hour: int
+    utc_offset_minutes: int
+
+
 def by_local_hour(
     series: Iterable[MinuteSlice], timezone: tzinfo
-) -> Mapping[datetime, StateTotals]:
-    """El total por estado de cada hora de la planta, con su inicio en UTC como clave: el día del
-    cambio de hora, la hora repetida sale dos veces y la que se salta, ninguna."""
+) -> Mapping[LocalHour, StateTotals]:
+    """El total por estado de cada hora de la planta (``LocalHour``)."""
 
-    def start(piece: MinuteSlice) -> datetime:
+    def hour(piece: MinuteSlice) -> LocalHour:
         local = _local(piece, timezone)
-        return local.replace(minute=0).astimezone(UTC)
+        offset = local.utcoffset() or timedelta(0)
+        return LocalHour(local.date(), local.hour, offset // timedelta(minutes=1))
 
-    return fold(series, start)
+    return fold(series, hour)
 
 
 def _width(width_minutes: int) -> int:

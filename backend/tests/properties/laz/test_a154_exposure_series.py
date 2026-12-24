@@ -64,6 +64,7 @@ from vigia_platform.loop.domain.zone_exposure import (
     COUNTED_STATES,
     COUNTED_TIER,
     EpisodeState,
+    LocalHour,
     MinuteSlice,
     Span,
     StateTotals,
@@ -74,6 +75,7 @@ from vigia_platform.loop.domain.zone_exposure import (
     by_local_slot,
     counted_instants,
     exposure_series,
+    from_ms,
     hour_of_day,
     own_counted_ms,
     state_of,
@@ -210,15 +212,25 @@ def _by_owner(series: Iterable[MinuteSlice]) -> Counter[tuple[uuid.UUID, Episode
     return result
 
 
-def _local_hours(case: SeriesCase) -> list[datetime]:
-    """Los inicios (UTC) de las horas de la planta que tocan el periodo."""
-    first = case.period_span.start.astimezone(case.timezone)
-    start = first.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
-    hours: list[datetime] = []
-    while start < case.period_span.end:
-        hours.append(start)
-        start += _HOUR
-    return hours
+def _local_hour_runs(case: SeriesCase) -> list[tuple[tuple[object, int, int], Span]]:
+    """Los tramos seguidos del periodo que caen en una misma hora de la planta (día, hora de pared
+    y desfase), minuto a minuto: otra cuenta que la del dominio, sin suponer que la hora local
+    empieza cada hora UTC (en Chatham, el cambio cae a las 02:45)."""
+    low, high = to_ms(case.period_span.start), to_ms(case.period_span.end)
+    runs: list[tuple[tuple[object, int, int], int, int]] = []
+    minute = low - low % 60_000
+    while minute < high:
+        local = from_ms(minute).astimezone(case.timezone)
+        offset = local.utcoffset()
+        assert offset is not None
+        key = (local.date(), local.hour, int(offset.total_seconds()) // 60)
+        start, end = max(low, minute), min(high, minute + 60_000)
+        if runs and runs[-1][0] == key and runs[-1][2] == start:
+            runs[-1] = (key, runs[-1][1], end)
+        else:
+            runs.append((key, start, end))
+        minute += 60_000
+    return [(key, Span(from_ms(start), from_ms(end))) for key, start, end in runs]
 
 
 @given(series_cases(), st.sampled_from((15, 45, 60, 90, 420, 480)))
@@ -227,9 +239,8 @@ def test_p_horas_igual_al_dia(case: SeriesCase, width: int) -> None:
     days = by_local_day(series, case.timezone)
     hours = by_local_hour(series, case.timezone)
     per_day: dict[object, StateTotals] = {}
-    for start, amount in hours.items():
-        day = start.astimezone(case.timezone).date()
-        per_day[day] = per_day.get(day, StateTotals()) + amount
+    for hour, amount in hours.items():
+        per_day[hour.day] = per_day.get(hour.day, StateTotals()) + amount
     assert per_day == dict(days)
     slots: dict[object, StateTotals] = {}
     for (day, _), amount in by_local_slot(series, case.timezone, width).items():
@@ -240,14 +251,17 @@ def test_p_horas_igual_al_dia(case: SeriesCase, width: int) -> None:
     for state in COUNTED_STATES:
         assert sum(hour_of_day(series, case.timezone, width, state)) == whole.of(state)
     # D6: cada hora de la planta es lo de A-153 recortado a esa hora, no lo que empezó en ella.
-    period = case.period_span
+    expected: dict[tuple[object, int, int], tuple[int, int]] = {}
     buckets = [0] * 24
-    for start in _local_hours(case):
-        piece = Span(max(start, period.start), min(start + _HOUR, period.end))
+    for key, piece in _local_hour_runs(case):
         reference = case.a153(piece)
-        got = hours.get(start, StateTotals())
-        assert (got.confirmed_ms, got.pending_ms) == (reference.confirmed_ms, reference.pending_ms)
-        buckets[start.astimezone(case.timezone).hour] += reference.confirmed_ms
+        confirmed, pending = expected.get(key, (0, 0))
+        expected[key] = (confirmed + reference.confirmed_ms, pending + reference.pending_ms)
+        buckets[key[1]] += reference.confirmed_ms
+    for key, (confirmed, pending) in expected.items():
+        got = hours.get(LocalHour(*key), StateTotals())
+        assert (got.confirmed_ms, got.pending_ms) == (confirmed, pending), key
+    assert set(hours) <= {LocalHour(*key) for key in expected}
     assert [bucket.confirmed_ms for bucket in case.figures().hourly] == buckets
 
 
@@ -661,3 +675,27 @@ def test_counted_instants_cut_the_revocation_at_both_borders() -> None:
         Span(second(-60), second(2000)),
     )
     assert counted == ((to_ms(second(150)), to_ms(second(500))),)
+
+
+def test_an_hour_cut_by_a_change_at_a_quarter_comes_out_in_two_pieces() -> None:
+    """Chatham adelanta la hora a las 02:45 (de +12:45 a +13:45): de 02:30 a 02:45 y de 03:45 a
+    04:00 son 30 min seguidos, en dos horas de la planta distintas."""
+    timezone = ZoneInfo("Pacific/Chatham")
+    start = datetime(2026, 9, 27, 2, 30, tzinfo=timezone)
+    period = Span(start - _HOUR, start + _HOUR)
+    episode = ZoneEpisode(
+        episode_id=uuid.UUID(int=1),
+        family="dwell",
+        tier="tier_1",
+        state=EpisodeState.CONFIRMED,
+        entered_at=start,
+        last_seen_at=start + timedelta(minutes=30),
+    )
+    series = exposure_series((episode,), counted_instants((period,), (), period), period)
+    day = start.date()
+    assert dict(by_local_hour(series, timezone)) == {
+        LocalHour(day, 2, 765): StateTotals(confirmed_ms=900_000),
+        LocalHour(day, 3, 825): StateTotals(confirmed_ms=900_000),
+    }
+    buckets = hour_of_day(series, timezone, 60)
+    assert (buckets[2], buckets[3], sum(buckets)) == (900_000, 900_000, 1_800_000)
