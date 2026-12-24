@@ -370,6 +370,7 @@ def test_without_hard_signal_every_view_must_say_not_computable() -> None:
 def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measured() -> None:
     month = _month([EVENING], single=True)
     result = check_zone(_evidence(month, [EVENING], window=60, stored=_stored(month)))
+    assert result.single_occupancy is True
     parts = {f.part for f in result.findings}
     assert not any(part.startswith(("episodio:", "hora:", "turno:", "cubo:")) for part in parts)
     findings = {(f.check, f.view, f.part): (f.expected, f.found, f.unit) for f in result.findings}
