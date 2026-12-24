@@ -18,7 +18,8 @@ clasificación, dentro y a caballo del periodo, solapados y repetidos con las mi
 - ningún episodio aporta más que sus instantes contados en zona, y la duración de la condición no
   cambia nada;
 - la distribución horaria suma exactamente los confirmados (nunca los pendientes), con cada rato
-  en el cubo del episodio que lo empezó.
+  en el cubo de la hora local **en que pasó** (A-154, D6, ``exposure-v3``; antes, en el de la hora
+  en que empezó su episodio).
 """
 
 from __future__ import annotations
@@ -39,13 +40,12 @@ from tests.properties.laz.strategies.exposure import (
 )
 from vigia_platform.accreditation.exposure.compute import (
     ExposureFigures,
+    HourlyBucket,
     compute_exposure,
-    counted_spans,
-    episode_counted_ms,
-    hourly_distribution,
     to_ms,
 )
 from vigia_platform.loop.domain.enums import ExposureStatus
+from vigia_platform.loop.domain.zone_exposure import counted_instants, own_counted_ms
 
 _BOGOTA = ZoneInfo("America/Bogota")
 
@@ -75,11 +75,13 @@ def test_pr_laz_36_confirmed_and_pending_minutes_are_the_direct_sum(case: Exposu
     assert result.pending_classification_minutes == oracle.pending_ms / 60_000
     assert result.observable_coverage_percent == oracle.observable_ms * 100 / oracle.period_ms
     assert sum(bucket.confirmed_ms for bucket in result.hourly) == oracle.confirmed_ms
-    expected = hourly_distribution(
-        ((at(episode.start), amount) for episode, amount in oracle.contributions),
-        timezone=_BOGOTA,
-        single_occupancy=False,
-        window_minutes=60,
+    per_hour = [0] * 24
+    for second, owner in oracle.owner.items():
+        if owner.outcome == "confirmed":
+            per_hour[at(second).astimezone(_BOGOTA).hour] += 1000
+    expected = tuple(
+        HourlyBucket(start_minute=hour * 60, width_minutes=60, confirmed_ms=amount)
+        for hour, amount in enumerate(per_hour)
     )
     assert result.hourly == expected
 
@@ -119,14 +121,14 @@ def test_pr_laz_36_the_union_never_exceeds_the_counted_time_nor_counts_a_moment_
 def test_pr_laz_36_no_episode_contributes_more_than_its_counted_time_in_zone(
     case: ExposureCase, data: st.DataObject
 ) -> None:
-    counted = counted_spans(case.observable_spans(), case.revoked_spans(), case.period_span)
+    counted = counted_instants(case.observable_spans(), case.revoked_spans(), case.period_span)
     for episode in case.episodes:
-        amount = episode_counted_ms(episode.input(), counted)
+        amount = own_counted_ms(episode.input().zone_episode(), counted)
         low, high = to_ms(at(episode.start)), to_ms(at(episode.last_seen))
         counted_inside = sum(max(0, min(high, end) - max(low, start)) for start, end in counted)
         assert amount == counted_inside
         other = replace(episode, condition_ms=data.draw(st.integers(0, 10**7)))
-        assert episode_counted_ms(other.input(), counted) == amount
+        assert own_counted_ms(other.input().zone_episode(), counted) == amount
     result = figures(case)
     conditions = case.with_episodes(tuple(replace(e, condition_ms=0) for e in case.episodes))
     assert figures(conditions) == result

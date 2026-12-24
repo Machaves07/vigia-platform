@@ -2,9 +2,10 @@
 PAT-LAZ-REN-01).
 
 - ``zone``: la planta, la zona horaria y el alta de la zona en la organización del contexto.
-- ``episodes``: los episodios de ``loop.episode`` de la zona que se solapan con el periodo, de
-  ``coexistence``/``dwell`` y ``tier_1``, con la última clasificación de su hallazgo
-  (``loop.finding_state``); sin fila de estado todavía, cuenta como pendiente (nunca se omite).
+- ``episodes``: los episodios de ``loop.episode`` de la zona que se solapan con el periodo, de las
+  familias y el tier que suman (``loop.domain.zone_exposure``, R-EXP-3), con la última
+  clasificación de su hallazgo (``loop.finding_state``): confirmados, riesgo controlado (cifra
+  informativa, A-154) o sin fila de estado todavía, que cuenta como pendiente (nunca se omite).
   Cada uno trae, para su tiempo en zona (A-153), si su último tramo sigue (``continues_open``) y
   la **espera de cierre** (``episode.grouping_window_ms``) de la versión del catálogo de la zona
   vigente en su ``ended_at``: el registro del hallazgo cita el estándar, no la versión del
@@ -38,14 +39,11 @@ from typing import Any, Final
 from sqlalchemy import text
 from sqlalchemy.engine import Row
 
-from vigia_platform.accreditation.exposure.compute import (
-    COUNTED_FAMILIES,
-    COUNTED_TIER,
-    EpisodeInput,
-)
+from vigia_platform.accreditation.exposure.compute import EpisodeInput
 from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.domain.enums import ClassificationOutcome
 from vigia_platform.loop.domain.time_in_zone import closes_unobservable, time_in_zone
+from vigia_platform.loop.domain.zone_exposure import COUNTED_FAMILIES, COUNTED_TIER
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
 
@@ -75,10 +73,17 @@ _EPISODES: Final = text(
     " AND e.zone_id = :zone_id AND e.family = ANY(CAST(:families AS text[])) AND e.tier = :tier"
     " AND e.started_at < :period_end AND e.ended_at > :period_start"
     " AND (fs.current_classification_outcome IS NULL"
-    " OR fs.current_classification_outcome = :confirmed)"
+    " OR fs.current_classification_outcome = ANY(CAST(:outcomes AS text[])))"
     " ORDER BY e.started_at, e.episode_id".replace("@WAIT@", CLOSING_WAIT_JOIN)
 )
 """Con la espera de cierre del catálogo vigente en ``e.ended_at`` (``CLOSING_WAIT_JOIN``)."""
+_READ_OUTCOMES: Final = frozenset(
+    {ClassificationOutcome.CONFIRMED.value, ClassificationOutcome.CONTROLLED_RISK.value}
+)
+"""Las clasificaciones que se leen, además de la ausencia de clasificación (pendiente): los
+confirmados y, para la cifra informativa del riesgo controlado (A-154, D3), los ``controlled_risk``,
+que en la serie nunca quitan nada a confirmados ni pendientes. La falsa alarma y la operación
+autorizada no se quedan ningún instante: no hace falta leerlas."""
 _LEDGER_HEAD: Final = text(
     "SELECT max(chain_sequence) AS last_sequence FROM ledger.ledger_record"
     " WHERE organization_id = :organization_id AND plant_id = :plant_id"
@@ -262,7 +267,8 @@ class ExposureRepository:
         period_start: datetime,
         period_end: datetime,
     ) -> tuple[EpisodeFacts, ...]:
-        """Los episodios que cuentan o están pendientes y se solapan con ``[start, end)``."""
+        """Los episodios confirmados, pendientes o de riesgo controlado que se solapan con
+        ``[start, end)``."""
         rows = (
             await transaction.execute(
                 _EPISODES,
@@ -272,7 +278,7 @@ class ExposureRepository:
                     "zone_id": zone_id,
                     "families": sorted(COUNTED_FAMILIES),
                     "tier": COUNTED_TIER,
-                    "confirmed": ClassificationOutcome.CONFIRMED.value,
+                    "outcomes": sorted(_READ_OUTCOMES),
                     "period_start": period_start,
                     "period_end": period_end,
                 },

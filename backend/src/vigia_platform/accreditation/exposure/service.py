@@ -23,6 +23,10 @@ mismo cálculo sin la comprobación de permiso de una persona.
 - ``recompute`` (``vigia-admin recompute-exposure``) recalcula un mes aunque esté materializado:
   es como un mes guardado con una regla anterior pasa a la vigente (A-153).
 
+**Ensayo** (A-152): los casos del ensayo (``period_cut``) no entran, y lo anterior al instante en
+que la zona empieza a contar no es un instante contado (R-EXP-5). Como ese instante es siempre la
+medianoche de un día 1, en un mes no aparta ningún instante: solo los casos.
+
 **Tiempo en zona** (A-153): cada episodio entra con su intervalo en zona
 (``repository.EpisodeFacts.input``), con la espera de cierre de su catálogo y las pérdidas de
 cobertura de la línea del periodo (``loop.domain.time_in_zone.coverage_losses``) para saber si
@@ -109,6 +113,7 @@ from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.ids import uuid7
+from vigia_platform.shared.trial import trial_before
 
 __all__ = [
     "FRESHNESS",
@@ -128,11 +133,14 @@ HARD_SIGNAL_ROLES: Final = frozenset(
 )
 """Una señal dura es una señal declarada no auxiliar: ``auxiliary`` nunca entra en un predicado
 (U-01) y ``tier_1`` exige una señal no auxiliar válida (BR-CTR-05)."""
-_FORMULA: Final = "exposure-v2"
+_FORMULA: Final = "exposure-v3"
 """Versión del cálculo dentro de ``inputs_digest``: cambiar ``compute`` cambia la huella.
 ``exposure-v2`` (A-153): el tiempo en zona, con unión por zona, en vez de la cota ``C - E`` de la
-duración de la condición. Con la huella nueva, el mes en curso se recalcula en la petición
-siguiente; un mes ya materializado no se recalcula solo (``recompute``)."""
+duración de la condición. ``exposure-v3`` (A-154, D6): el mensual pliega la serie única por minuto
+(``loop.domain.zone_exposure``); los totales no cambian y la distribución horaria reparte cada
+rato por el instante en que pasó, no por la hora de inicio del episodio. Con la huella nueva, el
+mes en curso se recalcula en la petición siguiente; un mes ya materializado no se recalcula solo
+(``recompute``)."""
 _MS: Final = timedelta(milliseconds=1)
 _READ: Final = PermissionKey.EXPOSURE_READ
 
@@ -396,6 +404,7 @@ class ExposureService:
             episodes=tuple(e.input(losses) for e in episodes if e.episode_id not in cut.subjects),
             observable=observable,
             revoked=tuple(Span(gate.since, gate.until or period.end) for gate in gates),
+            counts_from=trial_before(cut.counts_from, place.timezone, now),
             hard_signal=True,
             threshold_percent=threshold,
             timezone=ZoneInfo(place.timezone),

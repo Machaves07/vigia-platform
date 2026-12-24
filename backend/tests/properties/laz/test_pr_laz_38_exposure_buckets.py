@@ -8,8 +8,8 @@ zona horaria y en plantas de varias zonas horarias (con cambio de hora y medias 
 
 - unipersonal: ``ceil(1440 / ventana)`` cubos, **todos** de la ventana, contiguos desde la
   medianoche local; si no: 24 cubos de 60 minutos;
-- cada episodio cae en el cubo que contiene la hora local (de pared) de su inicio, y los cubos
-  suman lo confirmado;
+- cada rato cae en el cubo que contiene la hora local (de pared) **en que pasó** (A-154, D6): un
+  episodio que cruza el borde de un cubo se reparte entre los dos, y los cubos suman lo confirmado;
 - un cubo no tiene más campos que su inicio, su ancho y su cifra (ni en el cálculo, ni en la fila
   guardada, ni en la respuesta), y la ruta no acepta ni devuelve nada con nombre de persona,
   turno, equipo o grupo, ni otro parámetro que ``zone_id`` y ``period`` (sin desagregación).
@@ -39,7 +39,13 @@ from vigia_platform.accreditation.exposure.compute import (
     HourlyBucket,
     Span,
     compute_exposure,
-    hourly_distribution,
+)
+from vigia_platform.loop.domain.zone_exposure import (
+    EpisodeState,
+    MinuteSlice,
+    from_ms,
+    hour_of_day,
+    to_ms,
 )
 
 _TIMEZONES = st.sampled_from(
@@ -54,32 +60,41 @@ def _wall_minute(moment: datetime, timezone: ZoneInfo) -> int:
     return local.hour * 60 + local.minute
 
 
+def _minute(moment: datetime) -> datetime:
+    """El minuto UTC que contiene ``moment``."""
+    value = to_ms(moment)
+    return from_ms(value - value % 60_000)
+
+
 @st.composite
-def contributions(draw: st.DrawFn) -> list[tuple[datetime, int]]:
-    return draw(st.lists(st.tuples(instants(), st.integers(0, 3_600_000)), max_size=12))
+def slices(draw: st.DrawFn) -> list[MinuteSlice]:
+    """Porciones confirmadas de la serie (A-154) en minutos cualesquiera."""
+    return [
+        MinuteSlice(
+            minute_utc=_minute(moment),
+            episode_id=uuid.UUID(int=index),
+            state=EpisodeState.CONFIRMED,
+            ms=amount,
+        )
+        for index, (moment, amount) in enumerate(
+            draw(st.lists(st.tuples(instants(), st.integers(1, 60_000)), max_size=12))
+        )
+    ]
 
 
-@given(zones_with_privacy(), _TIMEZONES, contributions())
+@given(zones_with_privacy(), _TIMEZONES, slices())
 def test_pr_laz_38_buckets_have_exactly_the_window_width_in_single_occupancy_zones(
-    zone: PrivacyZone, timezone_name: str, confirmed: list[tuple[datetime, int]]
+    zone: PrivacyZone, timezone_name: str, confirmed: list[MinuteSlice]
 ) -> None:
     timezone = ZoneInfo(timezone_name)
-    buckets = hourly_distribution(
-        confirmed,
-        timezone=timezone,
-        single_occupancy=zone.single_occupancy,
-        window_minutes=zone.window_minutes,
-    )
     width = zone.window_minutes if zone.single_occupancy else 60
+    buckets = hour_of_day(confirmed, timezone, width)
     assert len(buckets) == math.ceil(MINUTES_PER_DAY / width)
-    assert all(bucket.width_minutes == width for bucket in buckets)
-    assert [bucket.start_minute for bucket in buckets] == [i * width for i in range(len(buckets))]
-    assert buckets[-1].start_minute < MINUTES_PER_DAY <= buckets[-1].start_minute + width
-    assert sum(bucket.confirmed_ms for bucket in buckets) == sum(amount for _, amount in confirmed)
+    assert sum(buckets) == sum(piece.ms for piece in confirmed)
     expected = [0] * len(buckets)
-    for started_at, amount in confirmed:
-        expected[_wall_minute(started_at, timezone) // width] += amount
-    assert [bucket.confirmed_ms for bucket in buckets] == expected
+    for piece in confirmed:
+        expected[_wall_minute(piece.minute_utc, timezone) // width] += piece.ms
+    assert list(buckets) == expected
 
 
 @given(zones_with_privacy(), _TIMEZONES, instants())
@@ -108,11 +123,22 @@ def test_pr_laz_38_the_indicator_uses_the_zone_window(
         window_minutes=zone.window_minutes,
     )
     width = zone.window_minutes if zone.single_occupancy else 60
-    assert {bucket.width_minutes for bucket in result.hourly} == {width}
-    (hit,) = [bucket for bucket in result.hourly if bucket.confirmed_ms]
-    minute = _wall_minute(started_at, ZoneInfo(timezone_name))
-    assert hit.start_minute <= minute < hit.start_minute + width
-    assert hit.confirmed_ms == 300_000
+    buckets = result.hourly
+    assert len(buckets) == math.ceil(MINUTES_PER_DAY / width)
+    assert {bucket.width_minutes for bucket in buckets} == {width}
+    assert [bucket.start_minute for bucket in buckets] == [i * width for i in range(len(buckets))]
+    assert buckets[-1].start_minute < MINUTES_PER_DAY <= buckets[-1].start_minute + width
+    # Por instante (D6): cada trozo de minuto UTC del episodio, en el cubo de su hora de pared.
+    expected = [0] * len(buckets)
+    moment = started_at
+    while moment < episode.ended_at:
+        step = min(episode.ended_at, _minute(moment) + timedelta(minutes=1))
+        expected[_wall_minute(moment, ZoneInfo(timezone_name)) // width] += to_ms(step) - to_ms(
+            moment
+        )
+        moment = step
+    assert [bucket.confirmed_ms for bucket in buckets] == expected
+    assert sum(expected) == 300_000
 
 
 def test_pr_laz_38_a_bucket_has_only_its_start_its_width_and_its_figure() -> None:

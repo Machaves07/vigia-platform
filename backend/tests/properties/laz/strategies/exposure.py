@@ -1,11 +1,11 @@
-"""Generadores del indicador de exposición (TASK-322 y A-153; PR-LAZ-36 a 38):
+"""Generadores del indicador de exposición (TASK-322, A-153 y A-154; PR-LAZ-36 a 38):
 ``episodes_with_segments``, ``coverage_inputs`` y el oráculo de fuerza bruta.
 
 Todo se genera sobre una cuadrícula de **segundos** a partir de ``ORIGIN`` (medianoche de Bogotá):
 los extremos de periodo, cobertura, revocaciones y episodios, y la última detección de cada
 episodio, son segundos enteros. Así el oráculo puede recorrer el tiempo **segundo a segundo**
 (``brute_force``) con conjuntos de enteros, sin ninguna aritmética de intervalos: es independiente
-de ``accreditation.exposure.compute``.
+de ``accreditation.exposure.compute`` y de ``loop.domain.zone_exposure``.
 
 Los episodios se solapan a menudo y, a veces, se **repiten** con otro ``episode_id`` y las mismas
 horas: es el hallazgo de otro estándar en el mismo tramo, que el indicador cuenta una sola vez.
@@ -43,8 +43,12 @@ ORIGIN: Final = datetime(2026, 9, 1, 5, 0, tzinfo=UTC)
 """2026-09-01T00:00 en Bogotá."""
 UNIT_MS: Final = 1000
 FAMILIES: Final = ("coexistence", "dwell", "guard_bypass", "startup_transition")
-OUTCOMES: Final = (None, "confirmed", "authorized_operation", "false_positive")
+OUTCOMES: Final = (None, "confirmed", "authorized_operation", "false_positive", "controlled_risk")
 _COUNTED_FAMILIES: Final = frozenset({"coexistence", "dwell"})
+"""Copia propia del oráculo, a propósito: si la política de ``zone_exposure`` cambia sin adenda, el
+oráculo lo detecta."""
+_PRIORITY: Final = {"confirmed": 0, None: 1, "controlled_risk": 2}
+"""El orden de R-EXP-4: confirmado, por revisar (sin clasificación), riesgo controlado."""
 _HORIZON: Final = 400
 """Segundos de la cuadrícula: episodios y cobertura caen en ``[0, 400)``."""
 
@@ -194,12 +198,15 @@ def exposure_cases(draw: st.DrawFn) -> ExposureCase:
 class Oracle:
     confirmed_ms: int
     pending_ms: int
+    controlled_ms: int
     observable_ms: int
     period_ms: int
     counted_ms: int
     """Los segundos contados del periodo (observables y sin revocación)."""
     contributions: tuple[tuple[GeneratedEpisode, int], ...]
     """Cada episodio confirmado que cuenta, con lo que aporta a la unión."""
+    owner: dict[int, GeneratedEpisode]
+    """El dueño de cada segundo contado que cae en zona (R-EXP-4)."""
 
 
 def _inside(second: int, pairs: tuple[tuple[int, int], ...]) -> bool:
@@ -208,37 +215,39 @@ def _inside(second: int, pairs: tuple[tuple[int, int], ...]) -> bool:
 
 def brute_force(case: ExposureCase) -> Oracle:
     """Suma directa, segundo a segundo, de lo que el indicador debe contar: un segundo contado
-    cuenta una vez si algún episodio confirmado que cuenta lo tiene en su intervalo en zona
-    ``[start, last_seen)``, y va al que empezó primero (desempate por ``episode_id``); los
-    pendientes, aparte y sin los segundos ya confirmados."""
+    cuenta una vez si algún episodio que cuenta lo tiene en su intervalo en zona
+    ``[start, last_seen)``. Va al de mayor prioridad (confirmado, pendiente, riesgo controlado) y,
+    entre los del mismo estado, al que empezó primero (desempate por ``episode_id``): los
+    pendientes van aparte y sin los segundos ya confirmados, y el riesgo controlado, sin los de los
+    otros dos."""
     low, high = case.period
     observable = {s for s in range(low, high) if _inside(s, case.observable)}
     counted = {s for s in observable if not _inside(s, case.revoked)}
-    confirmed = sorted(
-        (e for e in case.episodes if e.counts and e.outcome == "confirmed"),
-        key=lambda e: (e.start, e.episode_id),
+    ranked = sorted(
+        (e for e in case.episodes if e.counts and e.outcome in _PRIORITY),
+        key=lambda e: (_PRIORITY[e.outcome], e.start, e.episode_id),
     )
-    pending = [e for e in case.episodes if e.counts and e.outcome is None]
     owner: dict[int, GeneratedEpisode] = {}
-    for episode in confirmed:
+    for episode in ranked:
         for second in range(episode.start, episode.last_seen):
             if second in counted:
                 owner.setdefault(second, episode)
-    pending_seconds = {
-        second
-        for episode in pending
-        for second in range(episode.start, episode.last_seen)
-        if second in counted and second not in owner
-    }
+
+    def owned_by(outcome: str | None) -> int:
+        return sum(UNIT_MS for owned in owner.values() if owned.outcome == outcome)
+
+    confirmed = [e for e in ranked if e.outcome == "confirmed"]
     contributions = tuple(
         (episode, sum(UNIT_MS for owned in owner.values() if owned is episode))
         for episode in confirmed
     )
     return Oracle(
-        confirmed_ms=len(owner) * UNIT_MS,
-        pending_ms=len(pending_seconds) * UNIT_MS,
+        confirmed_ms=owned_by("confirmed"),
+        pending_ms=owned_by(None),
+        controlled_ms=owned_by("controlled_risk"),
         observable_ms=len(observable) * UNIT_MS,
         period_ms=(high - low) * UNIT_MS,
         counted_ms=len(counted) * UNIT_MS,
         contributions=contributions,
+        owner=owner,
     )
