@@ -15,6 +15,8 @@ Con hallazgos ingresados por la ruta del nodo, proyectados y clasificados por el
   entrada ``exposure_recomputed`` y la fila recalculada; un mes con el informe generándose o
   sellado no se toca, tampoco si el informe empieza entre la lectura y el guardado;
 - **un episodio que cierra al borde del mes**: los dos meses ven la misma última detección.
+- **un episodio de riesgo controlado** (A-154, D3) se lee para la cifra informativa de la serie,
+  pero no mueve ni los confirmados ni los pendientes.
 
 Solo datos generados; reloj simulado desde la hora de la base (retro 14).
 """
@@ -35,6 +37,7 @@ from tests.exposure_support import ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
 from vigia_platform.accreditation.exposure.indicator import USAGE_NOTICE_ES
+from vigia_platform.accreditation.exposure.repository import ExposureRepository
 from vigia_platform.accreditation.exposure.service import ExposureMonthReported
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
@@ -421,3 +424,59 @@ def test_an_episode_closing_at_the_month_border_sees_the_same_last_detection(
     # en el segundo, los 5 s observables de después.
     assert before.confirmed_minutes == 35 / 60
     assert after.confirmed_minutes == 5 / 60
+
+
+def test_a_controlled_risk_episode_is_read_but_never_moves_the_confirmed_nor_the_pending(
+    stack: ExposureStack,
+) -> None:
+    organization = stack.world.organization()
+    context = stack.context(organization)
+    period = stack.period()
+    start, end = stack.bounds(period)
+    started = stack.now() - timedelta(minutes=20)
+    stack.finding(organization, started=started, duration=timedelta(seconds=30))
+    stack.finding(
+        organization,
+        started=started - timedelta(minutes=5),
+        duration=timedelta(seconds=30),
+        confirmed=False,
+    )
+    before = stack.run(
+        stack.service().recompute(context, organization.zone_id, period, write=False)
+    ).after
+    # Un riesgo controlado que empieza antes y se solapa con lo confirmado: la serie solo le da
+    # lo que queda libre (los 10 s anteriores).
+    controlled = stack.finding(
+        organization,
+        started=started - timedelta(seconds=10),
+        duration=timedelta(seconds=30),
+        confirmed=False,
+    )
+    stack.execute(
+        "UPDATE loop.finding_state SET current_classification_outcome = 'controlled_risk',"
+        " classification_count = 1, lifecycle_state = 'controlled_risk'"
+        " WHERE zone_id = $1 AND subject_kind = 'finding' AND subject_id = $2",
+        organization.zone_id,
+        controlled.subject_id,
+    )
+
+    async def read() -> tuple[Any, ...]:
+        async with stack.database.transaction(context) as transaction:
+            return await ExposureRepository().episodes(
+                transaction,
+                plant_id=organization.plant_id,
+                zone_id=organization.zone_id,
+                period_start=start,
+                period_end=end,
+            )
+
+    outcomes = sorted(str(facts.classification_outcome) for facts in stack.run(read()))
+    assert outcomes == ["None", "confirmed", "controlled_risk"]
+    after = stack.run(
+        stack.service().recompute(context, organization.zone_id, period, write=False)
+    ).after
+    assert (after.confirmed_minutes, after.pending_classification_minutes) == (
+        before.confirmed_minutes,
+        before.pending_classification_minutes,
+    )
+    assert (before.confirmed_minutes, before.pending_classification_minutes) == (0.45, 0.45)

@@ -15,6 +15,12 @@ Dos modos, elegidos con la variable de entorno ``VIGIA_TEST_USE_COMPOSE``:
 Si Docker no está disponible, o el entorno de compose no responde, la fixture **falla** con un
 mensaje en español: una prueba de integración nunca pasa sin ejecutar nada.
 
+Docker Desktop (WSL) publica los puertos de un contenedor unas décimas de segundo **después** de
+darlo por arrancado, y testcontainers pregunta por ellos una sola vez: con el PC cargado falla
+con «Port mapping … is not available» (Ryuk en el 8080, LocalStack en el 4566).
+``_patient_port_lookup`` repite esa consulta hasta ``PORT_LOOKUP_ATTEMPTS`` veces antes de
+fallar, sin apagar Ryuk. En Linux nativo (el CI) la primera consulta ya responde y nada cambia.
+
 Las fixtures son de sesión y cualquier prueba las reutiliza. Se declaran en ``tests/conftest.py``
 con los generadores de este módulo, para que las propiedades de ``tests/properties/`` que
 necesitan la base (TASK-108) compartan el mismo contenedor que ``tests/integration/``:
@@ -221,10 +227,37 @@ def _tcp_reachable(host: str, port: int) -> bool:
         return False
 
 
+PORT_LOOKUP_ATTEMPTS = 50
+PORT_LOOKUP_PAUSE_SECONDS = 0.1
+"""Hasta 5 s esperando a que Docker publique el puerto de un contenedor ya arrancado."""
+
+
+def _patient_port_lookup() -> None:
+    """Que ``DockerClient.port`` de testcontainers repita la consulta mientras Docker aún no
+    publica el puerto (ver el módulo). Idempotente; también cubre a Ryuk, que testcontainers
+    arranca con el primer contenedor."""
+    from testcontainers.core.docker_client import DockerClient
+
+    original = DockerClient.port
+    if getattr(original, "_vigia_patient", False):
+        return
+
+    def port(self: DockerClient, container_id: str, port: int) -> str:
+        for _ in range(PORT_LOOKUP_ATTEMPTS - 1):
+            with contextlib.suppress(ConnectionError):
+                return original(self, container_id, port)
+            time.sleep(PORT_LOOKUP_PAUSE_SECONDS)
+        return original(self, container_id, port)
+
+    port._vigia_patient = True  # type: ignore[attr-defined]
+    DockerClient.port = port  # type: ignore[method-assign]
+
+
 def _start[C: DockerContainer](build: Callable[[], C]) -> C:
     """Crea y arranca un contenedor; sin Docker, la prueba falla con un mensaje en español."""
     container: C | None = None
     try:
+        _patient_port_lookup()
         container = build()
         container.start()
     except Exception as error:  # docker.errors.DockerException y fallos de arranque

@@ -112,7 +112,8 @@ vigia-admin zone-counts-from --organization "$ORG_ID" --zone "$ZONE_ID" --from A
 
 La exposición de un episodio es su **tiempo en zona**: de la primera a la última detección, sin la espera de cierre del catálogo (`episode.grouping_window_ms` de la versión vigente al cierre). El indicador suma la unión de esos ratos por zona, así que dos hallazgos del mismo tramo cuentan una vez.
 
-- **El mes en curso** se recalcula solo en la primera consulta tras instalar la versión: la regla entra en la huella del cálculo (`exposure-v2`).
+- **El mes en curso** se recalcula solo en la primera consulta tras instalar la versión: la regla entra en la huella del cálculo (`exposure-v3` desde A-154).
+- **`exposure-v3` (A-154)** no cambia los totales de confirmados y pendientes: el mensual pliega la serie única por minuto de la zona y la distribución horaria reparte cada rato por la hora en que pasó, no por la hora en que empezó su episodio. Un mes terminado conserva el reparto anterior hasta que se recalcule con la orden de abajo.
 - **Un mes ya terminado** está materializado y se sirve tal cual. Para pasarlo a la regla nueva:
 
 ```sh
