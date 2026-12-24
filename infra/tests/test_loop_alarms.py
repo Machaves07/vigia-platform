@@ -1,8 +1,8 @@
 """Alarmas de U-04 en ``vigia-loop`` (TASK-332): infrastructure-design de U-04 §10.3 y §11,
 NFR-LAZ-28 y 42, histéresis de PAT-LAZ-MAN-01.
 
-Las quince alarmas nombradas (25 recursos: ``periodic-task-stale-<tarea>`` por cada una de las
-once periódicas de ``U04_TASKS``) con su umbral, su periodo y sus evaluaciones, escritos **a mano**
+Las quince alarmas nombradas (26 recursos: ``periodic-task-stale-<tarea>`` por cada una de las
+doce periódicas de ``U04_TASKS``) con su umbral, su periodo y sus evaluaciones, escritos **a mano**
 desde §10.3 en :data:`EXPECTED`; todas con una sola acción, hacia ``vigia-alerts``, y el runbook en
 la descripción. Las tablas literales de ``stacks/loop.py`` (las que lee la prueba cruzada del
 backend) son las de la síntesis, y el colector publica cada conjunto de dimensiones que vigilan.
@@ -43,7 +43,7 @@ GT, GE, LT = "GreaterThanThreshold", "GreaterThanOrEqualToThreshold", "LessThanT
 FIVE_MINUTES, HALF_HOUR, HOUR, DAY = 300, 1_800, 3_600, 86_400
 HOURS_26, DAYS_35, DAYS_9 = 26 * HOUR, 35 * DAY, 9 * DAY
 
-# Las once periódicas de ``U04_TASKS`` (``docs/runbooks/u04-registration.md``) y su ventana de
+# Las doce periódicas de ``U04_TASKS`` (``docs/runbooks/u04-registration.md``) y su ventana de
 # §10.3: 26 h, salvo ``monthly_package`` y ``metrics_materialize`` (35 días) y ``digest_weekly``
 # (9 días), ``[objetivo propio]``. ``rebuild_loop_projection`` es a demanda (U04-H-14).
 U04_PERIODIC: dict[str, int] = {
@@ -55,6 +55,7 @@ U04_PERIODIC: dict[str, int] = {
     "metrics_materialize": DAYS_35,
     "monthly_package": DAYS_35,
     "adoption_check": HOURS_26,
+    "episode_time_in_zone": HOURS_26,
     "email_delivery_events_poll": HOURS_26,
     "email_grouping": HOURS_26,
     "digest_weekly": DAYS_9,
@@ -207,7 +208,7 @@ def test_fifteen_named_alarms_in_twenty_four_resources(
     loop: tuple[Synthesized, dict[str, JsonObject]],
 ) -> None:
     _, alarms = loop
-    assert len(alarms) == 25
+    assert len(alarms) == 26  # con episode_time_in_zone (A-154, E4)
     named = {re.sub(r"^periodic-task-stale-.*$", "periodic-task-stale-<tarea>", k) for k in alarms}
     assert len(named) == 15
     stale = [key for key in alarms if key.startswith("periodic-task-stale-")]

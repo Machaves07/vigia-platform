@@ -32,6 +32,7 @@ __all__ = [
     "CORRECTIVE_ACTION",
     "EPISODE",
     "EPISODE_REBUILD_SHADOW",
+    "EPISODE_TIME_IN_ZONE",
     "FINDING_STATE",
     "FINDING_STATE_REBUILD_SHADOW",
     "LOOP_PROJECTION_CHECKPOINT",
@@ -669,3 +670,29 @@ STANDARD_TREATMENT: Final = Table(
 )
 """Una fila por versión del tratamiento de un estándar de una zona (TASK-619, ``laz_0050``), de
 solo anexar. ``PostgresStandardTreatmentRepository`` la lee y la escribe."""
+
+EPISODE_TIME_IN_ZONE: Final = Table(
+    "episode_time_in_zone",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("plant_id"),
+    _uuid("zone_id"),
+    _uuid("episode_id", primary_key=True),
+    _text("rule_version"),
+    _instant("episode_ended_at"),
+    _boolean("continues_open"),
+    _text("state"),
+    _boolean("trial"),
+    _instant("entered_at"),
+    _instant("last_seen_at"),
+    Column("time_in_zone_ms", BigInteger, nullable=False),
+    _boolean("approximate"),
+    _text("counted_status"),
+    Column("own_counted_ms", BigInteger, nullable=True),
+    Column("counted_ms", BigInteger, nullable=True),
+    Column("controlled_ms", BigInteger, nullable=True),
+    _boolean("settled"),
+    _instant("computed_at"),
+)
+"""El tiempo en zona de cada episodio y lo que aporta a la serie única (A-154, E4,
+``laz_0057``). La escribe ``EpisodeTimeInZoneStore``; la leen las listas y el detalle."""

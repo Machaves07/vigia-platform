@@ -45,8 +45,14 @@ from vigia_platform.accreditation.measured.compute import (
     day_report,
 )
 from vigia_platform.loop.calendar import month_bounds
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    RULE_VERSION,
+    CountedStatus,
+    ListedTimeInZone,
+    StoredFigures,
+)
 from vigia_platform.loop.domain.time_aggregation import bucket_start
-from vigia_platform.loop.domain.zone_exposure import state_of
+from vigia_platform.loop.domain.zone_exposure import EpisodeState, by_episode, state_of
 
 TZ = "America/Bogota"
 ZONE_INFO = ZoneInfo(TZ)
@@ -205,6 +211,11 @@ def _evidence(
     packages: tuple[str, ...] = (),
     shifts: tuple[ShiftRow, ...] = (),
     listed_change_ms: int = 0,
+    listed_counted_change_ms: int = 0,
+    rows: bool = False,
+    row_counted_change_ms: int = 0,
+    row_controlled_change_ms: int = 0,
+    row_rule: str = RULE_VERSION,
     days: Sequence[date] = (DAY,),
     observed: Sequence[EpisodeInput] = (),
     process_ms: int | None = None,
@@ -223,14 +234,23 @@ def _evidence(
         else o
         for o in _zone_observations([*everyone, *stateless])
     )
+    given = by_episode(month.series())
     listed = {
-        e.episode_id: None
-        if window is not None  # las listas no dan cifra en una unipersonal (EXPOSURE_SQL: NULL)
-        else (e.last_seen_at - e.started_at) // timedelta(milliseconds=1) + listed_change_ms
+        e.episode_id: _NO_FIGURE
+        if window is not None  # las listas no dan cifra en una unipersonal (IN_ZONE_SQL: NULL)
+        else _listed(e, given, listed_change_ms, listed_counted_change_ms)
         for e in everyone
         if e not in unlisted
     }
-    listed.update({e.episode_id: None for e in stateless})  # sin fila de estado: NULL
+    listed.update({e.episode_id: _NO_FIGURE for e in stateless})  # sin fila de estado: NULL
+    kept = (
+        {
+            e.episode_id: _row(e, given, row_counted_change_ms, row_controlled_change_ms, row_rule)
+            for e in everyone
+        }
+        if rows
+        else {}
+    )
     evidences = []
     for index, day in enumerate(days):
         report = day_report(
@@ -266,6 +286,74 @@ def _evidence(
         days=tuple(evidences),
         observations=zone_observations,
         closed_grace=timedelta(hours=1),
+        stored=kept,
+    )
+
+
+_NO_FIGURE = ListedTimeInZone(
+    time_in_zone_ms=None,
+    approximate=None,
+    counted_ms=None,
+    status=None,
+    uncovered_ms=None,
+    shared_ms=None,
+)
+
+
+def _contribution(episode: EpisodeInput, given: object) -> tuple[int, int]:
+    """Lo que aporta en la serie del mes: ``(suma, riesgo controlado)``."""
+    assert isinstance(given, dict)
+    amount = given.get(episode.episode_id)
+    if amount is None:
+        return 0, 0
+    if state_of(episode.classification_outcome) is EpisodeState.CONTROLLED:
+        return 0, amount.controlled_ms
+    return amount.confirmed_ms + amount.pending_ms, 0
+
+
+def _listed(
+    episode: EpisodeInput, given: object, change_ms: int, counted_change_ms: int
+) -> ListedTimeInZone:
+    """Lo que darían las listas: su tiempo en zona y lo que aporta (más los cambios)."""
+    counted, controlled = _contribution(episode, given)
+    controlled_state = state_of(episode.classification_outcome) is EpisodeState.CONTROLLED
+    return ListedTimeInZone(
+        time_in_zone_ms=(episode.last_seen_at - episode.started_at) // timedelta(milliseconds=1)
+        + change_ms,
+        approximate=False,
+        counted_ms=(controlled if controlled_state else counted) + counted_change_ms,
+        status=CountedStatus.CONTROLLED if controlled_state else CountedStatus.COUNTS,
+        uncovered_ms=0,
+        shared_ms=0,
+    )
+
+
+def _row(
+    episode: EpisodeInput,
+    given: object,
+    counted_change_ms: int,
+    controlled_change_ms: int,
+    rule: str,
+) -> StoredFigures:
+    """La fila guardada de ``loop.episode_time_in_zone`` (más los cambios)."""
+    counted, controlled = _contribution(episode, given)
+    state = state_of(episode.classification_outcome)
+    return StoredFigures(
+        rule_version=rule,
+        episode_ended_at=episode.ended_at,
+        continues_open=False,
+        state=state,
+        entered_at=episode.started_at,
+        last_seen_at=episode.last_seen_at,
+        approximate=False,
+        status=CountedStatus.CONTROLLED
+        if state is EpisodeState.CONTROLLED
+        else CountedStatus.COUNTS,
+        own_counted_ms=counted + controlled,
+        counted_ms=counted + counted_change_ms,
+        controlled_ms=controlled + controlled_change_ms,
+        trial=False,
+        settled=True,
     )
 
 
@@ -279,7 +367,7 @@ EVENING = _episode("evening", _local(DAY, 21, 30, 10), 27)
 
 def test_a_coherent_zone_has_no_finding_in_any_check() -> None:
     month = _month([EVENING])
-    result = check_zone(_evidence(month, [EVENING], stored=_stored(month)))
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month), rows=True))
     assert result.findings == []
     (summary,) = result.days
     assert (summary.confirmed_ms, summary.pending_ms, summary.controlled_ms) == (27_000, 0, 0)
@@ -550,7 +638,8 @@ def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> No
     # Ninguna discrepancia de lista ni de Métricas por el caso sin estado ni por el que no sale
     # en las listas: solo se compara lo que la vista enseña.
     assert result.findings == []
-    assert result.tallies[Check.C7].compared == 3  # EVENING en las dos vistas; unlisted en Métricas
+    # EVENING: su tiempo en zona y lo que aporta en las listas, y Métricas; unlisted, en Métricas.
+    assert result.tallies[Check.C7].compared == 4
 
 
 def test_controlled_risk_is_shown_apart_and_never_counts_in_process() -> None:
@@ -578,10 +667,58 @@ def test_a_single_occupancy_zone_counts_the_figures_of_the_lists_of_its_own_day(
     month = _month([EVENING, second], single=True)
     evidence = _evidence(month, [EVENING, second], window=60, days=(DAY, DAY + timedelta(days=1)))
     # Unas listas que, mal, dieran cifra en la zona unipersonal: cada día cuenta solo lo suyo.
-    figures = {EVENING.episode_id: 27_000, second.episode_id: 10_000}
+    figures = {
+        EVENING.episode_id: replace(_NO_FIGURE, time_in_zone_ms=27_000),
+        second.episode_id: replace(_NO_FIGURE, time_in_zone_ms=10_000),
+    }
     evidence = replace(evidence, days=tuple(replace(d, listed=figures) for d in evidence.days))
     result = check_zone(evidence)
     counted = {
         f.day: f.found for f in result.findings if (f.check, f.view) == (Check.C12, View.LISTS)
     }
     assert counted == {DAY: 1, DAY + timedelta(days=1): 1}
+
+
+def test_what_the_list_says_an_observation_adds_against_the_reference() -> None:
+    """A-154, E4: además del tiempo en zona, lo que la lista dice que aporta cada observación es lo
+    que aporta en la referencia, al milisegundo."""
+    month = _month([EVENING])
+    result = check_zone(
+        _evidence(month, [EVENING], stored=_stored(month), listed_counted_change_ms=-1)
+    )
+    assert [(f.check, f.view, f.part, f.difference_ms) for f in result.findings] == [
+        (Check.C7, View.LISTS, f"aporte:{EVENING.episode_id}", -1)
+    ]
+
+
+def test_a_stored_row_with_another_rule_fails_c8() -> None:
+    """R-EXP-13: la fila guardada con otra versión de la regla no cuadra (C8)."""
+    month = _month([EVENING])
+    result = check_zone(
+        _evidence(month, [EVENING], stored=_stored(month), rows=True, row_rule="exposure-v2")
+    )
+    assert [(f.check, f.view, f.part, f.expected, f.found) for f in result.findings] == [
+        (Check.C8, View.EPISODE_ROWS, f"regla:{EVENING.episode_id}", RULE_VERSION, "exposure-v2")
+    ]
+
+
+def test_a_stored_row_counts_controlled_risk_apart_c8() -> None:
+    """D3: la fila guarda el riesgo controlado en ``controlled_ms`` y nunca en ``counted_ms``; si
+    no, C8 lo dice por las dos columnas."""
+    controlled = _episode("controlled-row", _local(DAY, 20, 0, 0), 15, "controlled_risk")
+    month = _month([EVENING, controlled])
+    evidence = _evidence(month, [EVENING, controlled], stored=_stored(month), rows=True)
+    moved = dict(evidence.stored)
+    moved[controlled.episode_id] = replace(
+        moved[controlled.episode_id], counted_ms=15_000, controlled_ms=0
+    )
+    result = check_zone(replace(evidence, stored=moved))
+    parts = {
+        (f.part, f.expected, f.found)
+        for f in result.findings
+        if (f.check, f.view) == (Check.C8, View.EPISODE_ROWS)
+    }
+    assert parts == {
+        (f"aporte:{controlled.episode_id}", 0, 15_000),
+        (f"controlado:{controlled.episode_id}", 15_000, 0),
+    }

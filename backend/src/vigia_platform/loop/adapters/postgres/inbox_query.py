@@ -51,6 +51,7 @@ from sqlalchemy import text
 from vigia_platform.loop.adapters.postgres.list_facts import (
     ACTION_SQL,
     EXPOSURE_SQL,
+    IN_ZONE_SQL,
     PRODUCTIVE_SQL,
 )
 from vigia_platform.loop.domain.enums import FindingLifecycleState
@@ -158,6 +159,7 @@ listed AS (
            (NOT p.trial AND (p.zone_agreement_revoked
             OR EXISTS (SELECT 1 FROM productive v WHERE v.zone_id = p.zone_id))) AS pending,
            @EXPOSURE@ AS exposure_ms,
+           @IN_ZONE@ AS in_zone,
            @ACTION@ AS action,
            (SELECT jsonb_build_object('started_at', e.started_at,
                                       'last_received_at', e.last_segment_received_at,
@@ -220,6 +222,7 @@ def inbox_statement(*, newest_first: bool) -> str:
         .replace("@DIR@", direction)
         .replace("@PRODUCTIVE@", PRODUCTIVE_SQL)
         .replace("@EXPOSURE@", EXPOSURE_SQL)
+        .replace("@IN_ZONE@", IN_ZONE_SQL)
         .replace("@ACTION@", ACTION_SQL)
         .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
         .replace("@TRIAL@", trial_sql("f", before="z.trial_before"))

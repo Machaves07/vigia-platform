@@ -142,7 +142,10 @@ def test_a_single_occupancy_zone_aggregates_its_buckets_even_after_the_computati
     assert second.status_code == 200, second.text
     buckets = second.json()["hourly_distribution"]
     assert {bucket["width_minutes"] for bucket in buckets} == {240}
-    assert [bucket["start_minute_of_day"] for bucket in buckets] == [0, 240, 480, 720, 960, 1200]
+    # La cuadrícula única (A-154 E4, R-EXP-9, exposure-v4): las ventanas de 4 h de
+    # ``occurred_at_bucket`` empiezan a las 00, 04, 08… UTC, que en la planta (UTC-5) son las 03,
+    # 07, 11, 15, 19 y 23 h: las mismas con que la lista y el detalle presentan el caso.
+    assert [bucket["start_minute_of_day"] for bucket in buckets] == [180, 420, 660, 900, 1140, 1380]
     assert sum(bucket["confirmed_minutes"] for bucket in buckets) == 0.45
 
 

@@ -32,8 +32,10 @@ __all__ = [
     "read_schema_version",
 ]
 
-MINIMUM_SCHEMA_VERSION: Final = 56
-"""Versión mínima del esquema que exige el código de esta imagen: ``gob_0056`` (la columna
+MINIMUM_SCHEMA_VERSION: Final = 57
+"""Versión mínima del esquema que exige el código de esta imagen: ``laz_0057`` (la tabla
+``loop.episode_time_in_zone``, el tiempo en zona de cada episodio que leen las listas, el detalle y
+su trabajador, A-154), que incluye ``gob_0056`` (la columna
 ``identity.zone.counts_from``, desde cuándo cuenta la zona, que leen las listas, las tareas y las
 métricas, A-152), que incluye ``gob_0055`` (las fotos del
 hallazgo sin fecha propia y el índice por antigüedad con que las recorre el borrado diario, A-148),

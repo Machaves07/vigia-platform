@@ -207,11 +207,12 @@ LOOP_PERIODIC_TASK_MAX_AGE_SECONDS: Final = {
     "metrics_materialize": 3_024_000,  # 35 días [objetivo propio]
     "monthly_package": 3_024_000,
     "adoption_check": 93_600,
+    "episode_time_in_zone": 93_600,  # A-154, E4: cada 15 min; la misma ventana de 26 h
     "email_delivery_events_poll": 93_600,
     "email_grouping": 93_600,
     "digest_weekly": 777_600,  # 9 días [objetivo propio]
 }
-"""Las once periódicas de ``U04_TASKS`` con su ventana: ``periodic-task-stale-<tarea>`` por cada
+"""Las doce periódicas de ``U04_TASKS`` con su ventana: ``periodic-task-stale-<tarea>`` por cada
 una. ``rebuild_loop_projection`` corre a demanda y no tiene alarma (U04-H-14)."""
 
 LOOP_CONSUMERS: Final = (
@@ -257,6 +258,9 @@ LOOP_APPLICATION_ALARM_METRICS: Final = {
     "periodic-task-stale-adoption-check": (
         ("loop_periodic_task_last_success_age_seconds", ("task",)),
     ),
+    "periodic-task-stale-episode-time-in-zone": (
+        ("loop_periodic_task_last_success_age_seconds", ("task",)),
+    ),
     "periodic-task-stale-email-delivery-events-poll": (
         ("loop_periodic_task_last_success_age_seconds", ("task",)),
     ),
@@ -299,6 +303,7 @@ LOOP_CONDITION_ALARMS: Final = {
         "periodic-task-stale-metrics-materialize",
         "periodic-task-stale-monthly-package",
         "periodic-task-stale-adoption-check",
+        "periodic-task-stale-episode-time-in-zone",
         "periodic-task-stale-email-delivery-events-poll",
         "periodic-task-stale-email-grouping",
         "periodic-task-stale-digest-weekly",

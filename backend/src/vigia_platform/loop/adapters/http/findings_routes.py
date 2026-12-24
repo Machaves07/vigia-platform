@@ -48,7 +48,7 @@ import enum
 import re
 import uuid
 from datetime import UTC, date, datetime
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
@@ -97,6 +97,7 @@ from vigia_platform.loop.domain.enums import (
     InboxPartitionNotice,
     InboxZoneNotice,
 )
+from vigia_platform.loop.domain.episode_time_in_zone import CountedStatus, ListedTimeInZone
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
@@ -119,6 +120,7 @@ __all__ = [
     "finding_photo_out",
     "findings_router",
     "history_view",
+    "in_zone_fields",
     "listed_action_out",
 ]
 
@@ -200,7 +202,23 @@ class InboxItemOut(_Strict):
     pending: bool
     """Cuenta en ``GET /loop/pending``; si no, su zona no es productiva hoy."""
     exposure_ms: int | None
-    """La exposición medida; ``null`` si no se midió o la zona es unipersonal."""
+    """Lo visto por la cámara con la máquina en marcha (A-139); ya no es la cifra principal
+    (A-154): ``null`` si no se midió o la zona es unipersonal."""
+    time_in_zone_ms: int | None
+    """Su tiempo en zona (A-153, A-154 R-EXP-8): la cifra principal, la misma del detalle;
+    ``null`` en una zona unipersonal (BR-LAZ-06) o si es una detección."""
+    time_in_zone_approximate: bool | None
+    """No se pudo restar la espera de cierre con seguridad."""
+    counted_ms: int | None
+    """Lo que aporta a la exposición en su estado (R-EXP-8): suma si ``counted_status`` es
+    ``counts``, sale aparte si es ``controlled`` (D3), 0 si no suma; ``null`` si no es calculable
+    (sin señal dura, D11) o está por calcular."""
+    counted_status: CountedStatus | None
+    """Si suma y por qué no; ``null``: por calcular."""
+    uncovered_ms: int | None
+    """Lo de su tiempo en zona sin cobertura (no observable o con la compuerta revocada)."""
+    shared_ms: int | None
+    """Lo contado que se queda otra observación del mismo rato («compartido»)."""
     answer_last_day: date | None
     """El último día, en la planta, para responderla; ``null`` si ya se respondió."""
     action: ListedActionOut | None
@@ -258,6 +276,18 @@ def _stamp(moment: datetime | None) -> str | None:
     return None if moment is None else format_timestamp(moment.astimezone(UTC))
 
 
+def in_zone_fields(in_zone: ListedTimeInZone) -> dict[str, Any]:
+    """Los campos del tiempo en zona de una observación en una lista (A-154, R4)."""
+    return {
+        "time_in_zone_ms": in_zone.time_in_zone_ms,
+        "time_in_zone_approximate": in_zone.approximate,
+        "counted_ms": in_zone.counted_ms,
+        "counted_status": in_zone.status,
+        "uncovered_ms": in_zone.uncovered_ms,
+        "shared_ms": in_zone.shared_ms,
+    }
+
+
 def listed_action_out(action: ListedAction | None) -> ListedActionOut | None:
     if action is None:
         return None
@@ -300,6 +330,7 @@ def item_view(item: InboxItem) -> InboxItemOut:
         ),
         pending=item.pending,
         exposure_ms=item.exposure_ms,
+        **in_zone_fields(item.in_zone),
         answer_last_day=item.answer_last_day,
         action=listed_action_out(item.action),
         unclosable_review_day=item.unclosable_review_day,

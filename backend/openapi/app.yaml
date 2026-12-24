@@ -8901,6 +8901,35 @@
             - "type": "integer"
             - "type": "null"
           "title": "Exposure Ms"
+        "time_in_zone_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Time In Zone Ms"
+        "time_in_zone_approximate":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Time In Zone Approximate"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "counted_status":
+          "anyOf":
+            - "$ref": "#/components/schemas/CountedStatus"
+            - "type": "null"
+        "uncovered_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Uncovered Ms"
+        "shared_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Shared Ms"
         "closed_at":
           "anyOf":
             - "type": "string"
@@ -8932,6 +8961,12 @@
         - "time_aggregated"
         - "aggregation_window_minutes"
         - "exposure_ms"
+        - "time_in_zone_ms"
+        - "time_in_zone_approximate"
+        - "counted_ms"
+        - "counted_status"
+        - "uncovered_ms"
+        - "shared_ms"
         - "closed_at"
         - "action"
       "title": "ClosedFindingOut"
@@ -10141,6 +10176,17 @@
         - "assigned_at"
         - "time_aggregated"
       "title": "CorrectiveActionOut"
+    "CountedStatus":
+      "type": "string"
+      "enum":
+        - "counts"
+        - "controlled"
+        - "not_counted_state"
+        - "not_counted_standard"
+        - "trial"
+        - "not_computable"
+      "title": "CountedStatus"
+      "description": "Si el episodio suma en la exposición y por qué no (R-EXP-3 a 5, D3, D5 y D11)."
     "CoverageAtEventOut":
       "properties":
         "state":
@@ -13210,6 +13256,35 @@
             - "type": "integer"
             - "type": "null"
           "title": "Exposure Ms"
+        "time_in_zone_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Time In Zone Ms"
+        "time_in_zone_approximate":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Time In Zone Approximate"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "counted_status":
+          "anyOf":
+            - "$ref": "#/components/schemas/CountedStatus"
+            - "type": "null"
+        "uncovered_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Uncovered Ms"
+        "shared_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Shared Ms"
         "answer_last_day":
           "anyOf":
             - "type": "string"
@@ -13255,6 +13330,12 @@
         - "notices"
         - "pending"
         - "exposure_ms"
+        - "time_in_zone_ms"
+        - "time_in_zone_approximate"
+        - "counted_ms"
+        - "counted_status"
+        - "uncovered_ms"
+        - "shared_ms"
         - "answer_last_day"
         - "action"
         - "unclosable_review_day"

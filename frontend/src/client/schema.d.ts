@@ -4182,6 +4182,17 @@ export interface components {
       aggregation_window_minutes: number | null;
       /** Exposure Ms */
       exposure_ms: number | null;
+      /** Time In Zone Ms */
+      time_in_zone_ms: number | null;
+      /** Time In Zone Approximate */
+      time_in_zone_approximate: boolean | null;
+      /** Counted Ms */
+      counted_ms: number | null;
+      counted_status: components['schemas']['CountedStatus'] | null;
+      /** Uncovered Ms */
+      uncovered_ms: number | null;
+      /** Shared Ms */
+      shared_ms: number | null;
       /** Closed At */
       closed_at: string | null;
       action: components['schemas']['ListedActionOut'] | null;
@@ -4836,6 +4847,18 @@ export interface components {
       /** Time Aggregated */
       time_aggregated: boolean;
     };
+    /**
+     * CountedStatus
+     * @description Si el episodio suma en la exposición y por qué no (R-EXP-3 a 5, D3, D5 y D11).
+     * @enum {string}
+     */
+    CountedStatus:
+      | 'counts'
+      | 'controlled'
+      | 'not_counted_state'
+      | 'not_counted_standard'
+      | 'trial'
+      | 'not_computable';
     /** CoverageAtEventOut */
     CoverageAtEventOut: {
       /** State */
@@ -6606,6 +6629,17 @@ export interface components {
       pending: boolean;
       /** Exposure Ms */
       exposure_ms: number | null;
+      /** Time In Zone Ms */
+      time_in_zone_ms: number | null;
+      /** Time In Zone Approximate */
+      time_in_zone_approximate: boolean | null;
+      /** Counted Ms */
+      counted_ms: number | null;
+      counted_status: components['schemas']['CountedStatus'] | null;
+      /** Uncovered Ms */
+      uncovered_ms: number | null;
+      /** Shared Ms */
+      shared_ms: number | null;
       /** Answer Last Day */
       answer_last_day: string | null;
       action: components['schemas']['ListedActionOut'] | null;

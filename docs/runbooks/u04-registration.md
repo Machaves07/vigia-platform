@@ -29,12 +29,13 @@ En `loop/registration.py`:
 | monthly_package | diaria 04:00; periodos locales pendientes | organización |
 | metrics_materialize | diaria 03:00 | organización |
 | adoption_check | diaria 05:00 | organización |
+| episode_time_in_zone | cada 15 minutos (A-154, E4) | organización |
 | email_grouping | cada hora; ventana interna configurada | organización |
 | digest_weekly | diaria 02:00; día semanal configurado | organización |
 | verify_loop_projection | diaria 02:00 | organización |
 | email_delivery_events_poll | cada 15 segundos | global |
 
-Cada periódica se registra con unidad U-04. El catálogo completo tiene **11 + 7 + 10** periódicas.
+Cada periódica se registra con unidad U-04. El catálogo completo tiene **12 + 7 + 10** periódicas.
 Los tres procesos exigen el catálogo, los validadores y la ranura `notifications.registration.EMAIL_SENDERS`;
 no tener adaptador de correo configurado sigue degradando según BR-NUC-32. La ausencia de la
 ranura es un defecto de composición, no una caída de SES. Un consumidor sin su mamparo tampoco

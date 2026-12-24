@@ -199,6 +199,14 @@ TASK_CASES: Final[dict[str, TaskCase]] = {
         "tarea U-04 por organización; aislamiento de candidatos y guardado en"
         " tests/integration/test_metrics_routes.py::test_task_only_materializes_its_organization",
     ),
+    # --- U-04 (A-154, E4) ---
+    "episode_time_in_zone": TaskCase(
+        TaskKind.INHERITED,
+        "tarea U-04 por organización con context_for_organization; su aislamiento (episodios y"
+        " filas de loop.episode_time_in_zone de la organización de la transacción, con la RLS) se"
+        " prueba en tests/integration/test_episode_time_in_zone.py::"
+        "test_the_task_only_writes_its_organization",
+    ),
     # --- U-04 (TASK-348) ---
     "email_grouping": TaskCase(TaskKind.INHERITED, _U04_GROUPING_WHY),
     "digest_weekly": TaskCase(TaskKind.INHERITED, _U04_GROUPING_WHY),

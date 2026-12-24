@@ -347,6 +347,37 @@ def metrics_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scenario
 
 
 @contextlib.contextmanager
+def episode_time_in_zone_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scenario]:
+    """A-154, E4: un caso en cada organización; la pasada de una solo escribe su fila."""
+    from tests.exposure_support import exposure_stack
+    from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+        EpisodeTimeInZoneWorker,
+        register_episode_time_in_zone,
+    )
+
+    with exposure_stack(
+        request.getfixturevalue("postgres_endpoint"), "isolation_time_in_zone"
+    ) as stack:
+        world = stack.world
+        for organization in (world.a, world.b):
+            stack.finding(
+                organization,
+                started=stack.now() - timedelta(minutes=20),
+                duration=timedelta(seconds=30),
+            )
+        registry = PeriodicTaskRegistry()
+        register_episode_time_in_zone(
+            registry,
+            EpisodeTimeInZoneWorker(
+                database=stack.database,
+                exposure=stack.service(),
+                clock=world.stack.authz.sessions.clock,
+            ),
+        )
+        yield loop_scenario(world, name, registry.get(name))
+
+
+@contextlib.contextmanager
 def monthly_case(request: pytest.FixtureRequest, name: str) -> Iterator[Scenario]:
     from vigia_platform.accreditation.monthly.task import register_monthly_package
 

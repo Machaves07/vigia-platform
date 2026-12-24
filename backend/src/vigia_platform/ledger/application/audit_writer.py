@@ -213,6 +213,12 @@ class AuditOperation(enum.StrEnum):
     recalcula con la regla vigente; el indicador es una proyección sin tipo de registro y esta
     entrada es su rastro, escrita antes de recalcular, con ``resource`` ``zone`` y ``filters``
     ``{organization_id, zone_id, periods}``. Mismo criterio que ``zone_counts_from_changed``."""
+    EPISODE_TIME_IN_ZONE_BACKFILLED = "episode_time_in_zone_backfilled"
+    """``vigia-admin backfill-episode-time-in-zone`` (A-154, E4): se rellena el tiempo en zona
+    guardado de cada episodio (``loop.episode_time_in_zone``, una proyección sin tipo de
+    registro); esta entrada es su rastro, escrita antes de escribir, con ``resource`` ``zone`` (o
+    ``organization``) y ``filters`` ``{organization_id, zone_id, zones}``. Mismo criterio que
+    ``exposure_recomputed``."""
     REVOCATION_LIST_REGENERATED = "revocation_list_regenerated"
     """U-03 (TASK-220, NFR-GOB-21): ``vigia-admin regenerate-revocation-list`` (y
     ``revocation-list publish``) regeneró y publicó ``ca/crl.pem`` desde el estado de la base,

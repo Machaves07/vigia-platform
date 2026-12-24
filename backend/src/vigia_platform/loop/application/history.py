@@ -43,6 +43,7 @@ from vigia_platform.identity.authz.authorize import Authorizer, Resource, narrow
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.loop.adapters.postgres.history_query import CLOSED_STATES, ClosedFindingsQuery
 from vigia_platform.loop.adapters.postgres.inbox_query import InboxCursor, InboxFilters
+from vigia_platform.loop.adapters.postgres.list_facts import listed_in_zone
 from vigia_platform.loop.application.inbox import (
     PARTITION_NOTICES,
     PartitionDeclaration,
@@ -50,6 +51,7 @@ from vigia_platform.loop.application.inbox import (
 )
 from vigia_platform.loop.application.listed import ListedAction, listed_action
 from vigia_platform.loop.domain.enums import FindingLifecycleState
+from vigia_platform.loop.domain.episode_time_in_zone import ListedTimeInZone
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, repository
@@ -109,7 +111,11 @@ class ClosedFinding:
     time_aggregated: bool
     aggregation_window_minutes: int | None
     exposure_ms: int | None
-    """La exposición medida; ``None`` si no se midió o la zona es unipersonal."""
+    """Lo visto por la cámara con la máquina en marcha (A-139): ya no es la cifra principal;
+    ``None`` si no se midió o la zona es unipersonal."""
+    in_zone: ListedTimeInZone
+    """El tiempo en zona y lo que aporta a la exposición (A-154, R-EXP-8): la cifra principal,
+    la misma del detalle; sin cifra en una zona unipersonal o si es una detección."""
     closed_at: datetime | None
     """Cuándo se firmó el cierre, agregada en zona unipersonal; ``None`` si no se cerró."""
     action: ListedAction | None
@@ -198,6 +204,7 @@ def closed_finding(row: Mapping[str, Any]) -> ClosedFinding:
         time_aggregated=single,
         aggregation_window_minutes=window if single else None,
         exposure_ms=None if single or exposure is None else int(exposure),
+        in_zone=listed_in_zone(row),
         closed_at=(
             None
             if closed_at is None or row["lifecycle_state"] != FindingLifecycleState.CLOSED

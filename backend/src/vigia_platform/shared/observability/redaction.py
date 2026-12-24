@@ -178,6 +178,9 @@ DEFAULT_ENUMERATIONS: Final[Mapping[str, tuple[str, ...]]] = {
         "monthly_package",
         "metrics_materialize",
         "adoption_check",
+        # U-04 (A-154, E4): el tiempo en zona de cada episodio; con 20 caracteres, ``register``
+        # la tomaría por un token.
+        "episode_time_in_zone",
         "email_grouping",
         "digest_weekly",
         "verify_loop_projection",

@@ -53,6 +53,7 @@ from vigia_platform.loop.adapters.postgres.inbox_query import (
     InboxQuery,
     SessionScope,
 )
+from vigia_platform.loop.adapters.postgres.list_facts import listed_in_zone
 from vigia_platform.loop.application.listed import ListedAction, listed_action
 from vigia_platform.loop.calendar import (
     BusinessCalendar,
@@ -69,6 +70,7 @@ from vigia_platform.loop.domain.enums import (
     InboxPartitionNotice,
     InboxZoneNotice,
 )
+from vigia_platform.loop.domain.episode_time_in_zone import ListedTimeInZone
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.shared.clock import Clock, SystemClock
 from vigia_platform.shared.context import ScopeContext, ScopeLevel, repository
@@ -150,7 +152,11 @@ class InboxItem:
     pending: bool
     """Cuenta en ``GET /loop/pending``: su zona es productiva hoy, o su acuerdo se revocó."""
     exposure_ms: int | None
-    """La exposición medida; ``None`` si no se midió o la zona es unipersonal."""
+    """Lo visto por la cámara con la máquina en marcha (A-139): ya no es la cifra principal;
+    ``None`` si no se midió o la zona es unipersonal."""
+    in_zone: ListedTimeInZone
+    """El tiempo en zona y lo que aporta a la exposición (A-154, R-EXP-8): la cifra principal,
+    la misma del detalle; sin cifra en una zona unipersonal o si es una detección."""
     answer_last_day: date | None
     """El último día, en la planta, para decir si pasó; ``None`` si ya se dijo o no se sabe."""
     action: ListedAction | None
@@ -362,6 +368,7 @@ def inbox_item(
         notices=tuple(notices),
         pending=bool(row["pending"]),
         exposure_ms=None if single or exposure is None else int(exposure),
+        in_zone=listed_in_zone(row),
         answer_last_day=_answer_last_day(row, configuration, timezone),
         action=listed_action(row.get("action")),
         unclosable_review_day=_day(

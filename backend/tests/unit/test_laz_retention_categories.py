@@ -213,6 +213,8 @@ def test_every_u04_table_declares_exactly_one_category(database: MigratedDatabas
         "loop.standard_treatment",
         # laz_0054 (A-143): el control temporal de una acción, sin caducidad.
         "loop.interim_control",
+        # laz_0057 (A-154, E4): el tiempo en zona de cada episodio, recalculable, sin caducidad.
+        "loop.episode_time_in_zone",
     }
     assert {name for name in comments if name.startswith("notifications.")} == {
         f"notifications.{table}" for table in NOTIFICATIONS.TABLES

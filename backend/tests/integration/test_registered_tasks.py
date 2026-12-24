@@ -132,6 +132,7 @@ U04_CADENCES: Final = {
     "monthly_package": Schedule.daily(hour=4),
     "metrics_materialize": Schedule.daily(hour=3),
     "adoption_check": Schedule.daily(hour=5),
+    "episode_time_in_zone": Schedule.every(15 * 60),
     "email_grouping": Schedule.every(3600),
     "digest_weekly": Schedule.daily(hour=2),
     "verify_loop_projection": Schedule.daily(hour=2),
@@ -139,7 +140,7 @@ U04_CADENCES: Final = {
 }
 """Cadencias independientes del código de las tareas; reconstruir no es periódica (U04-H-14)."""
 
-TASK_COUNT: Final = 11 + 10 + 11
+TASK_COUNT: Final = 11 + 10 + 12
 """Las once de U-02, las diez de U-03 (TASK-227, 573, 618 y 629) y las del manifiesto de U-04
 (TASK-302)."""
 
@@ -287,14 +288,14 @@ def test_the_ten_design_tasks_are_registered_with_their_cadence(
         _check_cadence(name, task.schedule, kind, offset)
 
 
-def test_exactly_eleven_plus_eight_tasks_with_their_cadence_unit_and_iteration(
+def test_exactly_the_tasks_of_each_unit_with_their_cadence_unit_and_iteration(
     environment: WorkerEnvironment,
 ) -> None:
     catalog = u02_catalog(environment)
     every = {task.task_name: task for task in catalog.periodic_tasks.tasks()}
     assert len(U03_TASKS) == 10
     assert "purge_episode_photos" in every
-    assert len(U04_TASKS) == 11
+    assert len(U04_TASKS) == 12  # con episode_time_in_zone (A-154, E4)
     assert {name: schedule for name, (schedule, _) in U04_TASKS.items()} == U04_CADENCES
     assert len(every) == TASK_COUNT
     assert set(every) == (

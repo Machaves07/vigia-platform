@@ -38,6 +38,7 @@ from sqlalchemy import text
 from tests.integration.conftest import PostgresEndpoint
 from tests.loop_inbox_support import InboxStack, Who, counting_ports, inbox_stack
 from vigia_platform.loop.adapters.postgres.inbox_query import inbox_statement
+from vigia_platform.loop.domain.episode_time_in_zone import RULE_VERSION
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN, bucket_start
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.signing.keys import format_timestamp
@@ -308,6 +309,13 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "subject_id",
         "pending",
         "exposure_ms",
+        # A-154, E4: el tiempo en zona y lo que aporta, la cifra principal.
+        "time_in_zone_ms",
+        "time_in_zone_approximate",
+        "counted_ms",
+        "counted_status",
+        "uncovered_ms",
+        "shared_ms",
         "answer_last_day",
         "action",
         "unclosable_review_day",
@@ -323,6 +331,75 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "version": row["standard_version"],
     }
     assert item["observability_state_at_event"] == row["observability_state_at_event"]
+
+
+def _in_zone(item: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(
+        item[name]
+        for name in (
+            "time_in_zone_ms",
+            "time_in_zone_approximate",
+            "counted_ms",
+            "counted_status",
+            "uncovered_ms",
+            "shared_ms",
+        )
+    )
+
+
+def test_the_time_in_zone_is_the_stored_row_or_the_same_function_on_the_fly(
+    stack: InboxStack,
+) -> None:
+    """A-154, E4: la cifra de la lista es la fila de ``loop.episode_time_in_zone`` si sirve; si
+    falta o es de otro último tramo, el tiempo en zona al vuelo (sin la espera de cierre, 3 s en
+    el mundo de prueba, y aproximado: la lista no lee la cobertura del cierre) y lo que aporta,
+    por calcular. Nunca lo visto en marcha (A-139), que sigue aparte en ``exposure_ms``."""
+    organization = stack.world.organization()
+    who = stack.member(organization)
+    stack.finding(organization)
+    stack.execute(
+        "UPDATE loop.finding_state SET single_occupancy_zone = false WHERE zone_id = $1",
+        organization.site.zone_id,
+    )
+    (item,) = _body(stack.get(who))["items"]
+    (episode,) = stack.fetch(
+        "SELECT e.episode_id, e.organization_id, e.plant_id, e.zone_id, e.started_at,"
+        " e.ended_at, e.total_episode_duration_ms FROM loop.episode e"
+        " JOIN loop.finding_state f ON f.organization_id = e.organization_id"
+        " AND f.subject_id = e.episode_id WHERE f.finding_state_id = $1",
+        uuid.UUID(item["finding_state_id"]),
+    )
+    on_the_fly = (episode["total_episode_duration_ms"] - 3_000, True, None, None, None, None)
+    assert _in_zone(item) == on_the_fly
+    assert item["exposure_ms"] is None  # sin minutos de la zona: nada visto en marcha
+
+    stack.execute(
+        "INSERT INTO loop.episode_time_in_zone (organization_id, plant_id, zone_id, episode_id,"
+        " rule_version, episode_ended_at, continues_open, state, trial, entered_at, last_seen_at,"
+        " time_in_zone_ms, approximate, counted_status, own_counted_ms, counted_ms,"
+        " controlled_ms, settled, computed_at) VALUES ($1, $2, $3, $4, $5, $6, false, 'pending',"
+        " false, $7::timestamptz, $7::timestamptz + interval '1234 milliseconds', 1234, false,"
+        " 'counts', 1200, 1000, 0, false, $6)",
+        episode["organization_id"],
+        episode["plant_id"],
+        episode["zone_id"],
+        episode["episode_id"],
+        RULE_VERSION,
+        episode["ended_at"],
+        episode["started_at"],
+    )
+    (item,) = _body(stack.get(who))["items"]
+    assert _in_zone(item) == (1234, False, 1000, "counts", 34, 200)
+
+    # Una fila de otro último tramo (llegó otro tramo después) ya no sirve: otra vez al vuelo.
+    stack.execute(
+        "UPDATE loop.episode_time_in_zone SET episode_ended_at = episode_ended_at"
+        " + interval '1 millisecond', last_seen_at = last_seen_at, computed_at = computed_at"
+        " WHERE episode_id = $1",
+        episode["episode_id"],
+    )
+    (item,) = _body(stack.get(who))["items"]
+    assert _in_zone(item) == on_the_fly
 
 
 def test_the_action_is_told_in_short_with_the_role_and_the_evidence(stack: InboxStack) -> None:

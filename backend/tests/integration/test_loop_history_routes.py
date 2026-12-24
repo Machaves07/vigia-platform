@@ -383,6 +383,13 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         "time_aggregated": False,
         "aggregation_window_minutes": None,
         "exposure_ms": None,
+        # A-154, E4: copiada de una fila sin episodio propio: sin tiempo en zona.
+        "time_in_zone_ms": None,
+        "time_in_zone_approximate": None,
+        "counted_ms": None,
+        "counted_status": None,
+        "uncovered_ms": None,
+        "shared_ms": None,
         "closed_at": format_timestamp(exact + timedelta(days=2)),
         "action": None,
     }

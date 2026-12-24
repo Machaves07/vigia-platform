@@ -1,0 +1,491 @@
+"""``loop.episode_time_in_zone``, su trabajador y su relleno (A-154, E4) sobre PostgreSQL 16 real
+como ``vigia_app``.
+
+Con hallazgos ingresados por la ruta del nodo, proyectados y clasificados por el escritor real
+(``tests/exposure_support.py``) y la línea de tiempo guionada:
+
+- **el trabajador** escribe una fila por episodio con su tiempo en zona (sin la espera de cierre)
+  y lo que aporta a la serie: dos del mismo rato cuentan una vez y lo que aportan suma exactamente
+  la serie del indicador mensual (``p_union_no_duplica`` en la tabla); una segunda pasada no
+  reescribe nada; un cambio de clasificación rehace el caso **y** a su vecino;
+- **las listas** leen la fila con la misma pieza de SQL de la bandeja y el historial
+  (``list_facts.IN_ZONE_SQL``) y dan lo mismo que la fila;
+- **el relleno** (``vigia-admin backfill-episode-time-in-zone``): en seco no escribe nada ni
+  audita; confirmado, audita antes de escribir; repetirlo deja la tabla igual
+  (``p_relleno_idempotente``); un episodio a caballo de dos meses se cuenta una vez y aporta lo
+  de los dos;
+- **el guardado** (``EpisodeTimeInZoneStore.save``): con cualquier fila generada, guardar dos veces
+  no cambia nada y un cálculo más viejo nunca pisa uno más nuevo; dos escritores a la vez dejan
+  una sola fila, la más nueva;
+- **la tarea** de una organización solo escribe las filas de la suya.
+
+Solo datos generados; reloj simulado desde la hora de la base (retro 14).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import uuid
+from collections.abc import Iterator, Sequence
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from sqlalchemy import text
+
+from tests.exposure_support import ExposureStack, exposure_stack
+from tests.integration.conftest import PostgresEndpoint
+from tests.integration.test_exposure_time_in_zone import _Runtime
+from tests.laz_support import LoopOrganization
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    EpisodeTimeInZoneWorker,
+    ZoneFill,
+)
+from vigia_platform.identity.application.admin_cli import (
+    AdminConfig,
+    Streams,
+    build_parser,
+    execute,
+)
+from vigia_platform.loop.adapters.postgres.episode_time_in_zone_store import (
+    EpisodeTimeInZoneStore,
+)
+from vigia_platform.loop.adapters.postgres.list_facts import IN_ZONE_SQL, listed_in_zone
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    RULE_VERSION,
+    CountedStatus,
+    EpisodeFigures,
+    ListedTimeInZone,
+)
+from vigia_platform.loop.domain.zone_exposure import EpisodeState, totals
+from vigia_platform.shared.context import ScopeContext
+
+pytestmark = pytest.mark.integration
+
+_MS = timedelta(milliseconds=1)
+_LISTED = text(
+    "SELECT p.subject_id, p.subject_kind, p.family, p.tier, p.single_occupancy_zone,"
+    " p.current_classification_outcome, false AS trial, @IN_ZONE@ AS in_zone"
+    " FROM loop.finding_state AS p"
+    " WHERE p.organization_id = :organization_id AND p.zone_id = :zone_id"
+    " AND p.subject_kind = 'finding'".replace("@IN_ZONE@", IN_ZONE_SQL)
+)
+"""Lo que da una lista del lazo de cada hallazgo de la zona: la misma pieza de la bandeja."""
+
+
+@pytest.fixture(scope="module")
+def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[ExposureStack]:
+    with exposure_stack(postgres_endpoint, "episode_time_in_zone") as built:
+        yield built
+
+
+@pytest.fixture
+def border(postgres_endpoint: PostgresEndpoint) -> Iterator[ExposureStack]:
+    with exposure_stack(postgres_endpoint, "episode_time_in_zone_border") as built:
+        yield built
+
+
+def _worker(stack: ExposureStack) -> EpisodeTimeInZoneWorker:
+    return EpisodeTimeInZoneWorker(
+        database=stack.database,
+        exposure=stack.service(),
+        clock=stack.world.stack.authz.sessions.clock,
+    )
+
+
+def _rows(stack: ExposureStack, zone_id: uuid.UUID) -> dict[uuid.UUID, dict[str, Any]]:
+    return {
+        row["episode_id"]: dict(row)
+        for row in stack.fetch(
+            "SELECT * FROM loop.episode_time_in_zone WHERE zone_id = $1", zone_id
+        )
+    }
+
+
+def _episode_of(stack: ExposureStack, subject: Any) -> uuid.UUID:
+    (row,) = stack.fetch(
+        "SELECT subject_id FROM loop.finding_state WHERE organization_id = $1"
+        " AND anchor_record_id = $2",
+        subject.organization.organization_id,
+        subject.record_id,
+    )
+    return uuid.UUID(str(row["subject_id"]))
+
+
+def _listed(
+    stack: ExposureStack, organization: LoopOrganization
+) -> dict[uuid.UUID, ListedTimeInZone]:
+    context = stack.context(organization)
+    # El mundo del lazo marca sus hallazgos como de zona unipersonal, y una lista no da entonces
+    # ninguna cifra por observación (BR-LAZ-06): aquí la zona sale al minuto.
+    stack.execute(
+        "UPDATE loop.finding_state SET single_occupancy_zone = false WHERE zone_id = $1",
+        organization.zone_id,
+    )
+
+    async def read() -> dict[uuid.UUID, ListedTimeInZone]:
+        async with stack.database.transaction(context) as transaction:
+            rows = (
+                await transaction.execute(
+                    _LISTED,
+                    {
+                        "organization_id": organization.organization_id,
+                        "zone_id": organization.zone_id,
+                    },
+                )
+            ).all()
+        return {uuid.UUID(str(row.subject_id)): listed_in_zone(dict(row._mapping)) for row in rows}
+
+    found: dict[uuid.UUID, ListedTimeInZone] = stack.run(read())
+    return found
+
+
+def _start(stack: ExposureStack, minutes: int) -> datetime:
+    """Un instante al inicio de un minuto, ``minutes`` antes de ahora."""
+    return (stack.now() - timedelta(minutes=minutes)).replace(second=0, microsecond=0)
+
+
+def test_the_worker_writes_each_case_and_what_it_adds_once(stack: ExposureStack) -> None:
+    organization = stack.world.organization()
+    context = stack.context(organization)
+    started = _start(stack, 30)
+    first = stack.finding(organization, started=started, duration=timedelta(seconds=30))
+    second = stack.finding(
+        organization, started=started + timedelta(seconds=10), duration=timedelta(seconds=30)
+    )
+    pending = stack.finding(
+        organization,
+        started=_start(stack, 20),
+        duration=timedelta(seconds=12),
+        confirmed=False,
+    )
+    filled = stack.run(_worker(stack).refresh(context))
+
+    assert [(f.zone_id, f.inserted, f.updated) for f in filled] == [(organization.zone_id, 3, 0)]
+    rows = _rows(stack, organization.zone_id)
+    a, b, c = (_episode_of(stack, subject) for subject in (first, second, pending))
+    # Tiempo en zona sin la espera de cierre del catálogo (3 s): 27 s, 27 s y 9 s.
+    assert {key: rows[key]["time_in_zone_ms"] for key in (a, b, c)} == {
+        a: 27_000,
+        b: 27_000,
+        c: 9_000,
+    }
+    assert rows[a]["last_seen_at"] == rows[a]["episode_ended_at"] - timedelta(seconds=3)
+    # El rato compartido cuenta una vez: el segundo solo aporta sus 10 s de después.
+    assert {key: rows[key]["counted_ms"] for key in (a, b, c)} == {a: 27_000, b: 10_000, c: 9_000}
+    assert {key: rows[key]["own_counted_ms"] for key in (a, b, c)} == {
+        a: 27_000,
+        b: 27_000,
+        c: 9_000,
+    }
+    assert {rows[key]["counted_status"] for key in (a, b, c)} == {"counts"}
+    assert {rows[key]["controlled_ms"] for key in (a, b, c)} == {0}
+    assert {rows[key]["rule_version"] for key in (a, b, c)} == {RULE_VERSION}
+    assert {rows[key]["settled"] for key in (a, b, c)} == {False}  # el mes sigue en curso
+    assert (rows[a]["state"], rows[c]["state"]) == ("confirmed", "pending")
+    # p_union_no_duplica en la tabla: lo que aportan suma exactamente la serie del mensual.
+    month = stack.run(stack.service().month_inputs(context, organization.zone_id, stack.period()))
+    reference = totals(month.series())
+    assert sum(row["counted_ms"] for row in rows.values()) == (
+        reference.confirmed_ms + reference.pending_ms
+    )
+    # Las listas dan lo mismo que la fila.
+    listed = _listed(stack, organization)
+    for key in (a, b, c):
+        assert (listed[key].time_in_zone_ms, listed[key].counted_ms) == (
+            rows[key]["time_in_zone_ms"],
+            rows[key]["counted_ms"],
+        )
+        assert listed[key].status is CountedStatus.COUNTS
+        assert listed[key].approximate is rows[key]["approximate"] is False
+    assert (listed[b].shared_ms, listed[b].uncovered_ms) == (17_000, 0)
+    # Una segunda pasada no reescribe nada: no hay nada sucio todavía.
+    before = _rows(stack, organization.zone_id)
+    assert stack.run(_worker(stack).refresh(context)) == ()
+    assert _rows(stack, organization.zone_id) == before
+
+
+def test_a_reclassification_rewrites_the_case_and_its_neighbour(stack: ExposureStack) -> None:
+    organization = stack.world.organization()
+    context = stack.context(organization)
+    started = _start(stack, 40)
+    first = stack.finding(
+        organization, started=started, duration=timedelta(seconds=30), confirmed=False
+    )
+    second = stack.finding(
+        organization, started=started + timedelta(seconds=10), duration=timedelta(seconds=30)
+    )
+    stack.run(_worker(stack).refresh(context))
+    a, b = _episode_of(stack, first), _episode_of(stack, second)
+    rows = _rows(stack, organization.zone_id)
+    # El confirmado manda sobre el pendiente: el pendiente solo aporta sus 10 s de antes.
+    assert (rows[a]["counted_ms"], rows[b]["counted_ms"]) == (10_000, 27_000)
+
+    content = stack.world.classification_content(
+        first,
+        outcome="false_positive",
+        reason_category="reflection_or_glare",
+        effect_on_loop="none",
+    )
+    receipt, applied = stack.world.write(organization, "classification", content)
+    assert applied is not None and applied.applied, (receipt, applied)
+    # Hasta que el trabajador la rehace, la lista dice el tiempo en zona y «por calcular» nada:
+    # lo que no suma es 0 sin calcular.
+    listed = _listed(stack, organization)
+    assert (listed[a].time_in_zone_ms, listed[a].counted_ms) == (27_000, 0)
+    assert listed[a].status is CountedStatus.NOT_COUNTED_STATE
+
+    filled = stack.run(_worker(stack).refresh(context))
+    assert [(f.inserted, f.updated) for f in filled] == [(0, 1)]
+    rows = _rows(stack, organization.zone_id)
+    assert (rows[a]["state"], rows[a]["counted_status"], rows[a]["counted_ms"]) == (
+        "false_positive",
+        "not_counted_state",
+        0,
+    )
+    assert rows[a]["time_in_zone_ms"] == 27_000  # lo que no suma conserva su tiempo en zona
+    assert rows[b]["counted_ms"] == 27_000
+
+
+def test_the_task_only_writes_its_organization(stack: ExposureStack) -> None:
+    mine, other = stack.world.organization(), stack.world.organization()
+    for organization in (mine, other):
+        stack.finding(organization, started=_start(stack, 25), duration=timedelta(seconds=30))
+    worker = _worker(stack)
+
+    async def run() -> None:
+        async with stack.database.transaction(stack.context(mine)) as transaction:
+            await worker.run(transaction)
+
+    stack.run(run())
+    assert len(_rows(stack, mine.zone_id)) == 1
+    assert _rows(stack, other.zone_id) == {}
+
+
+def _order(
+    stack: ExposureStack, organization: LoopOrganization, *argv: str
+) -> tuple[int, dict[str, Any]]:
+    authz = stack.world.stack.authz
+    runtime = _Runtime(stack)
+
+    async def builder(_config: Any, _provider: uuid.UUID) -> Any:
+        return runtime
+
+    stdout, stderr = io.StringIO(), io.StringIO()
+    arguments = build_parser().parse_args(
+        [
+            "backfill-episode-time-in-zone",
+            *("--organization", str(organization.organization_id)),
+            *("--zone", str(organization.zone_id)),
+            *("--operator", str(authz.operator_id)),
+            *argv,
+        ]
+    )
+    config = AdminConfig.from_environ(
+        {
+            "VIGIA_ENVIRONMENT": "test",
+            "VIGIA_PROVIDER_ORGANIZATION_ID": str(authz.provider_organization_id),
+        }
+    )
+    code: int = stack.run(
+        execute(arguments, config, builder, Streams(io.StringIO(), stdout, stderr))
+    )
+    output = stdout.getvalue().strip() or stderr.getvalue().strip().splitlines()[-1]
+    return code, json.loads(output)
+
+
+def _audited(stack: ExposureStack, organization: LoopOrganization) -> list[Any]:
+    return [
+        json.loads(row["filters"])
+        for row in stack.fetch(
+            "SELECT filters FROM shared.audit_entry"
+            " WHERE operation = 'episode_time_in_zone_backfilled'"
+            " AND resource_kind = 'zone' AND resource_id = $1 ORDER BY chain_sequence",
+            organization.zone_id,
+        )
+    ]
+
+
+def _counts(output: dict[str, Any]) -> tuple[int, int, int, int]:
+    (zone,) = output["zones"]
+    return zone["episodes"], zone["inserted"], zone["updated"], zone["unchanged"]
+
+
+def test_the_backfill_is_idempotent_audited_and_dry_run_writes_nothing(
+    stack: ExposureStack,
+) -> None:
+    organization = stack.world.organization()
+    for minutes in (35, 15):
+        stack.finding(organization, started=_start(stack, minutes), duration=timedelta(seconds=20))
+
+    code, dry = _order(stack, organization, "--dry-run")
+    assert (code, dry["dry_run"], _counts(dry)) == (0, True, (2, 2, 0, 0))
+    assert _rows(stack, organization.zone_id) == {}
+    assert _audited(stack, organization) == []
+
+    code, done = _order(stack, organization, "--yes")
+    assert (code, _counts(done)) == (0, (2, 2, 0, 0))
+    written = _rows(stack, organization.zone_id)
+    assert len(written) == 2
+    assert _audited(stack, organization) == [
+        {
+            "organization_id": str(organization.organization_id),
+            "zone_id": str(organization.zone_id),
+            "zones": [str(organization.zone_id)],
+        }
+    ]
+
+    # p_relleno_idempotente: la segunda vez no escribe nada ni audita, y la tabla queda igual.
+    stack.advance(60)
+    code, again = _order(stack, organization, "--yes")
+    assert (code, _counts(again)) == (0, (2, 0, 0, 2))
+    assert _rows(stack, organization.zone_id) == written
+    assert len(_audited(stack, organization)) == 1
+
+
+def test_a_case_across_two_months_counts_once_and_adds_both(border: ExposureStack) -> None:
+    organization = border.world.organization()
+    first = border.period()
+    _, end = border.bounds(first)
+    border.advance((end - border.now()).total_seconds() + 1200)
+    finding = border.finding(
+        organization, started=end - timedelta(seconds=20), duration=timedelta(seconds=45)
+    )
+    context = border.context(organization)
+    zone = border.fetch(
+        "SELECT z.plant_id, p.timezone FROM identity.zone z JOIN identity.plant p"
+        " ON p.plant_id = z.plant_id WHERE z.zone_id = $1",
+        organization.zone_id,
+    )[0]
+    fill: ZoneFill = border.run(
+        _worker(border).fill(
+            context,
+            zone_id=organization.zone_id,
+            plant_id=zone["plant_id"],
+            timezone=str(zone["timezone"]),
+            months=(first, border.period()),
+            write=True,
+        )
+    )
+    assert (fill.episodes, fill.inserted, fill.updated) == (1, 1, 0)
+    (row,) = _rows(border, organization.zone_id).values()
+    assert row["episode_id"] == _episode_of(border, finding)
+    # 42 s en zona: 20 s del primer mes y 22 s del segundo, sumados una vez.
+    assert (row["time_in_zone_ms"], row["counted_ms"]) == (42_000, 42_000)
+    assert row["settled"] is False  # el segundo mes sigue en curso
+
+
+def _figure(episode_id: uuid.UUID, at: datetime, counted: int) -> EpisodeFigures:
+    return EpisodeFigures(
+        episode_id=episode_id,
+        state=EpisodeState.CONFIRMED,
+        trial=False,
+        episode_ended_at=at + timedelta(seconds=40),
+        continues_open=False,
+        entered_at=at,
+        last_seen_at=at + timedelta(seconds=37),
+        approximate=False,
+        status=CountedStatus.COUNTS,
+        own_counted_ms=37_000,
+        counted_ms=counted,
+        controlled_ms=0,
+    )
+
+
+def _save(
+    stack: ExposureStack,
+    context: ScopeContext,
+    organization: LoopOrganization,
+    figures: Sequence[EpisodeFigures],
+    computed_at: datetime,
+) -> tuple[int, int]:
+    async def save() -> tuple[int, int]:
+        async with stack.database.transaction(context) as transaction:
+            saved = await EpisodeTimeInZoneStore().save(
+                transaction,
+                plant_id=organization.plant_id,
+                zone_id=organization.zone_id,
+                figures=figures,
+                settled=[True] * len(figures),
+                computed_at=computed_at,
+            )
+        return saved.inserted, saved.updated
+
+    result: tuple[int, int] = stack.run(save())
+    return result
+
+
+_SAVED: dict[str, LoopOrganization] = {}
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    counted=st.lists(st.integers(0, 37_000), min_size=1, max_size=5),
+    later=st.integers(1, 10_000),
+)
+def test_p_relleno_idempotente_saving_twice_changes_nothing_and_older_never_wins(
+    stack: ExposureStack, counted: list[int], later: int
+) -> None:
+    organization = _SAVED.setdefault("zone", stack.world.organization())
+    context = stack.context(organization)
+    now = stack.now()
+    figures = [_figure(uuid.uuid4(), now, value) for value in counted]
+    assert _save(stack, context, organization, figures, now) == (len(figures), 0)
+    stored = {key: row for key, row in _rows(stack, organization.zone_id).items()}
+    # Lo mismo otra vez, y lo mismo calculado después: nada cambia, ni ``computed_at``.
+    assert _save(stack, context, organization, figures, now) == (0, 0)
+    assert _save(stack, context, organization, figures, now + later * _MS) == (0, 0)
+    # Otra cifra de un cálculo anterior: no pisa la guardada.
+    older = [_figure(f.episode_id, now, 0 if f.counted_ms else 1) for f in figures]
+    assert _save(stack, context, organization, older, now - later * _MS) == (0, 0)
+    assert _rows(stack, organization.zone_id) == stored
+
+
+async def _write(
+    stack: ExposureStack,
+    context: ScopeContext,
+    organization: LoopOrganization,
+    figure: EpisodeFigures,
+    computed_at: datetime,
+) -> None:
+    async with stack.database.transaction(context) as transaction:
+        await EpisodeTimeInZoneStore().save(
+            transaction,
+            plant_id=organization.plant_id,
+            zone_id=organization.zone_id,
+            figures=[figure],
+            settled=[True],
+            computed_at=computed_at,
+        )
+        await asyncio.sleep(0.2)  # con la fila tomada, el otro escritor espera
+
+
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_two_writers_of_the_same_row_leave_one_row_the_newest(
+    stack: ExposureStack, newest_first: bool
+) -> None:
+    """El trabajador y el relleno a la vez sobre el mismo episodio: una sola fila, la del cálculo
+    más reciente, y ninguno falla, llegue antes el que llegue."""
+    organization = stack.world.organization()
+    context = stack.context(organization)
+    now = stack.now()
+    episode_id = uuid.uuid4()
+    older = (_figure(episode_id, now, 10_000), now)
+    newer = (_figure(episode_id, now, 20_000), now + timedelta(seconds=5))
+    first, second = (newer, older) if newest_first else (older, newer)
+
+    async def both() -> None:
+        await asyncio.gather(
+            _write(stack, context, organization, *first),
+            _write(stack, context, organization, *second),
+        )
+
+    stack.run(both())
+    assert [
+        (row["counted_ms"], row["computed_at"])
+        for row in _rows(stack, organization.zone_id).values()
+    ] == [(20_000, now + timedelta(seconds=5))]

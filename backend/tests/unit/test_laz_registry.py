@@ -49,6 +49,12 @@ from vigia_platform.accreditation.events import (
 )
 from vigia_platform.accreditation.export.download import ExportDownloads
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    SCHEDULE as EPISODE_TIME_IN_ZONE_SCHEDULE,
+)
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    TASK_NAME as EPISODE_TIME_IN_ZONE,
+)
 from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.task import METRICS_MATERIALIZE, METRICS_SCHEDULE
 from vigia_platform.accreditation.monthly.audit import SampleAuditService
@@ -336,13 +342,20 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
     # (loop); TASK-323: adoption_check, diaria, por organización (accreditation); TASK-312:
     # unclosable_review_due, diaria, por organización (loop). ``tasks()`` ordena por nombre, no
     # por orden de registro: "adoption_check" < "digest_weekly" < "email_delivery_events_poll" <
-    # "email_grouping" < "evaluate_deadlines" < "monthly_package" < "review_reminders" <
+    # "email_grouping" < "episode_time_in_zone" (A-154, E4) < "evaluate_deadlines" <
+    # "monthly_package" < "review_reminders" <
     # "unclosable_review_due" < "verify_loop_projection".
     assert [(t.task_name, t.unit, t.schedule, t.iteration) for t in tasks.tasks()] == [
         (ADOPTION_CHECK, ActorUnit.U04, ADOPTION_CHECK_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         (DIGEST_WEEKLY, ActorUnit.U04, DIGEST_WEEKLY_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         (EMAIL_DELIVERY_EVENTS_POLL, ActorUnit.U04, POLL_SCHEDULE, TaskIteration.GLOBAL),
         (EMAIL_GROUPING, ActorUnit.U04, EMAIL_GROUPING_SCHEDULE, TaskIteration.PER_ORGANIZATION),
+        (
+            EPISODE_TIME_IN_ZONE,
+            ActorUnit.U04,
+            EPISODE_TIME_IN_ZONE_SCHEDULE,
+            TaskIteration.PER_ORGANIZATION,
+        ),
         (
             "evaluate_deadlines",
             ActorUnit.U04,
@@ -414,12 +427,13 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
     # notification_engine, EMAIL_SENDERS (sin Consumer propio) y email_delivery_events.
     assert len(notifications_registration.CONSUMER_REGISTRARS) == 3
     assert len(registration.CONSUMER_REGISTRARS) == 3
-    # monthly_package (TASK-342 a 344) y adoption_check (TASK-323).
-    assert len(accreditation_registration.TASK_REGISTRARS) == 3
+    # monthly_package (TASK-342 a 344), adoption_check (TASK-323) y episode_time_in_zone (A-154).
+    assert len(accreditation_registration.TASK_REGISTRARS) == 4
     assert accreditation_registration.ACCREDITATION_TASKS == {
         METRICS_MATERIALIZE: (METRICS_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         MONTHLY_PACKAGE: (MONTHLY_PACKAGE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         ADOPTION_CHECK: (ADOPTION_CHECK_SCHEDULE, TaskIteration.PER_ORGANIZATION),
+        EPISODE_TIME_IN_ZONE: (EPISODE_TIME_IN_ZONE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
     }
     assert {
         METRICS_MATERIALIZE: (METRICS_SCHEDULE, TaskIteration.PER_ORGANIZATION),
@@ -433,6 +447,7 @@ def test_the_u04_units_register_only_what_their_tasks_added() -> None:
         INTERIM_CONTROL_REVIEW_DUE: (INTERIM_CONTROL_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         MONTHLY_PACKAGE: (MONTHLY_PACKAGE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         ADOPTION_CHECK: (ADOPTION_CHECK_SCHEDULE, TaskIteration.PER_ORGANIZATION),
+        EPISODE_TIME_IN_ZONE: (EPISODE_TIME_IN_ZONE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         EMAIL_DELIVERY_EVENTS_POLL: (POLL_SCHEDULE, TaskIteration.GLOBAL),
         EMAIL_GROUPING: (EMAIL_GROUPING_SCHEDULE, TaskIteration.PER_ORGANIZATION),
         DIGEST_WEEKLY: (DIGEST_WEEKLY_SCHEDULE, TaskIteration.PER_ORGANIZATION),
