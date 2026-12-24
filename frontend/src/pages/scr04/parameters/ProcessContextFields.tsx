@@ -96,7 +96,8 @@ export function processDraft(initial: Catalog): ProcessDraft {
   return {
     before_seconds:
       typeof before === 'number' && Number.isInteger(before)
-        ? String(before / 1000)
+        ? // eslint-disable-next-line no-restricted-syntax -- A-154: valor de un campo de formulario que se edita en segundos
+          String(before / 1000)
         : String(DEFAULT_BEFORE_SECONDS),
     variables: Array.isArray(variables)
       ? variables.map((value: unknown) => {

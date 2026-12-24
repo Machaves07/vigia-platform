@@ -93,6 +93,7 @@ export function signalDrafts(initial: Catalog): SignalDraft[] {
               unit: unit ?? 'm_per_min',
               above: numeric(threshold.asserted_above),
             },
+      // eslint-disable-next-line no-restricted-syntax -- A-154: valor de un campo de formulario que se edita en segundos
       hold_seconds: typeof hold === 'number' && Number.isInteger(hold) ? String(hold / 1000) : '',
     };
   });

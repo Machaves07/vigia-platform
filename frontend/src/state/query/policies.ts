@@ -99,7 +99,7 @@ const POLICY_KINDS = {
   'GET /accreditation/exposure': 'reference',
   'GET /accreditation/adoption': 'reference',
   'GET /accreditation/metrics': 'reference',
-  // La exposición medida de un día (A-139): se vuelve a pedir al clasificar una observación.
+  // Lo visto en marcha de un día (A-139; no es la exposición, A-154): se vuelve a pedir al clasificar.
   'GET /accreditation/measured-exposure': 'reference',
   // Su resumen de la Semana y el Mes (A-139, entrega 3).
   'GET /accreditation/measured-exposure/summary': 'reference',

@@ -122,6 +122,16 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(view.one(`[data-row="${findingId(1)}"] [data-part="exposure"] small`)?.textContent).toBe(
       text('scr08_lists.seen_running'),
     );
+    // m_aclaracion_solo_title: la aclaración llega al lector de pantalla y al teclado desde el enlace.
+    const described = view.one(`[data-row="${findingId(1)}"] a`)?.getAttribute('aria-describedby');
+    expect(described).toBeTruthy();
+    expect(document.getElementById(described ?? '')?.textContent).toBe(
+      text('scr08_lists.seen_running_long'),
+    );
+    // Sin cifra no hay nada que aclarar.
+    expect(view.one(`[data-row="${findingId(3)}"] a`)?.hasAttribute('aria-describedby')).toBe(
+      false,
+    );
     expect(of(1)).toContain('Zona sintética 1');
     // El plazo que ya pasó no se dice como si faltara.
     expect(of(1)).toContain('El plazo era el martes 10 de marzo');

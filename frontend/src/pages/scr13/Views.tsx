@@ -67,11 +67,12 @@ export function MetricView({
 export function SeriesView({
   series,
   title = text('scr13.hours'),
-  valueLabel = text('scr13.confirmed'),
+  valueLabel,
 }: {
   readonly series: unknown;
   readonly title?: string;
-  readonly valueLabel?: string;
+  /** Qué mide la serie: sin valor por defecto, para que ningún gráfico herede un nombre viejo. */
+  readonly valueLabel: string;
 }) {
   return <MetricsChart title={title} valueLabel={valueLabel} series={parseMetricsSeries(series)} />;
 }

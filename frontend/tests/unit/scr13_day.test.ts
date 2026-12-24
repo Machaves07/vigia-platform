@@ -148,11 +148,11 @@ describe('qué marca se tocó', () => {
     expect([ceiling([], 1), ceiling([20_001], 1), ceiling([61_000], 60)]).toEqual([
       20_000, 40_000, 120_000,
     ]);
-    expect([axisValue(20_000), axisValue(60_000), axisValue(120_000)]).toEqual([
-      '20 s',
-      '60 s',
-      '2 min',
-    ]);
+    // La marca del eje se lee como cualquier otra duración: «1 min», no «60 s» (A-154, R-EXP-12).
+    expect([axisValue(20_000), axisValue(60_000), axisValue(120_000)]).toEqual(
+      [20_000, 60_000, 120_000].map(duration),
+    );
+    expect(plain(axisValue(60_000))).toBe('1 min');
   });
 });
 

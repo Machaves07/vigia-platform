@@ -46,6 +46,7 @@ export function placed<T extends Observed>(
     return [{ item, at, timeZone: validTimeZone(declared) ? declared : 'UTC' }];
   });
   const minuteOf = ({ item, at }: (typeof rows)[number]) =>
+    // eslint-disable-next-line no-restricted-syntax -- A-154: agrupa por minuto del reloj, no muestra una duración
     `${item.zone_id}:${String(Math.floor(at / MINUTE))}`;
   const inMinute = new Map<string, number>();
   for (const row of rows) inMinute.set(minuteOf(row), (inMinute.get(minuteOf(row)) ?? 0) + 1);

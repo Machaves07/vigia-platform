@@ -8,6 +8,10 @@
  * - Solo `src/ports/**` importa `src/client/**` (BR-APP-62).
  * - `no-console` como error salvo en `src/ports/base/devLog.ts` (NFR-APP-42).
  * - La hora del sistema solo se lee en `src/state/clock.ts` (PAT-APP-RES-06).
+ * - En `src/`, nadie pasa milisegundos a segundos, minutos u horas a mano: las duraciones se leen con
+ *   `src/texts/duration.ts` (A-154, R-EXP-12). Cada excepción lleva su
+ *   `eslint-disable-next-line no-restricted-syntax -- A-154: <motivo>`, y
+ *   `tests/properties/a154_one_duration.test.tsx` tiene la lista cerrada de las que hay.
  *
  * `tests/unit/lint/rules.test.ts` comprueba que cada prohibición falla con su regla nombrada.
  */
@@ -54,6 +58,36 @@ const SYSTEM_TIME = [
     selector: "CallExpression[callee.object.name='performance'][callee.property.name='now']",
     message: 'PAT-APP-RES-06: performance.now() solo en src/state/clock.ts; recibe un Clock.',
   },
+];
+
+/**
+ * Duraciones a mano fuera del formateador único (A-154, R-EXP-12): dividir entre 1000, 60 000,
+ * 3600 o 3 600 000 (o entre SECOND, MINUTE u HOUR), o multiplicar un cociente por 3600 o
+ * 3 600 000, para mostrar la cifra. Atrapa también `String(x / 1000)`, `number(x / 60_000)` y
+ * `format(f(a, b) / 1000)`, porque mira la división, no la función que la rodea.
+ */
+const DURATION_MESSAGE =
+  'A-154 (R-EXP-12): no pases milisegundos a otra unidad a mano; usa duration() de @/texts/duration. ' +
+  'Si no es una duración que se muestre, explica el motivo con eslint-disable-next-line … -- A-154: <motivo>.';
+const DURATION_BY_HAND = [
+  ...[1000, 60000, 3600, 3600000].map((divisor) => ({
+    selector: `BinaryExpression[operator='/'][right.value=${String(divisor)}]`,
+    message: DURATION_MESSAGE,
+  })),
+  {
+    selector: "BinaryExpression[operator='/'][right.name=/^(SECOND|MINUTE|HOUR)(_MS)?$/]",
+    message: DURATION_MESSAGE,
+  },
+  ...[3600, 3600000].flatMap((factor) => [
+    {
+      selector: `BinaryExpression[operator='*'][right.value=${String(factor)}]`,
+      message: DURATION_MESSAGE,
+    },
+    {
+      selector: `BinaryExpression[operator='*'][left.value=${String(factor)}]`,
+      message: DURATION_MESSAGE,
+    },
+  ]),
 ];
 
 const CLIENT_IMPORT = {
@@ -112,6 +146,17 @@ export default tseslint.config(
       'no-restricted-syntax': ['error', ...HTML_INJECTION, ...SYSTEM_TIME],
       'no-restricted-imports': ['error', CLIENT_IMPORT],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...HTML_INJECTION, ...SYSTEM_TIME, ...DURATION_BY_HAND],
+    },
+  },
+  {
+    // El formateador único: aquí sí se pasa de milisegundos a segundos, minutos y horas.
+    files: ['src/texts/duration.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...HTML_INJECTION, ...SYSTEM_TIME] },
   },
   {
     files: ['src/ports/**'],

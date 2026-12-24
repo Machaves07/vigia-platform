@@ -195,6 +195,8 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     expect(asked?.get('to')).toBe('2026-03-11T05:00:00.000Z');
     expect(asked?.getAll('zone_id')).toEqual([ZONE]);
     expect(view.rows()[0]).toBe(findingId(0));
+    // m_fila_controlada_muda: cada una dice qué es su cifra, como el día que la agrupa (A-154).
+    expect(view.one(`[data-row="${findingId(0)}"] span`)?.textContent).toBe(seen(10_000));
     expect(view.where()).toBe(`/history?t=controlled&d=2026-03-10&dz=${ZONE}`);
     expect(await axe(view.container)).toHaveNoViolations();
     press(view, `[data-row="${findingId(12)}"]`);

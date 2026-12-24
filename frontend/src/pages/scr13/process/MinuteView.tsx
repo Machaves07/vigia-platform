@@ -46,6 +46,12 @@ import styles from './process.module.css';
 
 const MINUTE_MS = 60_000;
 
+/** El valor de una barra: el eje de las figuras va en segundos, rotulado «(segundos)». */
+function chartSeconds(ms: number): number {
+  // eslint-disable-next-line no-restricted-syntax -- A-154: escala numérica del eje de la figura, rotulada «(segundos)»; la tabla usa duration()
+  return ms / 1000;
+}
+
 /**
  * La marcha de una casilla. `running_ms` también queda corto cuando falta un trozo de lectura: si la
  * serie trae la señal de energía del catálogo, es ella la que dice si hubo un cambio. Con esa señal
@@ -181,12 +187,14 @@ function MinuteSeriesView({
       ))}
       <BarFigure
         title={text('scr13_process.minute.presence')}
-        data={chartOf((slot) => (slot.point === null ? null : slot.point.presence_ms / 1000))}
+        data={chartOf((slot) =>
+          slot.point === null ? null : chartSeconds(slot.point.presence_ms),
+        )}
       />
       <BarFigure
         title={text('scr13_process.minute.presence_running')}
         data={chartOf((slot) =>
-          slot.point === null ? null : slot.point.presence_running_ms / 1000,
+          slot.point === null ? null : chartSeconds(slot.point.presence_running_ms),
         )}
       />
       {conditions.map((id) => (
@@ -195,7 +203,7 @@ function MinuteSeriesView({
           title={fill('scr13_process.minute.condition', { name: conditionName(id) })}
           data={chartOf((slot) => {
             const found = slot.point?.conditions.find((c) => c.standard_id === id);
-            return found === undefined ? 0 : found.true_ms / 1000;
+            return found === undefined ? 0 : chartSeconds(found.true_ms);
           })}
         />
       ))}

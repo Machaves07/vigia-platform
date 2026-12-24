@@ -187,11 +187,11 @@ function IndicatorsTable({
   const points = data.groups.flatMap((group) => {
     const period = groupLabel(group, data.group_by);
     return [
-      { zone: total, period, value: group.totals.exposure_ms / 60_000 },
+      { zone: total, period, value: chartMinutes(group.totals.exposure_ms) },
       ...group.parts.map((part) => ({
         zone: name(part.id),
         period,
-        value: part.totals.exposure_ms / 60_000,
+        value: chartMinutes(part.totals.exposure_ms),
       })),
     ];
   });
@@ -265,6 +265,12 @@ function IndicatorsTable({
       />
     </>
   );
+}
+
+/** El valor de una barra: el eje del gráfico va en minutos, rotulado «min» (`indicators.chart_value`). */
+function chartMinutes(ms: number): number {
+  // eslint-disable-next-line no-restricted-syntax -- A-154: escala numérica del eje del gráfico, rotulada «min»; la tabla usa duration()
+  return ms / 60_000;
 }
 
 function sameRequest(data: Indicators, applied: Applied): boolean {

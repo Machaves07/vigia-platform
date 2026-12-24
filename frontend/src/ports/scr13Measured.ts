@@ -1,5 +1,6 @@
 /**
- * Puerto de SCR-13 para la exposición medida por zona y día (A-139). El servidor suma, reparte y
+ * Puerto de SCR-13 para lo visto con la máquina en marcha por zona y día (A-139; no es la exposición,
+ * que es el tiempo en zona, A-154). El servidor suma, reparte y
  * autoriza; la consola pide un día y lo muestra.
  *
  * Sin `zoneId`, las zonas que la sesión puede leer, agrupadas por nodo. Una respuesta de otro día o
@@ -58,7 +59,7 @@ export function measuredClock() {
   return currentTransport().clock;
 }
 
-/** La exposición de un día local, de una zona o de todas las de la sesión. */
+/** Lo visto en marcha de un día local, de una zona o de todas las de la sesión. */
 export async function readDay(
   day: string,
   zoneId: string | null,

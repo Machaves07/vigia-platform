@@ -16,6 +16,7 @@ import type { LoopConfiguration } from '@/ports/scr01Hierarchy';
 import type { LoopConfiguration as StepsConfiguration } from '@/ports/scr09Classify';
 import { loadObservationWords, sayObservation, text, texts } from '@/texts';
 import { label } from '@/texts/labels';
+import { duration } from '@/texts/duration';
 import words from '@/texts/vocabulary/observation.json';
 
 import { exampleFor } from '../../msw/handlers';
@@ -288,7 +289,9 @@ describe('«Es lo mismo», solo de una confirmada', { timeout: 60_000 }, () => {
     await ready(view, 2);
     const offer = need(part(view, 'same_as'));
     expect(offer.textContent).toContain(text('scr13_steps.same.look'));
-    expect(offer.textContent).toContain('15 min antes hubo otra');
+    expect(offer.textContent).toContain(
+      fill('scr13_steps.same.before', { duration: duration(15 * 60_000) }),
+    );
     expect(screen.queryAllByRole('alert')).toEqual([]);
   });
 });
