@@ -33,7 +33,7 @@ from datetime import date
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from vigia_contracts.models.enumerations import EvidenceTier, PredicateFamily
 
 from vigia_platform.identity.authz.matrix import PermissionKey
@@ -132,8 +132,8 @@ class ClosedFindingOut(_Strict):
     """Lo de su tiempo en zona sin cobertura (no observable o con la compuerta revocada)."""
     shared_ms: int | None
     """Lo contado que se queda otra observación del mismo rato («compartido»)."""
-    closed_at: str | None
-    """Cuándo se firmó el cierre; ``null`` si no se cerró."""
+    closed_at: Annotated[str, Field(json_schema_extra={"format": "date-time"})] | None
+    """Cuándo se firmó el cierre (una marca con zona horaria); ``null`` si no se cerró."""
     action: ListedActionOut | None
     trial: bool = False
     """Es del ensayo: pasó antes del día desde el que cuenta su zona (A-152)."""

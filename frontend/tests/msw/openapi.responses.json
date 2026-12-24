@@ -6289,7 +6289,8 @@
         "closed_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time"
             },
             {
               "type": "null"
@@ -12711,7 +12712,8 @@
     "ListedActionOut": {
       "properties": {
         "summary": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "assignee_role": {
           "anyOf": [
@@ -12729,7 +12731,8 @@
         "control_review_due_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time"
             },
             {
               "type": "null"

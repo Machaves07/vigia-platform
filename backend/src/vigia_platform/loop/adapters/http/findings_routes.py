@@ -51,7 +51,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from vigia_contracts.models.enumerations import EvidenceTier, PredicateFamily
 
 from vigia_platform.fleet.adapters.http.process_context import (
@@ -164,15 +164,17 @@ class InboxStandardOut(_Strict):
 class ListedActionOut(_Strict):
     """La acción vigente como la dice una lista (A-141): lo que ya enseña el detalle, en corto."""
 
-    summary: str
-    """El principio de lo que se hará (160 caracteres); cortado, termina en «…»."""
+    summary: Annotated[str, Field(min_length=1)]
+    """El principio de lo que se hará (160 caracteres); cortado, termina en «…». Nunca vacío: la
+    acción exige su descripción."""
     assignee_role: str | None
     """El cargo de quien responde (el rol con que hoy cubre la zona). El nombre, solo en el detalle:
     esta lista no deja auditoría de consulta (BR-LAZ-09)."""
     has_evidence: bool
     """Ya se registró lo que se hizo: solo falta la firma."""
-    control_review_due_at: str | None
-    """Cuándo se revisa su control temporal; ``null`` si no tiene. La acción vence igual."""
+    control_review_due_at: Annotated[str, Field(json_schema_extra={"format": "date-time"})] | None
+    """Cuándo se revisa su control temporal (una marca con zona horaria); ``null`` si no tiene.
+    La acción vence igual."""
 
 
 class InboxItemOut(_Strict):

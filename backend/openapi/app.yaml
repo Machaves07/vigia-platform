@@ -8933,6 +8933,7 @@
         "closed_at":
           "anyOf":
             - "type": "string"
+              "format": "date-time"
             - "type": "null"
           "title": "Closed At"
         "action":
@@ -14078,6 +14079,7 @@
       "properties":
         "summary":
           "type": "string"
+          "minLength": 1
           "title": "Summary"
         "assignee_role":
           "anyOf":
@@ -14090,6 +14092,7 @@
         "control_review_due_at":
           "anyOf":
             - "type": "string"
+              "format": "date-time"
             - "type": "null"
           "title": "Control Review Due At"
       "additionalProperties": false
