@@ -465,6 +465,7 @@ def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measure
     # Hoy el detalle da el tiempo en zona de la observación también en una zona unipersonal (D4).
     assert findings[(Check.C12, View.DETAIL, "con_cifra")] == (0, 1, Unit.COUNT)
     # Las listas no dan cifra por observación en una unipersonal: el comprobador las lee así.
+    assert (Check.C12, View.LISTS, "con_cifra") not in findings
     assert result.tallies[Check.C12].compared == 4
     # El aporte de cada episodio se mira, pero solo sale contado.
     assert result.tallies[Check.C6].compared == 1
@@ -722,3 +723,22 @@ def test_a_stored_row_counts_controlled_risk_apart_c8() -> None:
         (f"aporte:{controlled.episode_id}", 0, 15_000),
         (f"controlado:{controlled.episode_id}", 15_000, 0),
     }
+
+
+def test_a_trial_case_adds_nothing_even_where_its_month_still_counts_it() -> None:
+    """A-152: un caso del ensayo no aporta nada en ninguna lista, aunque la serie de su mes (el
+    de antes de ``counts_from``, que el informe no genera) todavía lo cuente."""
+    month = _month([EVENING])
+    evidence = _evidence(month, [EVENING], stored=_stored(month))
+    observations = tuple(replace(o, trial=True) for o in evidence.observations)
+    listed = {
+        key: replace(value, counted_ms=0, status=CountedStatus.TRIAL)
+        for key, value in evidence.days[0].listed.items()
+    }
+    evidence = replace(
+        evidence,
+        observations=observations,
+        days=tuple(replace(day, listed=listed) for day in evidence.days),
+    )
+    result = check_zone(evidence)
+    assert [f for f in result.findings if f.check is Check.C7] == []

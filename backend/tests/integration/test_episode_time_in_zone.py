@@ -41,16 +41,19 @@ from tests.exposure_support import ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_exposure_time_in_zone import _Runtime
 from tests.laz_support import LoopOrganization
+from vigia_platform.accreditation.detail_codes import AccreditationDetailCode
 from vigia_platform.accreditation.exposure.time_in_zone_worker import (
     EpisodeTimeInZoneWorker,
     ZoneFill,
 )
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
+    ExitCode,
     Streams,
     build_parser,
     execute,
 )
+from vigia_platform.ledger.application.coverage import CoverageZoneNotFound
 from vigia_platform.loop.adapters.postgres.episode_time_in_zone_store import (
     EpisodeTimeInZoneStore,
 )
@@ -267,7 +270,10 @@ def test_the_task_only_writes_its_organization(stack: ExposureStack) -> None:
 
 
 def _order(
-    stack: ExposureStack, organization: LoopOrganization, *argv: str
+    stack: ExposureStack,
+    organization: LoopOrganization,
+    *argv: str,
+    zone: uuid.UUID | None = None,
 ) -> tuple[int, dict[str, Any]]:
     authz = stack.world.stack.authz
     runtime = _Runtime(stack)
@@ -280,7 +286,7 @@ def _order(
         [
             "backfill-episode-time-in-zone",
             *("--organization", str(organization.organization_id)),
-            *("--zone", str(organization.zone_id)),
+            *("--zone", str(zone or organization.zone_id)),
             *("--operator", str(authz.operator_id)),
             *argv,
         ]
@@ -479,13 +485,38 @@ def test_two_writers_of_the_same_row_leave_one_row_the_newest(
     first, second = (newer, older) if newest_first else (older, newer)
 
     async def both() -> None:
-        await asyncio.gather(
-            _write(stack, context, organization, *first),
-            _write(stack, context, organization, *second),
-        )
+        async def after() -> None:
+            await asyncio.sleep(0.05)  # el primero ya tiene la fila tomada
+            await _write(stack, context, organization, *second)
+
+        await asyncio.gather(_write(stack, context, organization, *first), after())
 
     stack.run(both())
     assert [
         (row["counted_ms"], row["computed_at"])
         for row in _rows(stack, organization.zone_id).values()
     ] == [(20_000, now + timedelta(seconds=5))]
+
+
+def test_a_month_without_coverage_is_missing_and_writes_nothing(
+    stack: ExposureStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fallo cerrado: sin la línea de tiempo de U-02 la zona no se escribe y se dice qué falta; las
+    listas siguen calculando el tiempo en zona al vuelo."""
+    organization = stack.world.organization()
+    stack.finding(organization, started=_start(stack, 25), duration=timedelta(seconds=30))
+
+    async def down(*_: Any, **__: Any) -> Any:
+        raise CoverageZoneNotFound()
+
+    monkeypatch.setattr(stack.coverage, "linea_de_tiempo", down)
+    (fill,) = stack.run(_worker(stack).refresh(stack.context(organization)))
+    assert fill.missing == [(stack.period(), AccreditationDetailCode.COVERAGE_UNAVAILABLE.value)]
+    assert (fill.inserted, fill.updated) == (0, 0)
+    assert _rows(stack, organization.zone_id) == {}
+
+
+def test_the_backfill_of_a_zone_that_does_not_exist_is_not_found(stack: ExposureStack) -> None:
+    organization = stack.world.organization()
+    code, output = _order(stack, organization, "--yes", zone=uuid.uuid4())
+    assert (code, output["error"]) == (ExitCode.REJECTED, "not_found")

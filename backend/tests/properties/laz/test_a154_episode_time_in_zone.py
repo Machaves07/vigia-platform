@@ -355,6 +355,9 @@ def test_what_does_not_count_keeps_its_time_and_adds_zero(
     assert figure.status is status
     assert figure.time_in_zone_ms == 27_000
     assert figure.counted_ms == (27_000 if status is CountedStatus.COUNTS else 0)
+    # Lo que no suma no comparte nada: «compartido» solo vale para lo que aporta.
+    listed = listed_time_in_zone(_stored(figure), episode, single_occupancy=False)
+    assert listed.shared_ms == (0 if status is CountedStatus.COUNTS else None)
     assert (
         counted_status(family=family, tier=tier, state=state, trial=False, computable=True)
         is status
@@ -402,3 +405,30 @@ def test_an_episode_outside_every_month_is_an_error() -> None:
     episode = _one(EpisodeState.CONFIRMED, start=_T0 + timedelta(days=3))
     with pytest.raises(ValueError, match="meses"):
         episode_figures([episode], [_part()])
+
+
+def test_a_month_touches_half_open_and_an_empty_episode_by_its_instant() -> None:
+    part = replace(_part(), series=())
+    start, end = to_ms(_ZONE_SPAN.start), to_ms(_ZONE_SPAN.end)
+    assert part.touches(start - 10, start + 1)
+    assert not part.touches(start - 10, start)  # termina justo donde empieza el mes
+    assert not part.touches(end, end + 10)
+    assert part.touches(start, start)
+    assert not part.touches(end, end)
+
+
+def test_without_a_row_there_is_nothing_stored() -> None:
+    assert StoredFigures.of(None) is None
+
+
+def test_the_window_of_the_day_counts_only_its_state() -> None:
+    from vigia_platform.loop.domain.zone_exposure import MinuteSlice, window_of_day
+
+    minute = _T0
+    series = [
+        MinuteSlice(minute_utc=minute, episode_id=uuid.UUID(int=1), state=state, ms=amount)
+        for state, amount in ((EpisodeState.PENDING, 1_000), (EpisodeState.CONFIRMED, 500))
+    ]
+    period = Span(minute, minute + timedelta(minutes=1))
+    assert window_of_day(series, UTC, 60, period) == ((15 * 60, 500),)
+    assert window_of_day(series, UTC, 60, period, EpisodeState.PENDING) == ((15 * 60, 1_000),)
