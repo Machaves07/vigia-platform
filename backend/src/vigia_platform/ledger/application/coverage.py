@@ -95,7 +95,6 @@ __all__ = [
     "CoverageTimeline",
     "CoverageZoneNotFound",
     "PeriodTooLong",
-    "UnauditedCoverage",
 ]
 
 OBSERVABILITY_TYPE: Final = "observability_event_received"
@@ -905,6 +904,10 @@ class UnauditedCoverage(CoverageService):
     operador que corre entero en transacciones ``READ ONLY`` y no escribe nada, tampoco en la
     auditoría (la escritura fallaría). No sirve la cobertura a ninguna persona ni a ninguna ruta:
     quien se la enseña a alguien usa ``CoverageService``, que audita cada consulta (BR-NUC-59).
+
+    No está en ``__all__`` a propósito, y ``tests/unit/test_unaudited_coverage_boundary.py`` exige
+    que solo la nombren este módulo y ``accreditation.coherence.reader``: usarla en otro sitio,
+    por ejemplo en una ruta, deja de auditar la cobertura.
     """
 
     def __init__(self, *, database: LedgerDatabase, clock: Clock | None = None) -> None:

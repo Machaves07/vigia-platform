@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from vigia_platform.accreditation.coherence import admin
+from vigia_platform.accreditation.coherence import admin, reader
 from vigia_platform.accreditation.coherence.checks import Check, Unit, View, ZoneResult
 from vigia_platform.accreditation.coherence.reader import CoherenceReport, MissingInput
 from vigia_platform.identity.application.admin_cli import (
@@ -197,3 +197,54 @@ def test_each_check_says_its_status_the_delivery_that_closes_it_and_each_discrep
         f"  zona {_ZONE} · 2026-11 · C1 · indicador_mensual · pending: esperado 0 ms,"
         " encontrado 1 ms, diferencia +1 ms (lo cierra E8)",
     ]
+
+
+def test_the_coverage_of_the_checker_reads_through_the_read_only_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La línea de tiempo sin auditar recibe ``ReadOnlyDatabase``, nunca la base tal cual: así una
+    escritura suya también fallaría."""
+    built: list[Any] = []
+
+    class _Stop(Exception):
+        pass
+
+    class _Contexts:
+        def provider_audit_context(self) -> Any:
+            raise _Stop
+
+        def context_for_organization(self, task: Any, organization_id: uuid.UUID) -> Any:
+            raise _Stop
+
+    class _Clock:
+        def now(self) -> datetime:
+            return datetime(2026, 12, 24, 5, 0, tzinfo=UTC)
+
+        def monotonic(self) -> float:
+            return 0.0
+
+        def sleep(self, seconds: float) -> None:
+            return None
+
+    def recorder(**arguments: Any) -> Any:
+        built.append(arguments)
+        return object()
+
+    monkeypatch.setattr(reader, "UnauditedCoverage", recorder)
+    database = object()
+    with pytest.raises(_Stop):
+        asyncio.run(
+            reader.check_coherence(
+                database=database,  # type: ignore[arg-type]
+                authorizer=object(),  # type: ignore[arg-type]
+                contexts=_Contexts(),
+                clock=_Clock(),
+                first_day=date(2026, 12, 1),
+                last_day=date(2026, 12, 1),
+                organization_id=_ORGANIZATION,
+                zone_id=None,
+            )
+        )
+    ((arguments,),) = [built]
+    assert isinstance(arguments["database"], reader.ReadOnlyDatabase)
+    assert arguments["database"]._database is database
