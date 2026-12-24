@@ -645,3 +645,19 @@ def test_the_folds_add_by_state_and_cut_by_minute() -> None:
     assert sum(hour_of_day(series, UTC, 60, EpisodeState.PENDING)) == 2_000
     assert sum(hour_of_day(series, UTC, 60, EpisodeState.CONTROLLED)) == 4_000
     assert hour_of_day(series, UTC, 60)[8] == 9_000
+
+
+def test_counted_instants_cut_the_revocation_at_both_borders() -> None:
+    """Una revocación que empieza antes de lo observable y otra que termina después: lo contado es
+    solo lo que queda entre las dos, sin tramos vacíos ni al revés."""
+    base = datetime(2026, 12, 10, 8, 0, tzinfo=UTC)
+
+    def second(offset: int) -> datetime:
+        return base + timedelta(seconds=offset)
+
+    counted = counted_instants(
+        (Span(second(0), second(1000)),),
+        (Span(second(-10), second(150)), Span(second(500), second(2000))),
+        Span(second(-60), second(2000)),
+    )
+    assert counted == ((to_ms(second(150)), to_ms(second(500))),)
