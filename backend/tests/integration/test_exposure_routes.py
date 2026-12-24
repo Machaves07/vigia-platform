@@ -81,7 +81,9 @@ def test_the_three_figures_the_timeline_and_the_notice(
     organization = stack.world.organization()
     coordinator = stack.member(organization)
     now = stack.now()
-    started = now - timedelta(minutes=20)
+    # Al inicio de un minuto: sus 27 s en zona (de :00 a :27) nunca cruzan una hora en punto, y
+    # caen en un solo cubo horario (con exposure-v3, D6, un rato que cruza se reparte entre dos).
+    started = (now - timedelta(minutes=20)).replace(second=0, microsecond=0)
     stack.finding(organization, started=started, duration=timedelta(seconds=30))
     stack.finding(
         organization,
