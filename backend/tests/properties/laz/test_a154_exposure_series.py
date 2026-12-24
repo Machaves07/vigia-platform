@@ -507,7 +507,7 @@ def _month(
 
 def test_a_moment_across_the_hour_is_split_between_both_hours() -> None:
     """D6: de 10:59:40 a 11:00:20, 20 s a las 10 y 20 s a las 11 (antes, 40 s a las 10)."""
-    start = datetime(2026, 12, 22, 10, 59, 40, tzinfo=_BOGOTA)
+    start = datetime(2026, 12, 15, 10, 59, 40, tzinfo=_BOGOTA)
     figures = _month((_episode(start, 40, "confirmed"),))
     assert figures.confirmed_ms == 40_000
     hits = {
@@ -516,15 +516,16 @@ def test_a_moment_across_the_hour_is_split_between_both_hours() -> None:
     assert hits == {600: 20_000, 660: 20_000}
 
 
-def test_the_case_of_the_22nd_counts_its_time_in_zone_once() -> None:
-    """El caso de prueba del 22-12 (sintético): 38,2 s en zona, con otro hallazgo del mismo tramo,
-    cuenta 38,2 s una vez."""
-    start = datetime(2026, 12, 22, 16, 13, 5, tzinfo=_BOGOTA)
-    first = _episode(start, 38.2, "confirmed", salt=1)
+def test_two_findings_of_the_same_stretch_count_their_time_in_zone_once() -> None:
+    """Dos hallazgos del mismo tramo (otro estándar, las mismas horas) cuentan su tiempo en zona
+    una sola vez."""
+    madrid = ZoneInfo("Europe/Madrid")
+    start = datetime(2026, 12, 9, 9, 41, 17, tzinfo=madrid)
+    first = _episode(start, 51.7, "confirmed", salt=1)
     twin = replace(first, episode_id=uuid.UUID(int=2), family="coexistence")
-    figures = _month((first, twin))
-    assert (figures.confirmed_ms, figures.pending_ms, figures.controlled_ms) == (38_200, 0, 0)
-    assert sum(bucket.confirmed_ms for bucket in figures.hourly) == 38_200
+    figures = _month((first, twin), madrid)
+    assert (figures.confirmed_ms, figures.pending_ms, figures.controlled_ms) == (51_700, 0, 0)
+    assert sum(bucket.confirmed_ms for bucket in figures.hourly) == 51_700
 
 
 def test_priority_confirmed_then_pending_then_controlled_and_ties_by_start_and_id() -> None:
@@ -549,6 +550,24 @@ def test_priority_confirmed_then_pending_then_controlled_and_ties_by_start_and_i
     owners = by_episode(series)
     assert owners[uuid.UUID(int=4)].pending_ms == 40_000
     assert uuid.UUID(int=5) not in owners
+
+
+def test_between_two_of_the_same_state_the_one_that_entered_first_keeps_what_they_share() -> None:
+    """Desempate de R-EXP-4 por la entrada, no por el ``episode_id``: el que entró primero tiene el
+    id **mayor** y aun así se queda el rato compartido."""
+    start = datetime(2026, 12, 10, 8, 0, tzinfo=_BOGOTA)
+    first = _episode(start, 60, "confirmed", salt=9)
+    later = _episode(start + timedelta(seconds=10), 60, "confirmed", salt=1)
+    period = Span(start - _HOUR, start + _HOUR)
+    series = exposure_series(
+        (later.zone_episode(), first.zone_episode()),
+        counted_instants((period,), (), period),
+        period,
+    )
+    owners = by_episode(series)
+    # El primero, [0, 60); el segundo solo lo suyo, [60, 70).
+    assert owners[uuid.UUID(int=9)] == StateTotals(confirmed_ms=60_000)
+    assert owners[uuid.UUID(int=1)] == StateTotals(confirmed_ms=10_000)
 
 
 def test_controlled_risk_never_takes_from_confirmed_nor_pending() -> None:

@@ -255,9 +255,9 @@ def _patient_port_lookup() -> None:
 
 def _start[C: DockerContainer](build: Callable[[], C]) -> C:
     """Crea y arranca un contenedor; sin Docker, la prueba falla con un mensaje en español."""
+    _patient_port_lookup()  # fuera del try: un fallo suyo no es «sin Docker»
     container: C | None = None
     try:
-        _patient_port_lookup()
         container = build()
         container.start()
     except Exception as error:  # docker.errors.DockerException y fallos de arranque
