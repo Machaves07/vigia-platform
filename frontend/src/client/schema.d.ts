@@ -4849,7 +4849,8 @@ export interface components {
     };
     /**
      * CountedStatus
-     * @description Si el episodio suma en la exposición y por qué no (R-EXP-3 a 5, D3, D5 y D11).
+     * @description Si un episodio suma en la exposición y por qué no (A-154, E4; R-EXP-3 a 5, D3, D5 y D11;
+     *     ``loop.domain.episode_time_in_zone``).
      * @enum {string}
      */
     CountedStatus:

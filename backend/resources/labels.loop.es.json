@@ -331,5 +331,13 @@
     "design": "Diseño",
     "permit": "Permiso",
     "other": "Otro"
+  },
+  "counted_status": {
+    "counts": "suma en la exposición",
+    "controlled": "riesgo controlado: aparte, no suma",
+    "not_counted_state": "no suma: falsa alarma u operación autorizada",
+    "not_counted_standard": "no suma en la exposición",
+    "trial": "del ensayo: no suma",
+    "not_computable": "no calculable: sin señal dura"
   }
 }

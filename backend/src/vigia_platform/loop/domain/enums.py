@@ -43,6 +43,7 @@ __all__ = [
     "CauseCategory",
     "ClassificationOutcome",
     "CommitmentState",
+    "CountedStatus",
     "DeclaredNameKind",
     "EffectOnLoop",
     "EscalationLevel",
@@ -556,6 +557,24 @@ class DefinitiveSolutionMissing(enum.StrEnum):
     OTHER = "other"
 
 
+class CountedStatus(enum.StrEnum):
+    """Si un episodio suma en la exposición y por qué no (A-154, E4; R-EXP-3 a 5, D3, D5 y D11;
+    ``loop.domain.episode_time_in_zone``)."""
+
+    COUNTS = "counts"
+    """Confirmado o por revisar: lo que aporta suma (``counted_ms``)."""
+    CONTROLLED = "controlled"
+    """Riesgo controlado: lo que aporta sale aparte (``controlled_ms``) y nunca suma (D3)."""
+    NOT_COUNTED_STATE = "not_counted_state"
+    """Falsa alarma u operación autorizada: no se queda ningún instante (R-EXP-4)."""
+    NOT_COUNTED_STANDARD = "not_counted_standard"
+    """Una familia o un tier que no suman (R-EXP-3, D5): «no suma en la exposición»."""
+    TRIAL = "trial"
+    """Del ensayo (A-152): no suma."""
+    NOT_COMPUTABLE = "not_computable"
+    """Sin señal dura en algún mes que toca: «no calculable», nunca 0 (D11)."""
+
+
 class MilestoneKind(enum.StrEnum):
     """``milestone_kind``: los hitos de la ficha de vida del hallazgo (TASK-585), un tipo de
     registro del sujeto cada uno, y ``other`` para un tipo que no está en la lista (nunca se
@@ -617,6 +636,7 @@ LOOP_LABEL_BINDINGS: Final[Mapping[str, type[enum.Enum]]] = {
     "inbox_finding_notice": InboxFindingNotice,
     "finding_detail_notice": FindingDetailNotice,
     "milestone_kind": MilestoneKind,
+    "counted_status": CountedStatus,
     "interim_protection": InterimProtection,
     "definitive_solution_missing": DefinitiveSolutionMissing,
 }

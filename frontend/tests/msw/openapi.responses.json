@@ -6226,6 +6226,66 @@
             }
           ]
         },
+        "time_in_zone_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_in_zone_approximate": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counted_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counted_status": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/CountedStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uncovered_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shared_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "closed_at": {
           "anyOf": [
             {
@@ -6269,6 +6329,12 @@
         "time_aggregated",
         "aggregation_window_minutes",
         "exposure_ms",
+        "time_in_zone_ms",
+        "time_in_zone_approximate",
+        "counted_ms",
+        "counted_status",
+        "uncovered_ms",
+        "shared_ms",
         "closed_at",
         "action"
       ]
@@ -7818,6 +7884,17 @@
         "lifecycle_state",
         "assigned_at",
         "time_aggregated"
+      ]
+    },
+    "CountedStatus": {
+      "type": "string",
+      "enum": [
+        "counts",
+        "controlled",
+        "not_counted_state",
+        "not_counted_standard",
+        "trial",
+        "not_computable"
       ]
     },
     "CoverageAtEventOut": {
@@ -11547,6 +11624,66 @@
             }
           ]
         },
+        "time_in_zone_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_in_zone_approximate": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counted_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counted_status": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/CountedStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uncovered_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shared_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "answer_last_day": {
           "anyOf": [
             {
@@ -11609,6 +11746,12 @@
         "notices",
         "pending",
         "exposure_ms",
+        "time_in_zone_ms",
+        "time_in_zone_approximate",
+        "counted_ms",
+        "counted_status",
+        "uncovered_ms",
+        "shared_ms",
         "answer_last_day",
         "action",
         "unclosable_review_day"

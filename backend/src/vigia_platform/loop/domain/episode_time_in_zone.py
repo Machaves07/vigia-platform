@@ -43,13 +43,13 @@ zona y su ``own_counted_ms``, con ``counted_ms`` y ``controlled_ms`` a 0.
 
 from __future__ import annotations
 
-import enum
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
+from vigia_platform.loop.domain.enums import CountedStatus
 from vigia_platform.loop.domain.time_in_zone import TimeInZone, closes_unobservable, time_in_zone
 from vigia_platform.loop.domain.zone_exposure import (
     RULE_VERSION,
@@ -79,23 +79,6 @@ __all__ = [
     "in_zone_of",
     "listed_time_in_zone",
 ]
-
-
-class CountedStatus(enum.StrEnum):
-    """Si el episodio suma en la exposición y por qué no (R-EXP-3 a 5, D3, D5 y D11)."""
-
-    COUNTS = "counts"
-    """Confirmado o por revisar: lo que aporta suma (``counted_ms``)."""
-    CONTROLLED = "controlled"
-    """Riesgo controlado: lo que aporta sale aparte (``controlled_ms``) y nunca suma (D3)."""
-    NOT_COUNTED_STATE = "not_counted_state"
-    """Falsa alarma u operación autorizada: no se queda ningún instante (R-EXP-4)."""
-    NOT_COUNTED_STANDARD = "not_counted_standard"
-    """Una familia o un tier que no suman (R-EXP-3, D5): «no suma en la exposición»."""
-    TRIAL = "trial"
-    """Del ensayo (A-152): no suma."""
-    NOT_COMPUTABLE = "not_computable"
-    """Sin señal dura en algún mes que toca: «no calculable», nunca 0 (D11)."""
 
 
 def counted_status(
