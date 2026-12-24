@@ -18,18 +18,20 @@ VALIDATOR = BlockedVocabularyValidator(lambda _organization: initial_vocabulary(
 
 
 def violations(directory: Path) -> list[str]:
-    """Descubre todos los dominios; un rechazo nombra archivo, clave y término plegado."""
-    files = sorted(directory.glob("*.json"))
+    """Descubre todos los dominios, también los de las subcarpetas (``vocabulary/``); un rechazo
+    nombra el archivo por su ruta relativa al catálogo, la clave y el término plegado."""
+    files = sorted(directory.rglob("*.json"))
     assert files, f"{directory}: catálogo sin archivos JSON"
     errors = []
     for path in files:
+        name = path.relative_to(directory).as_posix()
         content = json.loads(path.read_text(encoding="utf-8"))
-        assert isinstance(content, dict), f"{path.name}: se esperaba un objeto plano"
+        assert isinstance(content, dict), f"{name}: se esperaba un objeto plano"
         for key, text in content.items():
-            assert isinstance(text, str) and text.strip(), f"{path.name}: {key} no es texto"
+            assert isinstance(text, str) and text.strip(), f"{name}: {key} no es texto"
             verdict = VALIDATOR.verdict(FreeTextCandidate(text, canonical_form(text)))
             if verdict is not None:
-                errors.append(f"{path.name}: {key}: término bloqueado «{verdict.matched_value}»")
+                errors.append(f"{name}: {key}: término bloqueado «{verdict.matched_value}»")
     return errors
 
 
@@ -67,3 +69,13 @@ def test_new_domain_fails_with_key_and_term(tmp_path: Path, text: str, term: str
     path = tmp_path / "scr99.json"
     path.write_text(json.dumps({"scr99.probe": text}), encoding="utf-8")
     assert violations(tmp_path) == [f"scr99.json: scr99.probe: término bloqueado «{term}»"]
+
+
+def test_a_domain_in_a_subfolder_is_read_and_named_by_its_relative_path(tmp_path: Path) -> None:
+    (tmp_path / "scr99.json").write_text(json.dumps({"scr99.ok": "Observaciones"}), "utf-8")
+    nested = tmp_path / "vocabulary" / "deep"
+    nested.mkdir(parents=True)
+    (nested / "scr98.json").write_text(json.dumps({"scr98.probe": "zona despejada"}), "utf-8")
+    assert violations(tmp_path) == [
+        "vocabulary/deep/scr98.json: scr98.probe: término bloqueado «despejada»"
+    ]
