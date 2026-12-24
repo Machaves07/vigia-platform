@@ -17,6 +17,7 @@ import { axe } from 'vitest-axe';
 import Page from '@/pages/scr11/root_cause';
 import { ROOT_CAUSE_TEXT_LIMITS } from '@/ports/scr11RootCause';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { label } from '@/texts/labels';
 
 import loopLabels from '../../../../backend/resources/labels.loop.es.json';
@@ -185,6 +186,13 @@ describe('SCR-11 causa raíz', { timeout: 60_000 }, () => {
       'family',
     );
     expect(context.querySelector('[data-part="recurrences"]')?.textContent).toBe('2');
+    // m_scr11_a_mano: las duraciones del episodio, con el único formateador (A-154, R-EXP-12).
+    expect(context.querySelector('[data-part="episode-duration"]')?.textContent).toBe(
+      duration(42_000),
+    );
+    expect(context.querySelector('[data-part="condition-duration"]')?.textContent).toBe(
+      duration(12_000),
+    );
     expect(context.querySelector('[data-part="previous-cause"]')?.textContent).toBe(
       `${label('cause_category', 'process')}: 1`,
     );

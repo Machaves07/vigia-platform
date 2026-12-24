@@ -33,6 +33,7 @@ function elapsedText(elapsedSeconds: number): string {
   const seconds = Math.max(0, elapsedSeconds);
   if (seconds < 60) return relative.format(-seconds, 'second');
   if (seconds < 3600) return relative.format(-Math.floor(seconds / 60), 'minute');
+  // eslint-disable-next-line no-restricted-syntax -- A-154: tiempo relativo («hace 2 horas») con Intl.RelativeTimeFormat, no una duración
   if (seconds < 86_400) return relative.format(-Math.floor(seconds / 3600), 'hour');
   return relative.format(-Math.floor(seconds / 86_400), 'day');
 }

@@ -42,7 +42,9 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
 
 function offsetLabel(offsetMs: number): string {
   const sign = offsetMs < 0 ? '-' : '+';
+  // eslint-disable-next-line no-restricted-syntax -- A-154: desfase horario con signo («−05:00»), no una duración
   const totalSeconds = Math.round(Math.abs(offsetMs) / 1000);
+  // eslint-disable-next-line no-restricted-syntax -- A-154: desfase horario con signo («−05:00»), no una duración
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
@@ -76,6 +78,7 @@ export function plantTime(instant: string, timeZone: string): PlantTime | null {
     field.get('second') ?? Number.NaN,
   );
   if (Number.isNaN(wallMs)) return null;
+  // eslint-disable-next-line no-restricted-syntax -- A-154: trunca un instante al segundo, no muestra una duración
   const offsetMs = wallMs - Math.floor(date.getTime() / 1000) * 1000;
   return { iso: date.toISOString(), local: formatter.format(date), offset: offsetLabel(offsetMs) };
 }
@@ -110,5 +113,6 @@ export function nodeOffset(instant: string, nodeTime: string): string | null {
   const reference = parseInstant(instant);
   const node = parseInstant(nodeTime);
   if (reference === null || node === null) return null;
+  // eslint-disable-next-line no-restricted-syntax -- A-154: desfase con signo entre el reloj del nodo y el instante («+2,3 s»)
   return `${offsetFormat.format(differenceInMilliseconds(node, reference) / 1000)} s`;
 }

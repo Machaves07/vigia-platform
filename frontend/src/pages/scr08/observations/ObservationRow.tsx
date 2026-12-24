@@ -4,7 +4,7 @@
  * que saber de ella y un botón que dice lo que se hace. Es una lectura de la lista: la apertura, que
  * se audita, es al pulsar.
  */
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { duration } from '@/texts/duration';
@@ -42,6 +42,8 @@ export interface ObservationRowProps {
 export function ObservationRow(props: ObservationRowProps): ReactNode {
   const { id, day, time, exposureMs, returned, to, state } = props;
   const row = useRef<HTMLLIElement>(null);
+  // La aclaración de la cifra llega también al lector de pantalla y al teclado, no solo al ratón.
+  const seen = useId();
   const link = useRef<HTMLAnchorElement>(null);
   // Al volver, la fila queda a la vista y con el foco: «atrás» y «Volver a…» dejan en el mismo sitio.
   useEffect(() => {
@@ -57,11 +59,7 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         {props.showZone && <small>{props.zoneName}</small>}
         {props.trial === true && <TrialMark />}
       </span>
-      <span
-        className={styles.exposure}
-        data-part="exposure"
-        title={text('scr08_lists.seen_running_long')}
-      >
+      <span className={styles.exposure} data-part="exposure">
         {exposureMs !== null && (
           <span
             className={styles.bar}
@@ -75,6 +73,9 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         ) : (
           <>
             <b>{duration(exposureMs)}</b> <small>{text('scr08_lists.seen_running')}</small>
+            <span id={seen} className={styles.visuallyHidden} data-part="seen_running_hint">
+              {text('scr08_lists.seen_running_long')}
+            </span>
           </>
         )}
       </span>
@@ -88,6 +89,7 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         state={state}
         // Empieza por lo que se ve: «Revisar, 08:20, sábado 12 de diciembre, Zona de corte».
         aria-label={`${props.action}, ${time}, ${dayTitle(day)}, ${props.zoneName}`}
+        aria-describedby={exposureMs === null ? undefined : seen}
         onClick={(event) => {
           props.onOpen(event, to, state);
         }}

@@ -169,6 +169,10 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     // 3 + 21 + 12 + 4 + 30 s: la falsa alarma queda fuera.
     expect(value(view.container, 'exposure')).toBe(duration(70_000));
     expect(value(view.container, 'ratio')).toBe(percent(70_000 / 86_400_000));
+    // m_por_hora_a_mano: «Son … por hora» con el único formateador (A-154, R-EXP-12).
+    expect(card(view.container, 'ratio')?.textContent).toContain(
+      fill('scr13_day.card.per_hour', { duration: duration((70_000 / 86_400_000) * 3_600_000) }),
+    );
     expect(value(view.container, 'observations')).toBe('4');
     expect(value(view.container, 'longest')).toBe(duration(30_000));
     expect(value(view.container, 'minutes')).toBe('100 %');

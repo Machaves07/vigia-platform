@@ -8,7 +8,7 @@ import { text } from '@/texts';
 import { DayChart, type Span } from './DayChart';
 import { countsText, DayTables, missing, Notes } from './Details';
 import { clockAt, counted, fill, percent, share } from './format';
-import { duration } from '@/texts/duration';
+import { duration, durationPerHour } from '@/texts/duration';
 import type { Filter, Order, Place } from './location';
 import { Breakdown, Legend, stateName, STATES } from './marks';
 import { Minutes, type MinutesProps } from './Minutes';
@@ -112,7 +112,7 @@ function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
             ? text(received ? 'scr13_day.card.not_running' : 'scr13_day.no_data')
             : `${fill('scr13_day.card.of_running', { running: duration(totals.running_ms) })} ${fill(
                 'scr13_day.card.per_hour',
-                { duration: duration(totals.exposure_ratio * 3_600_000) },
+                { duration: durationPerHour(totals.exposure_ratio) },
               )}`}
         </p>
       </Card>

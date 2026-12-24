@@ -68,6 +68,7 @@ describe('SCR-13 RV-17', () => {
             expect(() =>
               render(
                 createElement(SeriesView, {
+                  valueLabel: text('scr13.count'),
                   series: {
                     visualization: 'table',
                     dimensions: ['zone', dimension],

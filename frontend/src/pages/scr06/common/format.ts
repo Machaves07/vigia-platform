@@ -13,8 +13,11 @@ const SECOND_MS = 1_000;
 /** Duración legible (`3 h 07 min 05 s`); un valor fuera de rango se presenta como cero. */
 export function formatDurationMs(ms: number): string {
   const total = Number.isSafeInteger(ms) && ms > 0 ? ms : 0;
+  // eslint-disable-next-line no-restricted-syntax -- A-154: latencia de SCR-06 («3 h 07 min 05 s»), en actas firmadas
   const hours = Math.floor(total / HOUR_MS);
+  // eslint-disable-next-line no-restricted-syntax -- A-154: latencia de SCR-06 («3 h 07 min 05 s»), en actas firmadas
   const minutes = Math.floor((total % HOUR_MS) / MINUTE_MS);
+  // eslint-disable-next-line no-restricted-syntax -- A-154: latencia de SCR-06 («3 h 07 min 05 s»), en actas firmadas
   const seconds = Math.floor((total % MINUTE_MS) / SECOND_MS);
   return [
     `${String(hours)} ${text('scr06.duration.hour')}`,

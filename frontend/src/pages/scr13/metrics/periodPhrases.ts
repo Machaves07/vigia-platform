@@ -2,8 +2,9 @@
  * Lo que dice AngeLIA en la Semana y el Mes (A-139, entrega 3): frases fijas elegidas por reglas,
  * en primera persona y de tú, con las cifras del servidor.
  *
- * - Ninguna frase dice que una zona está segura (P2): sin exposición, que no la midió en los
- *   minutos con dato; sin datos, que no sabe qué pasó.
+ * - Ninguna frase dice que una zona está segura (P2): si no vio a nadie con la máquina en marcha, que
+ *   no lo vio en los minutos con dato; sin datos, que no sabe qué pasó. La cifra es lo visto en marcha
+ *   (A-139), no la exposición, que es el tiempo en zona (A-154).
  * - Si faltan días o minutos con dato, aconseja comparar con otro periodo por el porcentaje y no
  *   por el total (`gapsOf`): un total con huecos no se compara con otro completo.
  */
@@ -67,7 +68,7 @@ export function zonePeriodSpeech({ zone, name }: ZonePeriod, period: Period): Sp
 }
 
 /** Lo que dice de todas las zonas: con un solo nodo, «hasta» su porcentaje (BR-LAZ: el mayor
- * tiempo en marcha del nodo); con varios, cuántas zonas tuvieron exposición. */
+ * tiempo en marcha del nodo); con varios, en cuántas zonas vio a alguien con la máquina en marcha. */
 export function allPeriodSpeech(
   zones: readonly ZonePeriod[],
   nodes: readonly MeasuredNode[],

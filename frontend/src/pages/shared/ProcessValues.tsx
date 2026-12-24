@@ -63,6 +63,7 @@ const OFFSET = new Intl.NumberFormat('es-CO', {
 
 /** «+12 s», «−4 s»: desplazamiento respecto del inicio del tramo, tal como llega. */
 function offsetText(offsetMs: number): string {
+  // eslint-disable-next-line no-restricted-syntax -- A-154: desplazamiento con signo respecto del inicio del tramo («−4 s»)
   return `${OFFSET.format(offsetMs / 1000)} ${text('process_values.seconds')}`;
 }
 

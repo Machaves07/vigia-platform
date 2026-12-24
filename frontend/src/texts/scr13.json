@@ -22,7 +22,6 @@
   "scr13.overdue": "Vencidos",
   "scr13.recurrence": "Reincidencia",
   "scr13.exposure": "Exposición (tiempo en zona)",
-  "scr13.confirmed": "Minutos confirmados",
   "scr13.confirmed_time": "Tiempo en zona confirmado",
   "scr13.pending_time": "Tiempo en zona pendiente de clasificación (no se suma)",
   "scr13.coverage": "Cobertura observable del periodo (%)",

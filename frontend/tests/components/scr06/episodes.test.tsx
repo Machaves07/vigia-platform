@@ -29,6 +29,7 @@ import {
 import type { EpisodePhoto } from '@/ports/scr06EpisodePhotos';
 import { label } from '@/texts/labels';
 import { text } from '@/texts';
+import { formatDuration } from '@/texts/duration';
 
 import { apiError, mswPath } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -201,7 +202,7 @@ describe('listado', { timeout: TEST_TIMEOUT }, () => {
     expect(cell(0, 'camera')).toBe('CAM102');
     expect(cell(0, 'standard')).toBe(`${text('episode_photo_panel.standard_version')} 3`);
     expect(cell(0, 'max_confidence')).toBe('0,91');
-    expect(cell(0, 'duration')).toBe('4 s');
+    expect(cell(0, 'duration')).toBe(formatDuration(4000));
     expect(cell(0, 'photo')).toBe(text('episode_photo_panel.with_photo'));
     expect(cell(1, 'would_have_been')).toBe(label('record_kind', 'detection_for_review'));
     expect(cell(1, 'camera')).toBe(text('episode_photo_panel.no_camera'));
