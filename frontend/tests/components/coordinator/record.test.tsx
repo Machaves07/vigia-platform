@@ -8,11 +8,16 @@ import { axe } from 'vitest-axe';
 
 import { readListPlace } from '@/pages/scr08/observations/location';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { label } from '@/texts/labels';
 
 import { findingId } from '../../support/measured';
 import { OTHER, PLANT, WAIT, ZONE } from '../scr13/support';
 import { closedRow, lists } from './lists_support';
+
+/** Lo visto en marcha de un día, con su nombre (A-154): nunca una cifra suelta. */
+const seen = (ms: number) =>
+  text('scr08_lists.seen_running_value').replace('{duration}', duration(ms));
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
@@ -174,9 +179,9 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     expect(view.asked.closed).toHaveLength(0);
     const days = () => view.all('[data-part="controlled_day"]');
     expect(days().map((day) => day.querySelector('h2')?.textContent)).toEqual([
-      'Martes 10 de marzo · Zona sintética 1 70 observaciones · 1 min 35 s Ver',
+      `Martes 10 de marzo · Zona sintética 1 70 observaciones · ${seen(95_000)} Ver`,
       'Martes 10 de marzo · Zona sintética 2 1 observación Ver',
-      'Lunes 9 de marzo · Zona sintética 1 3 observaciones · 4 s Ver',
+      `Lunes 9 de marzo · Zona sintética 1 3 observaciones · ${seen(4_000)} Ver`,
     ]);
     const toggle = `[data-day="2026-03-10"][data-zone="${ZONE}"] button`;
     expect(view.one(toggle)?.getAttribute('aria-expanded')).toBe('false');

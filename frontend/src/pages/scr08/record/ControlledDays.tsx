@@ -1,12 +1,14 @@
 /**
- * Las de riesgo controlado, por día de la planta y zona (A-141): cuántas y cuánta exposición, ya
- * sumadas por el servidor. Las de un día se piden solo al abrirlo, y cada una se puede abrir. Los
- * días anteriores se piden solos, sin repetir los que ya están.
+ * Las de riesgo controlado, por día de la planta y zona (A-141): cuántas y cuánto las vio la cámara
+ * con la máquina en marcha (no es la exposición, A-154), ya sumadas por el servidor. Las de un día se
+ * piden solo al abrirlo, y cada una se puede abrir. Los días anteriores se piden solos, sin repetir
+ * los que ya están.
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { counted, duration } from '@/pages/scr13/metrics/format';
+import { counted, fill } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { ScreenState } from '@/pages/shared/ScreenState';
 import { readClosed, readClosedSummary, type ClosedSummary } from '@/ports/scr08History';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
@@ -89,7 +91,8 @@ function Days({
               {name}{' '}
               <span>
                 {counted('scr13_day.count.observations', day.count)}
-                {day.exposure_ms !== null && ` · ${duration(day.exposure_ms)}`}{' '}
+                {day.exposure_ms !== null &&
+                  ` · ${fill('scr08_lists.seen_running_value', { duration: duration(day.exposure_ms) })}`}{' '}
                 <button
                   type="button"
                   aria-expanded={opened}
@@ -198,7 +201,13 @@ function Opened({
                 }}
               >
                 <b>{row.time}</b>
-                {row.item.exposure_ms !== null && <span>{duration(row.item.exposure_ms)}</span>}
+                {row.item.exposure_ms !== null && (
+                  <span>
+                    {fill('scr08_lists.seen_running_value', {
+                      duration: duration(row.item.exposure_ms),
+                    })}
+                  </span>
+                )}
               </Link>
             </li>
           );

@@ -7,7 +7,8 @@ import { useId, type ReactNode } from 'react';
 import { text } from '@/texts';
 import { Hatch, useChartWidth } from '../chart';
 import { Table, Tables } from '../Details';
-import { clockAt, counted, decimal, duration, fill, longDuration, unitName } from '../format';
+import { clockAt, counted, decimal, fill, unitName } from '../format';
+import { duration } from '@/texts/duration';
 import { stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
@@ -78,7 +79,7 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
       {zone.single_occupancy ? (
         <p className={metrics.muted} data-part="single">
           {fill('scr13_review.fact.single', {
-            window: longDuration(zone.aggregation_minutes * MINUTE),
+            window: duration(zone.aggregation_minutes * MINUTE),
           })}
         </p>
       ) : (

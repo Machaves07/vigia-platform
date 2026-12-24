@@ -21,6 +21,7 @@ import {
   slots,
 } from '@/pages/scr13/process/series';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -333,7 +334,7 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
         columns.indexOf(text('scr13_process.minute.running'))
       ]?.textContent;
     expect(cell(12)).toBe(text('scr13_process.minute.no_data'));
-    expect(cell(14)).toBe(fill('scr13_process.minute.seconds', { value: '0' }));
+    expect(cell(14)).toBe(duration(0));
   });
 
   it('m_cambio_tapado: pasó de sí a no con un segundo sin lectura en medio: cambió', () => {

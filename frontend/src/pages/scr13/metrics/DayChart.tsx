@@ -35,7 +35,8 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
-import { clockAt, conjunction, counted, decimal, duration, edgeAt, fill, unitName } from './format';
+import { clockAt, conjunction, counted, decimal, edgeAt, fill, unitName } from './format';
+import { duration } from '@/texts/duration';
 import { Mark, stateName } from './marks';
 import styles from './metrics.module.css';
 

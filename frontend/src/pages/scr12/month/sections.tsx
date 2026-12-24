@@ -5,14 +5,8 @@ import { Link } from 'react-router';
 
 import { roleOf } from '@/pages/scr08/observations/role';
 import { lastDay } from '@/pages/scr08/observations/rows';
-import {
-  conjunction,
-  counted,
-  duration,
-  fill,
-  longDay,
-  percent,
-} from '@/pages/scr13/metrics/format';
+import { conjunction, counted, fill, longDay, percent } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { gapsOf } from '@/pages/scr13/metrics/gaps';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { ScreenState } from '@/pages/shared/ScreenState';

@@ -25,7 +25,8 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
-import { clockAt, duration, fill, percent } from './format';
+import { clockAt, fill, percent } from './format';
+import { duration } from '@/texts/duration';
 import { Mark, stateName } from './marks';
 import type { ZoneDay } from './phrases';
 import styles from './metrics.module.css';

@@ -107,13 +107,13 @@ test('gerente: consultas del proveedor, cadena, 31 días, exposición y exportac
   await page.getByRole('button', { name: 'Consultar periodo y cobertura' }).click();
   expect((await exposureResponse).ok()).toBe(true);
   for (const name of [
-    'Minutos confirmados',
-    'Minutos pendientes de clasificación (no se suman)',
+    'Tiempo en zona confirmado',
+    'Tiempo en zona pendiente de clasificación (no se suma)',
     'Cobertura observable del periodo (%)',
   ]) {
     await expect(
       page
-        .getByRole('region', { name: 'Exposición', exact: true })
+        .getByRole('region', { name: 'Exposición (tiempo en zona)', exact: true })
         .locator('dt')
         .filter({ hasText: name }),
     ).toBeVisible();

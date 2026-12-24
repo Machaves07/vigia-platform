@@ -6,17 +6,8 @@ import type { MeasuredCounts, MeasuredSpan } from '@/ports/scr13Measured';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import { isStill, movingGuards, thresholdText } from './DayChart';
-import {
-  clockAt,
-  conjunction,
-  counted,
-  decimal,
-  duration,
-  edgeAt,
-  fill,
-  longDuration,
-  unitName,
-} from './format';
+import { clockAt, conjunction, counted, decimal, edgeAt, fill, unitName } from './format';
+import { duration } from '@/texts/duration';
 import { stateName } from './marks';
 import type { ZoneDay } from './phrases';
 import styles from './metrics.module.css';
@@ -72,7 +63,7 @@ export function notesOf(entry: ZoneDay): readonly Note[] {
       false,
       text('scr13_day.notes.single'),
       fill('scr13_day.notes.single_hint', {
-        window: longDuration(zone.aggregation_minutes * MINUTE),
+        window: duration(zone.aggregation_minutes * MINUTE),
       }),
     );
   if (received > 0) {
@@ -98,7 +89,7 @@ export function notesOf(entry: ZoneDay): readonly Note[] {
         ? text('scr13_day.notes.running_none')
         : totals.running_ms >= received - MINUTE
           ? text('scr13_day.notes.running_all')
-          : fill('scr13_day.notes.running_time', { running: longDuration(totals.running_ms) });
+          : fill('scr13_day.notes.running_time', { running: duration(totals.running_ms) });
     add('running', false, running, hints.length === 0 ? null : hints.join(' '));
   }
   if (counts.pending > 0)
@@ -122,7 +113,7 @@ export function notesOf(entry: ZoneDay): readonly Note[] {
     add(
       'gaps',
       true,
-      fill('scr13_day.notes.gaps', { missing: longDuration(missing(totals) * MINUTE) }),
+      fill('scr13_day.notes.gaps', { missing: duration(missing(totals) * MINUTE) }),
       text('scr13_day.notes.gaps_hint'),
     );
   if (totals.stopped_presence_ms > 0)
@@ -281,7 +272,7 @@ export function DayTables({ entry }: { readonly entry: ZoneDay }): ReactNode {
             received: hour.minutes_received,
             expected: hour.minutes_expected,
           }),
-          hourValue(hour, longDuration(hour.running_ms)),
+          hourValue(hour, duration(hour.running_ms)),
           hourValue(hour, duration(hour.exposure_ms)),
         ])}
       />

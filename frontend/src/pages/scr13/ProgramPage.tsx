@@ -26,6 +26,7 @@ import type { ReadOperation } from '@/state/query/policies';
 import { useUiSession } from '@/state/session';
 import { text } from '@/texts';
 import { AdoptionView, ExposureView, MetricView, OverdueView } from './Views';
+import { durationOfMinutes } from '@/texts/duration';
 import { defaultPeriod, plantMonth } from './period';
 import styles from './scr13.module.css';
 
@@ -110,7 +111,13 @@ function WeeklyIndicators({
           return (
             <li key={key} className={styles.indicator} data-indicator={key}>
               <h3>{text(`scr13.${key}`)}</h3>
-              <strong>{computable ? metric.value : text('scr13.not_computable')}</strong>
+              <strong>
+                {computable
+                  ? key === 'exposure'
+                    ? durationOfMinutes(metric.value ?? 0)
+                    : metric.value
+                  : text('scr13.not_computable')}
+              </strong>
               {metric?.status === 'partial' && <p>{text('scr13.partial')}</p>}
             </li>
           );

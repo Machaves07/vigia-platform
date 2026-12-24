@@ -76,7 +76,8 @@ import { ScreenState } from '@/pages/shared/ScreenState';
 import { allowedOn, TrialNote } from '@/pages/shared/Trial';
 import { useUiSession } from '@/state/session';
 import { loadScreenTexts, text } from '@/texts';
-import { duration, fill, longDay } from '../format';
+import { fill, longDay } from '../format';
+import { duration } from '@/texts/duration';
 import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
@@ -781,7 +782,7 @@ export default function Review(props: ReviewProps): ReactNode {
     `${longDay(day.day)}, ${where.time}`,
     (observation?.exposure_ms ?? 0) === 0 || zone.single_occupancy
       ? null
-      : duration(observation?.exposure_ms ?? 0),
+      : fill('scr13_review.happened_seen', { duration: duration(observation?.exposure_ms ?? 0) }),
     entry.name,
   ]
     .filter((part) => part !== null)

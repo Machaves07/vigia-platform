@@ -116,7 +116,8 @@ export default function Page() {
   const zone = plant?.zones.find((candidate) => candidate.zone_id === data?.zone_id) ?? null;
   const timeZone = plant?.timezone ?? 'UTC';
   const granted = new Set(principal?.effective_permissions ?? []);
-  // La exposición la dan las listas, sin auditoría de consulta (BR-LAZ-09).
+  // Lo visto con la máquina en marcha lo dan las listas, sin auditoría de consulta (BR-LAZ-09). No es
+  // la exposición: esa es el tiempo en zona, que da la foto del episodio (A-153, A-154).
   const exposure = useScreenQuery({
     key: screenKey({
       screen: 'scr08',

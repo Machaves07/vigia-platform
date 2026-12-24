@@ -36,7 +36,8 @@ import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
-import { fill, minutes, number, percent } from './format';
+import { fill, number, percent } from './format';
+import { duration } from '@/texts/duration';
 import { ProblemOr } from './Problem';
 import { signalCodes } from './series';
 import styles from './process.module.css';
@@ -125,8 +126,8 @@ function TotalsCells({
           </p>
         )}
       </td>
-      <td data-part="exposure">{minutes(totals.exposure_ms)}</td>
-      <td data-part="controlled">{minutes(totals.controlled_exposure_ms)}</td>
+      <td data-part="exposure">{duration(totals.exposure_ms)}</td>
+      <td data-part="controlled">{duration(totals.controlled_exposure_ms)}</td>
       {codes.map((code) => {
         const signal = totals.signals.find((entry) => entry.signal_code === code);
         return (
@@ -255,7 +256,7 @@ function IndicatorsTable({
       </ScrollBox>
       <MetricsChart
         title={text('scr13_process.indicators.chart')}
-        valueLabel={text('scr13_process.indicators.exposure')}
+        valueLabel={text('scr13_process.indicators.chart_value')}
         series={{
           visualization: 'bars_by_zone_and_period',
           dimensions: ['zone', 'period'],

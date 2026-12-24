@@ -1,12 +1,13 @@
 /**
- * Una observación en «Pendientes» o en «Historial» (A-141): cuándo, dónde, cuánto tiempo de exposición
- * se midió, lo que hay que saber de ella y un botón que dice lo que se hace. Es una lectura de la
- * lista: la apertura, que se audita, es al pulsar.
+ * Una observación en «Pendientes» o en «Historial» (A-141): cuándo, dónde, cuánto la vio la cámara
+ * con la máquina en marcha (A-139; no es la exposición, que es el tiempo en zona, A-154), lo que hay
+ * que saber de ella y un botón que dice lo que se hace. Es una lectura de la lista: la apertura, que
+ * se audita, es al pulsar.
  */
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { duration } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { TrialMark } from '@/pages/shared/Trial';
 import { text } from '@/texts';
 
@@ -56,7 +57,11 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         {props.showZone && <small>{props.zoneName}</small>}
         {props.trial === true && <TrialMark />}
       </span>
-      <span className={styles.exposure} data-part="exposure">
+      <span
+        className={styles.exposure}
+        data-part="exposure"
+        title={text('scr08_lists.seen_running_long')}
+      >
         {exposureMs !== null && (
           <span
             className={styles.bar}
@@ -68,7 +73,9 @@ export function ObservationRow(props: ObservationRowProps): ReactNode {
         {exposureMs === null ? (
           <small>{text('scr08_lists.no_exposure')}</small>
         ) : (
-          <b>{duration(exposureMs)}</b>
+          <>
+            <b>{duration(exposureMs)}</b> <small>{text('scr08_lists.seen_running')}</small>
+          </>
         )}
       </span>
       <div className={styles.note} data-part="note">

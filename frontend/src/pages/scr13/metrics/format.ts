@@ -17,30 +17,12 @@ export function decimal(value: number, digits = 1): string {
   return format.format(value);
 }
 
-/** La cifra y su unidad no se separan al final de una línea. */
-const amount = (value: number, unit: string) => `${String(value)}\u00a0${unit}`;
+/*
+ * Las duraciones no se formatean aquí: salen del único formateador de la consola,
+ * `@/texts/duration` (R-EXP-12, A-154), para que la misma cifra se lea igual en todas las pantallas.
+ */
 
-/** «2 min 35 s», «23 h 6 min», «8 s». Por debajo de un segundo, «menos de 1 s»: nunca «0 s». */
-export function duration(ms: number): string {
-  const total = Math.round(ms / 1000);
-  if (total === 0) return ms > 0 ? text('scr13_day.less_than_a_second') : amount(0, 's');
-  const parts = [
-    [Math.floor(total / 3600), 'h'],
-    [Math.floor((total % 3600) / 60), 'min'],
-    [total % 60, 's'],
-  ] as const;
-  return parts
-    .filter(([value], index) => value > 0 && !(index === 2 && total >= 3600))
-    .map(([value, unit]) => amount(value, unit))
-    .join(' ');
-}
-
-/** Duraciones de horas, en minutos enteros: los segundos estorban en «23 h 6 min». */
-export function longDuration(ms: number): string {
-  return ms < 60_000 ? duration(ms) : duration(Math.round(ms / 60_000) * 60_000);
-}
-
-/** «2,8 %», «0,19 %». Con exposición nunca dice 0 %, y sin marcha no hay porcentaje. */
+/** «2,8 %», «0,19 %». Con tiempo visto nunca dice 0 %, y sin marcha no hay porcentaje. */
 export function percent(ratio: number | null): string {
   if (ratio === null) return text('scr13_day.no_ratio');
   const value = ratio * 100;

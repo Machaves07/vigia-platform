@@ -18,7 +18,8 @@ import type {
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import type { Span } from './DayChart';
-import { clockAt, counted, duration, edgeAt, fill } from './format';
+import { clockAt, counted, edgeAt, fill } from './format';
+import { duration } from '@/texts/duration';
 import type { Filter, Order } from './location';
 import { StateIcon, stateName } from './marks';
 import styles from './metrics.module.css';

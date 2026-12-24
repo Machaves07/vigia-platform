@@ -3,14 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { axisValue, ceiling, nearestMoment } from '@/pages/scr13/metrics/chart';
 import { notesOf } from '@/pages/scr13/metrics/Details';
-import {
-  duration,
-  edgeAt,
-  longDay,
-  longDuration,
-  percent,
-  share,
-} from '@/pages/scr13/metrics/format';
+import { edgeAt, longDay, percent, share } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { isDay, readPlace, shiftDay, writePlace } from '@/pages/scr13/metrics/location';
 import { effectiveFilter } from '@/pages/scr13/metrics/ObservationList';
 import { startingZone, type ZoneDay } from '@/pages/scr13/metrics/phrases';
@@ -86,8 +80,17 @@ describe('al volver de clasificar', () => {
 describe('el formato', () => {
   it('m_cero_con_exposicion: con algo medido nunca dice cero', () => {
     expect(
-      [0, 400, 8_400, 155_000, 2_505_000, 3_600_000, 7_500_000].map(duration).map(plain),
-    ).toEqual(['0 s', 'menos de 1 s', '8 s', '2 min 35 s', '41 min 45 s', '1 h', '2 h 5 min']);
+      [0, 40, 400, 8_400, 155_000, 2_505_000, 3_600_000, 7_500_000].map(duration).map(plain),
+    ).toEqual([
+      '0 s',
+      'menos de 0,1 s',
+      '0,4 s',
+      '8,4 s',
+      '2 min 35 s',
+      '41 min 45 s',
+      '1 h',
+      '2 h 5 min',
+    ]);
     expect([0, 0.00001, 0.0019, 0.028, 1].map(percent).map(plain)).toEqual([
       '0 %',
       'menos de 0,01 %',
@@ -105,7 +108,7 @@ describe('el formato', () => {
       '0 %',
       '—',
     ]);
-    expect(plain(longDuration(83_187_120))).toBe('23 h 6 min');
+    expect(plain(duration(83_187_120))).toBe('23 h 6 min');
   });
 
   it('lee el final del día como 24:00 y quita lo técnico de las señales', () => {

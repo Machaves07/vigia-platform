@@ -18,7 +18,8 @@ import {
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
-import { fill, number, seconds } from './format';
+import { fill, number } from './format';
+import { duration } from '@/texts/duration';
 import {
   BarFigure,
   LineFigure,
@@ -225,11 +226,11 @@ function MinuteSeriesView({
                     {heading(code)}
                   </th>
                 ))}
-                <th scope="col">{text('scr13_process.minute.presence')}</th>
-                <th scope="col">{text('scr13_process.minute.presence_running')}</th>
+                <th scope="col">{text('scr13_process.minute.presence_column')}</th>
+                <th scope="col">{text('scr13_process.minute.presence_running_column')}</th>
                 {conditions.map((id) => (
                   <th key={id} scope="col">
-                    {fill('scr13_process.minute.condition', { name: conditionName(id) })}
+                    {fill('scr13_process.minute.condition_column', { name: conditionName(id) })}
                   </th>
                 ))}
               </tr>
@@ -260,9 +261,7 @@ function MinuteSeriesView({
                           <td>
                             {runningState(slot, width, facts?.energyCode ?? null) === 'no_data'
                               ? text('scr13_process.minute.no_data')
-                              : fill('scr13_process.minute.seconds', {
-                                  value: seconds(point.running_ms),
-                                })}
+                              : duration(point.running_ms)}
                           </td>
                           {codes.map((code) => {
                             const signal = point.signals.find((s) => s.signal_code === code);
@@ -273,18 +272,18 @@ function MinuteSeriesView({
                               <td key={code}>
                                 {fill('scr13_process.minute.signal_cell', {
                                   value: stateText(state),
-                                  seconds: seconds(signal.asserted_ms),
+                                  seconds: duration(signal.asserted_ms),
                                 })}
                                 {signal.changes > 0 &&
                                   ` ${fill('scr13_process.minute.changes', { count: signal.changes })}`}
                               </td>
                             );
                           })}
-                          <td>{seconds(point.presence_ms)}</td>
-                          <td>{seconds(point.presence_running_ms)}</td>
+                          <td>{duration(point.presence_ms)}</td>
+                          <td>{duration(point.presence_running_ms)}</td>
                           {conditions.map((id) => {
                             const found = point.conditions.find((c) => c.standard_id === id);
-                            return <td key={id}>{seconds(found?.true_ms ?? 0)}</td>;
+                            return <td key={id}>{duration(found?.true_ms ?? 0)}</td>;
                           })}
                         </>
                       )}
