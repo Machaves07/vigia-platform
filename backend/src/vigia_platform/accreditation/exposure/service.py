@@ -71,11 +71,14 @@ from vigia_platform.accreditation.detail_codes import AccreditationDetailCode
 from vigia_platform.accreditation.export.composer_port import ExportInputUnavailable
 from vigia_platform.accreditation.export.timeline import (
     TimelineCoverage,
+    ZoneTimeline,
     timeline_annotations,
     timeline_json,
     zone_timeline,
 )
 from vigia_platform.accreditation.exposure.compute import (
+    EpisodeInput,
+    ExposureFigures,
     HourlyBucket,
     Span,
     bucket_width,
@@ -96,7 +99,7 @@ from vigia_platform.accreditation.exposure.repository import (
     ZonePlace,
 )
 from vigia_platform.accreditation.manifest.model import RevokedGate
-from vigia_platform.accreditation.trial import period_cut
+from vigia_platform.accreditation.trial import TrialCut, period_cut
 from vigia_platform.catalog.domain.catalog_version import ZoneCatalogVersion
 from vigia_platform.catalog.domain.enums import GateKind
 from vigia_platform.catalog.domain.gates import GateInterval
@@ -109,6 +112,11 @@ from vigia_platform.loop.config.parameters import LoopSettings
 from vigia_platform.loop.detail_codes import LoopDetailCode, U04DetailCode
 from vigia_platform.loop.domain.enums import ExposureStatus
 from vigia_platform.loop.domain.time_in_zone import CLOSE_TOLERANCE, coverage_losses
+from vigia_platform.loop.domain.zone_exposure import (
+    MinuteSlice,
+    counted_instants,
+    exposure_series,
+)
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.db import Transaction
@@ -116,6 +124,7 @@ from vigia_platform.shared.ids import uuid7
 from vigia_platform.shared.trial import trial_before
 
 __all__ = [
+    "EXPOSURE_FORMULA",
     "FRESHNESS",
     "HARD_SIGNAL_ROLES",
     "ExposureInputMissing",
@@ -123,6 +132,7 @@ __all__ = [
     "ExposurePeriodInvalid",
     "ExposureRecomputation",
     "ExposureService",
+    "MonthInputs",
     "inputs_digest",
 ]
 
@@ -141,6 +151,8 @@ duración de la condición. ``exposure-v3`` (A-154, D6): el mensual pliega la se
 rato por el instante en que pasó, no por la hora de inicio del episodio. Con la huella nueva, el
 mes en curso se recalcula en la petición siguiente; un mes ya materializado no se recalcula solo
 (``recompute``)."""
+EXPOSURE_FORMULA: Final = _FORMULA
+"""La versión vigente de la regla (R-EXP-13), para quien la informa (el comprobador de E3)."""
 _MS: Final = timedelta(milliseconds=1)
 _READ: Final = PermissionKey.EXPOSURE_READ
 
@@ -151,6 +163,71 @@ class ExposureRecomputation:
 
     before: ExposureIndicator | None
     after: ExposureIndicator
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MonthInputs:
+    """Lo que entra en el indicador de un mes (``ExposureService.month_inputs``): el cálculo lo
+    pliega con ``figures`` y la serie única de la que sale (A-154, R-EXP-6) es ``series``. El
+    comprobador de coherencia (E3) parte de aquí para que su referencia y el indicador lean
+    exactamente lo mismo."""
+
+    zone_id: uuid.UUID
+    plant_id: uuid.UUID
+    timezone: str
+    period: str
+    start: datetime
+    end: datetime
+    now: datetime
+    """El instante del cálculo: lo que aún no transcurrió no es observable."""
+    not_computable_reason_es: str | None
+    """Sin señal dura (o sin catálogo), el motivo; ``None`` si el mes es calculable."""
+    episodes: tuple[EpisodeInput, ...]
+    """Los que suman o pueden quedarse instantes, con su intervalo en zona, sin los del ensayo."""
+    observable: tuple[Span, ...]
+    revoked: tuple[Span, ...]
+    counts_from: datetime | None
+    """El instante desde el que cuenta la zona dentro del mes (A-152), si lo alcanza."""
+    counts_from_day: date | None
+    trial_subjects: frozenset[uuid.UUID]
+    losses: tuple[datetime, ...]
+    """Las pérdidas de cobertura con que se fijó la última detección (A-153)."""
+    threshold_percent: int
+    single_occupancy: bool
+    window_minutes: int
+
+    @property
+    def span(self) -> Span:
+        return Span(self.start, self.end)
+
+    def figures(self) -> ExposureFigures:
+        """El indicador del mes, con el mismo cálculo que se guarda."""
+        return compute_exposure(
+            period=self.span,
+            episodes=self.episodes,
+            observable=self.observable,
+            revoked=self.revoked,
+            counts_from=self.counts_from,
+            hard_signal=self.not_computable_reason_es is None,
+            threshold_percent=self.threshold_percent,
+            timezone=ZoneInfo(self.timezone),
+            single_occupancy=self.single_occupancy,
+            window_minutes=self.window_minutes,
+        )
+
+    def counted(self) -> tuple[tuple[int, int], ...]:
+        """Los instantes contados del mes (R-EXP-5), en milisegundos."""
+        return counted_instants(
+            self.observable, self.revoked, self.span, counts_from=self.counts_from
+        )
+
+    def series(self) -> tuple[MinuteSlice, ...]:
+        """La serie del mes (R-EXP-4 y 6): la misma que pliega ``figures``. Vacía sin señal dura."""
+        if self.not_computable_reason_es is not None:
+            return ()
+        return exposure_series(
+            (episode.zone_episode() for episode in self.episodes), self.counted(), self.span
+        )
 
 
 class ExposureMonthReported(Exception):
@@ -372,45 +449,11 @@ class ExposureService:
         reason = await self._no_hard_signal(context, zone_id, min(now, period.end) - _MS)
         if reason is not None:
             return _not_computable(context, place, zone_id, period, reason)
-        try:
-            timeline = await zone_timeline(
-                self._coverage, context, zone_id, period.start, period.end, now
-            )
-        except ExportInputUnavailable:
-            raise ExposureInputMissing(AccreditationDetailCode.COVERAGE_UNAVAILABLE) from None
-        gates = await self._revoked(context, zone_id, period)
-        async with self._database.transaction(context) as transaction:
-            episodes = await self._repository.episodes(
-                transaction,
-                plant_id=place.plant_id,
-                zone_id=zone_id,
-                period_start=period.start,
-                period_end=period.end,
-            )
-        threshold = settings["exposure_coverage_threshold_percent"]
-        observable = tuple(
-            Span(interval.starts_at, interval.ends_at)
-            for interval in timeline.intervals
-            if interval.state is CoverageState.OBSERVABLE
+        month, timeline, gates = await self._gather(
+            context, zone_id, place, period, settings, cut, single=single, window=window, now=now
         )
-        losses = coverage_losses(
-            (
-                *timeline.intervals,
-                *await self._after_the_period(context, zone_id, period, episodes, now),
-            )
-        )
-        figures = compute_exposure(
-            period=Span(period.start, period.end),
-            episodes=tuple(e.input(losses) for e in episodes if e.episode_id not in cut.subjects),
-            observable=observable,
-            revoked=tuple(Span(gate.since, gate.until or period.end) for gate in gates),
-            counts_from=trial_before(cut.counts_from, place.timezone, now),
-            hard_signal=True,
-            threshold_percent=threshold,
-            timezone=ZoneInfo(place.timezone),
-            single_occupancy=single,
-            window_minutes=window,
-        )
+        threshold = month.threshold_percent
+        figures = month.figures()
         coverage_percent = figures.observable_coverage_percent
         if coverage_percent is None:  # pragma: no cover - con señal dura siempre hay cifras
             raise RuntimeError("un indicador con señal dura sin cobertura")
@@ -466,6 +509,113 @@ class ExposureService:
         if saved is None:  # pragma: no cover - la fila existe: el INSERT chocó con ella
             raise RuntimeError("la fila del indicador desapareció entre dos sentencias")
         return _from_stored(saved, period)
+
+    async def month_inputs(
+        self, context: ScopeContext, zone_id: uuid.UUID, period: str
+    ) -> MonthInputs:
+        """Los insumos del indicador de ``period`` tal como los lee el cálculo, sin guardar nada ni
+        mirar lo guardado (A-154, E3: ``vigia-admin check-exposure-coherence`` arma con ellos la
+        serie de referencia y el indicador recalculado). Sin permiso de persona, como
+        ``recompute``. Sin señal dura, ``MonthInputs.not_computable_reason_es`` dice por qué y no
+        hay episodios ni cobertura. Los mismos fallos que el cálculo: ``ResourceNotFound``,
+        ``ExposurePeriodInvalid`` y ``ExposureInputMissing``."""
+        place = await self._place(context, zone_id)
+        now = _floor_ms(self._clock.now())
+        bounds = self._period(place, period, now)
+        async with self._database.transaction(context) as transaction:
+            settings, _ = await self._settings.settings_in(transaction, place.plant_id)
+            stored = await self._repository.stored(transaction, zone_id=zone_id, period=bounds.key)
+            cut = await period_cut(transaction, zone_id, end=bounds.end, now=now)
+        single, window = await self._occupancy(context, zone_id, settings, stored)
+        reason = await self._no_hard_signal(context, zone_id, min(now, bounds.end) - _MS)
+        if reason is not None:
+            return MonthInputs(
+                zone_id=zone_id,
+                plant_id=place.plant_id,
+                timezone=place.timezone,
+                period=bounds.name,
+                start=bounds.start,
+                end=bounds.end,
+                now=now,
+                not_computable_reason_es=reason,
+                episodes=(),
+                observable=(),
+                revoked=(),
+                counts_from=None,
+                counts_from_day=cut.counts_from,
+                trial_subjects=cut.subjects,
+                losses=(),
+                threshold_percent=settings["exposure_coverage_threshold_percent"],
+                single_occupancy=single,
+                window_minutes=window,
+            )
+        month, _, _ = await self._gather(
+            context, zone_id, place, bounds, settings, cut, single=single, window=window, now=now
+        )
+        return month
+
+    async def _gather(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        place: ZonePlace,
+        period: _Period,
+        settings: LoopSettings,
+        cut: TrialCut,
+        *,
+        single: bool,
+        window: int,
+        now: datetime,
+    ) -> tuple[MonthInputs, ZoneTimeline, tuple[RevokedGate, ...]]:
+        """La línea de tiempo, la compuerta revocada y los episodios del periodo, como entran en
+        ``compute_exposure`` (con señal dura)."""
+        try:
+            timeline = await zone_timeline(
+                self._coverage, context, zone_id, period.start, period.end, now
+            )
+        except ExportInputUnavailable:
+            raise ExposureInputMissing(AccreditationDetailCode.COVERAGE_UNAVAILABLE) from None
+        gates = await self._revoked(context, zone_id, period)
+        async with self._database.transaction(context) as transaction:
+            episodes = await self._repository.episodes(
+                transaction,
+                plant_id=place.plant_id,
+                zone_id=zone_id,
+                period_start=period.start,
+                period_end=period.end,
+            )
+        observable = tuple(
+            Span(interval.starts_at, interval.ends_at)
+            for interval in timeline.intervals
+            if interval.state is CoverageState.OBSERVABLE
+        )
+        losses = coverage_losses(
+            (
+                *timeline.intervals,
+                *await self._after_the_period(context, zone_id, period, episodes, now),
+            )
+        )
+        month = MonthInputs(
+            zone_id=zone_id,
+            plant_id=place.plant_id,
+            timezone=place.timezone,
+            period=period.name,
+            start=period.start,
+            end=period.end,
+            now=now,
+            not_computable_reason_es=None,
+            episodes=tuple(e.input(losses) for e in episodes if e.episode_id not in cut.subjects),
+            observable=observable,
+            revoked=tuple(Span(gate.since, gate.until or period.end) for gate in gates),
+            counts_from=trial_before(cut.counts_from, place.timezone, now),
+            counts_from_day=cut.counts_from,
+            trial_subjects=cut.subjects,
+            losses=losses,
+            threshold_percent=settings["exposure_coverage_threshold_percent"],
+            single_occupancy=single,
+            window_minutes=window,
+        )
+        return month, timeline, gates
 
     async def _after_the_period(
         self,

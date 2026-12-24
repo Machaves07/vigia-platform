@@ -103,6 +103,8 @@ __all__ = [
     "SpeedVariable",
     "ZoneReport",
     "ZoneSummary",
+    "band_starts_at",
+    "windows_with_findings",
 ]
 
 MAX_DAYS: Final = 31
@@ -352,7 +354,7 @@ def _from_catalog(payload: Mapping[str, Any]) -> _Declared:
     )
 
 
-def _band_starts(versions: _Bands, end: datetime) -> tuple[time, ...]:
+def band_starts_at(versions: _Bands, end: datetime) -> tuple[time, ...]:
     """Las horas en que empiezan los turnos del día que termina en ``end``: la última versión que
     entró antes; en un día anterior a la primera, la primera. Sin horario, 4 franjas de 6 h."""
     if not versions:
@@ -383,7 +385,7 @@ def _signal_reports(
     )
 
 
-def _with_findings(
+def windows_with_findings(
     marks: Mapping[uuid.UUID, int],
     observations: Mapping[uuid.UUID, Sequence[ObservationInput]],
     spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
@@ -643,7 +645,7 @@ class MeasuredExposure:
         last = max(until for _, until in spans.values())
         margin = AGGREGATION_WINDOW_MAX * MINUTE
         observations = await queries.observations(rows, places, start - margin, last + margin)
-        windows = _with_findings(marks, observations, spans)
+        windows = windows_with_findings(marks, observations, spans)
         single = [place for place in places if place.zone_id in windows]
         exact = [place for place in places if place.zone_id not in windows]
         bands = await queries.band_starts(
@@ -652,7 +654,7 @@ class MeasuredExposure:
         # Las franjas del periodo: el horario que rige al terminar, como horas y sin nombre.
         cuts = {
             place.zone_id: band_cuts(
-                _band_starts(bands.get(place.plant_id, ()), spans[place.zone_id][1])
+                band_starts_at(bands.get(place.plant_id, ()), spans[place.zone_id][1])
             )
             for place in exact
         }
@@ -704,7 +706,7 @@ class MeasuredExposure:
         # Se leen también las de una ventana antes y otra después: la suya puede tocar el periodo.
         margin = AGGREGATION_WINDOW_MAX * MINUTE
         observations = await queries.observations(rows, places, start - margin, last + margin)
-        windows = _with_findings(marks, observations, spans)
+        windows = windows_with_findings(marks, observations, spans)
         # Una ventana unipersonal es del día en que empieza: se lee hasta que termina la última.
         end = max(until + windows.get(zone, 0) * MINUTE for zone, (_, until) in spans.items())
         # De una zona unipersonal no se leen bajadas ni señales: llevan el minuto.
@@ -764,7 +766,7 @@ def _zone(
                 created_at=place.created_at,
                 minutes=minutes,
                 observations=observations,
-                band_starts=_band_starts(found.bands.get(place.plant_id, ()), end),
+                band_starts=band_starts_at(found.bands.get(place.plant_id, ()), end),
                 active=found.active.get(place.zone_id, ()),
                 signals=None
                 if found.signals is None

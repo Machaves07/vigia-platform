@@ -42,6 +42,9 @@ aplicación** que la interfaz (``OrganizationGenesis``, ``SigningService``, ``De
 - ``recompute-exposure --organization --zone [--period AAAA-MM] --operator`` (A-153,
   ``accreditation.exposure.recompute_admin``): recalcula con la regla vigente el indicador de
   exposición guardado de una zona, auditado; un mes con informe sellado no se toca.
+- ``check-exposure-coherence --from --to [--organization] [--zone] [--json]`` (A-154, E3,
+  ``accreditation.coherence.admin``): comprueba, solo leyendo y sin auditoría, que la exposición
+  cuadra en todas las vistas; sale con 0 si cuadra, 1 si no cuadra y 2 si falta un insumo.
 
 **Rotaciones siempre auditadas** (revisión de VIG-93): una clave Ed25519 se rota solo si el
 almacén escribe sus registros y su auditoría ``key_rotated`` en la **misma** transacción que la
@@ -970,6 +973,7 @@ def build_parser() -> argparse.ArgumentParser:
     _node_configuration_module().add_parser(commands)
     _zone_counts_from_module().add_parser(commands)
     _recompute_exposure_module().add_parser(commands)
+    _coherence_module().add_parser(commands)
     return parser
 
 
@@ -1820,6 +1824,19 @@ async def _recompute_exposure(
     await _recompute_exposure_module().run(args, config, runtime, streams)
 
 
+def _coherence_module() -> Any:
+    """``accreditation.coherence.admin``: importa este módulo, así que va al usarlo."""
+    from vigia_platform.accreditation.coherence import admin
+
+    return admin
+
+
+async def _check_exposure_coherence(
+    args: argparse.Namespace, config: AdminConfig, runtime: AdminRuntime, streams: Streams
+) -> None:
+    await _coherence_module().run(args, config, runtime, streams)
+
+
 type Command = Callable[[argparse.Namespace, AdminConfig, AdminRuntime, Streams], Awaitable[None]]
 
 COMMANDS: Final[Mapping[str, Command]] = {
@@ -1837,6 +1854,7 @@ COMMANDS: Final[Mapping[str, Command]] = {
     "node-configuration": _node_configuration,
     "zone-counts-from": _zone_counts_from,
     "recompute-exposure": _recompute_exposure,
+    "check-exposure-coherence": _check_exposure_coherence,
     "regenerate-revocation-list": _regenerate_revocation_list,
     "revocation-list": _regenerate_revocation_list,
 }

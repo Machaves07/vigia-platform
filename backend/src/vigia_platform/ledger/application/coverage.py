@@ -46,7 +46,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, cast
 
 from pydantic import JsonValue
 from sqlalchemy import text
@@ -895,3 +895,33 @@ class CoverageService:
             result_count=result_count,
             transaction=transaction,
         )
+
+
+class UnauditedCoverage(CoverageService):
+    """La misma línea de tiempo que ``CoverageService``, **sin** la entrada ``coverage_read``.
+
+    Solo para ``vigia-admin check-exposure-coherence`` (A-154, E3; R-EXP-14): un diagnóstico del
+    operador que corre entero en transacciones ``READ ONLY`` y no escribe nada, tampoco en la
+    auditoría (la escritura fallaría). No sirve la cobertura a ninguna persona ni a ninguna ruta:
+    quien se la enseña a alguien usa ``CoverageService``, que audita cada consulta (BR-NUC-59).
+
+    No está en ``__all__`` a propósito, y ``tests/unit/test_unaudited_coverage_boundary.py`` exige
+    que solo la nombren este módulo y ``accreditation.coherence.reader``: usarla en otro sitio,
+    por ejemplo en una ruta, deja de auditar la cobertura.
+    """
+
+    def __init__(self, *, database: LedgerDatabase, clock: Clock | None = None) -> None:
+        # Sin escritor: ``_audited`` no escribe, así que nunca se usa.
+        super().__init__(database=database, audit=cast(AuditWriter, None), clock=clock)
+
+    async def _audited(
+        self,
+        transaction: Transaction,
+        context: ScopeContext,
+        filters: dict[str, JsonValue],
+        plant_id: uuid.UUID | None,
+        zone_id: uuid.UUID | None,
+        result_count: int,
+    ) -> None:
+        """No escribe nada: es la lectura del comprobador de solo lectura."""
+        return None
