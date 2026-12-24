@@ -754,11 +754,13 @@ def _check_day(
     result.compare(
         Check.C13, View.PROCESS_DAY, "total", process_reference, day.process_ms, day=day.day
     )
-    # C14: Proceso suma también lo que no suma (falsas alarmas y trabajos autorizados).
+    # C14: Proceso suma también lo que no suma (falsas alarmas y trabajos autorizados). Proceso
+    # no separa esos minutos: lo que suma de más se mide con el reparto de Métricas (A-139), que sí
+    # los aparta. Cuando E7 pase Proceso a la serie, esta cifra tiene que salir de Proceso.
     result.compare(
         Check.C14,
         View.PROCESS_DAY,
-        "no_suma",
+        "de_mas_segun_metricas",
         0,
         metrics.false_alarm_ms + metrics.authorized_ms,
         day=day.day,
@@ -880,12 +882,13 @@ def _check_single_day(result: ZoneResult, day: DayEvidence, mine: Sequence[Obser
         unit=Unit.COUNT,
         day=day.day,
     )
+    # Solo las observaciones del día: ``day.listed`` trae las de todo el rato leído.
     result.compare(
         Check.C12,
         View.LISTS,
         "con_cifra",
         0,
-        sum(1 for value in day.listed.values() if value is not None),
+        sum(1 for o in mine if day.listed.get(o.episode_id) is not None),
         unit=Unit.COUNT,
         day=day.day,
     )

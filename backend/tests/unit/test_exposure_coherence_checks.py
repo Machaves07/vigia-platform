@@ -343,7 +343,7 @@ def test_the_process_day_sums_what_does_not_count() -> None:
         _evidence(month, [EVENING, false_alarm], observed=[inside], stored=_stored(month))
     )
     findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
-    assert findings[(Check.C14, View.PROCESS_DAY, "no_suma")] == (0, 40_000)
+    assert findings[(Check.C14, View.PROCESS_DAY, "de_mas_segun_metricas")] == (0, 40_000)
     (summary,) = result.days
     assert summary.confirmed_ms == 27_000
     assert summary.false_alarm_in_zone_ms == 40_000
@@ -551,3 +551,37 @@ def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> No
     # en las listas: solo se compara lo que la vista enseña.
     assert result.findings == []
     assert result.tallies[Check.C7].compared == 3  # EVENING en las dos vistas; unlisted en Métricas
+
+
+def test_controlled_risk_is_shown_apart_and_never_counts_in_process() -> None:
+    """D3: el riesgo controlado no suma ni a confirmados ni a pendientes. Proceso suma todo lo visto
+    en marcha, también lo controlado: sale como discrepancia por esa cifra, y ni la referencia de
+    las franjas (C3) ni la del turno (C4) la cuentan."""
+    controlled = _episode("controlled", _local(DAY, 20, 0, 0), 15, "controlled_risk")
+    month = _month([EVENING, controlled])
+    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=42_000)
+    result = check_zone(
+        _evidence(month, [EVENING, controlled], stored=_stored(month), shifts=(shift,))
+    )
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
+    assert findings == {
+        (Check.C13, View.PROCESS_DAY, "total"): (27_000, 42_000),
+        (Check.C4, View.PROCESS_SHIFTS, f"turno:{shift.start.isoformat()}"): (27_000, 42_000),
+    }
+    (summary,) = result.days
+    assert (summary.confirmed_ms, summary.controlled_ms) == (27_000, 15_000)
+    assert result.tallies[Check.C3].mismatches == 0
+
+
+def test_a_single_occupancy_zone_counts_the_figures_of_the_lists_of_its_own_day() -> None:
+    second = _episode("second-day", _local(DAY + timedelta(days=1), 9, 0, 0), 10)
+    month = _month([EVENING, second], single=True)
+    evidence = _evidence(month, [EVENING, second], window=60, days=(DAY, DAY + timedelta(days=1)))
+    # Unas listas que, mal, dieran cifra en la zona unipersonal: cada día cuenta solo lo suyo.
+    figures = {EVENING.episode_id: 27_000, second.episode_id: 10_000}
+    evidence = replace(evidence, days=tuple(replace(d, listed=figures) for d in evidence.days))
+    result = check_zone(evidence)
+    counted = {
+        f.day: f.found for f in result.findings if (f.check, f.view) == (Check.C12, View.LISTS)
+    }
+    assert counted == {DAY: 1, DAY + timedelta(days=1): 1}
