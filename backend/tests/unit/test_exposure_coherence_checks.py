@@ -1,0 +1,552 @@
+"""Las comprobaciones de ``vigia-admin check-exposure-coherence`` sin base (A-154, E3).
+
+Con la evidencia armada a mano (los insumos del indicador, el día de Métricas calculado por
+``measured.compute.day_report`` y las cifras de Proceso y de las listas), cada prueba rompe **una**
+vista y comprueba que la discrepancia nombra su comprobación, su vista, lo esperado, lo encontrado
+y la diferencia en ms; y que la referencia no se mueve. Se comparan campos, nunca textos.
+
+Solo datos sintéticos: identificadores fijos derivados de un espacio de nombres, sin reloj.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+from vigia_platform.accreditation.coherence.checks import (
+    Check,
+    DayEvidence,
+    MonthEvidence,
+    Observation,
+    ShiftRow,
+    SnapshotMonth,
+    StoredMonth,
+    Unit,
+    View,
+    ZoneEvidence,
+    ZoneResult,
+    check_zone,
+    minutes_to_ms,
+    percent_to_ms,
+    same,
+)
+from vigia_platform.accreditation.coherence.reader import CoherenceReport, MissingInput
+from vigia_platform.accreditation.exposure.compute import EpisodeInput, Span
+from vigia_platform.accreditation.exposure.service import MonthInputs
+from vigia_platform.accreditation.measured.compute import (
+    MinuteInput,
+    ObservationInput,
+    day_report,
+)
+from vigia_platform.loop.calendar import month_bounds
+from vigia_platform.loop.domain.time_aggregation import bucket_start
+from vigia_platform.loop.domain.zone_exposure import state_of
+
+TZ = "America/Bogota"
+ZONE_INFO = ZoneInfo(TZ)
+_NS = uuid.uuid5(uuid.NAMESPACE_URL, "vigia/exposure-coherence/unit")
+ORGANIZATION = uuid.uuid5(_NS, "organization")
+PLANT = uuid.uuid5(_NS, "plant")
+ZONE = uuid.uuid5(_NS, "zone")
+STANDARD = uuid.uuid5(_NS, "standard")
+PERIOD = "2026-11"
+START, END = month_bounds(TZ, PERIOD)
+NOW = END + timedelta(hours=1)
+DAY = date(2026, 11, 10)
+WAIT = timedelta(seconds=3)
+_MINUTE = timedelta(minutes=1)
+
+
+def _local(day: date, hour: int, minute: int = 0, second: int = 0) -> datetime:
+    return datetime.combine(day, time(hour, minute, second), tzinfo=ZONE_INFO).astimezone(UTC)
+
+
+def _id(name: str) -> uuid.UUID:
+    return uuid.uuid5(_NS, name)
+
+
+def _episode(
+    name: str,
+    entered: datetime,
+    seconds: float,
+    outcome: str | None = "confirmed",
+    *,
+    family: str = "coexistence",
+) -> EpisodeInput:
+    last_seen = entered + timedelta(seconds=seconds)
+    return EpisodeInput(
+        episode_id=_id(name),
+        family=family,
+        tier="tier_1",
+        started_at=entered,
+        ended_at=last_seen + WAIT,
+        last_seen_at=last_seen,
+        classification_outcome=outcome,
+    )
+
+
+def _month(
+    episodes: Sequence[EpisodeInput],
+    *,
+    reason: str | None = None,
+    single: bool = False,
+    trial: frozenset[uuid.UUID] = frozenset(),
+    now: datetime = NOW,
+) -> MonthInputs:
+    return MonthInputs(
+        zone_id=ZONE,
+        plant_id=PLANT,
+        timezone=TZ,
+        period=PERIOD,
+        start=START,
+        end=END,
+        now=now,
+        not_computable_reason_es=reason,
+        episodes=tuple(episodes),
+        observable=() if reason is not None else (Span(START, min(END, now)),),
+        revoked=(),
+        counts_from=None,
+        counts_from_day=date(2026, 11, 1) if trial else None,
+        trial_subjects=trial,
+        losses=(),
+        threshold_percent=80,
+        single_occupancy=single,
+        window_minutes=60,
+    )
+
+
+def _stored(inputs: MonthInputs, **changes: object) -> StoredMonth:
+    figures = inputs.figures()
+    assert figures.confirmed_ms is not None and figures.pending_ms is not None
+    assert figures.observable_ms is not None
+    values: dict[str, object] = {
+        "status": figures.status.value,
+        "confirmed_ms": figures.confirmed_ms,
+        "pending_ms": figures.pending_ms,
+        "observable_ms": figures.observable_ms,
+        "buckets": tuple((b.start_minute, b.width_minutes, b.confirmed_ms) for b in figures.hourly),
+    }
+    values.update(changes)
+    return StoredMonth(**values)  # type: ignore[arg-type]
+
+
+def _seen(episodes: Iterable[EpisodeInput], change_ms: int = 0) -> list[MinuteInput]:
+    """Lo visto en marcha (A-139) minuto a minuto igual al tiempo en zona, más ``change_ms`` en el
+    primer minuto."""
+    by_minute: dict[datetime, int] = {}
+    for episode in episodes:
+        cursor = episode.started_at
+        while cursor < episode.last_seen_at:
+            minute = cursor.replace(second=0, microsecond=0)
+            end = min(episode.last_seen_at, minute + _MINUTE)
+            by_minute[minute] = by_minute.get(minute, 0) + (end - cursor) // timedelta(
+                milliseconds=1
+            )
+            cursor = end
+    rows = []
+    for index, (minute, presence) in enumerate(sorted(by_minute.items())):
+        presence += change_ms if index == 0 else 0
+        rows.append(
+            MinuteInput(
+                minute=minute,
+                running_ms=60_000,
+                presence_ms=presence,
+                presence_running_ms=presence,
+            )
+        )
+    return rows
+
+
+def _observations(episodes: Iterable[EpisodeInput]) -> list[ObservationInput]:
+    return [
+        ObservationInput(
+            finding_state_id=_id(f"state-{e.episode_id}"),
+            started_at=e.started_at,
+            ended_at=e.ended_at,
+            condition_ms=0,
+            standard_id=STANDARD,
+            standard_version=1,
+            lifecycle_state="received",
+            outcome=e.classification_outcome,
+        )
+        for e in episodes
+    ]
+
+
+def _zone_observations(episodes: Iterable[EpisodeInput]) -> tuple[Observation, ...]:
+    return tuple(
+        Observation(
+            episode_id=e.episode_id,
+            finding_state_id=_id(f"state-{e.episode_id}"),
+            family=e.family,
+            tier=e.tier,
+            state=state_of(e.classification_outcome),
+            entered_at=e.started_at,
+            last_seen_at=e.last_seen_at,
+        )
+        for e in episodes
+    )
+
+
+def _evidence(
+    month: MonthInputs,
+    seen: Sequence[EpisodeInput],
+    *,
+    change_ms: int = 0,
+    window: int | None = None,
+    stored: StoredMonth | None = None,
+    snapshot: SnapshotMonth | None = None,
+    packages: tuple[str, ...] = (),
+    shifts: tuple[ShiftRow, ...] = (),
+    listed_change_ms: int = 0,
+    days: Sequence[date] = (DAY,),
+    observed: Sequence[EpisodeInput] = (),
+    process_ms: int | None = None,
+    unlisted: Sequence[EpisodeInput] = (),
+    stateless: Sequence[EpisodeInput] = (),
+) -> ZoneEvidence:
+    """La evidencia de la zona: lo visto en marcha de ``seen`` en sus minutos (más
+    ``change_ms``), las observaciones de ``seen`` y ``observed`` (estas sin minutos), las listas
+    con el tiempo en zona (sin ``unlisted``) y ``stateless`` como episodios sin fila de estado."""
+    minutes = _seen(seen, change_ms)
+    everyone = [*seen, *observed]
+    measured = _observations(e for e in everyone if e not in stateless)
+    zone_observations = tuple(
+        replace(o, finding_state_id=None)
+        if any(o.episode_id == e.episode_id for e in stateless)
+        else o
+        for o in _zone_observations([*everyone, *stateless])
+    )
+    listed = {
+        e.episode_id: None
+        if window is not None  # las listas no dan cifra en una unipersonal (EXPOSURE_SQL: NULL)
+        else (e.last_seen_at - e.started_at) // timedelta(milliseconds=1) + listed_change_ms
+        for e in everyone
+        if e not in unlisted
+    }
+    listed.update({e.episode_id: None for e in stateless})  # sin fila de estado: NULL
+    evidences = []
+    for index, day in enumerate(days):
+        report = day_report(
+            day=day,
+            zone=ZONE_INFO,
+            now=NOW,
+            created_at=START - timedelta(days=30),
+            minutes=minutes,
+            observations=measured,
+            window_minutes=window,
+            closed_before=NOW - timedelta(hours=1),
+        )
+        start, end = _local(day, 0), _local(day + timedelta(days=1), 0)
+        of_day = sum(row.presence_running_ms for row in minutes if start <= row.minute < end)
+        evidences.append(
+            DayEvidence(
+                day=day,
+                start=start,
+                end=end,
+                metrics=report,
+                process_ms=process_ms if process_ms is not None and index == 0 else of_day,
+                shifts=shifts if index == 0 else (),
+                listed=listed,
+            )
+        )
+    return ZoneEvidence(
+        organization_id=ORGANIZATION,
+        zone_id=ZONE,
+        timezone=TZ,
+        now=NOW,
+        window_minutes=window,
+        months=(MonthEvidence(inputs=month, stored=stored, snapshot=snapshot, packages=packages),),
+        days=tuple(evidences),
+        observations=zone_observations,
+        closed_grace=timedelta(hours=1),
+    )
+
+
+def _failing(result: ZoneResult) -> set[Check]:
+    return {finding.check for finding in result.findings if not finding.sealed}
+
+
+EVENING = _episode("evening", _local(DAY, 21, 30, 10), 27)
+"""27 s de tiempo en zona a las 21:30 de la planta (02:30 UTC del día siguiente)."""
+
+
+def test_a_coherent_zone_has_no_finding_in_any_check() -> None:
+    month = _month([EVENING])
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month)))
+    assert result.findings == []
+    (summary,) = result.days
+    assert (summary.confirmed_ms, summary.pending_ms, summary.controlled_ms) == (27_000, 0, 0)
+    assert summary.seen_running_ms == 27_000
+    # Se compararon de verdad las vistas (no sale vacío por no mirar nada).
+    for check in (Check.C1, Check.C2, Check.C3, Check.C5, Check.C6, Check.C7, Check.C8, Check.C13):
+        assert result.tallies[check].compared > 0, check
+
+
+def test_seen_running_a139_is_reported_apart_and_never_moves_the_reference() -> None:
+    month = _month([EVENING])
+    result = check_zone(_evidence(month, [EVENING], change_ms=-100, stored=_stored(month)))
+    day_findings = {
+        (f.check, f.view, f.part): (f.expected, f.found, f.difference_ms) for f in result.findings
+    }
+    assert day_findings[(Check.C13, View.METRICS_DAY, "confirmed")] == (27_000, 26_900, -100)
+    assert day_findings[(Check.C13, View.PROCESS_DAY, "total")] == (27_000, 26_900, -100)
+    (summary,) = result.days
+    assert summary.confirmed_ms == 27_000
+    assert summary.seen_running_ms == 26_900
+    assert _failing(result) <= {Check.C7, Check.C13}
+
+
+def test_one_ms_of_pending_in_the_stored_month_is_a_mismatch_of_c1() -> None:
+    month = _month([EVENING])
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month, pending_ms=1)))
+    assert [
+        (f.check, f.view, f.part, f.expected, f.found, f.difference_ms) for f in result.findings
+    ] == [(Check.C1, View.MONTHLY, "pending", 0, 1, 1)]
+
+
+def test_a_stale_hourly_distribution_fails_c8_only() -> None:
+    month = _month([EVENING])
+    stored = _stored(month)
+    moved = tuple(
+        (start, width, sum(b[2] for b in stored.buckets) if start == 0 else 0)
+        for start, width, _ in stored.buckets
+    )
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month, buckets=moved)))
+    assert _failing(result) == {Check.C8}
+    assert {f.part for f in result.findings} == {"cubo:0", "cubo:1260"}
+
+
+def test_a_sealed_month_is_reported_and_does_not_fail() -> None:
+    month = _month([EVENING])
+    result = check_zone(
+        _evidence(month, [EVENING], stored=_stored(month, pending_ms=1), packages=("sealed",))
+    )
+    assert [(f.check, f.sealed) for f in result.findings] == [(Check.C1, True)]
+    assert result.tallies[Check.C1].sealed == 1
+    assert result.tallies[Check.C1].mismatches == 0
+    report = CoherenceReport(now=NOW, first_day=DAY, last_day=DAY, zones=[(ORGANIZATION, result)])
+    assert report.exit_code == 0
+
+
+def test_the_process_day_sums_what_does_not_count() -> None:
+    false_alarm = _episode("false-alarm", _local(DAY, 10, 0, 5), 40, "false_positive")
+    inside = _episode("false-alarm-inside", _local(DAY, 10, 0, 10), 20, "false_positive")
+    month = _month([EVENING])  # el indicador no lee las falsas alarmas
+    result = check_zone(
+        _evidence(month, [EVENING, false_alarm], observed=[inside], stored=_stored(month))
+    )
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
+    assert findings[(Check.C14, View.PROCESS_DAY, "no_suma")] == (0, 40_000)
+    (summary,) = result.days
+    assert summary.confirmed_ms == 27_000
+    assert summary.false_alarm_in_zone_ms == 40_000
+
+
+def test_without_hard_signal_every_view_must_say_not_computable() -> None:
+    month = _month([], reason="Sin señal dura declarada")
+    stored = StoredMonth(
+        status="computed", confirmed_ms=0, pending_ms=0, observable_ms=0, buckets=()
+    )
+    snapshot = SnapshotMonth(status="computed", confirmed_ms=0)
+    result = check_zone(_evidence(month, [EVENING], stored=stored, snapshot=snapshot))
+    findings = {(f.check, f.view, f.part): (f.expected, f.found, f.unit) for f in result.findings}
+    assert findings == {
+        (Check.C10, View.MONTHLY, "status"): ("not_computable", "computed", Unit.STATUS),
+        (Check.C10, View.SNAPSHOT, "status"): ("not_computable", "computed", Unit.STATUS),
+        (Check.C10, View.METRICS_DAY, "status"): ("not_computable", 27_000, Unit.STATUS),
+        (Check.C10, View.PROCESS_DAY, "status"): ("not_computable", 27_000, Unit.STATUS),
+    }
+    (summary,) = result.days
+    assert not summary.computable and summary.confirmed_ms is None
+
+
+def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measured() -> None:
+    month = _month([EVENING], single=True)
+    result = check_zone(_evidence(month, [EVENING], window=60, stored=_stored(month)))
+    parts = {f.part for f in result.findings}
+    assert not any(part.startswith(("episodio:", "hora:", "turno:", "cubo:")) for part in parts)
+    findings = {(f.check, f.view, f.part): (f.expected, f.found, f.unit) for f in result.findings}
+    # Hoy el detalle da el tiempo en zona de la observación también en una zona unipersonal (D4).
+    assert findings[(Check.C12, View.DETAIL, "con_cifra")] == (0, 1, Unit.COUNT)
+    # Las listas no dan cifra por observación en una unipersonal: el comprobador las lee así.
+    assert result.tallies[Check.C12].compared == 4
+    # El aporte de cada episodio se mira, pero solo sale contado.
+    assert result.tallies[Check.C6].compared == 1
+
+
+def test_a_shift_of_process_against_the_reference_of_its_span() -> None:
+    month = _month([EVENING])
+    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=27_000 - 1)
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month), shifts=(shift,)))
+    findings = {(f.check, f.view): (f.expected, f.found, f.difference_ms) for f in result.findings}
+    assert findings[(Check.C4, View.PROCESS_SHIFTS)] == (27_000, 26_999, -1)
+
+
+def test_the_list_against_the_time_in_zone_of_the_detail() -> None:
+    month = _month([EVENING])
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month), listed_change_ms=-2))
+    assert [(f.check, f.view, f.difference_ms) for f in result.findings] == [
+        (Check.C7, View.LISTS, -2)
+    ]
+
+
+def test_the_snapshot_against_the_monthly_reference() -> None:
+    month = _month([EVENING])
+    snapshot = SnapshotMonth(status="computed", confirmed_ms=27_000 + 5)
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month), snapshot=snapshot))
+    assert [(f.check, f.view, f.difference_ms) for f in result.findings] == [
+        (Check.C9, View.SNAPSHOT, 5)
+    ]
+
+
+def test_a_trial_case_that_metrics_still_counts() -> None:
+    trial = _episode("trial", _local(DAY, 9, 0, 1), 12)
+    month = _month([EVENING], trial=frozenset({trial.episode_id}))
+    result = check_zone(_evidence(month, [EVENING, trial], stored=_stored(month)))
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
+    assert findings[(Check.C11, View.METRICS_DAY, "casos_del_ensayo")] == (0, 12_000)
+
+
+def test_the_exit_code_puts_a_mismatch_before_a_missing_input() -> None:
+    month = _month([EVENING])
+    failing = check_zone(_evidence(month, [EVENING], stored=_stored(month, pending_ms=1)))
+    missing = MissingInput(ORGANIZATION, ZONE, PERIOD, "coverage_unavailable")
+    assert CoherenceReport(NOW, DAY, DAY, [(ORGANIZATION, failing)], [missing]).exit_code == 1
+    clean = check_zone(_evidence(month, [EVENING], stored=_stored(month)))
+    assert CoherenceReport(NOW, DAY, DAY, [(ORGANIZATION, clean)], [missing]).exit_code == 2
+    assert CoherenceReport(NOW, DAY, DAY, [(ORGANIZATION, clean)]).exit_code == 0
+
+
+def test_same_never_tolerates_a_millisecond() -> None:
+    assert same(27_000, 27_000)
+    assert not same(27_000, 27_001)
+    assert not same(27_000, 26_999)
+    assert not same(0, None)
+
+
+@given(st.integers(0, 31 * 24 * 3_600_000))
+def test_stored_minutes_and_percent_go_back_to_the_exact_milliseconds(value: int) -> None:
+    assert minutes_to_ms(value / 60_000) == value
+    period_ms = 31 * 24 * 3_600_000
+    assert percent_to_ms(value * 100 / period_ms, period_ms) == value
+
+
+def test_a_month_in_progress_is_not_compared_with_what_is_stored() -> None:
+    month = _month([EVENING], now=END - timedelta(days=1))
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month, pending_ms=1)))
+    assert result.findings == []
+    assert result.tallies[Check.C1].compared == 0
+    assert result.tallies[Check.C8].compared == 0
+
+
+def test_two_days_each_get_their_own_reference() -> None:
+    morning = _episode("next-morning", _local(DAY + timedelta(days=1), 8, 0, 5), 15)
+    month = _month([EVENING, morning])
+    result = check_zone(
+        _evidence(
+            month,
+            [EVENING, morning],
+            stored=_stored(month),
+            days=(DAY, DAY + timedelta(days=1)),
+        )
+    )
+    assert result.findings == []
+    assert [(d.day, d.confirmed_ms) for d in result.days] == [
+        (DAY, 27_000),
+        (DAY + timedelta(days=1), 15_000),
+    ]
+
+
+def _crossing_day(window: int) -> date:
+    """Un día de noviembre cuya última ventana de ``window`` minutos de la cuadrícula empieza
+    antes de la medianoche de la planta y termina después."""
+    for offset in range(20):
+        day = date(2026, 11, 2) + timedelta(days=offset)
+        midnight = _local(day + timedelta(days=1), 0)
+        if bucket_start(midnight, window) < midnight:
+            return day
+    raise AssertionError(f"ninguna ventana de {window} minutos cruza la medianoche")
+
+
+def test_a_single_occupancy_window_is_of_the_day_it_starts() -> None:
+    day = _crossing_day(45)
+    after_midnight = _episode("after-midnight", _local(day + timedelta(days=1), 0, 0, 10), 20)
+    later = _episode("later", _local(day + timedelta(days=1), 10, 0, 0), 30)
+    month = _month([after_midnight, later], single=True)
+    result = check_zone(
+        _evidence(month, [after_midnight, later], window=45, days=(day,), stored=None)
+    )
+    # Métricas da el rato de después de medianoche al día en que empieza su ventana, y la
+    # referencia de la zona unipersonal sigue la misma cuadrícula: cuadra.
+    assert [f for f in result.findings if f.check is Check.C13] == []
+    assert result.tallies[Check.C13].compared > 0
+    (summary,) = result.days
+    assert summary.confirmed_ms == 0  # por instante, el día no tiene nada
+
+
+def test_stored_buckets_that_do_not_add_up_fail_c2() -> None:
+    month = _month([EVENING])
+    stored = _stored(month)
+    bumped = tuple(
+        (start, width, ms + 3 if start == 1260 else ms) for start, width, ms in stored.buckets
+    )
+    result = check_zone(_evidence(month, [EVENING], stored=_stored(month, buckets=bumped)))
+    findings = {(f.check, f.part): (f.expected, f.found) for f in result.findings}
+    assert findings == {
+        (Check.C2, "suma_de_cubos"): (27_000, 27_003),
+        (Check.C8, "cubo:1260"): (27_000, 27_003),
+    }
+
+
+def test_a_single_occupancy_month_with_buckets_of_two_widths_fails_c12() -> None:
+    month = _month([EVENING], single=True)
+    stored = _stored(month)
+    mixed = ((0, 30, 0), *stored.buckets[1:])
+    result = check_zone(
+        _evidence(month, [EVENING], window=60, stored=_stored(month, buckets=mixed))
+    )
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
+    assert findings[(Check.C12, View.MONTHLY, "ancho_de_cubos")] == (60, -1)
+
+
+def test_the_process_day_of_a_plant_with_shifts_is_the_sum_of_its_shifts() -> None:
+    morning = _episode("morning", _local(DAY, 10, 0, 5), 12)
+    month = _month([EVENING, morning])
+    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=27_000)
+    result = check_zone(
+        _evidence(
+            month,
+            [EVENING, morning],
+            stored=_stored(month),
+            shifts=(shift,),
+            process_ms=27_000,
+        )
+    )
+    assert result.findings == []
+    assert result.tallies[Check.C4].compared == 1
+
+
+def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> None:
+    stateless = _episode("stateless", _local(DAY, 11, 0, 0), 5)
+    unlisted = _episode("unlisted", _local(DAY, 12, 0, 0), 6)
+    month = _month([EVENING, unlisted])
+    result = check_zone(
+        _evidence(
+            month,
+            [EVENING, unlisted],
+            unlisted=[unlisted],
+            stateless=[stateless],
+            stored=_stored(month),
+        )
+    )
+    # Ninguna discrepancia de lista ni de Métricas por el caso sin estado ni por el que no sale
+    # en las listas: solo se compara lo que la vista enseña.
+    assert result.findings == []
+    assert result.tallies[Check.C7].compared == 3  # EVENING en las dos vistas; unlisted en Métricas

@@ -30,8 +30,8 @@ from vigia_platform.accreditation.measured.compute import (
 from vigia_platform.accreditation.measured.service import (
     Machine,
     SpeedVariable,
-    _band_starts,
     _from_catalog,
+    band_starts_at,
 )
 
 BOGOTA: Final = ZoneInfo("America/Bogota")
@@ -532,7 +532,7 @@ def test_a_zone_without_an_analog_reading_has_no_speed() -> None:
 def test_the_bands_follow_the_schedule_in_force_at_the_end_of_the_day() -> None:
     first, second = (time(6),), (time(7),)
     versions = [(at(100), first), (at(1_440), second)]
-    assert _band_starts(versions, at(1_440)) == first
-    assert _band_starts(versions, at(1_441)) == second
-    assert _band_starts(versions, at(-10_000)) == first
-    assert _band_starts([], at(0)) == (time(0), time(6), time(12), time(18))
+    assert band_starts_at(versions, at(1_440)) == first
+    assert band_starts_at(versions, at(1_441)) == second
+    assert band_starts_at(versions, at(-10_000)) == first
+    assert band_starts_at([], at(0)) == (time(0), time(6), time(12), time(18))

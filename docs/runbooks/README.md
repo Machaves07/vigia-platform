@@ -130,6 +130,20 @@ vigia-admin recompute-exposure --organization "$ORG_ID" --zone "$ZONE_ID" --oper
 
 **Límite: el nodo tarda en adoptar un catálogo nuevo.** La espera es la de la versión del catálogo vigente en la plataforma al cierre. El nodo adopta una versión nueva con su latido, unos segundos o minutos después de publicarla. Un episodio que cierra en ese rato se calcula con la espera nueva aunque el nodo usara la anterior. Si la nueva es más larga que el episodio, la cifra sale aproximada y sin restar. Si no, la diferencia es como mucho la diferencia entre las dos esperas. La fase 2 de A-153, en la que el nodo manda la última detección, lo resuelve.
 
+## Comprobar que la exposición cuadra (A-154)
+
+`vigia-admin check-exposure-coherence` compara, por zona y día local cerrado, la exposición de referencia (la serie única por minuto, con los mismos insumos que el indicador mensual) con lo que la plataforma calcula o guarda: el indicador mensual y su instantánea, el día y las horas de Métricas, el día y los turnos de Proceso, y la cifra de cada observación en las listas. Compara en milisegundos exactos, sin tolerancia.
+
+```sh
+vigia-admin check-exposure-coherence --from 2027-01-01 --to 2027-01-31 --organization "$ORG_ID" [--zone "$ZONE_ID"] [--json]
+```
+
+- **Solo lee.** Todas sus transacciones son `READ ONLY`, no deja auditoría y no pide `--operator`. Se puede correr con la plataforma en marcha. Las lecturas no comparten una instantánea: si una cifra cambia mientras corre (por ejemplo, una reclasificación), repítela.
+- **Sin `--organization`** recorre todas las organizaciones activas; `--zone` pide `--organization`. Un año como mucho por corrida.
+- **Códigos de salida**: 0 si todo cuadra, 1 si algo no cuadra (es un fallo de producto: R-EXP-14) y 2 si falta un insumo (zona inexistente, cobertura o compuerta no disponibles, ningún día cerrado) o el uso no es válido. Con discrepancias y un insumo que falta, sale 1.
+- Cada discrepancia dice la zona, el día o el mes, la comprobación (C1 a C14), la vista, lo esperado, lo encontrado y la diferencia en ms, y qué entrega de A-154 la cierra. Lo visto con la máquina en marcha (A-139) sale aparte, en `seen_running_ms`. Hasta E7, las vistas que aún lo enseñan como exposición salen como discrepancias medidas.
+- Un mes con su informe mensual **sellado** se informa en `sealed` y no hace fallar la orden.
+
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 
 El entorno de integración (A-76 D3) no tiene KMS persistente: LocalStack comunitario recrea sus claves en cada reinicio. Allí la clave de la autoridad vive en un archivo `0600`, con `VIGIA_NODE_CA_BACKEND=file`, `VIGIA_NODE_CA_KEY_FILE=/ruta/node-ca.pem` y `VIGIA_NODE_CA_KEY_ARN=file:node-ca` (TASK-543). Fuera de `VIGIA_ENVIRONMENT` `local` o `integration` el proceso no arranca: `node_ca_backend_forbidden`. En producción sigue valiendo que la clave privada nunca existe fuera de KMS.
