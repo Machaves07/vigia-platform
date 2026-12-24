@@ -28,7 +28,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
-from hypothesis import assume, given
+from hypothesis import given
 from hypothesis import strategies as st
 
 from vigia_platform.fleet.domain.shifts import (
@@ -112,13 +112,34 @@ def test_p_turno_suma_minutos(minutes: list[tuple[int, int, int, int]]) -> None:
             assert per_shift == per_day, (zone, shift_date)
 
 
+_SLOTS = 48
+"""Medias horas del día: la rejilla de los cortes."""
+_MIN_GAP, _MAX_GAP = 2, 32
+"""Un turno dura de 1 a 16 horas (``checked_shifts``)."""
+
+
 @st.composite
 def _schedules(draw: st.DrawFn) -> ShiftSchedule:
-    """Un horario válido de 2 a 6 turnos en la rejilla de media hora, con códigos T1 a T6."""
+    """Un horario válido de 2 a 6 turnos en la rejilla de media hora, con códigos T1 a T6.
+
+    Los turnos se **construyen** válidos: cada duración se elige entre las que aún dejan cerrar
+    el día (sumar 48 medias horas) con turnos de 1 a 16 horas, y el primer corte se elige libre.
+    Salen los mismos horarios que filtrando cortes al azar, sin descartar casi todos (con 5 o 6
+    turnos, unos cortes al azar casi siempre dejan dos a menos de una hora y Hypothesis se rendía
+    con ``FailedHealthCheck``: CI del 24-12)."""
     count = draw(st.integers(2, 6))
-    cuts = sorted(draw(st.sets(st.integers(0, 47), min_size=count, max_size=count)))
-    gaps = [(cuts[(i + 1) % count] - cuts[i]) % 48 for i in range(count)]
-    assume(all(2 <= gap <= 32 for gap in gaps))
+    gaps: list[int] = []
+    for index in range(count - 1):
+        left, after = _SLOTS - sum(gaps), count - 1 - index
+        low = max(_MIN_GAP, left - _MAX_GAP * after)
+        high = min(_MAX_GAP, left - _MIN_GAP * after)
+        gaps.append(draw(st.integers(low, high)))
+    gaps.append(_SLOTS - sum(gaps))
+    first = draw(st.integers(0, _SLOTS - 1))
+    cuts = sorted((first + sum(gaps[:index])) % _SLOTS for index in range(count))
+    assert all(
+        _MIN_GAP <= (cuts[(i + 1) % count] - cuts[i]) % _SLOTS <= _MAX_GAP for i in range(count)
+    )
     codes = draw(st.permutations([f"T{n}" for n in range(1, 7)]))[:count]
     clock = [f"{cut // 2:02d}:{cut % 2 * 30:02d}" for cut in cuts]
     return ShiftSchedule(
