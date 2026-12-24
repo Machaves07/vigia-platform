@@ -69,7 +69,8 @@ export function isCountingDown(state: CountdownState, nowMs: number): boolean {
 /** Segundos que faltan, redondeados hacia arriba, para mostrar; 0 si no hay cuenta. */
 export function remainingSeconds(state: CountdownState, nowMs: number): number {
   return state.kind === 'running' && nowMs < state.untilMs
-    ? Math.ceil((state.untilMs - nowMs) / 1000)
+    ? // eslint-disable-next-line no-restricted-syntax -- A-154: cuenta atrás en segundos enteros hacia arriba (PR-APP-03), no una duración de la zona
+      Math.ceil((state.untilMs - nowMs) / 1000)
     : 0;
 }
 

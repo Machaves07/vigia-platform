@@ -128,6 +128,7 @@ function Summary({ composite }: { composite: CoverageComposite }) {
         {SUMMARY_KEYS.map((key) => (
           <tr key={key} data-counter={key}>
             <th scope="row">{text(`coverage.summary.${key}`)}</th>
+            {/* eslint-disable-next-line no-restricted-syntax -- A-154: el resumen de cobertura de UI-11 va en minutos, junto a su duración exacta */}
             <td data-part="minutes">{NUMBER.format(composite.summary[key] / 60_000)}</td>
             <td data-part="percent">{`${NUMBER.format((composite.summary[key] * 100) / span)} %`}</td>
           </tr>

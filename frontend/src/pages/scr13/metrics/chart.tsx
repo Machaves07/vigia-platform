@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 
 import type { MeasuredDay, MeasuredMoment, MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { clockAt } from './format';
 import styles from './metrics.module.css';
 
@@ -259,9 +260,9 @@ export function ceiling(values: readonly number[], step: number): number {
   return Math.max(1, Math.ceil(Math.max(0, ...values) / unit)) * unit;
 }
 
-/** «20 s», o «10 min» cuando cada punto es una ventana. */
+/** «20 s», «1 min» o «10 min»: la marca del eje, con el único formateador (A-154, R-EXP-12). */
 export function axisValue(ms: number): string {
-  return ms % 60_000 === 0 && ms > 60_000 ? `${String(ms / 60_000)} min` : `${String(ms / 1000)} s`;
+  return duration(ms);
 }
 
 const CLOSE = 7;

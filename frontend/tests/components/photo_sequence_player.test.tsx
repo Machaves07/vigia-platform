@@ -37,6 +37,7 @@ import type { FindingPhoto as Photo, SequencePhoto } from '@/ports/findingPhotos
 import type { FindingDetail } from '@/ports/scr08Detail';
 import { label } from '@/texts/labels';
 import { text } from '@/texts';
+import { formatDuration } from '@/texts/duration';
 
 import { apiError, mswPath } from '../msw/handlers';
 import { server } from '../msw/server';
@@ -461,7 +462,7 @@ describe('reproductor de la secuencia', { timeout: TEST_TIMEOUT }, () => {
       ['condition_duration', 'duration'].map(
         (part) => root.querySelector(`[data-part="fact_${part}"] dd`)?.firstChild?.textContent,
       ),
-    ).toEqual(['34 s', '1 min 4 s']);
+    ).toEqual([formatDuration(34_000), formatDuration(64_000)]);
     expect(root.querySelector('[data-part="fact_frame_at"] time')?.getAttribute('datetime')).toBe(
       '2026-12-12T01:09:23.427Z',
     );

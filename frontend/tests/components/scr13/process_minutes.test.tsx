@@ -199,6 +199,11 @@ describe('SCR-13 · minuto a minuto (TASK-625)', { timeout: 60_000 }, () => {
     fireEvent.click(toggle);
     const table = view.container.querySelector<HTMLElement>('[data-part="minute_table"]');
     if (table === null) throw new Error('Sin tabla');
+    // m_columna_con_otro_nombre: la columna se llama como la cifra de Proceso, sin «(segundos)».
+    const headings = [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+    expect(headings).toContain(text('scr13_process.minute.presence_running_column'));
+    expect(headings).toContain(text('scr13_process.minute.presence_column'));
+    expect(headings).not.toContain(text('scr13_process.minute.presence_running'));
     const rows = [...table.querySelectorAll<HTMLElement>('tbody tr')];
     expect(rows).toHaveLength(120);
     const empty = rows.filter((row) => row.dataset.state === 'no_data');

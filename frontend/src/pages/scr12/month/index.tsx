@@ -2,8 +2,9 @@
  * SCR-12 `month` · «Reunión del mes» del coordinador SST (R-16): lo que hay que llevar a la reunión,
  * en una página. Lo primero, los confirmados sin acción.
  *
- * - **Las cifras son del servidor.** La exposición y los confirmados son los de «Mes»; lo que espera
- *   algo, lo de «Pendientes», repartido por zona. Aquí solo se suman enteros entre zonas.
+ * - **Las cifras son del servidor.** Lo visto en marcha (A-139; no es la exposición, A-154) y los
+ *   confirmados son los de «Mes»; lo que espera algo, lo de «Pendientes», repartido por zona. Aquí
+ *   solo se suman enteros entre zonas.
  * - **Un mes sellado enseña lo sellado.** Lo que el informe no guardó se dice: no se rellena con lo
  *   que se calcularía hoy. Lo pendiente es siempre de hoy, y se dice.
  * - Solo se ofrecen los meses con datos (`monthsOf`) y las zonas en uso (`meetingZones`).

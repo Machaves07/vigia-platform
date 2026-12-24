@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import Page from '@/pages/scr13/weekly';
 import { text } from '@/texts';
+import { durationOfMinutes } from '@/texts/duration';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -55,6 +56,41 @@ describe('SCR-13 resumen semanal', { timeout: 30_000 }, () => {
       }),
     ).toBeDefined();
     expect(await axe(view.container)).toHaveNoViolations();
+  });
+  it('m_semanal_sin_formato: la exposición del resumen se lee con el único formateador (A-154)', async () => {
+    const f = await fixture();
+    server.use(
+      http.get(`${API}/accreditation/metrics`, ({ request }) => {
+        const period = new URL(request.url).searchParams.get('period') ?? '';
+        const base = snapshot(f.organizationId);
+        return HttpResponse.json({
+          plant_id: PLANT,
+          period,
+          zones: [
+            {
+              ...base,
+              period,
+              values: [
+                ...base.values,
+                {
+                  key: 'exposure',
+                  unit: 'minutes',
+                  status: 'computed',
+                  value: 12.5,
+                  excluded_unclosable_count: 0,
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    const view = render(<Page />, { wrapper: f.Wrapper });
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-indicator="exposure"] strong')?.textContent).toBe(
+        durationOfMinutes(12.5),
+      );
+    }, WAIT);
   });
   it('VIG-363: el inicio del gerente llega cargado con la primera zona y el mes de la semana anterior', async () => {
     const f = await fixture();

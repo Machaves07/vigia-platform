@@ -27,7 +27,7 @@
   "scr13_period.say.review_one": "Queda 1 observación por revisar.",
   "scr13_period.say.review_other": "Quedan {count} observaciones por revisar.",
   "scr13_period.card.exposure": "Visto por la cámara con la máquina en marcha",
-  "scr13_period.card.ratio": "Del tiempo en marcha",
+  "scr13_period.card.ratio": "Del tiempo en marcha con personas vistas",
   "scr13_period.card.ratio_up_to": "Hasta",
   "scr13_period.card.of_running": "de {running} en marcha.",
   "scr13_period.card.not_running": "Sin marcha con dato: no hay porcentaje.",

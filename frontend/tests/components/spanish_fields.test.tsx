@@ -382,11 +382,13 @@ describe('paginación «1–20 de 37»', () => {
 
 describe('personas, no sistemas', () => {
   it('las duraciones van en segundos o minutos, nunca en milisegundos', () => {
-    expect(formatDuration(4167)).toBe('4,2 s');
-    expect(formatDuration(0)).toBe('0 s');
-    expect(formatDuration(59_960)).toBe('1 min');
-    expect(formatDuration(65_000)).toBe('1 min 5 s');
-    expect(formatDuration(3_720_000)).toBe('1 h 2 min');
+    // Entre cifra y unidad, espacio duro: la duración no se parte al final de la línea (A-154).
+    const plain = (said: string | null) => said?.replaceAll('\u00a0', ' ');
+    expect(plain(formatDuration(4167))).toBe('4,2 s');
+    expect(plain(formatDuration(0))).toBe('0 s');
+    expect(plain(formatDuration(59_960))).toBe('1 min');
+    expect(plain(formatDuration(65_000))).toBe('1 min 5 s');
+    expect(plain(formatDuration(3_720_000))).toBe('1 h 2 min');
     expect(formatDuration(-1)).toBeNull();
     expect(formatDuration(Number.NaN)).toBeNull();
   });

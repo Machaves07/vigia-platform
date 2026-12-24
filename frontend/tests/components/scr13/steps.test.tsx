@@ -13,6 +13,7 @@ import { stateName } from '@/pages/scr13/metrics/marks';
 import Timeline from '@/pages/scr08/timeline';
 import { isWritten, textOf } from '@/pages/scr13/metrics/work';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { changeDateTime } from '../../support/dateFields';
 import { findingId, MEASURED_DAY, type Seen } from '../../support/measured';
 import { USER_B } from '../../support/session';
@@ -535,6 +536,14 @@ describe('Los pasos', { timeout: 60_000 }, () => {
       expect(title(view)).toBe(text('scr13_steps.closure.title_todo'));
     }, WAIT);
     expect(document.activeElement).toBe(part(view, 'panel'));
+    // m_cabecera_sin_nombre: «Lo que pasó» dice qué es su duración, para no leerla como el tiempo
+    // en zona (A-154).
+    const happened = [...document.querySelectorAll('dt')].find(
+      (dt) => dt.textContent === text('scr13_steps.closure.happened'),
+    );
+    expect(happened?.nextElementSibling?.textContent).toMatch(
+      new RegExp(` · [^·]+ ${fill('scr13_review.happened_seen', { duration: '' }).trim()} · `),
+    );
     // La evidencia no cambia el hallazgo: el detalle no se vuelve a pedir.
     expect(view.asked.detail).toEqual([ID, ID]);
     // El cierre viene escrito con lo que dice la evidencia, a la vista.
@@ -1352,7 +1361,9 @@ describe('«Es lo mismo»', { timeout: 60_000 }, () => {
     const view = await scene({ route: reviewing(2), seen: NEAR });
     await ready(view, 2);
     const offer = need(part(view, 'same_as'));
-    expect(offer.textContent).toContain('15 min antes hubo otra');
+    expect(offer.textContent).toContain(
+      fill('scr13_steps.same.before', { duration: duration(15 * 60_000) }),
+    );
     expect(offer.textContent).toContain(stateName('confirmed'));
     // Lo que se respondió allí no se pide hasta que la persona lo quiere.
     expect(view.asked.detail).toEqual([findingId(2)]);

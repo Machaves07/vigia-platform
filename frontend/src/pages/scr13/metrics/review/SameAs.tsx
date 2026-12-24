@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readFinding } from '@/pages/scr09/classify/findingReads';
 import type { ZoneHelps } from '@/pages/shared/helps';
 import { text } from '@/texts';
-import { counted, fill } from '../format';
+import { duration } from '@/texts/duration';
+import { fill } from '../format';
 import { stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
@@ -49,9 +50,8 @@ export function SameAs({
   if (other?.observation.state !== 'confirmed') return null;
   const known = said.get(other.id);
   const here = entry.day.observations.find((each) => each.finding_state_id === id);
-  const minutes = Math.round(
-    (Date.parse(here?.started_at ?? '') - Date.parse(other.observation.started_at)) / 60_000,
-  );
+  // Cuánto antes empezó la otra, con el único formateador de duraciones (A-154, R-EXP-12).
+  const elapsed = Date.parse(here?.started_at ?? '') - Date.parse(other.observation.started_at);
   const use = () => {
     if (known !== undefined) {
       onUse(sameAnswer(known, helps));
@@ -87,9 +87,9 @@ export function SameAs({
       <p>
         <b>
           {/* En una zona unipersonal el servidor no da el minuto (BR-LAZ-06). */}
-          {entry.zone.single_occupancy || minutes < 1
+          {entry.zone.single_occupancy || !(elapsed >= 60_000)
             ? text('scr13_steps.same.recent')
-            : counted('scr13_steps.same.before', minutes)}
+            : fill('scr13_steps.same.before', { duration: duration(elapsed) })}
         </b>{' '}
         {fill('scr13_steps.same.state', { state: stateName(other.observation.state) })}
         {known !== undefined && ` ${known.reason}`}

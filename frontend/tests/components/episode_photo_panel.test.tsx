@@ -548,10 +548,10 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
     it('primero el tiempo real (1,4 s) y después el total (31,5 s) con su aclaración', () => {
       const rows = facts(REAL);
       expect(rows.get('Duración de la condición')).toBe(
-        '1,4 s · tiempo real en la zona con la condición',
+        `${formatDuration(1400) ?? ''} · tiempo real en la zona con la condición`,
       );
       expect(rows.get('Duración total del tramo')).toBe(
-        '31,5 s · puede incluir la espera antes de cerrar',
+        `${formatDuration(31_500) ?? ''} · puede incluir la espera antes de cerrar`,
       );
       const names = [...rows.keys()];
       expect(names.indexOf('Duración de la condición')).toBeLessThan(
@@ -566,12 +566,12 @@ describe('panel compartido', { timeout: TEST_TIMEOUT }, () => {
       const rows = facts({ ...REAL, condition_duration_ms: null });
       expect(rows.has('Duración de la condición')).toBe(false);
       expect(rows.get('Duración total del tramo')).toBe(
-        '31,5 s · puede incluir la espera antes de cerrar',
+        `${formatDuration(31_500) ?? ''} · puede incluir la espera antes de cerrar`,
       );
       cleanup();
       // Cero es un dato, no su ausencia.
       expect(facts({ ...REAL, condition_duration_ms: 0 }).get('Duración de la condición')).toBe(
-        '0 s · tiempo real en la zona con la condición',
+        `${formatDuration(0) ?? ''} · tiempo real en la zona con la condición`,
       );
     });
 
@@ -912,7 +912,7 @@ describe('ficha de vida (SCR-08)', { timeout: TEST_TIMEOUT }, () => {
       ['condition_duration', 'duration'].map(
         (part) => received.querySelector(`[data-part="fact_${part}"] dd`)?.firstChild?.textContent,
       ),
-    ).toEqual(['34 s', '1 min 4 s']);
+    ).toEqual([formatDuration(34_000), formatDuration(64_000)]);
     // El tramo de cada hito, como se numera en el detalle (salía «Desconocido»: O-76).
     fireEvent.click(within(found[1] ?? fail()).getByRole('button', { name: SHOW() }));
     await settle();

@@ -24,7 +24,9 @@ function elapsedMs(startedAt: string, clock: Clock): number {
 
 /** `HH:MM:SS` con las horas sin tope (un paso puede durar más de 24 h). */
 export function formatElapsed(ms: number): string {
+  // eslint-disable-next-line no-restricted-syntax -- A-154: cronómetro HH:MM:SS de SCR-06 (BR-APP-45), en actas firmadas
   const total = Math.floor((Number.isFinite(ms) && ms > 0 ? ms : 0) / 1000);
+  // eslint-disable-next-line no-restricted-syntax -- A-154: cronómetro HH:MM:SS de SCR-06 (BR-APP-45), en actas firmadas
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;

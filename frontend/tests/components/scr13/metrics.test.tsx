@@ -96,6 +96,7 @@ describe('SCR-13 métricas', { timeout: 30_000 }, () => {
       expect(() =>
         render(
           <SeriesView
+            valueLabel={text('scr13.count')}
             series={{
               visualization: 'table',
               dimensions: ['zone', dimension],

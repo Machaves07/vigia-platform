@@ -100,6 +100,39 @@ describe('prohibiciones con su regla nombrada', () => {
       'no-restricted-syntax',
       'performance.now()',
     ],
+    [
+      'una duración a mano: String(ms / 1000)',
+      'export const probe = (ms: number): string => String(ms / 1000);\n',
+      'no-restricted-syntax',
+      'A-154',
+    ],
+    [
+      'una duración a mano: number(ms / 60_000)',
+      'const number = (x: number): string => x.toFixed(1);\n' +
+        'export const probe = (ms: number): string => number(ms / 60_000);\n',
+      'no-restricted-syntax',
+      'A-154',
+    ],
+    [
+      'una duración a mano: format(f(a, b) / 1000)',
+      'const f = (a: number, b: number): number => a - b;\n' +
+        'export const probe = (a: number, b: number): string =>\n' +
+        "  new Intl.NumberFormat('es-CO').format(f(a, b) / 1000);\n",
+      'no-restricted-syntax',
+      'A-154',
+    ],
+    [
+      'una duración a mano: entre MINUTE',
+      'const MINUTE = 60_000;\nexport const probe = (ms: number): number => ms / MINUTE;\n',
+      'no-restricted-syntax',
+      'A-154',
+    ],
+    [
+      'una duración a mano: un cociente por hora',
+      'export const probe = (ratio: number): number => ratio * 3_600_000;\n',
+      'no-restricted-syntax',
+      'A-154',
+    ],
   ])('falla: %s', async (_label, code, ruleId, fragment) => {
     const messages = await lint(COMPONENT, code);
     const matching = messages.filter((message) => message.ruleId === ruleId);
@@ -125,6 +158,23 @@ describe('prohibiciones con su regla nombrada', () => {
 });
 
 describe('excepciones acotadas a su archivo', () => {
+  it('src/texts/duration.ts, el formateador único, puede pasar milisegundos a otras unidades', async () => {
+    const code = 'export const probe = (ms: number): number => ms / 1000 + ms / 60_000;\n';
+    expect(rules(await lint('src/texts/duration.ts', code))).toEqual([]);
+  });
+
+  it('una excepción a mano necesita su comentario, y con él pasa', async () => {
+    const code =
+      '// eslint-disable-next-line no-restricted-syntax -- A-154: motivo de la prueba\n' +
+      'export const probe = (ms: number): number => ms / 1000;\n';
+    expect(rules(await lint(COMPONENT, code))).toEqual([]);
+  });
+
+  it('las pruebas pueden convertir unidades para armar lo esperado', async () => {
+    const code = 'export const probe = (ms: number): number => ms / 1000;\n';
+    expect(rules(await lint('tests/unit/probe.test.ts', code))).toEqual([]);
+  });
+
   it('src/ports/** puede importar src/client, pero no usar console', async () => {
     const code =
       "import { api } from '@/client';\nexport const probe = (): void => {\n" +

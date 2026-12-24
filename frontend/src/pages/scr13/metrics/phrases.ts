@@ -2,8 +2,9 @@
  * Lo que dice AngeLIA en Métricas (A-138, A-139): frases fijas elegidas por reglas, en primera
  * persona y de tú. Sale de las cifras del servidor, aconseja por dónde empezar y no decide nada.
  *
- * Ninguna frase habla del estado de una zona (P2): sin exposición, solo dice que no la midió en los
- * minutos con dato; sin datos, que no sabe qué pasó.
+ * Ninguna frase habla del estado de una zona (P2): si no vio a nadie con la máquina en marcha, solo
+ * dice que no lo vio en los minutos con dato; sin datos, que no sabe qué pasó. La cifra es lo visto en
+ * marcha (A-139), no la exposición, que es el tiempo en zona (A-154).
  */
 import { createElement, Fragment, type ReactNode } from 'react';
 
