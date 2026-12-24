@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { fill, percent } from '@/pages/scr13/process/format';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -100,12 +101,15 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
       [POPE, 'Zona Azul Pope'],
       [FOSO, 'Zona Roja Foso'],
     ]);
-    // Exposición: 90 min del total y 50 y 30 de las zonas: el total es el del servidor, no la suma.
+    // Lo visto en marcha: 90 min del total y 50 y 30 de las zonas: el total es el del servidor, no
+    // la suma. Con el único formateador de duraciones (A-154, R-EXP-12), no en minutos sueltos.
     const exposure = (row: HTMLElement) =>
       row.querySelector('[data-part="exposure"]')?.textContent ?? '';
-    expect(exposure(must(groups[0], 'el primer grupo'))).toBe('90');
-    expect(parts.map(exposure)).toEqual(['50', '30']);
-    expect(groups[0]?.querySelector('[data-part="controlled"]')?.textContent).toBe('30');
+    expect(exposure(must(groups[0], 'el primer grupo'))).toBe(duration(90 * 60_000));
+    expect(parts.map(exposure)).toEqual([duration(50 * 60_000), duration(30 * 60_000)]);
+    expect(groups[0]?.querySelector('[data-part="controlled"]')?.textContent).toBe(
+      duration(30 * 60_000),
+    );
     // Disponibilidad por señal, P1 primero (rol guard), en formato es-CO.
     const availability = [
       ...must(groups[0], 'el primer grupo').querySelectorAll<HTMLElement>(

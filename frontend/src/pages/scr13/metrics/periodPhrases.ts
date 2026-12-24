@@ -10,7 +10,8 @@
 import type { MeasuredNode, MeasuredSummaryZone } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 
-import { counted, duration, fill, percent, rich } from './format';
+import { counted, fill, percent, rich } from './format';
+import { duration } from '@/texts/duration';
 import { gapsOf } from './gaps';
 import type { Speech } from './phrases';
 import { periodThis, periodWhen, type Period } from './periods';

@@ -7,7 +7,8 @@ import type { MeasuredObservation, MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { DayChart, type Span } from './DayChart';
 import { countsText, DayTables, missing, Notes } from './Details';
-import { clockAt, counted, duration, fill, longDuration, percent, share } from './format';
+import { clockAt, counted, fill, percent, share } from './format';
+import { duration } from '@/texts/duration';
 import type { Filter, Order, Place } from './location';
 import { Breakdown, Legend, stateName, STATES } from './marks';
 import { Minutes, type MinutesProps } from './Minutes';
@@ -109,13 +110,9 @@ function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
         <p className={styles.muted}>
           {totals.exposure_ratio === null
             ? text(received ? 'scr13_day.card.not_running' : 'scr13_day.no_data')
-            : `${fill('scr13_day.card.of_running', { running: longDuration(totals.running_ms) })} ${fill(
+            : `${fill('scr13_day.card.of_running', { running: duration(totals.running_ms) })} ${fill(
                 'scr13_day.card.per_hour',
-                {
-                  seconds: (totals.exposure_ratio * 3600).toLocaleString('es-CO', {
-                    maximumFractionDigits: 1,
-                  }),
-                },
+                { duration: duration(totals.exposure_ratio * 3_600_000) },
               )}`}
         </p>
       </Card>
@@ -162,9 +159,9 @@ function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
                   : 'scr13_day.card.no_cuts',
               )
             : day.gaps.length === 0
-              ? fill('scr13_day.card.missing', { missing: longDuration(cuts * MINUTE) })
+              ? fill('scr13_day.card.missing', { missing: duration(cuts * MINUTE) })
               : counted('scr13_day.card.cuts', day.gaps.length, {
-                  missing: longDuration(cuts * MINUTE),
+                  missing: duration(cuts * MINUTE),
                 })}
         </p>
       </Card>

@@ -11,7 +11,8 @@ import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
 import Program from '@/pages/scr13/process';
-import { counted, duration, fill, percent } from '@/pages/scr13/metrics/format';
+import { counted, fill, percent } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { periodOf, periodWhen } from '@/pages/scr13/metrics/periods';
 import type { MeasuredSummary } from '@/ports/scr13Measured';
 import { text } from '@/texts';

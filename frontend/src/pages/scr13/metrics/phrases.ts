@@ -15,7 +15,8 @@ import type {
 } from '@/ports/scr13Measured';
 import { isTrialDay } from '@/pages/shared/Trial';
 import { text } from '@/texts';
-import { clockAt, counted, decimal, duration, fill, percent, rich, weekday } from './format';
+import { clockAt, counted, decimal, fill, percent, rich, weekday } from './format';
+import { duration } from '@/texts/duration';
 
 export interface Speech {
   readonly said: ReactNode;

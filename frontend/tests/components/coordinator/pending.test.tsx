@@ -8,6 +8,7 @@ import { axe } from 'vitest-axe';
 
 import { groupOf, tabsOf, withLanded } from '@/pages/scr08/pending/groups';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { label } from '@/texts/labels';
 
 import { findingId } from '../../support/measured';
@@ -111,12 +112,16 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(view.one('[data-part="all"]')?.getAttribute('href')).toBe('/findings');
   });
 
-  it('m_fila_muda: zona, hora, exposición y plazo; sin medir, lo dice', async () => {
+  it('m_fila_muda: zona, hora, lo visto en marcha y plazo; sin medir, lo dice', async () => {
     const view = await lists({ route: '/pending', items: ITEMS });
     await view.loaded();
     const of = (index: number) => view.one(`[data-row="${findingId(index)}"]`)?.textContent ?? '';
     expect(of(1)).toContain('22:30');
-    expect(of(1)).toContain('10 s');
+    expect(of(1)).toContain(duration(10_000));
+    // m_lista_sigue_exposicion: la cifra dice qué es, para no leerla como el tiempo en zona (A-154).
+    expect(view.one(`[data-row="${findingId(1)}"] [data-part="exposure"] small`)?.textContent).toBe(
+      text('scr08_lists.seen_running'),
+    );
     expect(of(1)).toContain('Zona sintética 1');
     // El plazo que ya pasó no se dice como si faltara.
     expect(of(1)).toContain('El plazo era el martes 10 de marzo');

@@ -4,8 +4,8 @@
  * resultado; lo que pasó y lo que se mejoró, lado a lado; lo confirmado desde que se firmó; la
  * historia paso a paso (`TimelineView`) y, plegado, todo lo de auditoría.
  *
- * Todo sale de la ficha (`GET /loop/findings/{id}/timeline`), salvo la exposición y lo posterior a la
- * firma, que dan las listas sin auditoría de consulta (BR-LAZ-09). Nunca dice que la mejora funcionó
+ * Todo sale de la ficha (`GET /loop/findings/{id}/timeline`), salvo lo visto en marcha y lo posterior
+ * a la firma, que dan las listas sin auditoría de consulta (BR-LAZ-09). Nunca dice que la mejora funcionó
  * ni que la zona es segura (P2): lo posterior a la firma es un dato para volver a mirar.
  *
  * En una zona unipersonal (BR-LAZ-06) las horas son las de su ventana y no se cuentan tiempos entre
@@ -25,7 +25,7 @@ import type { FindingTimeline, MilestoneKind, TimelineMilestone } from '@/ports/
 import type { Clock } from '@/state/clock';
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
-import { formatDuration } from '@/texts/duration';
+import { duration, formatDuration } from '@/texts/duration';
 import { hasLabel, label } from '@/texts/labels';
 
 import styles from './timeline.module.css';
@@ -196,7 +196,7 @@ export function Pair({
   readonly timeZone: string;
   readonly canViewPhoto: boolean;
   readonly canReadAttachments: boolean;
-  /** La exposición medida; `null` si no se sabe. */
+  /** Lo visto por la cámara con la máquina en marcha (A-139, no la exposición); `null` si no se sabe. */
   readonly exposureMs: number | null;
   readonly clock: Clock;
 }): ReactNode {
@@ -244,7 +244,7 @@ export function Pair({
           <dl className={styles.facts}>
             <div data-part="exposure">
               <dt>{text('scr08_life.exposure')}</dt>
-              <dd>{formatDuration(exposureMs) ?? '—'}</dd>
+              <dd>{duration(exposureMs)}</dd>
             </div>
           </dl>
         )}
@@ -436,7 +436,7 @@ export function Audit({
 /** Los estados que da la lista de lo terminado; los demás, la bandeja. */
 const FINISHED: ReadonlySet<string> = new Set(['closed', 'discarded', 'controlled_risk']);
 
-/** La exposición medida de la observación, de su fila en la lista; `null` si no la tiene. */
+/** Lo visto en marcha de la observación, de su fila en la lista; `null` si no lo tiene. */
 export async function readExposure(
   timeline: FindingTimeline,
   signal: AbortSignal,

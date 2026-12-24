@@ -7,18 +7,14 @@
 import { TimestampWithOffset } from '@/components/TimestampWithOffset/TimestampWithOffset';
 import type { ZoneContext } from '@/ports/scr11RootCause';
 import { text } from '@/texts';
+import { duration } from '@/texts/duration';
 import { label } from '@/texts/labels';
 
 import styles from './root_cause.module.css';
 
-const number = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
-
-function minutes(ms: number): string {
-  return number.format(ms / 60_000);
-}
-
-function seconds(ms: number | null): string {
-  return ms === null ? text('scr11.context_not_measured') : number.format(ms / 1_000);
+/** Con el único formateador de duraciones de la consola (R-EXP-12, A-154). */
+function measured(ms: number | null): string {
+  return ms === null ? text('scr11.context_not_measured') : duration(ms);
 }
 
 const COVERAGE = [
@@ -79,7 +75,7 @@ export function ZoneContextPanel({
         {COVERAGE.map(([field, key]) => (
           <div key={field} className={styles.pair}>
             <dt>{text(key)}</dt>
-            <dd>{minutes(context.coverage_summary_period[field])}</dd>
+            <dd>{duration(context.coverage_summary_period[field])}</dd>
           </div>
         ))}
       </dl>
@@ -123,9 +119,9 @@ export function ZoneContextPanel({
       <h3>{text('scr11.context_durations')}</h3>
       <dl className={styles.facts}>
         <dt>{text('scr11.context_episode')}</dt>
-        <dd data-part="episode-duration">{seconds(context.episode_durations.episode_ms)}</dd>
+        <dd data-part="episode-duration">{measured(context.episode_durations.episode_ms)}</dd>
         <dt>{text('scr11.context_condition')}</dt>
-        <dd data-part="condition-duration">{seconds(context.episode_durations.condition_ms)}</dd>
+        <dd data-part="condition-duration">{measured(context.episode_durations.condition_ms)}</dd>
       </dl>
 
       <h3>{text('scr11.context_history')}</h3>

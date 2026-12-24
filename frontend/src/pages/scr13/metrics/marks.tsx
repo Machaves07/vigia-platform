@@ -7,7 +7,8 @@ import type { ReactNode } from 'react';
 import type { MeasuredTotals, MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
-import { duration, fill } from './format';
+import { fill } from './format';
+import { duration } from '@/texts/duration';
 import styles from './metrics.module.css';
 
 /** En este orden se apilan las barras segmentadas y se leen las leyendas. */
@@ -20,7 +21,7 @@ export const STATES: readonly MinuteState[] = [
   'authorized',
 ];
 
-/** Lo que se midió y no suma en la exposición. */
+/** Lo que se midió y no suma en lo visto en marcha. */
 const EXCLUDED: ReadonlySet<MinuteState> = new Set(['false_alarm', 'authorized']);
 
 export function stateName(state: MinuteState): string {

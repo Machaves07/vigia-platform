@@ -152,9 +152,7 @@ test('el coordinador recorre el lazo real con evidencia, firma y revisión human
     // No está en el día medido: se abre con su detalle, y la dirección lo dice.
     await expect(page).toHaveURL(/[?&]dudosa=1$/);
     await expectStep(page, 'answer');
-    await expect(panel.locator('[data-part="doubt"]')).toContainText(
-      'No suma tiempo de exposición',
-    );
+    await expect(panel.locator('[data-part="doubt"]')).toContainText('No suma tiempo: es una duda');
     await expect(
       page.locator('[data-part="no_photos"], [data-part="finding_photo"]').first(),
     ).toBeVisible();

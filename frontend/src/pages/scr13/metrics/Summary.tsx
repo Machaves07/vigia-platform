@@ -11,7 +11,8 @@ import { ZoneNow, type ZonesNow } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 import { Card, firstPending, Say, statesOf } from './Day';
 import { countsText, ZonesTable } from './Details';
-import { counted, duration, fill, longDuration, percent, share } from './format';
+import { counted, fill, percent, share } from './format';
+import { duration } from '@/texts/duration';
 import { Breakdown, Legend } from './marks';
 import { nodeSpeech, silentSpeech, startingZone, type ZoneDay } from './phrases';
 import { ZonesChart } from './ZonesChart';
@@ -198,7 +199,7 @@ function NodeSummary({
           <p className={styles.muted}>
             {totals.exposure_ratio === null
               ? text(apart ? 'scr13_day.card.no_joint' : 'scr13_day.card.not_running')
-              : `${fill('scr13_day.card.of_running', { running: longDuration(totals.running_ms) })}${
+              : `${fill('scr13_day.card.of_running', { running: duration(totals.running_ms) })}${
                   several ? ` ${text('scr13_day.card.overlap')}` : ''
                 }`}
           </p>

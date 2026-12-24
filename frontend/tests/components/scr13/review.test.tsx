@@ -6,7 +6,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
-import { counted, duration, fill } from '@/pages/scr13/metrics/format';
+import { counted, fill } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import { stateName } from '@/pages/scr13/metrics/marks';
 import { OUTCOMES, reasonCategories } from '@/ports/scr09Classify';
 import { helpsFor, helpsOf } from '@/pages/shared/helps';

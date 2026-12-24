@@ -36,7 +36,8 @@ import { text } from '@/texts';
 
 import { Card, Say } from './Day';
 import { countsText, Table, Tables } from './Details';
-import { counted, duration, fill, longDuration, longDay, percent, share } from './format';
+import { counted, fill, longDay, percent, share } from './format';
+import { duration } from '@/texts/duration';
 import { Breakdown } from './marks';
 import { allPeriodSpeech, zonePeriodSpeech, type ZonePeriod } from './periodPhrases';
 import { daysOf, periodThis, periodWhen, type Period } from './periods';
@@ -244,7 +245,7 @@ function dayCells(
   return [
     percent(totals.exposure_ratio),
     duration(totals.exposure_ms),
-    longDuration(totals.running_ms),
+    duration(totals.running_ms),
     share(totals.minutes_received, totals.minutes_expected),
     counts.registered > 0 ? countsText(counts) : text('scr13_period.bands.none'),
   ];
@@ -398,7 +399,7 @@ function HoursCard({ hours }: { readonly hours: readonly MeasuredSummaryHour[] }
                     (highest.has(index) ? ` (${text('scr13_period.hours.top')})` : ''),
                   percent(hour.exposure_ratio),
                   duration(hour.exposure_ms),
-                  longDuration(hour.running_ms),
+                  duration(hour.running_ms),
                 ],
           )}
         />
@@ -571,7 +572,7 @@ function Cards({ zone }: { readonly zone: MeasuredSummaryZone }): ReactNode {
         <p className={styles.muted}>
           {totals.exposure_ratio === null
             ? text(received ? 'scr13_period.card.not_running' : 'scr13_day.no_data')
-            : fill('scr13_period.card.of_running', { running: longDuration(totals.running_ms) })}
+            : fill('scr13_period.card.of_running', { running: duration(totals.running_ms) })}
         </p>
       </Card>
       <Card

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import Page from '@/pages/scr13/metrics';
 import { ExposureView } from '@/pages/scr13/Views';
 import { text } from '@/texts';
+import { durationOfMinutes } from '@/texts/duration';
 import { FakeClock } from '../../support/fakeClock';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
@@ -67,11 +68,16 @@ describe('SCR-13 exposición', { timeout: 30_000 }, () => {
       expect(
         within(exposure).getByRole('heading', { name: text('coverage.timeline.title') }),
       ).toBeDefined();
+      // m_mensual_sin_formato: el indicador se lee con el único formateador, como el tiempo en zona.
       expect([...exposure.querySelectorAll('dd')].map((node) => node.textContent)).toEqual([
-        '12',
-        '7',
+        durationOfMinutes(data.confirmed_minutes),
+        durationOfMinutes(data.pending_classification_minutes),
         String(percent),
       ]);
+      const hours = within(exposure).getByRole('table', { name: text('scr13.hours') });
+      expect([...hours.querySelectorAll('tbody td')].map((node) => node.textContent)).toEqual(
+        data.hourly_distribution.map((bucket) => durationOfMinutes(bucket.confirmed_minutes)),
+      );
       expect(screen.queryByText(text('scr13.partial')) !== null).toBe(percent < 80);
       expect(screen.getByText('00:00–04:00', { exact: true })).toBeDefined();
       expect(view.container.querySelectorAll('tbody tr')).toHaveLength(7);

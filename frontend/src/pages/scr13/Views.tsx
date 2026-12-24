@@ -16,6 +16,7 @@ import type { CoverageComposite, CoveragePeriod } from '@/state/coverage/compose
 import type { Clock } from '@/state/clock';
 import { shownOverdueDays } from '@/components/StatusChip/StatusChip';
 import { text } from '@/texts';
+import { durationOfMinutes } from '@/texts/duration';
 
 export function MetricView({
   data,
@@ -131,10 +132,10 @@ export function ExposureView({
       </p>
       {data.partial_reason_es !== null && <p>{data.partial_reason_es}</p>}
       <dl>
-        <dt>{text('scr13.confirmed')}</dt>
-        <dd>{data.confirmed_minutes}</dd>
-        <dt>{text('scr13.pending')}</dt>
-        <dd>{data.pending_classification_minutes}</dd>
+        <dt>{text('scr13.confirmed_time')}</dt>
+        <dd>{durationOfMinutes(data.confirmed_minutes)}</dd>
+        <dt>{text('scr13.pending_time')}</dt>
+        <dd>{durationOfMinutes(data.pending_classification_minutes)}</dd>
         <dt>{text('scr13.coverage')}</dt>
         <dd>{data.observable_coverage_percent}</dd>
       </dl>
@@ -153,7 +154,7 @@ export function ExposureView({
         <thead>
           <tr>
             <th scope="col">{text('scr13.window')}</th>
-            <th scope="col">{text('scr13.confirmed')}</th>
+            <th scope="col">{text('scr13.confirmed_time')}</th>
           </tr>
         </thead>
         <tbody>
@@ -163,7 +164,7 @@ export function ExposureView({
                 {minute(bucket.start_minute_of_day)}–
                 {minute(bucket.start_minute_of_day + bucket.width_minutes)}
               </th>
-              <td>{bucket.confirmed_minutes}</td>
+              <td>{durationOfMinutes(bucket.confirmed_minutes)}</td>
             </tr>
           ))}
         </tbody>

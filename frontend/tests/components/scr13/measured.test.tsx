@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
-import { counted, duration, fill, longDuration, percent } from '@/pages/scr13/metrics/format';
+import { counted, fill, percent } from '@/pages/scr13/metrics/format';
+import { duration } from '@/texts/duration';
 import type { Measured } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { apiError } from '../../msw/handlers';
@@ -522,7 +523,7 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
     const hour = 3_600_000;
     for (const [runningMs, expected] of [
       [24 * hour, text('scr13_day.notes.running_all')],
-      [23.5 * hour, fill('scr13_day.notes.running_time', { running: longDuration(23.5 * hour) })],
+      [23.5 * hour, fill('scr13_day.notes.running_time', { running: duration(23.5 * hour) })],
     ] as const) {
       const view = await open({
         route: ZONE_DAY,
@@ -751,9 +752,7 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
       text('scr13_day.card.no_joint'),
     );
     expect(value(view.container, 'exposure')).toBe(duration(140_000));
-    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(
-      `${duration(140_000)} de exposición`,
-    );
+    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(duration(140_000));
     expect(part(view.container, 'say')?.querySelectorAll('b')).toHaveLength(1);
   });
 
