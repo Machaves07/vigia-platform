@@ -84,6 +84,7 @@ from vigia_platform.loop.application.inbox import InboxService
 from vigia_platform.loop.application.timeline import FindingTimelineService
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.domain.enums import FindingLifecycleState
+from vigia_platform.loop.domain.episode_time_in_zone import RULE_VERSION
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN, bucket_start
 from vigia_platform.shared.api.middleware import ContextAuthorizer
 from vigia_platform.shared.context import Role, ScopeLevel
@@ -383,6 +384,14 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         "time_aggregated": False,
         "aggregation_window_minutes": None,
         "exposure_ms": None,
+        # A-154, E4: copiada de una fila sin episodio propio: sin tiempo en zona.
+        "time_in_zone_ms": None,
+        "time_in_zone_approximate": None,
+        "counted_ms": None,
+        "controlled_ms": None,
+        "counted_status": None,
+        "uncovered_ms": None,
+        "shared_ms": None,
         "closed_at": format_timestamp(exact + timedelta(days=2)),
         "action": None,
     }
@@ -394,6 +403,68 @@ def test_a_row_has_only_zone_level_fields_and_its_values(stack: HistoryStack) ->
         by_id[str(discarded)]["has_action"],
         by_id[str(discarded)]["has_signed_root_cause"],
     ) == ("discarded", None, False, False)
+
+
+def test_the_history_gives_the_time_in_zone_stored_or_on_the_fly(stack: HistoryStack) -> None:
+    """A-154, E4: un hallazgo cerrado de una zona que no es unipersonal da su tiempo en zona y lo
+    que aporta: de ``loop.episode_time_in_zone`` si su fila sirve; si no, al vuelo (sin la espera
+    de cierre de 3 s, aproximado) y lo que aporta, por calcular."""
+    organization = stack.inbox.world.organization()
+    who = stack.inbox.member(organization)
+    finding = stack.inbox.finding(organization)
+    exact = datetime(2026, 10, 8, 9, 0, tzinfo=UTC)
+    closed = stack.inbox.row(
+        finding,
+        subject_id=finding.subject_id,
+        occurred_at_exact=exact,
+        occurred_at_bucket=bucket_start(exact, 60),
+        single_occupancy_zone=False,
+        current_reason_category="guard_bypassed",
+        closed_at=exact + timedelta(days=1),
+        current_action_id=uuid.uuid4(),
+        has_signed_root_cause=False,
+        **_columns("closed"),
+    )
+    (episode,) = stack.inbox.fetch(
+        "SELECT episode_id, organization_id, plant_id, zone_id, started_at, ended_at,"
+        " total_episode_duration_ms FROM loop.episode WHERE episode_id = $1",
+        finding.subject_id,
+    )
+
+    def in_zone() -> tuple[Any, ...]:
+        (item,) = [
+            item
+            for item in _body(stack.get(who))["items"]
+            if item["finding_state_id"] == str(closed)
+        ]
+        return tuple(
+            item[name]
+            for name in (
+                "time_in_zone_ms",
+                "time_in_zone_approximate",
+                "counted_ms",
+                "controlled_ms",
+                "counted_status",
+            )
+        )
+
+    assert in_zone() == (episode["total_episode_duration_ms"] - 3_000, True, None, None, None)
+    stack.inbox.execute(
+        "INSERT INTO loop.episode_time_in_zone (organization_id, plant_id, zone_id, episode_id,"
+        " rule_version, episode_ended_at, continues_open, state, trial, entered_at, last_seen_at,"
+        " time_in_zone_ms, approximate, counted_status, own_counted_ms, counted_ms,"
+        " controlled_ms, settled, computed_at) VALUES ($1, $2, $3, $4, $5, $6, false, 'confirmed',"
+        " false, $7::timestamptz, $7::timestamptz + interval '1234 milliseconds', 1234, false,"
+        " 'counts', 1200, 1000, 0, true, $6)",
+        episode["organization_id"],
+        episode["plant_id"],
+        episode["zone_id"],
+        episode["episode_id"],
+        RULE_VERSION,
+        episode["ended_at"],
+        episode["started_at"],
+    )
+    assert in_zone() == (1234, False, 1000, 0, "counts")
 
 
 def test_in_a_single_occupancy_zone_the_mark_is_the_start_of_its_window(

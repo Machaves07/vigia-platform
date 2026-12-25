@@ -45,6 +45,10 @@ aplicación** que la interfaz (``OrganizationGenesis``, ``SigningService``, ``De
 - ``check-exposure-coherence --from --to [--organization] [--zone] [--json]`` (A-154, E3,
   ``accreditation.coherence.admin``): comprueba, solo leyendo y sin auditoría, que la exposición
   cuadra en todas las vistas; sale con 0 si cuadra, 1 si no cuadra y 2 si falta un insumo.
+- ``backfill-episode-time-in-zone --organization [--zone] --operator`` (A-154, E4,
+  ``accreditation.exposure.time_in_zone_admin``): rellena, idempotente y auditado, el tiempo en
+  zona guardado de cada episodio (``loop.episode_time_in_zone``); ``--dry-run`` solo dice lo que
+  haría.
 
 **Rotaciones siempre auditadas** (revisión de VIG-93): una clave Ed25519 se rota solo si el
 almacén escribe sus registros y su auditoría ``key_rotated`` en la **misma** transacción que la
@@ -974,6 +978,7 @@ def build_parser() -> argparse.ArgumentParser:
     _zone_counts_from_module().add_parser(commands)
     _recompute_exposure_module().add_parser(commands)
     _coherence_module().add_parser(commands)
+    _backfill_time_in_zone_module().add_parser(commands)
     return parser
 
 
@@ -1837,6 +1842,19 @@ async def _check_exposure_coherence(
     await _coherence_module().run(args, config, runtime, streams)
 
 
+def _backfill_time_in_zone_module() -> Any:
+    """``accreditation.exposure.time_in_zone_admin``: importa este módulo, así que va al usarlo."""
+    from vigia_platform.accreditation.exposure import time_in_zone_admin
+
+    return time_in_zone_admin
+
+
+async def _backfill_time_in_zone(
+    args: argparse.Namespace, config: AdminConfig, runtime: AdminRuntime, streams: Streams
+) -> None:
+    await _backfill_time_in_zone_module().run(args, config, runtime, streams)
+
+
 type Command = Callable[[argparse.Namespace, AdminConfig, AdminRuntime, Streams], Awaitable[None]]
 
 COMMANDS: Final[Mapping[str, Command]] = {
@@ -1855,6 +1873,7 @@ COMMANDS: Final[Mapping[str, Command]] = {
     "zone-counts-from": _zone_counts_from,
     "recompute-exposure": _recompute_exposure,
     "check-exposure-coherence": _check_exposure_coherence,
+    "backfill-episode-time-in-zone": _backfill_time_in_zone,
     "regenerate-revocation-list": _regenerate_revocation_list,
     "revocation-list": _regenerate_revocation_list,
 }

@@ -1,10 +1,18 @@
 """Lo que las listas del lazo dicen de cada observación, además de su estado (A-141).
 
-Tres piezas de SQL, constantes, para las sentencias de la bandeja (``inbox_query``), de lo pendiente
+Piezas de SQL, constantes, para las sentencias de la bandeja (``inbox_query``), de lo pendiente
 (``pending_query``) y del histórico (``history_query``). Las dos primeras son una subconsulta por
 fila de la página ya cortada (alias ``p``), así que su coste no crece con lo que haya guardado:
 
-- ``EXPOSURE_SQL``: la exposición medida, con la misma regla que el día de la zona
+- ``IN_ZONE_SQL`` (A-154, E4): el **tiempo en zona** de la observación y lo que aporta a la serie
+  única, la cifra principal (R-EXP-8). Trae la fila de ``loop.episode_time_in_zone`` y lo que
+  hace falta para calcularla al vuelo si falta o ya no sirve; ``listed_in_zone`` la resuelve con
+  la misma función pura que el detalle (``loop.domain.episode_time_in_zone``). ``NULL`` si el
+  sujeto es una detección y **siempre en una zona unipersonal** (BR-LAZ-06, R-EXP-9). Una lectura
+  por fila de la página, por la clave de las dos tablas.
+- ``EXPOSURE_SQL``: lo visto por la cámara con la máquina en marcha (A-139), que hasta A-154 era la
+  cifra de la lista y se mantiene, con su significado, en ``exposure_ms``. Con la misma regla que
+  el día de la zona
   (``accreditation.measured.compute.owner``): la de los minutos que son de esa observación. Un
   minuto que tocan dos es de la que no es de riesgo controlado y, entre iguales, de la más cercana a
   su centro. ``NULL`` si no se midió nada, si el sujeto es una detección (no tiene episodio) y
@@ -22,17 +30,32 @@ fila de la página ya cortada (alias ``p``), así que su coste no crece con lo q
 
 from __future__ import annotations
 
-from typing import Final
+import json
+import uuid
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, Final
 
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    NO_FIGURE,
+    EpisodeFacts,
+    ListedTimeInZone,
+    StoredFigures,
+    listed_time_in_zone,
+)
 from vigia_platform.loop.domain.solution_evidence import CONTROL_PHOTO_SQL
+from vigia_platform.loop.domain.zone_exposure import state_of
 
 __all__ = [
     "ACTION_SQL",
     "EXPOSURE_SQL",
+    "IN_ZONE_SQL",
     "LATE_REVIEW_SQL",
     "MAX_SUMMARY_CHARS",
     "PRODUCTIVE_SQL",
     "covers_sql",
+    "listed_in_zone",
 ]
 
 MAX_SUMMARY_CHARS: Final = 160
@@ -96,6 +119,52 @@ EXPOSURE_SQL: Final = (
     .replace("@RIVAL@", _claim("r", "s.current_classification_outcome", "s.finding_state_id"))
     .replace("@OWN@", _claim("e", "p.current_classification_outcome", "p.finding_state_id"))
 )
+
+IN_ZONE_SQL: Final = """(
+    SELECT jsonb_build_object(
+        'started_at', e.started_at, 'ended_at', e.ended_at,
+        'continues_open', e.continues_open, 'closing_wait_ms', w.closing_wait_ms,
+        'stored', (SELECT to_jsonb(t) FROM loop.episode_time_in_zone t
+                   WHERE t.organization_id = e.organization_id
+                     AND t.episode_id = e.episode_id))
+    FROM loop.episode AS e@WAIT@
+    WHERE p.subject_kind = 'finding' AND NOT p.single_occupancy_zone
+      AND e.organization_id = :organization_id AND e.episode_id = p.subject_id
+)""".replace("@WAIT@", CLOSING_WAIT_JOIN)
+"""El tiempo en zona de la fila ``p`` de ``loop.finding_state`` (``listed_in_zone``)."""
+
+
+def _loaded(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str | bytes) else value
+
+
+def _instant(value: Any) -> datetime:
+    moment = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    if moment.utcoffset() is None:
+        raise ValueError("marca sin zona horaria")
+    return moment
+
+
+def listed_in_zone(row: Mapping[str, Any], column: str = "in_zone") -> ListedTimeInZone:
+    """La cifra de la observación de la fila ``row`` de una lista (``IN_ZONE_SQL`` en
+    ``column``): la fila guardada si sirve; si no, al vuelo con la misma función que el detalle."""
+    found = _loaded(row.get(column))
+    if found is None or bool(row["single_occupancy_zone"]):
+        return NO_FIGURE
+    wait = found.get("closing_wait_ms")
+    facts = EpisodeFacts(
+        episode_id=uuid.UUID(str(row["subject_id"])),
+        family=str(row["family"]),
+        tier=str(row["tier"]),
+        state=state_of(row.get("current_classification_outcome")),
+        trial=bool(row.get("trial") or False),
+        started_at=_instant(found["started_at"]),
+        ended_at=_instant(found["ended_at"]),
+        continues_open=bool(found["continues_open"]),
+        closing_wait_ms=None if wait is None else int(wait),
+    )
+    return listed_time_in_zone(StoredFigures.of(found.get("stored")), facts, single_occupancy=False)
+
 
 _ACTION: Final = """(
     SELECT jsonb_build_object(

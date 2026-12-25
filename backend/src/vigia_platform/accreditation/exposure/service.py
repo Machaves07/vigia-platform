@@ -113,6 +113,7 @@ from vigia_platform.loop.detail_codes import LoopDetailCode, U04DetailCode
 from vigia_platform.loop.domain.enums import ExposureStatus
 from vigia_platform.loop.domain.time_in_zone import CLOSE_TOLERANCE, coverage_losses
 from vigia_platform.loop.domain.zone_exposure import (
+    RULE_VERSION,
     MinuteSlice,
     counted_instants,
     exposure_series,
@@ -143,12 +144,15 @@ HARD_SIGNAL_ROLES: Final = frozenset(
 )
 """Una señal dura es una señal declarada no auxiliar: ``auxiliary`` nunca entra en un predicado
 (U-01) y ``tier_1`` exige una señal no auxiliar válida (BR-CTR-05)."""
-_FORMULA: Final = "exposure-v3"
+_FORMULA: Final = RULE_VERSION
 """Versión del cálculo dentro de ``inputs_digest``: cambiar ``compute`` cambia la huella.
 ``exposure-v2`` (A-153): el tiempo en zona, con unión por zona, en vez de la cota ``C - E`` de la
 duración de la condición. ``exposure-v3`` (A-154, D6): el mensual pliega la serie única por minuto
 (``loop.domain.zone_exposure``); los totales no cambian y la distribución horaria reparte cada
-rato por el instante en que pasó, no por la hora de inicio del episodio. Con la huella nueva, el
+rato por el instante en que pasó, no por la hora de inicio del episodio. ``exposure-v4`` (A-154,
+E4, R-EXP-9): en una zona unipersonal los cubos son las ventanas de la cuadrícula única
+(``GRID_ORIGIN``, la de ``occurred_at_bucket``) y no ventanas desde la medianoche local; los
+totales y las zonas que no son unipersonales no cambian. Con la huella nueva, el
 mes en curso se recalcula en la petición siguiente; un mes ya materializado no se recalcula solo
 (``recompute``)."""
 EXPOSURE_FORMULA: Final = _FORMULA

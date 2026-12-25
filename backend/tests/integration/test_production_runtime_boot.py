@@ -94,13 +94,13 @@ U03_TASKS: Final = 10
 """Las diez tareas de U-03 (VIG-163, TASK-227; ``purge_episode_photos``, TASK-573;
 ``summarize_zone_shifts``, TASK-618; ``evaluate_signal_alarms``, TASK-629): la raíz las registra
 en los tres procesos."""
-U04_TASKS: Final = 11
+U04_TASKS: Final = 12
 """``review_reminders`` (TASK-309), ``monthly_package`` (TASK-342 a 344, VIG-239),
 ``verify_loop_projection`` (TASK-306, VIG-221), ``email_delivery_events_poll`` (TASK-325),
 ``email_grouping`` y ``digest_weekly`` (TASK-348), ``evaluate_deadlines`` (TASK-313, VIG-229),
 ``adoption_check`` (TASK-323, VIG-216), ``unclosable_review_due`` (TASK-312, VIG-228) y
-``metrics_materialize`` (TASK-321, VIG-237): las diez
-tareas periódicas de U-04."""
+``metrics_materialize`` (TASK-321, VIG-237), ``interim_control_review_due`` (A-143) y
+``episode_time_in_zone`` (A-154, E4): las doce tareas periódicas de U-04."""
 UNREACHABLE_HOST: Final = "192.0.2.1"  # TEST-NET-1 (RFC 5737): nunca responde
 BOOTSTRAP: Final = (
     "bootstrap",

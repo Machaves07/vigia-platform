@@ -106,9 +106,12 @@ avisos de la bandeja (TASK-307) y del detalle (TASK-342) y las del tratamiento (
 DETAIL_CODE_ENUMERATIONS: Final = frozenset(
     {"loop_detail_code", "accreditation_detail_code", "notifications_detail_code"}
 )
-RESPONSE_ENUMERATIONS: Final = frozenset({"analysis_missing_item", "milestone_kind"})
+RESPONSE_ENUMERATIONS: Final = frozenset(
+    {"analysis_missing_item", "milestone_kind", "counted_status"}
+)
 """Listas cerradas que una respuesta muestra a una persona: ``pending_information`` del análisis
-de causa raíz (TASK-315, BR-LAZ-64) y los hitos de la ficha de vida (TASK-585)."""
+de causa raíz (TASK-315, BR-LAZ-64), los hitos de la ficha de vida (TASK-585) y si una
+observación suma en la exposición (A-154, E4)."""
 
 
 def test_the_loop_file_has_exactly_the_u04_enumerations() -> None:

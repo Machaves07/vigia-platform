@@ -40,6 +40,7 @@ from vigia_platform.accreditation.coherence import admin, reader
 from vigia_platform.accreditation.coherence.reader import ReadOnlyDatabase
 from vigia_platform.accreditation.detail_codes import AccreditationDetailCode
 from vigia_platform.accreditation.exposure.indicator import USAGE_NOTICE_ES
+from vigia_platform.accreditation.exposure.time_in_zone_worker import EpisodeTimeInZoneWorker
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
     ExitCode,
@@ -48,6 +49,7 @@ from vigia_platform.identity.application.admin_cli import (
     execute,
 )
 from vigia_platform.ledger.application.coverage import CoverageZoneNotFound
+from vigia_platform.loop.domain.zone_exposure import RULE_VERSION
 
 pytestmark = pytest.mark.integration
 
@@ -152,10 +154,32 @@ def _seed(
     indicator = stack.run(
         stack.service().indicator(stack.context(organization), organization.zone_id, period)
     )
+    _fill_time_in_zone(stack, organization, period)
     time_in_zone = (last_seen - entered) // _MS
     expected = time_in_zone / 60_000 if hard_signal else None
     assert indicator.confirmed_minutes == expected
     return day, period, time_in_zone
+
+
+def _fill_time_in_zone(stack: ExposureStack, organization: LoopOrganization, period: str) -> None:
+    """La fila de ``loop.episode_time_in_zone`` del caso (A-154, E4), con el trabajador real y la
+    línea de tiempo guionada de la pila, como la deja el relleno tras cerrar el mes."""
+    worker = EpisodeTimeInZoneWorker(
+        database=stack.database,
+        exposure=stack.service(),
+        clock=stack.world.stack.authz.sessions.clock,
+    )
+    fill = stack.run(
+        worker.fill(
+            stack.context(organization),
+            zone_id=organization.zone_id,
+            plant_id=organization.plant_id,
+            timezone=TIMEZONE,
+            months=(period,),
+            write=True,
+        )
+    )
+    assert (fill.episodes, fill.inserted, fill.missing) == (1, 1, [])
 
 
 def _rewrite_pending(
@@ -307,7 +331,7 @@ def test_coherent_data_exits_0_reads_only_and_says_the_same_in_both_outputs(
     code, output, errors = _order(stack, *_range(organization, day))
 
     assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
-    assert (output["result"], output["exit_code"], output["rule"]) == ("coherent", 0, "exposure-v3")
+    assert (output["result"], output["exit_code"], output["rule"]) == ("coherent", 0, RULE_VERSION)
     assert output["discrepancies"] == [] and output["sealed"] == []
     assert output["missing_inputs"] == []
     statuses = _checks(output)
@@ -354,6 +378,32 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert summary["seen_running_ms"] == time_in_zone - 100
     c13 = next(row for row in output["checks"] if row["check"] == "C13")
     assert c13["closes_in"] == ["E5", "E7"]
+
+
+def test_the_lists_and_the_stored_row_square_c7_and_c8_to_the_millisecond(
+    scripted: ExposureStack,
+) -> None:
+    """A-154, E4: las listas leen la fila guardada de cada episodio (``loop.episode_time_in_zone``),
+    así que C7 cuadra con ella; 1 ms de menos en lo que aporta la fila lo nombran C7 en las listas y
+    C8 en la fila, sin tolerancia, y la referencia no se mueve."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, _, time_in_zone = _seed(stack, organization)
+    statuses = _checks(_order(stack, *_range(organization, day))[1])
+    assert (statuses["C7"], statuses["C8"]) == ("ok", "ok")
+    stack.execute(
+        "UPDATE loop.episode_time_in_zone SET counted_ms = counted_ms - 1 WHERE zone_id = $1",
+        organization.zone_id,
+    )
+
+    code, output, _ = _order(stack, *_range(organization, day))
+
+    assert code == ExitCode.FAILURE
+    found = {(d[0], d[1], d[2].split(":")[0]): d[3:] for d in _discrepancies(output)}
+    assert found == {
+        ("C7", "listas", "aporte"): (time_in_zone, time_in_zone - 1, -1),
+        ("C8", "tiempo_en_zona_guardado", "aporte"): (time_in_zone, time_in_zone - 1, -1),
+    }
 
 
 def test_one_millisecond_of_pending_in_the_stored_month_is_named_c1(

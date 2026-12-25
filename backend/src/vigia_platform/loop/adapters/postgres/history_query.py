@@ -59,6 +59,7 @@ from vigia_platform.loop.adapters.postgres.inbox_query import (
 from vigia_platform.loop.adapters.postgres.list_facts import (
     ACTION_SQL,
     EXPOSURE_SQL,
+    IN_ZONE_SQL,
     covers_sql,
 )
 from vigia_platform.loop.domain.enums import FindingLifecycleState
@@ -182,7 +183,8 @@ _TEMPLATE: Final = """@SCOPE@page AS (
     LIMIT :limit
 ),
 listed AS (
-    SELECT p.*, @EXPOSURE@ AS exposure_ms, @ACTION@ AS action FROM page p
+    SELECT p.*, @EXPOSURE@ AS exposure_ms, @IN_ZONE@ AS in_zone, @ACTION@ AS action
+    FROM page p
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(to_jsonb(p)
@@ -321,6 +323,7 @@ def closed_findings_statement(*, with_trial: bool = False, counting: bool = True
         .replace("@MARGIN@", _MARGIN_SQL)
         .replace("@CLOSED_IN@", _CLOSED_IN)
         .replace("@EXPOSURE@", EXPOSURE_SQL)
+        .replace("@IN_ZONE@", IN_ZONE_SQL)
         .replace("@ACTION@", ACTION_SQL)
         .replace("@TRIAL_BEFORE@", trial_before_sql("z"))
         .replace("@TRIAL@", trial)

@@ -47,7 +47,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Final, Protocol
 
 __all__ = [
@@ -64,6 +64,7 @@ CLOSE_TOLERANCE: Final = timedelta(seconds=1)
 por la pérdida de cobertura."""
 
 _MS: Final = timedelta(milliseconds=1)
+_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _OBSERVABLE: Final = "observable"
 _NOT_OBSERVABLE: Final = "not_observable"
 _NODE_LAYER: Final = "node_report"
@@ -100,7 +101,10 @@ class TimeInZone:
 
     @property
     def time_in_zone_ms(self) -> int:
-        return (self.last_seen_at - self.entered_at) // _MS
+        """En la rejilla del milisegundo, la misma de la serie (``zone_exposure.to_ms``): la última
+        detección y la entrada se truncan cada una a su milisegundo. Así lo que aporta el episodio
+        a la serie nunca supera su tiempo en zona, también con marcas de submilisegundo (A-154)."""
+        return (self.last_seen_at - _EPOCH) // _MS - (self.entered_at - _EPOCH) // _MS
 
 
 def time_in_zone(

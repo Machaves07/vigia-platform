@@ -35,11 +35,12 @@ como completo).
 **Distribución horaria** (BR-LAZ-122, PAT-LAZ-MAN-05; D6, ``exposure-v3``): los milisegundos
 confirmados de la serie por el cubo del reloj de la planta **en que pasaron**, no por la hora en
 que empezó el episodio: un rato que cruza de hora se reparte entre las dos. Los cubos suman
-exactamente los confirmados. Cubos de 60 minutos; en una zona unipersonal, del ancho **exacto** de
-su ventana de agregación (15 a 480), contados desde la medianoche local. Si la ventana no divide
-el día, el último cubo conserva el ancho y termina después de las 24:00 (ningún instante cae en
-esa cola). Ningún cubo lleva nombre: solo su minuto de inicio y su ancho, nunca un turno, un
-equipo ni un grupo.
+exactamente los confirmados. Cubos de 60 minutos, contados desde la medianoche local; en una zona
+unipersonal, del ancho **exacto** de su ventana de agregación (15 a 480) y en la **cuadrícula
+única** (``GRID_ORIGIN``, ``exposure-v4``, A-154 E4, R-EXP-9): las mismas ventanas de
+``occurred_at_bucket`` con que la lista y el detalle presentan el caso, cada una con el minuto del
+día de la planta en que empieza (``zone_exposure.window_of_day``). Ningún cubo lleva nombre: solo
+su minuto de inicio y su ancho, nunca un turno, un equipo ni un grupo.
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ from vigia_platform.loop.domain.zone_exposure import (
     state_of,
     to_ms,
     totals,
+    window_of_day,
 )
 
 __all__ = [
@@ -208,6 +210,11 @@ def compute_exposure(
         pending_ms=figures.pending_ms,
         observable_ms=observable_ms,
         hourly=tuple(
+            HourlyBucket(start_minute=start, width_minutes=width, confirmed_ms=amount)
+            for start, amount in window_of_day(series, timezone, width, period)
+        )
+        if single_occupancy
+        else tuple(
             HourlyBucket(start_minute=index * width, width_minutes=width, confirmed_ms=amount)
             for index, amount in enumerate(hour_of_day(series, timezone, width))
         ),

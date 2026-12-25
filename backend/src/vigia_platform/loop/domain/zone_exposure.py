@@ -56,6 +56,7 @@ from vigia_platform.loop.domain.time_aggregation import (
     GRID_ORIGIN,
     MAX_WINDOW_MINUTES,
     MIN_WINDOW_MINUTES,
+    bucket_start,
 )
 
 __all__ = [
@@ -64,6 +65,7 @@ __all__ = [
     "COUNTED_TIER",
     "MINUTES_PER_DAY",
     "MINUTE_MS",
+    "RULE_VERSION",
     "EpisodeState",
     "LocalHour",
     "MinuteSlice",
@@ -85,12 +87,17 @@ __all__ = [
     "state_of",
     "to_ms",
     "totals",
+    "window_of_day",
 ]
 
 COUNTED_FAMILIES: Final = frozenset({"coexistence", "dwell"})
 """Familias que suman en la exposición (BR-LAZ-118; R-EXP-3). La única lista de la plataforma."""
 COUNTED_TIER: Final = "tier_1"
 """Solo tier 1: exige señal dura válida (RF-BOR-03)."""
+RULE_VERSION: Final = "exposure-v4"
+"""La versión de la regla de la serie (R-EXP-13), la misma para toda cifra guardada: el indicador
+mensual (``accreditation.exposure.service.EXPOSURE_FORMULA``) y la fila de cada episodio
+(``loop.episode_time_in_zone``). Cambiar esta política, la serie o sus plegados la sube."""
 MINUTE_MS: Final = 60_000
 MINUTES_PER_DAY: Final = 24 * 60
 
@@ -479,6 +486,42 @@ def hour_of_day(
             local = _local(piece, timezone)
             buckets[(local.hour * 60 + local.minute) // width] += piece.ms
     return tuple(buckets)
+
+
+def _minute_of_day(moment: datetime, timezone: tzinfo) -> int:
+    local = moment.astimezone(timezone)
+    if local.second or local.microsecond:
+        raise ValueError("la zona horaria no desplaza la hora en minutos enteros")
+    return local.hour * 60 + local.minute
+
+
+def window_of_day(
+    series: Iterable[MinuteSlice],
+    timezone: tzinfo,
+    width_minutes: int,
+    period: Span,
+    state: EpisodeState = EpisodeState.CONFIRMED,
+) -> tuple[tuple[int, int], ...]:
+    """Los cubos del día del indicador mensual en una zona unipersonal (R-EXP-9, BR-LAZ-06): las
+    ventanas de la **cuadrícula única** (``GRID_ORIGIN``, la misma de ``occurred_at_bucket`` y de
+    Métricas), cada una con la clave del minuto del día de la planta en que empieza, sumando todos
+    los días del periodo. Cada rato va a la ventana que contiene su instante (D6) y la ventana es
+    del día en que empieza. Salen ``(minuto del día, ms de state)`` en orden de minuto, también
+    las ventanas del periodo sin nada (0). Si el ancho no divide el día o el huso no es múltiplo
+    del ancho, las claves no empiezan a medianoche: es la misma ventana que se presenta en la
+    lista y en el detalle."""
+    width = _width(width_minutes)
+    step = timedelta(minutes=width)
+    found: dict[int, int] = {}
+    window = bucket_start(period.start.astimezone(UTC), width)
+    while window < period.end:
+        found.setdefault(_minute_of_day(window, timezone), 0)
+        window += step
+    for piece in series:
+        if piece.state is state:
+            key = _minute_of_day(bucket_start(piece.minute_utc, width), timezone)
+            found[key] = found.get(key, 0) + piece.ms
+    return tuple(sorted(found.items()))
 
 
 def by_episode(series: Iterable[MinuteSlice]) -> Mapping[uuid.UUID, StateTotals]:

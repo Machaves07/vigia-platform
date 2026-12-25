@@ -46,6 +46,7 @@ from tests.loop_classification_support import REASON, REINFORCED_REASON
 from tests.loop_detail_support import STANDARD_TEXT, DetailStack, Who, detail_stack
 from vigia_platform.fleet.application.finding_photos import FindingPhotos, GonePhotos
 from vigia_platform.ledger.application.reader import LectorExpediente, LedgerFilters, PageRequest
+from vigia_platform.loop.domain.episode_time_in_zone import RULE_VERSION
 from vigia_platform.loop.domain.time_aggregation import GRID_ORIGIN
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.signing.keys import format_timestamp
@@ -192,6 +193,50 @@ def test_the_detail_tells_the_time_in_zone_of_the_episode(
     unknown = _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["episode"]
     assert unknown["last_seen_at"] == episode["last_seen_at"]
     assert unknown["time_in_zone_approximate"] is True
+
+
+def test_the_detail_gives_the_stored_time_in_zone_the_same_as_the_lists(
+    stack: DetailStack, coordinator: Who
+) -> None:
+    """A-154, E4 (``p_lista_igual_detalle``): con la fila de ``loop.episode_time_in_zone`` vigente,
+    el detalle da su tiempo en zona, el mismo que las listas, sin leer la cobertura del cierre;
+    con una fila de otro último tramo, vuelve a calcularlo con esa cobertura."""
+    finding = stack.received()
+    stack.occupancy(stack.finding_state_id(finding), False)
+    (episode,) = stack.fetch(
+        "SELECT episode_id, organization_id, plant_id, zone_id, started_at, ended_at"
+        " FROM loop.episode WHERE episode_id = $1",
+        finding.subject_id,
+    )
+    stack.world.stack.execute(
+        "INSERT INTO loop.episode_time_in_zone (organization_id, plant_id, zone_id, episode_id,"
+        " rule_version, episode_ended_at, continues_open, state, trial, entered_at, last_seen_at,"
+        " time_in_zone_ms, approximate, counted_status, own_counted_ms, counted_ms,"
+        " controlled_ms, settled, computed_at) VALUES ($1, $2, $3, $4, $5, $6, false, 'pending',"
+        " false, $7::timestamptz, $7::timestamptz + interval '1234 milliseconds', 1234, true,"
+        " 'counts', 1234, 1234, 0, false, $6)",
+        episode["organization_id"],
+        episode["plant_id"],
+        episode["zone_id"],
+        episode["episode_id"],
+        RULE_VERSION,
+        episode["ended_at"],
+        episode["started_at"],
+    )
+    calls = stack.ports.calls.get("linea_de_tiempo", 0)
+    stored = _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["episode"]
+    assert (stored["time_in_zone_ms"], stored["time_in_zone_approximate"]) == (1234, True)
+    assert stack.ports.calls.get("linea_de_tiempo", 0) == calls  # sin leer la cobertura del cierre
+
+    stack.world.stack.execute(
+        "UPDATE loop.episode_time_in_zone SET episode_ended_at = episode_ended_at"
+        " + interval '1 millisecond' WHERE episode_id = $1",
+        episode["episode_id"],
+    )
+    again = _ok(stack.detail(coordinator, stack.finding_state_id(finding)))["episode"]
+    assert again["time_in_zone_ms"] == again["total_episode_duration_ms"] - 3_000
+    assert again["time_in_zone_approximate"] is False
+    assert stack.ports.calls.get("linea_de_tiempo", 0) == calls + 1
 
 
 def test_the_detail_of_a_detection_reads_its_anchor_record_without_episode(

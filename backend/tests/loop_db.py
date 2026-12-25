@@ -53,10 +53,12 @@ LOOP_TABLES: Final = (
     "loop_projection_sample_run",
     "standard_treatment",
     "interim_control",
+    "episode_time_in_zone",
 )
 """Las 19 tablas de ``loop`` de ``laz_0029`` (TASK-301) más las tres de ``laz_0037`` (TASK-306):
 la sombra de la reconstrucción y la semilla de la muestra diaria; el tratamiento por estándar de
-``laz_0050`` (TASK-619) y el control temporal de ``laz_0054`` (A-143).
+``laz_0050`` (TASK-619), el control temporal de ``laz_0054`` (A-143) y el tiempo en zona de cada
+episodio de ``laz_0057`` (A-154, E4).
 ``tests/integration/test_laz_loop_schema.py`` las comprueba contra ``MIGRATION.TABLES`` más las
 aditivas de laz_0037, laz_0050 y laz_0054."""
 
@@ -701,6 +703,33 @@ def interim_control(scope: LoopScope, at: dt.datetime = BASE_TIME) -> Statement:
     )
 
 
+def episode_time_in_zone(scope: LoopScope, at: dt.datetime = BASE_TIME) -> Statement:
+    """El tiempo en zona de un episodio sintético (A-154, ``laz_0057``): cada fila nueva es de
+    otro episodio, así que nunca choca por clave."""
+    return insert(
+        "episode_time_in_zone",
+        {
+            **_zone(scope),
+            "episode_id": uuid.uuid4(),
+            "rule_version": "exposure-v4",
+            "episode_ended_at": at + dt.timedelta(seconds=30),
+            "continues_open": False,
+            "state": "confirmed",
+            "trial": False,
+            "entered_at": at,
+            "last_seen_at": at + dt.timedelta(seconds=27),
+            "time_in_zone_ms": 27_000,
+            "approximate": False,
+            "counted_status": "counts",
+            "own_counted_ms": 27_000,
+            "counted_ms": 27_000,
+            "controlled_ms": 0,
+            "settled": True,
+            "computed_at": at + dt.timedelta(minutes=15),
+        },
+    )
+
+
 ROW_BUILDERS: Final[dict[str, Builder]] = {
     "episode": episode,
     "finding_state": finding_state,
@@ -726,6 +755,7 @@ ROW_BUILDERS: Final[dict[str, Builder]] = {
     "loop_projection_sample_run": loop_projection_sample_run,
     "standard_treatment": standard_treatment,
     "interim_control": interim_control,
+    "episode_time_in_zone": episode_time_in_zone,
 }
 """Una fila nueva por tabla, que solo escribe en esa tabla. Las de ``SINGLE_ROW_TABLES`` chocan
 por clave con la sembrada."""

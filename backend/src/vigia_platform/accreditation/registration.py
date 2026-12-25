@@ -78,6 +78,16 @@ from vigia_platform.accreditation.export.worker import (
     register_export_worker,
 )
 from vigia_platform.accreditation.exposure.service import ExposureService
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    SCHEDULE as EPISODE_TIME_IN_ZONE_SCHEDULE,
+)
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    TASK_NAME as EPISODE_TIME_IN_ZONE,
+)
+from vigia_platform.accreditation.exposure.time_in_zone_worker import (
+    EpisodeTimeInZoneWorker,
+    register_episode_time_in_zone,
+)
 from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.metrics.task import (
@@ -405,6 +415,8 @@ ACCREDITATION_TASKS: Final[Mapping[str, tuple[Schedule, TaskIteration]]] = {
     MONTHLY_PACKAGE: (MONTHLY_PACKAGE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
     # TASK-323: el diseño no fija la cadencia; diaria y por organización.
     ADOPTION_CHECK: (ADOPTION_CHECK_SCHEDULE, TaskIteration.PER_ORGANIZATION),
+    # A-154, E4: el tiempo en zona de cada episodio, con el cálculo del indicador mensual.
+    EPISODE_TIME_IN_ZONE: (EPISODE_TIME_IN_ZONE_SCHEDULE, TaskIteration.PER_ORGANIZATION),
 }
 """Tareas periódicas del módulo: nombre → (cadencia, iteración), todas con ``unit = U-04``."""
 TASK_REGISTRARS: Final[tuple[TaskRegistrar, ...]] = (
@@ -413,6 +425,12 @@ TASK_REGISTRARS: Final[tuple[TaskRegistrar, ...]] = (
     ),
     _register_monthly_package,
     _register_adoption_check,
+    lambda registry, services: register_episode_time_in_zone(
+        registry,
+        EpisodeTimeInZoneWorker(
+            database=services.database, exposure=exposure_service(services), clock=services.clock
+        ),
+    ),
 )
 
 ACCREDITATION_CONSUMERS: Final[Mapping[str, int]] = {

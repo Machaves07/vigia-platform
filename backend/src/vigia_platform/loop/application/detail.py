@@ -37,7 +37,10 @@
    en la espera y hasta ``ended_at + CLOSE_TOLERANCE`` (``CoveragePort.linea_de_tiempo``, con el
    ``statement_timeout`` de la cobertura del instante, en paralelo con ella y bajo el mismo
    tope) para saber si cerró al perder la cobertura o salir de productivo. Sin esa línea, se
-   resta la espera y la cifra se marca aproximada.
+   resta la espera y la cifra se marca aproximada. **Desde A-154 (E4)** manda la fila de
+   ``loop.episode_time_in_zone`` si se calculó con la regla vigente y con el mismo último tramo:
+   es la misma cifra que dan las listas, y entonces no se lee la cobertura del cierre
+   (``loop.domain.episode_time_in_zone.detail_time_in_zone``).
 6. **Fotos del hallazgo** (A-128, TASK-589) por ``FindingPhotoPort.record_photos`` (``fleet``, sin
    SQL de ``fleet`` aquí), en **una** consulta para todos los registros leídos: por cada registro,
    las fotos ``productive`` vivas con su ``record_id`` del nodo (``finding_id`` o
@@ -134,12 +137,12 @@ from vigia_platform.loop.application.classification import SUBJECT_RESOURCE_KIND
 from vigia_platform.loop.calendar import age_in_days
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingDetailNotice, FindingLifecycleState, SubjectKind
+from vigia_platform.loop.domain.episode_time_in_zone import StoredFigures, detail_time_in_zone
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.loop.domain.time_in_zone import (
     CLOSE_TOLERANCE,
     closes_unobservable,
     coverage_losses,
-    time_in_zone,
 )
 from vigia_platform.loop.domain.treatment import TreatmentVersion
 from vigia_platform.shared.api.errors import ExternalDependencyDown
@@ -223,12 +226,16 @@ _SUBJECT: Final = text(
 _EPISODE: Final = text(
     "SELECT e.episode_id, e.segment_record_ids, e.segment_count, e.expected_segment_count,"
     " e.missing_segment_indexes, e.started_at, e.ended_at, e.total_episode_duration_ms,"
-    " e.total_condition_duration_ms, e.continues_open, w.closing_wait_ms"
+    " e.total_condition_duration_ms, e.continues_open, w.closing_wait_ms,"
+    " (SELECT to_jsonb(t) FROM loop.episode_time_in_zone AS t"
+    " WHERE t.organization_id = e.organization_id AND t.episode_id = e.episode_id)"
+    " AS stored_in_zone"
     " FROM loop.episode AS e@WAIT@"
     " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
     " AND e.zone_id = :zone_id AND e.episode_id = :subject_id".replace("@WAIT@", CLOSING_WAIT_JOIN)
 )
-"""El episodio con la espera de cierre de su catálogo (A-153)."""
+"""El episodio con la espera de cierre de su catálogo (A-153) y su fila de
+``loop.episode_time_in_zone`` (A-154, E4), la misma que leen las listas."""
 _CLASSIFICATIONS: Final = text(
     "SELECT classification_id, record_id, sequence_in_subject, outcome, reason_category,"
     " reason_text, is_reclassification, reinforced_reason, previous_outcome, effect_on_loop,"
@@ -1023,11 +1030,26 @@ def _record(
     )
 
 
+def _stored_in_zone(row: Mapping[str, Any]) -> StoredFigures | None:
+    """La fila de ``loop.episode_time_in_zone`` del episodio, o ``None`` si no la hay."""
+    return StoredFigures.of(_json(row.get("stored_in_zone")))
+
+
+def _fresh_in_zone(row: Mapping[str, Any]) -> bool:
+    """¿Sirve la fila guardada? Entonces el tiempo en zona es el suyo, como en las listas, y no
+    hace falta leer la cobertura del cierre."""
+    stored = _stored_in_zone(row)
+    return stored is not None and stored.same_interval(
+        _instant(row["ended_at"]), bool(row["continues_open"])
+    )
+
+
 def _episode(
     row: Mapping[str, Any], shown: _Presenter, unobservable_at_close: bool | None
 ) -> EpisodeView:
     wait = row.get("closing_wait_ms")
-    in_zone = time_in_zone(
+    in_zone = detail_time_in_zone(
+        _stored_in_zone(row),
         started_at=_instant(row["started_at"]),
         ended_at=_instant(row["ended_at"]),
         closing_wait_ms=None if wait is None else int(wait),
@@ -1668,7 +1690,7 @@ class FindingDetailService:
         ``CLOSE_TOLERANCE`` de margen antes, para ver el tramo observable que termina en su
         borde, y hasta ahora como mucho; ``None`` sin episodio, si el último tramo sigue o si la
         cobertura no responde."""
-        if episode is None or bool(episode["continues_open"]):
+        if episode is None or bool(episode["continues_open"]) or _fresh_in_zone(episode):
             return None
         ended_at = _instant(episode["ended_at"])
         wait = episode.get("closing_wait_ms")

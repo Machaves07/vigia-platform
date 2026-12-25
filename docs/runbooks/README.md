@@ -39,7 +39,7 @@ Los cinco runbooks de código de NFR-GOB-65 se reparten así: **revocar un nodo*
 | [Pruebas con la base en otra fecha](clock-shifted-database-tests.md) | Código sensible al reloj (retro 15 de `AGENTS.md`) | En la tarea que lo toque |
 | [Traslado de la pila `vigia-datasets`](traslado-vigia-datasets.md) | Primer despliegue (TASK-150, VIG-28) | Una vez |
 
-Las alarmas de U-04 sin runbook propio son las `periodic-task-stale-*` de `evaluate_deadlines`, `review_reminders`, `unclosable_review_due`, `interim_control_review_due`, `metrics_materialize`, `adoption_check`, `email_grouping` y `digest_weekly`: su descripción remite a los registros de `vigia-worker`. Todas sus tareas son idempotentes y se ponen al día solas tras una caída (PR-LAZ-48, [registro de U-04](u04-registration.md#verificación)).
+Las alarmas de U-04 sin runbook propio son las `periodic-task-stale-*` de `evaluate_deadlines`, `review_reminders`, `unclosable_review_due`, `interim_control_review_due`, `metrics_materialize`, `adoption_check`, `episode_time_in_zone`, `email_grouping` y `digest_weekly`: su descripción remite a los registros de `vigia-worker`. Todas sus tareas son idempotentes y se ponen al día solas tras una caída (PR-LAZ-48, [registro de U-04](u04-registration.md#verificación)).
 
 ## Reglas comunes
 
@@ -112,8 +112,9 @@ vigia-admin zone-counts-from --organization "$ORG_ID" --zone "$ZONE_ID" --from A
 
 La exposición de un episodio es su **tiempo en zona**: de la primera a la última detección, sin la espera de cierre del catálogo (`episode.grouping_window_ms` de la versión vigente al cierre). El indicador suma la unión de esos ratos por zona, así que dos hallazgos del mismo tramo cuentan una vez.
 
-- **El mes en curso** se recalcula solo en la primera consulta tras instalar la versión: la regla entra en la huella del cálculo (`exposure-v3` desde A-154).
+- **El mes en curso** se recalcula solo en la primera consulta tras instalar la versión: la regla entra en la huella del cálculo (`exposure-v3` desde A-154 E2, `exposure-v4` desde E4).
 - **`exposure-v3` (A-154)** no cambia los totales de confirmados y pendientes: el mensual pliega la serie única por minuto de la zona y la distribución horaria reparte cada rato por la hora en que pasó, no por la hora en que empezó su episodio. Un mes terminado conserva el reparto anterior hasta que se recalcule con la orden de abajo.
+- **`exposure-v4` (A-154, E4; R-EXP-9)** tampoco cambia los totales. Solo en una zona unipersonal, los cubos del mes pasan a ser las ventanas de la cuadrícula única (`GRID_ORIGIN`, las mismas con que la lista y el detalle presentan cada caso), con el minuto del día de la planta en que empieza cada una, y no ventanas contadas desde la medianoche local. Con ventanas de 60 minutos y un huso de horas enteras no cambia nada.
 - **Un mes ya terminado** está materializado y se sirve tal cual. Para pasarlo a la regla nueva:
 
 ```sh
@@ -141,8 +142,34 @@ vigia-admin check-exposure-coherence --from 2027-01-01 --to 2027-01-31 --organiz
 - **Solo lee.** Todas sus transacciones son `READ ONLY`, no deja auditoría y no pide `--operator`. Se puede correr con la plataforma en marcha. Las lecturas no comparten una instantánea: si una cifra cambia mientras corre (por ejemplo, una reclasificación), repítela.
 - **Sin `--organization`** recorre todas las organizaciones activas; `--zone` pide `--organization`. Un año como mucho por corrida.
 - **Códigos de salida**: 0 si todo cuadra, 1 si algo no cuadra (es un fallo de producto: R-EXP-14) y 2 si falta un insumo (zona inexistente, cobertura o compuerta no disponibles, ningún día cerrado) o el uso no es válido. Con discrepancias y un insumo que falta, sale 1.
-- Cada discrepancia dice la zona, el día o el mes, la comprobación (C1 a C14), la vista, lo esperado, lo encontrado y la diferencia en ms, y qué entrega de A-154 la cierra. Lo visto con la máquina en marcha (A-139) sale aparte, en `seen_running_ms`. Hasta E7, las vistas que aún lo enseñan como exposición salen como discrepancias medidas.
+- Cada discrepancia dice la zona, el día o el mes, la comprobación (C1 a C14), la vista, lo esperado, lo encontrado y la diferencia en ms, y qué entrega de A-154 la cierra. Desde E4, C7 compara en las listas también lo que aporta cada observación, y C8, la fila guardada de cada episodio (`tiempo_en_zona_guardado`): su versión de la regla, lo que aporta y su riesgo controlado. Lo visto con la máquina en marcha (A-139) sale aparte, en `seen_running_ms`. Hasta E7, las vistas que aún lo enseñan como exposición salen como discrepancias medidas.
 - Un mes con su informe mensual **sellado** se informa en `sealed` y no hace fallar la orden.
+
+## Rellenar el tiempo en zona de cada episodio (A-154, E4)
+
+`loop.episode_time_in_zone` guarda, por episodio, su tiempo en zona y lo que aporta a la exposición. La llena sola la tarea `episode_time_in_zone` cada 15 minutos con lo que cambia, pero **no recorre lo antiguo**: tras instalar la migración `laz_0057`, lo ya guardado se rellena una vez con esta orden. Mientras falta la fila, las listas calculan el tiempo en zona al vuelo (marcado aproximado) y dicen «por calcular» lo que aporta.
+
+```sh
+vigia-admin backfill-episode-time-in-zone --organization "$ORG_ID" [--zone "$ZONE_ID"] --operator "$OPERATOR_ID" --dry-run
+```
+
+- **En seco** (`--dry-run`) dice, zona a zona, cuántas filas insertaría (`inserted`), reescribiría (`updated`) o dejaría igual (`unchanged`), y los meses que no pudo leer (`missing`). No escribe la tabla ni deja `episode_time_in_zone_backfilled`, pero **sí lee la cobertura** de cada mes como el cálculo normal, y esa lectura deja su `coverage_read` en la auditoría.
+- **Sin `--dry-run`** pide escribir «rellenar» (o `--yes`), deja `episode_time_in_zone_backfilled` en la auditoría de la proveedora **antes** de escribir y guarda lo que falta o cambió. Recorre todos los meses de cada zona, desde su alta, con el mismo cálculo que el indicador mensual.
+- **Idempotente**: repetirla da `inserted: 0` y `updated: 0`. Un cálculo más viejo nunca pisa uno más reciente del trabajador, así que se puede correr con la plataforma en marcha.
+- Solo escribe esa tabla. El expediente, el indicador mensual, los informes sellados y la exportación quedan igual. Cada mes leído deja su lectura de cobertura auditada, como `recompute-exposure`.
+- Si un mes de una zona no se puede leer (cobertura o compuerta), esa zona sale con `missing` y no se escribe. Las demás sí. Repite la orden cuando el insumo vuelva.
+
+**Instalarla en una base viva, con el dueño:**
+
+1. Copia de la base y, si hace falta, ensayo en una copia.
+2. `vigia-migrate` hasta `laz_0057` (solo crea la tabla; con `lock_timeout` de 5 s, si una transacción retiene `identity.zone`, falla entera y se repite).
+3. Desplegar la imagen que la usa (`MINIMUM_SCHEMA_VERSION` 57) y comprobar que `vigia-worker` registra la tarea `episode_time_in_zone`.
+4. `vigia-admin check-exposure-coherence … --json` antes de rellenar, para tener la línea base.
+5. El relleno, primero con `--dry-run` y después sin él, organización por organización.
+6. Repetir el relleno: tiene que dar 0 insertadas y 0 reescritas.
+7. `check-exposure-coherence` otra vez: C7 de las listas y C8 de las filas tienen que cuadrar.
+
+**Vuelta atrás.** Redesplegar la imagen anterior: no conoce la tabla y las listas vuelven a la cifra de antes. La tabla se queda, sin uso.
 
 ## Firmante de `vigia-node-ca` por archivo (solo integración)
 

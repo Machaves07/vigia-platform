@@ -12,7 +12,9 @@ cada vista, para que el comprobador mida lo que la plataforma enseña y no una c
 - Métricas (A-139): ``MeasuredQueries`` y ``measured.compute.day_report``, con la ventana y las
   franjas que usa ``MeasuredExposure``;
 - Proceso: ``ZoneMinuteQueries`` (turnos o día natural) y ``fleet.application.indicators.totals``;
-- las listas del lazo: ``loop.adapters.postgres.list_facts.EXPOSURE_SQL``;
+- las listas del lazo: ``loop.adapters.postgres.list_facts.IN_ZONE_SQL`` y ``listed_in_zone``,
+  el mismo código que la bandeja y el historial (A-154, E4), y la fila guardada de cada episodio
+  (``loop.episode_time_in_zone``);
 - el tiempo en zona de cada observación (A-153, el del detalle): ``EpisodeFacts.input``.
 
 **Solo lee.** Toda transacción sale de ``ReadOnlyDatabase``: la de escritura de ``shared.db`` con
@@ -31,6 +33,7 @@ cierres de día y de ventana) recibe un reloj fijo en ese instante.
 from __future__ import annotations
 
 import contextlib
+import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -86,14 +89,16 @@ from vigia_platform.identity.authz.authorize import Authorizer, ResourceNotFound
 from vigia_platform.ledger.application.coverage import UnauditedCoverage
 from vigia_platform.ledger.application.writer import LedgerDatabase
 from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
-from vigia_platform.loop.adapters.postgres.list_facts import EXPOSURE_SQL
+from vigia_platform.loop.adapters.postgres.list_facts import IN_ZONE_SQL, listed_in_zone
 from vigia_platform.loop.calendar import month_bounds, period_of
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.domain.enums import MetricKey
+from vigia_platform.loop.domain.episode_time_in_zone import StoredFigures
 from vigia_platform.loop.domain.zone_exposure import state_of
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, ScopeContext, repository
 from vigia_platform.shared.db import ReadRows, Transaction
+from vigia_platform.shared.trial import trial_sql
 
 __all__ = [
     "MAX_DAYS",
@@ -124,10 +129,18 @@ _PACKAGES: Final = text(
     " WHERE organization_id = :organization_id AND zone_id = :zone_id"
     " ORDER BY period, state"
 )
+_IS_TRIAL: Final = "COALESCE(p.finding_state_id IS NOT NULL AND @T@, false)".replace(
+    "@T@", trial_sql("p")
+)
+"""¿Es del ensayo la observación (A-152, ``shared.trial``)? Sin fila de estado, no."""
 _OBSERVATIONS: Final = text(
     "SELECT e.episode_id, e.family, e.tier, e.started_at, e.ended_at, e.continues_open,"
     " e.total_condition_duration_ms, p.finding_state_id, p.current_classification_outcome,"
-    " w.closing_wait_ms, @EXPOSURE@ AS listed_ms"
+    " w.closing_wait_ms, p.subject_kind, p.subject_id, p.single_occupancy_zone,"
+    " @TRIAL@ AS trial, @IN_ZONE@ AS in_zone,"
+    " (SELECT to_jsonb(t) FROM loop.episode_time_in_zone AS t"
+    " WHERE t.organization_id = e.organization_id AND t.episode_id = e.episode_id)"
+    " AS stored_in_zone"
     " FROM loop.episode AS e"
     " LEFT JOIN loop.finding_state AS p ON p.organization_id = e.organization_id"
     " AND p.plant_id = e.plant_id AND p.zone_id = e.zone_id AND p.subject_kind = 'finding'"
@@ -135,12 +148,13 @@ _OBSERVATIONS: Final = text(
     "@WAIT@"
     " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
     " AND e.zone_id = :zone_id AND e.started_at < :end AND e.ended_at > :start"
-    " ORDER BY e.started_at, e.episode_id".replace("@EXPOSURE@", EXPOSURE_SQL).replace(
-        "@WAIT@", CLOSING_WAIT_JOIN
-    )
+    " ORDER BY e.started_at, e.episode_id".replace("@IN_ZONE@", IN_ZONE_SQL)
+    .replace("@WAIT@", CLOSING_WAIT_JOIN)
+    .replace("@TRIAL@", _IS_TRIAL)
 )
 """Todas las observaciones de la zona que tocan el rato (de cualquier familia y estado), con su
-espera de cierre y la cifra que les dan hoy las listas del lazo (``EXPOSURE_SQL``, alias ``p``)."""
+espera de cierre, la cifra que les dan las listas del lazo (``IN_ZONE_SQL``, alias ``p``) y su
+fila de ``loop.episode_time_in_zone``."""
 
 _PORT_DOWN: Final = (ResourceNotFound, PortQueryInvalid, PortLimitExceeded, LookupError)
 
@@ -249,6 +263,10 @@ class CoherenceReport:
 
 def _uuid(value: Any) -> uuid.UUID:
     return uuid.UUID(str(value))
+
+
+def _json(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str | bytes) else value
 
 
 def _day_start(day: date, timezone: str) -> datetime:
@@ -370,6 +388,7 @@ class _Checker:
                 report.packages.extend((zone.zone_id, name, state) for state in month.packages)
         days: list[DayEvidence] = []
         observations: dict[uuid.UUID, Observation] = {}
+        stored: dict[uuid.UUID, StoredFigures] = {}
         losses = tuple(sorted({loss for month in months for loss in month.inputs.losses}))
         # Unipersonal si Métricas o el indicador la agregan (BR-LAZ-06): con la mayor ventana.
         windows = [m.inputs.window_minutes for m in months if m.inputs.single_occupancy]
@@ -391,7 +410,13 @@ class _Checker:
             for row in read.observations:
                 observation = _observation(row, losses)
                 observations[observation.episode_id] = observation
-            listed = {_uuid(row.episode_id): row.listed_ms for row in read.observations}
+                kept = StoredFigures.of(_json(row.stored_in_zone))
+                if kept is not None:
+                    stored[observation.episode_id] = kept
+            listed = {
+                _uuid(row.episode_id): listed_in_zone(dict(row._mapping))
+                for row in read.observations
+            }
             for day in wanted:
                 rows = read.process.get(day, ())
                 days.append(
@@ -410,10 +435,7 @@ class _Checker:
                             for row in rows
                             if row.shift_label is not None
                         ),
-                        listed={
-                            key: None if value is None else int(value)
-                            for key, value in listed.items()
-                        },
+                        listed=listed,
                     )
                 )
         return check_zone(
@@ -427,6 +449,7 @@ class _Checker:
                 days=tuple(days),
                 observations=tuple(observations.values()),
                 closed_grace=CLOSED_GRACE,
+                stored=stored,
             )
         )
 
@@ -522,6 +545,7 @@ class _Checker:
                         "zone_id": zone.zone_id,
                         "start": start,
                         "end": end,
+                        "now": now,
                     },
                 )
             )
@@ -583,6 +607,7 @@ def _observation(row: Row[Any], losses: Sequence[datetime]) -> Observation:
         state=state_of(facts.classification_outcome),
         entered_at=in_zone.started_at,
         last_seen_at=in_zone.last_seen_at,
+        trial=bool(row.trial),
     )
 
 

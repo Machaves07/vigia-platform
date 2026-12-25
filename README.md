@@ -260,11 +260,11 @@ U-04 añade tres módulos con la misma raíz de composición (A-52): cada uno tr
 | `accreditation` | Exportación del paquete de acreditación con verificador, paquete mensual con auditoría muestral, métricas de definición cerrada, adopción y exposición | `backend/src/vigia_platform/accreditation/` |
 | `notifications` | Catálogo de avisos con urgencia y audiencia, preferencias, agrupación y resumen semanal, envío por correo y avisos de entrega | `backend/src/vigia_platform/notifications/` |
 
-La comprobación de arranque exige los **17 tipos de registro**, los **28 eventos**, las **diez tareas periódicas**, los **seis consumidores** con su mamparo y los **dos validadores** de texto de U-04; si falta uno, el proceso no arranca y nombra la pieza (`RegistrationIncomplete`). El detalle está en el [registro de U-04](docs/runbooks/u04-registration.md); los nombres de las métricas, en [métricas de U-04](docs/runbooks/u04-metrics.md).
+La comprobación de arranque exige los **17 tipos de registro**, los **28 eventos**, las **doce tareas periódicas**, los **seis consumidores** con su mamparo y los **dos validadores** de texto de U-04; si falta uno, el proceso no arranca y nombra la pieza (`RegistrationIncomplete`). El detalle está en el [registro de U-04](docs/runbooks/u04-registration.md); los nombres de las métricas, en [métricas de U-04](docs/runbooks/u04-metrics.md).
 
 Los seis consumidores, con su mamparo (concurrencia por proceso, que cambia `VIGIA_LOOP_BULKHEADS`): `loop_projection` (4), `review_queue` (2), `notification_engine` (4), `assistant_worker` (2), `export_worker` (1) y `email_delivery_events` (2).
 
-Las diez tareas periódicas, todas por organización salvo la última:
+Las doce tareas periódicas, todas por organización salvo la última:
 
 | Tarea | Cadencia (UTC) |
 |---|---|
@@ -275,6 +275,7 @@ Las diez tareas periódicas, todas por organización salvo la última:
 | `adoption_check` | diaria 05:00 |
 | `unclosable_review_due` | diaria 06:00 |
 | `interim_control_review_due` | diaria 06:00 |
+| `episode_time_in_zone` (el tiempo en zona de cada episodio, A-154) | cada 15 min |
 | `email_delivery_events_poll` (**global**) | cada 15 s |
 
 Cada una tiene su alarma `periodic-task-stale-<tarea>` (26 h; 35 días `monthly_package` y `metrics_materialize`; 9 días `digest_weekly`). `rebuild_loop_projection` no es periódica: es la orden `vigia-admin rebuild-loop-projection`.

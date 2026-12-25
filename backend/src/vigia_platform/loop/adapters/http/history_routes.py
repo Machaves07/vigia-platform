@@ -33,7 +33,7 @@ from datetime import date
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from vigia_contracts.models.enumerations import EvidenceTier, PredicateFamily
 
 from vigia_platform.identity.authz.matrix import PermissionKey
@@ -45,6 +45,7 @@ from vigia_platform.loop.adapters.http.findings_routes import (
     PartitionOut,
     decode_inbox_cursor,
     encode_inbox_cursor,
+    in_zone_fields,
     listed_action_out,
 )
 from vigia_platform.loop.adapters.http.services import LoopHttp, installed, loop_http
@@ -60,6 +61,7 @@ from vigia_platform.loop.application.history import (
 )
 from vigia_platform.loop.application.inbox import PartitionDeclaration
 from vigia_platform.loop.domain.enums import FindingLifecycleState
+from vigia_platform.loop.domain.episode_time_in_zone import CountedStatus
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
@@ -113,9 +115,28 @@ class ClosedFindingOut(_Strict):
     time_aggregated: bool
     aggregation_window_minutes: int | None
     exposure_ms: int | None
-    """La exposición medida; ``null`` si no se midió o la zona es unipersonal."""
-    closed_at: str | None
-    """Cuándo se firmó el cierre; ``null`` si no se cerró."""
+    """Lo visto por la cámara con la máquina en marcha (A-139); ya no es la cifra principal
+    (A-154): ``null`` si no se midió o la zona es unipersonal."""
+    time_in_zone_ms: int | None
+    """Su tiempo en zona (A-153, A-154 R-EXP-8): la cifra principal, la misma del detalle;
+    ``null`` en una zona unipersonal (BR-LAZ-06) o si es una detección."""
+    time_in_zone_approximate: bool | None
+    """No se pudo restar la espera de cierre con seguridad."""
+    counted_ms: int | None
+    """Lo que aporta a lo que suma en la exposición (confirmado o por revisar, R-EXP-8); 0 si no
+    suma, también el riesgo controlado; ``null`` si no es calculable (sin señal dura, D11) o está
+    por calcular."""
+    controlled_ms: int | None
+    """Lo que aporta como riesgo controlado: sale aparte y nunca suma (D3); 0 si no lo es; ``null``
+    si no es calculable o está por calcular."""
+    counted_status: CountedStatus | None
+    """Si suma y por qué no; ``null``: por calcular."""
+    uncovered_ms: int | None
+    """Lo de su tiempo en zona sin cobertura (no observable o con la compuerta revocada)."""
+    shared_ms: int | None
+    """Lo contado que se queda otra observación del mismo rato («compartido»)."""
+    closed_at: Annotated[str, Field(json_schema_extra={"format": "date-time"})] | None
+    """Cuándo se firmó el cierre (una marca con zona horaria); ``null`` si no se cerró."""
     action: ListedActionOut | None
     trial: bool = False
     """Es del ensayo: pasó antes del día desde el que cuenta su zona (A-152)."""
@@ -145,6 +166,7 @@ def _item_view(item: ClosedFinding) -> ClosedFindingOut:
         time_aggregated=item.time_aggregated,
         aggregation_window_minutes=item.aggregation_window_minutes,
         exposure_ms=item.exposure_ms,
+        **in_zone_fields(item.in_zone),
         closed_at=None if item.closed_at is None else format_timestamp(item.closed_at),
         action=listed_action_out(item.action),
         trial=item.trial,

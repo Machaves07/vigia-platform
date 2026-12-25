@@ -49,6 +49,7 @@ TASK_CASES: Final[Mapping[str, Callable[..., Any]]] = {
     "monthly_package": background.monthly_case,
     "metrics_materialize": background.metrics_case,
     "adoption_check": background.adoption_case,
+    "episode_time_in_zone": background.episode_time_in_zone_case,
     "digest_weekly": background.notification_case,
     "email_grouping": background.notification_case,
     "verify_loop_projection": background.loop_case,

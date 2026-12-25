@@ -15,10 +15,13 @@ entre las partes y el todo de una misma vista:
 - ``C4`` turnos = rango: cada turno de Proceso (``fleet.zone_shift_summary``) contra la referencia
   del mismo rato;
 - ``C5`` Σ aportes = día y ``C6`` aporte ≤ tiempo propio: la referencia, episodio a episodio;
-- ``C7`` lista = detalle: la cifra de cada observación en las listas del lazo y en Métricas contra
-  su tiempo en zona (A-153), el del detalle;
+- ``C7`` lista = detalle: la cifra de cada observación en las listas del lazo (su tiempo en zona
+  **y** lo que aporta, de ``loop.episode_time_in_zone`` o al vuelo, A-154 E4) y en Métricas contra
+  su tiempo en zona (A-153), el del detalle, y lo que aporta en la referencia;
 - ``C8`` guardado = recalculado: estado, cobertura y cubos del indicador guardado contra el mismo
-  cálculo hecho ahora;
+  cálculo hecho ahora, y la fila guardada de cada episodio (``loop.episode_time_in_zone``): su
+  versión de la regla, lo que aporta y su riesgo controlado (``controlled_ms``) contra la
+  referencia;
 - ``C9`` instantánea = indicador: la exposición de ``program_metric_snapshot`` contra la
   referencia;
 - ``C10`` «no calculable» igual en todas: sin señal dura, ninguna vista da una cifra (nunca 0);
@@ -54,6 +57,11 @@ from zoneinfo import ZoneInfo
 from vigia_platform.accreditation.exposure.service import MonthInputs
 from vigia_platform.accreditation.measured.compute import DayReport
 from vigia_platform.accreditation.measured.compute import Totals as MeasuredTotals
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    RULE_VERSION,
+    ListedTimeInZone,
+    StoredFigures,
+)
 from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.loop.domain.zone_exposure import (
     COUNTED_STATES,
@@ -134,10 +142,6 @@ CHECK_NAMES: Final[Mapping[Check, str]] = {
 }
 
 PENDING_NOTES: Final[Mapping[Check, str]] = {
-    Check.C7: "pendiente E4: la cifra guardada por episodio (loop.episode_time_in_zone) aún no"
-    " existe; se compara la de hoy de las listas y de Métricas con el tiempo en zona",
-    Check.C8: "pendiente E4: la fila no guarda el riesgo controlado (controlled_ms) ni la versión"
-    " de la regla; se comparan estado, cobertura y cubos",
     Check.C13: "pendiente E5: el resumen de Semana y Mes y los días con riesgo controlado del"
     " historial usan la misma regla A-139 que el día y no se recorren aquí",
 }
@@ -156,6 +160,8 @@ class View(enum.StrEnum):
     PROCESS_SHIFTS = "proceso_turnos"
     LISTS = "listas"
     DETAIL = "detalle"
+    EPISODE_ROWS = "tiempo_en_zona_guardado"
+    """``loop.episode_time_in_zone`` (A-154, E4)."""
 
 
 CLOSES_IN: Final[Mapping[View, str | None]] = {
@@ -168,6 +174,7 @@ CLOSES_IN: Final[Mapping[View, str | None]] = {
     View.PROCESS_SHIFTS: "E7",
     View.LISTS: "E4",
     View.DETAIL: "E7",
+    View.EPISODE_ROWS: "E4",
 }
 """La entrega de A-154 que pasa cada vista a la serie (plan, § 6)."""
 
@@ -251,6 +258,8 @@ class Observation:
     state: EpisodeState
     entered_at: datetime
     last_seen_at: datetime
+    trial: bool = False
+    """Del ensayo (A-152, ``shared.trial``): no aporta nada en ninguna vista."""
 
     @property
     def time_in_zone_ms(self) -> int:
@@ -281,8 +290,8 @@ class DayEvidence:
     process_ms: int
     """La exposición del día en los indicadores de Proceso (``fleet.application.indicators``)."""
     shifts: tuple[ShiftRow, ...]
-    listed: Mapping[uuid.UUID, int | None]
-    """La cifra de cada episodio en las listas del lazo (``list_facts.EXPOSURE_SQL``)."""
+    listed: Mapping[uuid.UUID, ListedTimeInZone]
+    """La cifra de cada episodio en las listas del lazo (``list_facts.listed_in_zone``)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -298,6 +307,8 @@ class ZoneEvidence:
     observations: tuple[Observation, ...]
     closed_grace: timedelta = timedelta(0)
     """Cuánto antes de ``now`` tiene que haber terminado una ventana unipersonal para contar."""
+    stored: Mapping[uuid.UUID, StoredFigures] = field(default_factory=dict)
+    """La fila de ``loop.episode_time_in_zone`` de cada episodio que la tiene (A-154, E4)."""
 
     @property
     def single_occupancy(self) -> bool:
@@ -477,12 +488,26 @@ def check_zone(evidence: ZoneEvidence) -> ZoneResult:
         _check_month(result, evidence, month, month_series)
     series.sort(key=lambda piece: to_ms(piece.minute_utc))
     by_state = {o.finding_state_id: o for o in evidence.observations if o.finding_state_id}
+    given = by_episode(series)
     for day in evidence.days:
         found = _month_of(evidence, day.start)
         if found is None:  # pragma: no cover - el lector solo da días de meses leídos
             continue
-        _check_day(result, evidence, found, day, series, by_state, trial)
+        _check_day(result, evidence, found, day, series, by_state, trial, given)
     return result
+
+
+def _expected_contribution(
+    observation: Observation, given: Mapping[uuid.UUID, StateTotals]
+) -> tuple[int, int]:
+    """Lo que la observación aporta en la referencia: ``(suma, riesgo controlado)``. Lo del
+    ensayo, de una familia que no suma o en un estado que no se queda instantes, nada."""
+    if observation.trial or not observation.counted:
+        return 0, 0
+    amount = given.get(observation.episode_id, StateTotals())
+    if observation.state is EpisodeState.CONTROLLED:
+        return 0, amount.controlled_ms
+    return amount.confirmed_ms + amount.pending_ms, 0
 
 
 def _check_month(
@@ -670,6 +695,7 @@ def _check_day(
     series: Sequence[MinuteSlice],
     by_state: Mapping[uuid.UUID, Observation],
     trial: set[uuid.UUID],
+    given: Mapping[uuid.UUID, StateTotals],
 ) -> None:
     zone = ZoneInfo(evidence.timezone)
     metrics = day.metrics.totals
@@ -844,19 +870,74 @@ def _check_day(
             shift.presence_running_ms,
             day=day.day,
         )
-    # C7: la cifra de cada observación en las listas y en Métricas es su tiempo en zona.
+    # C7: la cifra de cada observación en las listas y en Métricas es su tiempo en zona, y lo que
+    # aporta en las listas, lo que aporta en la referencia (A-154, E4).
     reports = {r.finding_state_id: r for r in day.metrics.observations if r.finding_state_id}
     for observation in mine:
         if observation.finding_state_id is None:
             continue
         part = f"episodio:{observation.episode_id}"
-        if observation.episode_id in day.listed:
+        counted, controlled = _expected_contribution(observation, given)
+        listed = day.listed.get(observation.episode_id)
+        if listed is not None:
             result.compare(
                 Check.C7,
                 View.LISTS,
                 part,
                 observation.time_in_zone_ms,
-                day.listed[observation.episode_id],
+                listed.time_in_zone_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C7,
+                View.LISTS,
+                f"aporte:{observation.episode_id}",
+                counted,
+                listed.counted_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C7,
+                View.LISTS,
+                f"controlado:{observation.episode_id}",
+                controlled,
+                listed.controlled_ms,
+                day=day.day,
+            )
+        stored = evidence.stored.get(observation.episode_id)
+        if stored is not None:
+            # C8: la fila guardada, con la regla vigente y lo que aporta en la referencia.
+            result.compare(
+                Check.C8,
+                View.EPISODE_ROWS,
+                f"regla:{observation.episode_id}",
+                RULE_VERSION,
+                stored.rule_version,
+                unit=Unit.STATUS,
+                day=day.day,
+            )
+            result.compare(
+                Check.C8,
+                View.EPISODE_ROWS,
+                f"aporte:{observation.episode_id}",
+                counted,
+                stored.counted_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C8,
+                View.EPISODE_ROWS,
+                f"controlado:{observation.episode_id}",
+                controlled,
+                stored.controlled_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C8,
+                View.EPISODE_ROWS,
+                f"tiempo_en_zona:{observation.episode_id}",
+                observation.time_in_zone_ms,
+                to_ms(stored.last_seen_at) - to_ms(stored.entered_at),
                 day=day.day,
             )
         report = reports.get(observation.finding_state_id)
@@ -888,7 +969,12 @@ def _check_single_day(result: ZoneResult, day: DayEvidence, mine: Sequence[Obser
         View.LISTS,
         "con_cifra",
         0,
-        sum(1 for o in mine if day.listed.get(o.episode_id) is not None),
+        sum(
+            1
+            for o in mine
+            if (listed := day.listed.get(o.episode_id)) is not None
+            and listed.time_in_zone_ms is not None
+        ),
         unit=Unit.COUNT,
         day=day.day,
     )

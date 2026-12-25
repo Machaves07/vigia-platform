@@ -318,7 +318,7 @@ def test_every_cited_alarm_exists_in_the_loop_stack() -> None:
 def test_the_fifteen_alarms_are_all_cited() -> None:
     alarms = loop_alarms()
     assert len(alarm_classes(alarms)) == 15
-    assert len(alarms) == 25
+    assert len(alarms) == 26  # con la de episode_time_in_zone (A-154, E4)
     cited = set().union(*(_alarm_tokens(_text(name)) for name in U04_RUNBOOKS.values()))
     assert alarm_classes(alarms) - alarm_classes(frozenset(cited)) == set()
 
