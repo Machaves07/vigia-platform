@@ -313,6 +313,7 @@ def test_an_item_has_only_zone_level_fields(stack: InboxStack) -> None:
         "time_in_zone_ms",
         "time_in_zone_approximate",
         "counted_ms",
+        "controlled_ms",
         "counted_status",
         "uncovered_ms",
         "shared_ms",
@@ -340,6 +341,7 @@ def _in_zone(item: dict[str, Any]) -> tuple[Any, ...]:
             "time_in_zone_ms",
             "time_in_zone_approximate",
             "counted_ms",
+            "controlled_ms",
             "counted_status",
             "uncovered_ms",
             "shared_ms",
@@ -369,7 +371,7 @@ def test_the_time_in_zone_is_the_stored_row_or_the_same_function_on_the_fly(
         " AND f.subject_id = e.episode_id WHERE f.finding_state_id = $1",
         uuid.UUID(item["finding_state_id"]),
     )
-    on_the_fly = (episode["total_episode_duration_ms"] - 3_000, True, None, None, None, None)
+    on_the_fly = (episode["total_episode_duration_ms"] - 3_000, True, None, None, None, None, None)
     assert _in_zone(item) == on_the_fly
     assert item["exposure_ms"] is None  # sin minutos de la zona: nada visto en marcha
 
@@ -389,7 +391,7 @@ def test_the_time_in_zone_is_the_stored_row_or_the_same_function_on_the_fly(
         episode["started_at"],
     )
     (item,) = _body(stack.get(who))["items"]
-    assert _in_zone(item) == (1234, False, 1000, "counts", 34, 200)
+    assert _in_zone(item) == (1234, False, 1000, 0, "counts", 34, 200)
 
     # Una fila de otro último tramo (llegó otro tramo después) ya no sirve: otra vez al vuelo.
     stack.execute(

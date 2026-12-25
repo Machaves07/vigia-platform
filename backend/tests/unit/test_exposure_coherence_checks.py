@@ -294,6 +294,7 @@ _NO_FIGURE = ListedTimeInZone(
     time_in_zone_ms=None,
     approximate=None,
     counted_ms=None,
+    controlled_ms=None,
     status=None,
     uncovered_ms=None,
     shared_ms=None,
@@ -321,7 +322,8 @@ def _listed(
         time_in_zone_ms=(episode.last_seen_at - episode.started_at) // timedelta(milliseconds=1)
         + change_ms,
         approximate=False,
-        counted_ms=(controlled if controlled_state else counted) + counted_change_ms,
+        counted_ms=counted + counted_change_ms,
+        controlled_ms=controlled,
         status=CountedStatus.CONTROLLED if controlled_state else CountedStatus.COUNTS,
         uncovered_ms=0,
         shared_ms=0,
@@ -639,8 +641,9 @@ def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> No
     # Ninguna discrepancia de lista ni de Métricas por el caso sin estado ni por el que no sale
     # en las listas: solo se compara lo que la vista enseña.
     assert result.findings == []
-    # EVENING: su tiempo en zona y lo que aporta en las listas, y Métricas; unlisted, en Métricas.
-    assert result.tallies[Check.C7].compared == 4
+    # EVENING: su tiempo en zona, lo que suma y su riesgo controlado en las listas, y Métricas;
+    # unlisted, en Métricas.
+    assert result.tallies[Check.C7].compared == 5
 
 
 def test_controlled_risk_is_shown_apart_and_never_counts_in_process() -> None:
@@ -742,3 +745,17 @@ def test_a_trial_case_adds_nothing_even_where_its_month_still_counts_it() -> Non
     )
     result = check_zone(evidence)
     assert [f for f in result.findings if f.check is Check.C7] == []
+
+
+def test_one_millisecond_more_in_the_last_detection_of_the_row_fails_c8() -> None:
+    """C8 sin tolerancia también en el tiempo en zona guardado: 1 ms más en ``last_seen_at``."""
+    month = _month([EVENING])
+    evidence = _evidence(month, [EVENING], stored=_stored(month), rows=True)
+    moved = {
+        key: replace(row, last_seen_at=row.last_seen_at + timedelta(milliseconds=1))
+        for key, row in evidence.stored.items()
+    }
+    result = check_zone(replace(evidence, stored=moved))
+    assert [(f.check, f.view, f.part, f.difference_ms) for f in result.findings] == [
+        (Check.C8, View.EPISODE_ROWS, f"tiempo_en_zona:{EVENING.episode_id}", 1)
+    ]

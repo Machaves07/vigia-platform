@@ -182,10 +182,11 @@ def test_p_lista_igual_detalle(
         # Con la fila vigente: la misma cifra en la lista, en el detalle y en la fila.
         assert listed.time_in_zone_ms == detail.time_in_zone_ms == figure.time_in_zone_ms
         assert listed.approximate == detail.approximate == figure.approximate
-        mine = (
-            figure.controlled_ms if figure.status is CountedStatus.CONTROLLED else figure.counted_ms
+        assert (listed.counted_ms, listed.controlled_ms, listed.status) == (
+            figure.counted_ms,
+            figure.controlled_ms,
+            figure.status,
         )
-        assert (listed.counted_ms, listed.status) == (mine, figure.status)
         assert listed.uncovered_ms == figure.time_in_zone_ms - (figure.own_counted_ms or 0)
         # Sin fila, o con una de otro último tramo: al vuelo, con la misma función.
         for kept in (None, replace(stored, episode_ended_at=one.ended_at + _MS)):
@@ -310,7 +311,9 @@ def test_controlled_risk_is_kept_apart_and_never_counts() -> None:
         27_000,
     )
     listed = listed_time_in_zone(_stored(figure), episode, single_occupancy=False)
-    assert (listed.counted_ms, listed.status, listed.shared_ms) == (
+    # D3: lo controlado sale aparte (controlled_ms) y lo que suma (counted_ms) es 0.
+    assert (listed.counted_ms, listed.controlled_ms, listed.status, listed.shared_ms) == (
+        0,
         27_000,
         CountedStatus.CONTROLLED,
         0,
@@ -432,3 +435,19 @@ def test_the_window_of_the_day_counts_only_its_state() -> None:
     period = Span(minute, minute + timedelta(minutes=1))
     assert window_of_day(series, UTC, 60, period) == ((15 * 60, 500),)
     assert window_of_day(series, UTC, 60, period, EpisodeState.PENDING) == ((15 * 60, 1_000),)
+
+
+def test_marks_below_the_millisecond_keep_one_definition_of_the_time_in_zone() -> None:
+    """Una sola definición del tiempo en zona: la rejilla del milisegundo de la serie. Con marcas
+    de submilisegundo la fila, el cálculo al vuelo y lo que aporta coinciden, y lo que aporta
+    nunca supera el tiempo en zona (la restricción de laz_0057 usa la misma rejilla)."""
+    start = _T0 + timedelta(microseconds=600)
+    episode = replace(
+        _one(EpisodeState.CONFIRMED, start=start, seconds=4),
+        ended_at=start + timedelta(seconds=4, microseconds=-400),
+    )
+    (figure,) = episode_figures([episode], [_part(episode)])
+    listed = listed_time_in_zone(None, episode, single_occupancy=False)
+    grid = to_ms(figure.last_seen_at) - to_ms(figure.entered_at)
+    assert figure.time_in_zone_ms == listed.time_in_zone_ms == grid
+    assert figure.counted_ms == figure.own_counted_ms == grid

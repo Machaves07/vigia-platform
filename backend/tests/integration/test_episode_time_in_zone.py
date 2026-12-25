@@ -31,13 +31,14 @@ import uuid
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 
-from tests.exposure_support import ExposureStack, exposure_stack
+from tests.exposure_support import TIMEZONE, ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.integration.test_exposure_time_in_zone import _Runtime
 from tests.laz_support import LoopOrganization
@@ -520,3 +521,178 @@ def test_the_backfill_of_a_zone_that_does_not_exist_is_not_found(stack: Exposure
     organization = stack.world.organization()
     code, output = _order(stack, organization, "--yes", zone=uuid.uuid4())
     assert (code, output["error"]) == (ExitCode.REJECTED, "not_found")
+
+
+# --- Cuándo se rehace una fila (revisión del PR 442, B2) -----------------------------------
+
+
+def _past_the_month(stack: ExposureStack) -> datetime:
+    """Lleva el reloj 20 min más allá del fin del mes en curso y da ese fin."""
+    _, end = stack.bounds(stack.period())
+    stack.advance((end - stack.now()).total_seconds() + 1200)
+    return end
+
+
+def _settled(stack: ExposureStack, organization: LoopOrganization) -> dict[str, Any]:
+    """El caso de 30 s del mes anterior, con su fila asentada (calculada con el mes ya cerrado)."""
+    finding = stack.finding(organization, started=_start(stack, 30), duration=timedelta(seconds=30))
+    _past_the_month(stack)
+    stack.run(_worker(stack).refresh(stack.context(organization)))
+    row = _rows(stack, organization.zone_id)[_episode_of(stack, finding)]
+    assert (row["settled"], row["trial"], row["counted_ms"]) == (True, False, 27_000)
+    return row
+
+
+def test_the_day_the_zone_starts_to_count_turns_its_row_into_trial(border: ExposureStack) -> None:
+    """A-152: cuando llega ``counts_from``, el caso de antes pasa a ser del ensayo y su fila
+    (asentada, con nada más cambiado) se rehace: no aporta nada y conserva su tiempo en zona."""
+    organization = border.world.organization()
+    row = _settled(border, organization)
+    first_day = border.now().astimezone(ZoneInfo(TIMEZONE)).date().replace(day=1)
+    border.execute(
+        "UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1",
+        organization.zone_id,
+        first_day,
+    )
+    filled = border.run(_worker(border).refresh(border.context(organization)))
+    assert [(f.inserted, f.updated) for f in filled] == [(0, 1)]
+    after = _rows(border, organization.zone_id)[row["episode_id"]]
+    assert (after["trial"], after["counted_status"], after["counted_ms"]) == (True, "trial", 0)
+    assert after["time_in_zone_ms"] == 27_000
+
+
+def test_a_new_last_segment_of_a_settled_case_rewrites_its_row(border: ExposureStack) -> None:
+    """Llega otro tramo (el episodio termina más tarde) en un mes ya cerrado: la fila asentada
+    deja de servir y se rehace con el último tramo nuevo."""
+    organization = border.world.organization()
+    row = _settled(border, organization)
+    border.execute(
+        "UPDATE loop.episode SET ended_at = ended_at + interval '2 seconds',"
+        " total_episode_duration_ms = total_episode_duration_ms + 2000 WHERE episode_id = $1",
+        row["episode_id"],
+    )
+    filled = border.run(_worker(border).refresh(border.context(organization)))
+    assert [(f.inserted, f.updated) for f in filled] == [(0, 1)]
+    after = _rows(border, organization.zone_id)[row["episode_id"]]
+    assert after["episode_ended_at"] == row["episode_ended_at"] + timedelta(seconds=2)
+    assert after["time_in_zone_ms"] == 29_000
+
+
+def test_an_unsettled_row_is_rewritten_an_hour_later_with_the_new_coverage(
+    border: ExposureStack,
+) -> None:
+    """El mes sigue en curso: la cobertura que llega después cambia lo que aporta el caso, y su
+    fila sin asentar se rehace pasada ``UNSETTLED_REFRESH`` aunque nada del episodio cambió."""
+    organization = border.world.organization()
+    started = _start(border, 30)
+    finding = border.finding(organization, started=started, duration=timedelta(seconds=30))
+    worker = _worker(border)
+    border.run(worker.refresh(border.context(organization)))
+    episode_id = _episode_of(border, finding)
+    assert _rows(border, organization.zone_id)[episode_id]["own_counted_ms"] == 27_000
+    # Sin cobertura los primeros 20 s: antes de la espera de cierre, así que el tiempo en zona no
+    # cambia y lo que aporta baja a los 7 s observables.
+    border.coverage.gaps.append((started, started + timedelta(seconds=20)))
+    assert border.run(worker.refresh(border.context(organization))) == ()  # aún no toca
+    border.advance(3_700)
+    filled = border.run(worker.refresh(border.context(organization)))
+    assert [(f.inserted, f.updated) for f in filled] == [(0, 1)]
+    after = _rows(border, organization.zone_id)[episode_id]
+    assert (after["own_counted_ms"], after["counted_ms"], after["time_in_zone_ms"]) == (
+        7_000,
+        7_000,
+        27_000,
+    )
+
+
+def test_a_reclassification_in_a_month_rewrites_the_neighbour_that_started_the_month_before(
+    border: ExposureStack,
+) -> None:
+    """Un caso del mes M+1 se clasifica y un vecino que empezó en M y cruza a M+1 le cede el rato
+    compartido: la fila del vecino también cambia (se lee por ``ended_at`` en el mes)."""
+    organization = border.world.organization()
+    end = _past_the_month(border)
+    neighbour = border.finding(
+        organization,
+        started=end - timedelta(seconds=20),
+        duration=timedelta(seconds=45),
+        confirmed=False,
+    )
+    case = border.finding(
+        organization,
+        started=end + timedelta(seconds=5),
+        duration=timedelta(seconds=30),
+        confirmed=False,
+    )
+    worker = _worker(border)
+    border.run(worker.refresh(border.context(organization)))
+    a, b = _episode_of(border, neighbour), _episode_of(border, case)
+    rows = _rows(border, organization.zone_id)
+    # Los dos por revisar: el que empezó antes se queda el rato compartido.
+    assert (rows[a]["counted_ms"], rows[b]["counted_ms"]) == (42_000, 10_000)
+
+    content = border.world.classification_content(case)
+    receipt, applied = border.world.write(organization, "classification", content)
+    assert applied is not None and applied.applied, (receipt, applied)
+    border.run(worker.refresh(border.context(organization)))
+    rows = _rows(border, organization.zone_id)
+    # Confirmado, el caso de M+1 se queda sus 27 s y el vecino conserva solo los 25 s de antes.
+    assert (rows[a]["counted_ms"], rows[b]["counted_ms"]) == (25_000, 27_000)
+
+
+def test_a_zone_whose_input_is_missing_never_takes_the_whole_pass(
+    stack: ExposureStack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Por turnos entre zonas: una zona cuya cobertura falta (con más episodios sucios que la
+    pasada) no deja sin calcular las demás zonas de la organización."""
+    organization = stack.world.organization()
+    for minutes in (40, 30):
+        stack.finding(organization, started=_start(stack, minutes), duration=timedelta(seconds=20))
+    # Otra zona de la planta, detrás en el orden de zone_id, con una copia de un episodio.
+    other = uuid.UUID(int=(organization.zone_id.int + 1) % 2**128)
+    stack.execute(
+        "INSERT INTO identity.zone (zone_id, organization_id, plant_id, code, name, created_at,"
+        " created_by) VALUES ($1, $2, $3, $4, 'Zona sintética', $5, $6)",
+        other,
+        organization.organization_id,
+        organization.plant_id,
+        f"ZN-{other.hex[:12].upper()}",
+        stack.now() - timedelta(days=1),
+        stack.world.stack.authz.operator_id,
+    )
+    (source,) = stack.fetch(
+        "SELECT episode_id FROM loop.episode WHERE zone_id = $1 ORDER BY started_at LIMIT 1",
+        organization.zone_id,
+    )
+    columns = [
+        row["column_name"]
+        for row in stack.fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'loop'"
+            " AND table_name = 'episode' ORDER BY ordinal_position"
+        )
+    ]
+    picked = ", ".join(
+        "$2::uuid" if name == "episode_id" else "$3::uuid" if name == "zone_id" else name
+        for name in columns
+    )
+    copy = uuid.uuid4()
+    statement = f"INSERT INTO loop.episode ({', '.join(columns)}) SELECT {picked}"
+    stack.execute(
+        statement + " FROM loop.episode WHERE episode_id = $1",
+        source["episode_id"],
+        copy,
+        other,
+    )
+    original = stack.coverage.linea_de_tiempo
+
+    async def picky(context: Any, zone_id: uuid.UUID, period: Any) -> Any:
+        if zone_id == organization.zone_id:
+            raise CoverageZoneNotFound()
+        return await original(context, zone_id, period)
+
+    monkeypatch.setattr(stack.coverage, "linea_de_tiempo", picky)
+    filled = stack.run(_worker(stack).refresh(stack.context(organization), limit=2))
+    by_zone = {fill.zone_id: fill for fill in filled}
+    assert by_zone[organization.zone_id].missing != []
+    assert (by_zone[other].inserted, by_zone[other].missing) == (1, [])
+    assert set(_rows(stack, other)) == {copy}
