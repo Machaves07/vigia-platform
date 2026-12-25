@@ -73,11 +73,11 @@ def test_exact_counts_and_real_registrations(tmp_path: Path) -> None:
                 U04_FREE_TEXT_VALIDATORS,
             ),
         )
-    ) == (21, 26, 6, 11, 2)
+    ) == (21, 26, 6, 12, 2)  # con episode_time_in_zone (A-154, E4)
     # 17 de §5.1, closure_attachment_unrecoverable (VIG-274), standard_treatment_set y
     # controlled_risk_classification (TASK-619); interim_control_recorded, su aviso y su tarea
     # (A-143).
-    assert len(MISSING) == 67
+    assert len(MISSING) == 68  # con la tarea episode_time_in_zone (A-154, E4)
     assert {
         "assistant_requested",
         "export_requested",
