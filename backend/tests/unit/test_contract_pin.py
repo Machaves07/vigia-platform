@@ -1,25 +1,18 @@
 """``vigia-contracts`` por la etiqueta ``v1.8.0`` con su commit fijado (TASK-153, 593, 616; v1.8.0).
 
-**PROVISIONAL (TODO v1.8.0).** La etiqueta ``v1.8.0`` la crea el ``release.yml`` de
-vigia-contracts tras su nocturno y todavía no existe: ``pyproject.toml`` pide el commit
-``TAG_COMMIT`` (``689a654``, la fusión del contrato 1.8.0 en ``main``) y las pruebas que exigen la
-etiqueta llevan ``PENDING_TAG`` (``xfail`` estricto). Al publicarse, se cambia ``@<hash>`` por
-``@v1.8.0``, se corre ``uv lock`` y esas pruebas pasan: el ``xfail`` estricto falla y obliga a
-quitar la marca. Si la etiqueta apunta a otro commit, se cambia ``TAG_COMMIT`` a la vez.
-
 NFR-NUC-24 (heredada de NFR-CTR-25) y ADR-004: el backend consume el contrato por ``git+ssh``
 con ``#subdirectory=generated/python`` y **por etiqueta** ``vX.Y.Z``, nunca por rama ni por un
 hash suelto; el ``uv.lock`` fija el hash del commit de esa etiqueta. Esta prueba corre en el
 trabajo «backend (lint, tipos y pruebas sin integración)» de ``ci.yml``, sin red:
 
-- ``pyproject.toml`` pide exactamente ``@v1.7.0`` del repositorio y subdirectorio de ADR-004;
-- ``uv.lock`` resuelve esa misma etiqueta (``rev=v1.7.0``) al commit ``TAG_COMMIT`` (40
-  hexadecimales), con la versión ``1.7.0`` del paquete, y su ``requires-dist`` coincide;
+- ``pyproject.toml`` pide exactamente ``@v1.8.0`` del repositorio y subdirectorio de ADR-004;
+- ``uv.lock`` resuelve esa misma etiqueta (``rev=v1.8.0``) al commit ``TAG_COMMIT`` (40
+  hexadecimales), con la versión ``1.8.0`` del paquete, y su ``requires-dist`` coincide;
 - el paquete instalado en el entorno es ese commit (``direct_url.json``, PEP 610).
 
 ``TAG_COMMIT`` es el commit al que apunta la etiqueta (ligera) en el remoto, leído con
-``git ls-remote https://github.com/Machaves07/vigia-contracts refs/tags/v1.7.0*``
-(v1.8.0: ``689a654``, provisional; TASK-616: ``fd7b515``; antes ``v1.6.0``
+``git ls-remote https://github.com/Machaves07/vigia-contracts refs/tags/v1.8.0*``
+(v1.8.0: ``16a47db``, el difuminado reversible; v1.7.0, TASK-616: ``fd7b515``; antes ``v1.6.0``
 por A-128 y A-129, TASK-593, ``363c804``, ``v1.5.0`` por A-112, TASK-572,
 ``v1.4.0`` por A-77 y A-112, TASK-571, y ``v1.1.0`` por A-63).
 Si una etiqueta nueva se adopta, se cambian aquí la etiqueta y su commit a la vez.
@@ -46,7 +39,7 @@ LOCK: Final = BACKEND / "uv.lock"
 
 PACKAGE: Final = "vigia-contracts"
 TAG: Final = "v1.8.0"
-TAG_COMMIT: Final = "689a6547a8a0ab3d00b52051dfcf185abeecb5d5"
+TAG_COMMIT: Final = "16a47db43c7ac4209bc28e0dddb39259ce6b4208"
 VERSION: Final = "1.8.0"
 REPOSITORY: Final = "ssh://git@github.com/Machaves07/vigia-contracts.git"
 SUBDIRECTORY: Final = "generated/python"
@@ -57,14 +50,6 @@ _REQUIREMENT: Final = re.compile(
 )
 _RELEASE_TAG: Final = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}")
-
-
-PENDING_TAG: Final = pytest.mark.xfail(
-    strict=True,
-    reason="TODO(v1.8.0): fijado al commit 689a654 hasta que exista la etiqueta v1.8.0",
-)
-"""Las pruebas que exigen la etiqueta en ``pyproject.toml`` y ``uv.lock``. Estricto: en cuanto el
-pin vuelva a ser ``@v1.8.0`` pasan, el ``xfail`` falla y hay que quitar la marca."""
 
 
 class PinError(AssertionError):
@@ -134,13 +119,11 @@ def _check(pyproject_text: str, lock_text: str) -> str:
     return locked_commit(tomllib.loads(lock_text), ref)
 
 
-@PENDING_TAG
 def test_pyproject_pins_the_release_tag() -> None:
     pyproject_text, _ = _texts()
     assert requirement_ref(tomllib.loads(pyproject_text)) == TAG
 
 
-@PENDING_TAG
 def test_lock_contains_the_tag_commit() -> None:
     pyproject_text, lock_text = _texts()
     assert _check(pyproject_text, lock_text) == TAG_COMMIT
@@ -161,7 +144,6 @@ def test_installed_contract_is_the_locked_commit() -> None:
 _REAL_REQUIREMENT: Final = f"git@github.com/Machaves07/vigia-contracts.git@{TAG}#"
 
 
-@PENDING_TAG
 @pytest.mark.parametrize(
     ("ref", "problem"),
     [
@@ -200,7 +182,6 @@ def test_requirement_rejects_other_sources(old: str, new: str) -> None:
         _check(altered, lock_text)
 
 
-@PENDING_TAG
 @pytest.mark.parametrize(
     ("old", "new", "problem"),
     [
@@ -227,7 +208,6 @@ def test_lock_rejects_a_source_not_fixed_to_the_tag(old: str, new: str, problem:
         _check(pyproject_text, altered)
 
 
-@PENDING_TAG
 def test_lock_with_two_contract_packages_is_rejected() -> None:
     pyproject_text, lock_text = _texts()
     duplicate = (
