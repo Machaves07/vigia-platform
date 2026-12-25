@@ -153,7 +153,7 @@ vigia-admin check-exposure-coherence --from 2027-01-01 --to 2027-01-31 --organiz
 vigia-admin backfill-episode-time-in-zone --organization "$ORG_ID" [--zone "$ZONE_ID"] --operator "$OPERATOR_ID" --dry-run
 ```
 
-- **En seco** (`--dry-run`) dice, zona a zona, cuántas filas insertaría (`inserted`), reescribiría (`updated`) o dejaría igual (`unchanged`), y los meses que no pudo leer (`missing`). No escribe ni audita.
+- **En seco** (`--dry-run`) dice, zona a zona, cuántas filas insertaría (`inserted`), reescribiría (`updated`) o dejaría igual (`unchanged`), y los meses que no pudo leer (`missing`). No escribe la tabla ni deja `episode_time_in_zone_backfilled`, pero **sí lee la cobertura** de cada mes como el cálculo normal, y esa lectura deja su `coverage_read` en la auditoría.
 - **Sin `--dry-run`** pide escribir «rellenar» (o `--yes`), deja `episode_time_in_zone_backfilled` en la auditoría de la proveedora **antes** de escribir y guarda lo que falta o cambió. Recorre todos los meses de cada zona, desde su alta, con el mismo cálculo que el indicador mensual.
 - **Idempotente**: repetirla da `inserted: 0` y `updated: 0`. Un cálculo más viejo nunca pisa uno más reciente del trabajador, así que se puede correr con la plataforma en marcha.
 - Solo escribe esa tabla. El expediente, el indicador mensual, los informes sellados y la exportación quedan igual. Cada mes leído deja su lectura de cobertura auditada, como `recompute-exposure`.
