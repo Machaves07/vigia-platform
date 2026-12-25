@@ -293,9 +293,11 @@ class StoredFigures:
         )
 
     def same_contribution(self, facts: EpisodeFacts) -> bool:
-        """¿Sirve lo que aporta? Además, con el mismo estado."""
-        return self.same_interval(facts.ended_at, facts.continues_open) and (
-            self.state is facts.state
+        """¿Sirve lo que aporta? Además, con el mismo estado y la misma marca del ensayo."""
+        return (
+            self.same_interval(facts.ended_at, facts.continues_open)
+            and self.state is facts.state
+            and self.trial == facts.trial
         )
 
 
@@ -317,8 +319,11 @@ class ListedTimeInZone:
     time_in_zone_ms: int | None
     approximate: bool | None
     counted_ms: int | None
-    """Lo que aporta en su estado: suma si ``status`` es ``counts``; sale aparte si es
-    ``controlled``; 0 si no suma; ``None`` si no es calculable o está por calcular."""
+    """Lo que aporta a lo que suma (confirmado o por revisar); 0 si no suma, también el riesgo
+    controlado; ``None`` si no es calculable o está por calcular."""
+    controlled_ms: int | None
+    """Lo que aporta como riesgo controlado, que sale aparte y nunca suma (D3); 0 si no es
+    riesgo controlado; ``None`` si no es calculable o está por calcular."""
     status: CountedStatus | None
     """``None``: por calcular (el trabajador aún no rehízo la fila)."""
     uncovered_ms: int | None
@@ -331,6 +336,7 @@ NO_FIGURE: Final = ListedTimeInZone(
     time_in_zone_ms=None,
     approximate=None,
     counted_ms=None,
+    controlled_ms=None,
     status=None,
     uncovered_ms=None,
     shared_ms=None,
@@ -385,20 +391,19 @@ def listed_time_in_zone(
         unobservable_at_close=None,
     )
     tiz = in_zone.time_in_zone_ms
+    counted: int | None
+    controlled: int | None
     if stored is not None and stored.same_contribution(facts):
         status: CountedStatus | None = stored.status
         own = stored.own_counted_ms
-        if stored.status is CountedStatus.CONTROLLED:
-            mine = stored.controlled_ms
-        else:
-            mine = stored.counted_ms
+        counted, controlled = stored.counted_ms, stored.controlled_ms
     elif (
         stored is not None
         and stored.same_interval(facts.ended_at, facts.continues_open)
         and stored.status is _NOT_COMPUTABLE
     ):
         # Sin señal dura no depende del estado: sigue sin cifra de serie (D11).
-        status, own, mine = _NOT_COMPUTABLE, None, None
+        status, own, counted, controlled = _NOT_COMPUTABLE, None, None, None
     else:
         known = counted_status(
             family=facts.family,
@@ -410,17 +415,19 @@ def listed_time_in_zone(
         # Lo que no suma es 0 sin calcular nada; lo que suma, por calcular.
         status = known if known in _ZERO_STATUSES else None
         own = None
-        mine = 0 if status is not None else None
+        counted = controlled = 0 if status is not None else None
     return ListedTimeInZone(
         time_in_zone_ms=tiz,
         approximate=in_zone.approximate,
-        counted_ms=mine,
+        counted_ms=counted,
+        controlled_ms=controlled,
         status=status,
         uncovered_ms=None if own is None else tiz - own,
         shared_ms=(
-            own - mine
+            own - counted - controlled
             if own is not None
-            and mine is not None
+            and counted is not None
+            and controlled is not None
             and status in (CountedStatus.COUNTS, CountedStatus.CONTROLLED)
             else None
         ),

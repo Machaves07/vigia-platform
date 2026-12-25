@@ -16,8 +16,10 @@ versión de la regla con que se calculó (R-EXP-13). La escribe el trabajador
   nivel de fila por concesión de proveedor y para leer por zona y periodo.
 - ``entered_at``, ``last_seen_at``, ``time_in_zone_ms`` y ``approximate``: el tiempo en zona de
   A-153 (de la primera a la última detección, sin la espera de cierre), la cifra de cada
-  observación (R-EXP-8). ``time_in_zone_ms`` es exactamente ``last_seen_at - entered_at`` en ms
-  (una restricción lo exige) y ``last_seen_at`` nunca pasa de ``episode_ended_at``.
+  observación (R-EXP-8). ``time_in_zone_ms`` es exactamente ``last_seen_at - entered_at`` en la
+  rejilla del milisegundo de la serie (cada marca truncada a su milisegundo; una restricción lo
+  exige), así que con marcas de submilisegundo lo que aporta nunca lo supera; ``last_seen_at``
+  nunca pasa de ``episode_ended_at``.
 - ``state``, ``trial`` y ``counted_status``: con qué estado y si era del ensayo se calculó, y si
   suma: ``counts`` (confirmado o por revisar), ``controlled`` (riesgo controlado, aparte, D3),
   ``not_counted_state`` (falsa alarma u operación autorizada), ``not_counted_standard`` (familia o
@@ -133,7 +135,8 @@ _TABLE: Final = (
         CONSTRAINT {TABLE}_interval
             CHECK (entered_at <= last_seen_at AND last_seen_at <= episode_ended_at),
         CONSTRAINT {TABLE}_time_in_zone_exact CHECK (
-            time_in_zone_ms = floor(extract(epoch FROM last_seen_at - entered_at) * 1000)
+            time_in_zone_ms = floor(extract(epoch FROM last_seen_at) * 1000)
+            - floor(extract(epoch FROM entered_at) * 1000)
         ),
         CONSTRAINT {TABLE}_series_all_or_none CHECK (
             (own_counted_ms IS NULL) = (counted_status = 'not_computable')

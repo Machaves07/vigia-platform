@@ -4,7 +4,9 @@ La fila de cada episodio con su tiempo en zona y lo que aporta a la serie única
 (``loop.domain.episode_time_in_zone``). Aquí solo hay SQL; el cálculo lo hace el trabajador
 (``accreditation.exposure.time_in_zone_worker``) con la misma función que el indicador mensual.
 
-- ``dirty``: los episodios de la organización cuya fila **falta o no sirve**: calculada con otra
+- ``dirty``: los episodios de la organización cuya fila **falta o no sirve**, por turnos entre
+  zonas (el primero de cada zona, luego el segundo…): una zona cuyo insumo falta no ocupa toda la
+  pasada y las demás avanzan. Son: calculada con otra
   regla (``RULE_VERSION``), con otro último tramo (``ended_at`` o ``continues_open`` distintos),
   con otro estado (la última clasificación cambió), con otra marca del ensayo (la fecha desde la
   que cuenta su zona llegó) o **sin asentar** (alguno de sus meses no había terminado al
@@ -65,8 +67,10 @@ _TRIAL: Final = "COALESCE(f.finding_state_id IS NOT NULL AND @TRIAL@, false)"
 
 _DIRTY_SQL: Final = (
     (
-        "SELECT e.zone_id, e.plant_id, e.started_at, e.ended_at, p.timezone"
-        " FROM loop.episode AS e@FINDING@"
+        "SELECT d.zone_id, d.plant_id, d.started_at, d.ended_at, d.timezone FROM ("
+        "SELECT e.zone_id, e.plant_id, e.started_at, e.ended_at, p.timezone,"
+        " row_number() OVER (PARTITION BY e.zone_id ORDER BY e.started_at, e.episode_id)"
+        " AS turn FROM loop.episode AS e@FINDING@"
         " JOIN identity.plant AS p ON p.organization_id = e.organization_id"
         " AND p.plant_id = e.plant_id"
         " LEFT JOIN loop.episode_time_in_zone AS t ON t.organization_id = e.organization_id"
@@ -77,7 +81,7 @@ _DIRTY_SQL: Final = (
         " OR (NOT t.settled AND t.computed_at < :unsettled_before)"
         " OR t.episode_ended_at <> e.ended_at OR t.continues_open <> e.continues_open"
         " OR t.state <> @STATE@ OR t.trial <> @IS_TRIAL@)"
-        " ORDER BY e.zone_id, e.started_at, e.episode_id LIMIT :limit"
+        ") AS d ORDER BY d.turn, d.zone_id LIMIT :limit"
     )
     .replace("@FINDING@", _FINDING)
     .replace("@STATE@", STATE_SQL.replace("@OUTCOME@", "f.current_classification_outcome"))
@@ -191,8 +195,8 @@ class EpisodeTimeInZoneStore:
         unsettled_before: datetime,
         zone_id: uuid.UUID | None = None,
     ) -> tuple[DirtyEpisode, ...]:
-        """Los episodios cuya fila falta o no sirve (ver el módulo), por zona e inicio; una fila
-        sin asentar, solo si se calculó antes de ``unsettled_before``."""
+        """Los episodios cuya fila falta o no sirve (ver el módulo), por turnos entre zonas; una
+        fila sin asentar, solo si se calculó antes de ``unsettled_before``."""
         statement = _DIRTY if await self._counting(transaction, now) else _DIRTY_NO_TRIAL
         rows = (
             await transaction.execute(

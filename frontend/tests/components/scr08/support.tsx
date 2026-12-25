@@ -80,6 +80,7 @@ export function finding(index = 1): Finding {
     time_in_zone_ms: null,
     time_in_zone_approximate: null,
     counted_ms: null,
+    controlled_ms: null,
     counted_status: null,
     uncovered_ms: null,
     shared_ms: null,

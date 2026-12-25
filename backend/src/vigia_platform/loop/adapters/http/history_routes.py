@@ -123,9 +123,12 @@ class ClosedFindingOut(_Strict):
     time_in_zone_approximate: bool | None
     """No se pudo restar la espera de cierre con seguridad."""
     counted_ms: int | None
-    """Lo que aporta a la exposición en su estado (R-EXP-8): suma si ``counted_status`` es
-    ``counts``, sale aparte si es ``controlled`` (D3), 0 si no suma; ``null`` si no es calculable
-    (sin señal dura, D11) o está por calcular."""
+    """Lo que aporta a lo que suma en la exposición (confirmado o por revisar, R-EXP-8); 0 si no
+    suma, también el riesgo controlado; ``null`` si no es calculable (sin señal dura, D11) o está
+    por calcular."""
+    controlled_ms: int | None
+    """Lo que aporta como riesgo controlado: sale aparte y nunca suma (D3); 0 si no lo es; ``null``
+    si no es calculable o está por calcular."""
     counted_status: CountedStatus | None
     """Si suma y por qué no; ``null``: por calcular."""
     uncovered_ms: int | None

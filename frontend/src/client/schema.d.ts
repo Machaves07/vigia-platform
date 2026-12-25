@@ -4188,6 +4188,8 @@ export interface components {
       time_in_zone_approximate: boolean | null;
       /** Counted Ms */
       counted_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms: number | null;
       counted_status: components['schemas']['CountedStatus'] | null;
       /** Uncovered Ms */
       uncovered_ms: number | null;
@@ -6636,6 +6638,8 @@ export interface components {
       time_in_zone_approximate: boolean | null;
       /** Counted Ms */
       counted_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms: number | null;
       counted_status: components['schemas']['CountedStatus'] | null;
       /** Uncovered Ms */
       uncovered_ms: number | null;

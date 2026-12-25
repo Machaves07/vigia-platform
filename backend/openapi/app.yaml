@@ -8916,6 +8916,11 @@
             - "type": "integer"
             - "type": "null"
           "title": "Counted Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
         "counted_status":
           "anyOf":
             - "$ref": "#/components/schemas/CountedStatus"
@@ -8965,6 +8970,7 @@
         - "time_in_zone_ms"
         - "time_in_zone_approximate"
         - "counted_ms"
+        - "controlled_ms"
         - "counted_status"
         - "uncovered_ms"
         - "shared_ms"
@@ -13272,6 +13278,11 @@
             - "type": "integer"
             - "type": "null"
           "title": "Counted Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
         "counted_status":
           "anyOf":
             - "$ref": "#/components/schemas/CountedStatus"
@@ -13334,6 +13345,7 @@
         - "time_in_zone_ms"
         - "time_in_zone_approximate"
         - "counted_ms"
+        - "controlled_ms"
         - "counted_status"
         - "uncovered_ms"
         - "shared_ms"

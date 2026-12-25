@@ -10,7 +10,8 @@ trabajador y que el indicador mensual, y escribe lo que falta o cambió.
   reescritas. Una fila solo se reescribe si alguna cifra cambia, y un cálculo más viejo nunca pisa
   uno más reciente del trabajador (``EpisodeTimeInZoneStore.save``).
 - **En seco** con ``--dry-run``: dice, zona a zona, cuántas filas insertaría, reescribiría o
-  dejaría igual, sin escribir nada.
+  dejaría igual, sin escribir la tabla ni su entrada de auditoría. La lectura de la cobertura de
+  cada mes sí deja su ``coverage_read``, como el cálculo normal.
 - Antes de escribir dice lo que va a hacer y pide confirmación (``--yes`` en una tarea sin
   consola). Su rastro es la entrada ``episode_time_in_zone_backfilled`` en la auditoría de la
   proveedora, con el operador y las zonas, **antes** de escribir: si la auditoría falla, no se

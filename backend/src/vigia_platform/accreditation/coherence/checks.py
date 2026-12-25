@@ -892,8 +892,16 @@ def _check_day(
                 Check.C7,
                 View.LISTS,
                 f"aporte:{observation.episode_id}",
-                controlled if observation.state is EpisodeState.CONTROLLED else counted,
+                counted,
                 listed.counted_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C7,
+                View.LISTS,
+                f"controlado:{observation.episode_id}",
+                controlled,
+                listed.controlled_ms,
                 day=day.day,
             )
         stored = evidence.stored.get(observation.episode_id)
