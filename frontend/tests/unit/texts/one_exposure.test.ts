@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
- * Un solo nombre por magnitud (A-154, entregas E1 y E1b; R-EXP-11). «Exposición» es el tiempo en
- * zona (A-153): solo la dicen el indicador mensual y su umbral. Lo que la cámara vio con la máquina
+ * Un solo nombre por magnitud (A-154, entregas E1, E1b y E7; R-EXP-11). «Exposición» es el tiempo en
+ * zona (A-153): solo la dicen el indicador mensual, su umbral y, desde E7, los indicadores de
+ * Proceso, que pliegan la misma serie. Lo que la cámara vio con la máquina
  * en marcha (A-139), la presencia en marcha de Proceso con todo lo visto, la duración del episodio
  * con la espera de cierre y las demás cifras conservan su nombre. Ninguna pantalla muestra dos
  * cifras distintas con el mismo nombre, ni la misma cifra con dos nombres.
@@ -50,10 +51,19 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'scr06.record.latency.exposure_tranche': 'el tramo de latencia de SCR-06, en actas firmadas',
   'scr12.exposure': 'el paquete sellado, que no cambia (BR-LAZ-102)',
   'scr12.exposure_unavailable': 'el paquete sellado, que no cambia (BR-LAZ-102)',
+  'scr13_process.names_note': 'Proceso: la exposición es el tiempo en zona de la serie (A-154, E7)',
+  'scr13_process.indicators.in_zone': 'Proceso: el tiempo en zona de la serie (A-154, E7)',
+  'scr13_process.indicators.chart': 'Proceso: el gráfico es la exposición de la serie (A-154, E7)',
+  'scr13_process.indicators.chart_value':
+    'Proceso: el eje del gráfico de la exposición (A-154, E7)',
 };
 const SAYS = /xposici/i;
 
-/** Las vistas de A-139: lo visto en marcha, en Métricas, Mes, las listas, la ficha y Proceso. */
+/**
+ * Las vistas de A-139: lo visto en marcha, en Métricas, Mes, las listas y la ficha. Proceso salió de
+ * la lista en E7: sus indicadores pliegan la serie del tiempo en zona; su minuto a minuto sigue
+ * siendo lo visto, con su nombre («presencia en marcha con todo lo visto»).
+ */
 const A139_FILES = [
   'scr03_zones',
   'scr08_life',
@@ -63,7 +73,6 @@ const A139_FILES = [
   'scr13_day',
   'scr13_doubt',
   'scr13_period',
-  'scr13_process',
   'scr13_review',
 ];
 
@@ -148,15 +157,24 @@ describe('un solo nombre por magnitud (A-154, E1 y E1b)', () => {
     expect(text('scr13_review.happened_seen')).toBe(`{duration} ${SHORT.toLowerCase()}`);
   });
 
-  it('la presencia de Proceso se llama igual en la tabla, el gráfico y el minuto a minuto', () => {
+  it('la presencia de Proceso se llama igual en la tabla y en el minuto a minuto', () => {
     for (const key of [
-      'scr13_process.indicators.exposure',
-      'scr13_process.indicators.chart',
-      'scr13_process.indicators.chart_value',
+      'scr13_process.indicators.seen_running',
       'scr13_process.minute.presence_running',
       'scr13_process.minute.presence_running_column',
     ])
       expect(text(key).startsWith(ALL), key).toBe(true);
+  });
+
+  it('m_proceso_exposicion_es_tiempo_en_zona: en Proceso la exposición es el tiempo en zona, en la tabla y en el gráfico (E7)', () => {
+    for (const key of [
+      'scr13_process.indicators.in_zone',
+      'scr13_process.indicators.chart',
+      'scr13_process.indicators.chart_value',
+    ])
+      expect(text(key), key).toMatch(/^Exposición \(tiempo en zona\)/);
+    expect(text('scr13.exposure')).toBe(text('scr13_process.indicators.in_zone'));
+    expect(text('scr13_process.indicators.controlled')).toMatch(/no suma/);
   });
 
   it('m_porcentaje_dos_nombres: el mismo porcentaje se llama igual en el día, el periodo y Mes', () => {
@@ -176,13 +194,22 @@ describe('un solo nombre por magnitud (A-154, E1 y E1b)', () => {
     expect(text('scr13_day.tables.moments')).toBe(text('scr13_day.list.moments_title'));
   });
 
-  it('Proceso no quita las falsas alarmas ni el trabajo autorizado, y lo dice', () => {
-    for (const key of ['scr13_process.indicators.exposure', 'scr13_process.indicators.chart'])
-      expect(text(key), key).toContain('incluye falsas alarmas y trabajos autorizados');
+  it('la presencia de Proceso no quita las falsas alarmas ni el trabajo autorizado, y lo dice', () => {
+    expect(text('scr13_process.indicators.seen_running')).toContain(
+      'incluye falsas alarmas y trabajos autorizados',
+    );
   });
 
   it('m_scr11_episodio_sin_espera: la duración del episodio dice que incluye la espera de cierre', () => {
     expect(text('scr11.context_episode')).toContain('incluye la espera de cierre');
+    // Aproximado (E7): no se pudo descontar la espera con certeza: «puede incluir».
+    expect(text('scr11.context_episode_approximate')).toContain(
+      'puede incluir la espera de cierre',
+    );
+    expect(text('scr08.detail.episode_ended_at_approximate')).toContain(
+      'puede incluir la espera de cierre',
+    );
+    expect(text('scr11.context_time_in_zone')).toBe(text('scr08.detail.time_in_zone'));
     expect(text('scr11.context_condition')).toBe('Duración de la condición');
   });
 

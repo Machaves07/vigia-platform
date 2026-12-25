@@ -23,11 +23,23 @@ nombre de turno, cuadrilla o grupo (BR-LAZ-122; Q3 del dueño, 02-12).
 
 **Indicadores** de cada grupo (``Totals``):
 
-- ``exposure_ms``: Σ ``presence_running_ms`` (exposición medida);
-- ``controlled_exposure_ms``: Σ ``true_ms`` de las condiciones cuyo estándar está en
-  ``controlled_risk`` **durante todo** el periodo de la fila (``Treatments.controlled``: la versión
-  vigente al empezar y todas las que entran antes de terminar). Un cambio a mitad de turno no
-  cuenta ese turno como controlado: se queda corto, nunca de más;
+- ``in_zone``: la **exposición** (A-154, E7; R-EXP-6): la serie única del tiempo en zona
+  (``loop.domain.zone_exposure``), la misma que pliega el indicador mensual, cortada **por
+  instante** en el rato de cada fila (``row_in_zone``) y sumada estado por estado: confirmado, por
+  revisar y, aparte, riesgo controlado (D3). Sigue las reglas del mensual porque sale de sus mismos
+  insumos (``SeriesMonth``, de ``MonthInputs``): el ensayo y ``counts_from`` (A-152), lo no
+  observable y la compuerta revocada fuera (R-EXP-5), la falsa alarma y el trabajo autorizado no se
+  quedan ningún instante (R-EXP-4) y, en una zona unipersonal, solo ventanas enteras y cerradas
+  de la cuadrícula única (R-EXP-9). Sin señal dura en algún mes que toca, «no calculable» y sin
+  cifras, nunca 0 (D11). Ver ``InZone``;
+- ``seen_running_ms``: Σ ``presence_running_ms``, lo **visto por la cámara con la máquina en
+  marcha** (A-139; R-EXP-11): otra magnitud, con su nombre, que incluye las falsas alarmas y el
+  trabajo autorizado. ``exposure_ms`` es la misma cifra con el nombre de antes: obsoleto, se
+  retira cuando la consola deje de leerlo (E8);
+- ``controlled_exposure_ms`` (obsoleto, como ``exposure_ms``): Σ ``true_ms`` de las condiciones
+  cuyo estándar está en ``controlled_risk`` **durante todo** el periodo de la fila
+  (``Treatments.controlled``). Es la duración de la condición, no el riesgo controlado de la serie
+  (``in_zone.controlled_ms``);
 - por señal (por su código, ``P1``, ``JUMBO``…), ``availability = Σ asserted_running_ms /
   Σ running_ms`` de las filas que traen la señal; con ``running_ms = 0``, ``None`` (nunca 0 ni
   100 %), y ``deasserts_while_running``;
@@ -42,22 +54,27 @@ ventana sale de la plataforma.
 
 from __future__ import annotations
 
+import enum
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
 from vigia_platform.fleet.domain.enums import GroupBy, IndicatorLevel
 from vigia_platform.loop.domain.time_aggregation import bucket_start
+from vigia_platform.loop.domain.zone_exposure import MinuteSlice, StateTotals, to_ms
+from vigia_platform.loop.domain.zone_exposure import totals as zone_totals
 
 __all__ = [
     "MINUTE",
     "ConditionIndicator",
     "ConditionTotals",
     "GroupBy",
+    "InZone",
+    "InZoneStatus",
     "IndicatorGroup",
     "IndicatorLevel",
     "MinuteCondition",
@@ -65,6 +82,7 @@ __all__ = [
     "MinuteSignal",
     "PartTotals",
     "PeriodRow",
+    "SeriesMonth",
     "SignalIndicator",
     "SignalTotals",
     "Totals",
@@ -76,15 +94,269 @@ __all__ = [
     "bucketed",
     "calendar_day_bounds",
     "closed_rows",
+    "combine_in_zone",
     "expected_minutes",
+    "row_in_zone",
     "select",
     "shift_label",
     "totals",
+    "with_in_zone",
 ]
 
 MINUTE: Final = timedelta(minutes=1)
 _TICK: Final = timedelta(microseconds=1)
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+# --- La exposición desde la serie única (A-154, E7) -------------------------------------------
+
+
+class InZoneStatus(enum.StrEnum):
+    """El estado de la exposición de un periodo (R-EXP-7), el mismo de Métricas (E5)."""
+
+    COMPUTED = "computed"
+    PARTIAL = "partial"
+    """Lo observable queda bajo el umbral de cobertura del periodo entero."""
+    NOT_COMPUTABLE = "not_computable"
+    """Sin señal dura en algún mes que toca (D11): ninguna cifra, nunca 0."""
+    UNAVAILABLE = "unavailable"
+    """No se pudo leer un insumo (cobertura o compuerta): ninguna cifra."""
+
+
+_SEVERITY: Final = {
+    InZoneStatus.COMPUTED: 0,
+    InZoneStatus.PARTIAL: 1,
+    InZoneStatus.NOT_COMPUTABLE: 2,
+    InZoneStatus.UNAVAILABLE: 3,
+}
+_WITH_FIGURES: Final = frozenset({InZoneStatus.COMPUTED, InZoneStatus.PARTIAL})
+
+
+def _worst(statuses: Iterable[InZoneStatus]) -> InZoneStatus:
+    return max(statuses, key=_SEVERITY.__getitem__, default=InZoneStatus.UNAVAILABLE)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeriesMonth:
+    """Un mes de la zona tal como lo lee el indicador mensual (``ExposureService.month_inputs``):
+    su serie, lo observable desde ``counts_from`` (D8) y su marca unipersonal."""
+
+    start: datetime
+    end: datetime
+    status: InZoneStatus
+    """``computed`` (con señal dura), ``not_computable`` o ``unavailable``."""
+    series: tuple[MinuteSlice, ...] = ()
+    observable: tuple[tuple[int, int], ...] = ()
+    """Lo observable del mes desde ``counts_from``, en ms y normalizado."""
+    threshold_percent: int = 0
+    window_minutes: int | None = None
+    """La ventana si el mes se agrega (zona unipersonal, R-EXP-9); ``None`` si no."""
+
+    def touches(self, low: int, high: int) -> bool:
+        return to_ms(self.start) < high and to_ms(self.end) > low
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InZone:
+    """La exposición de una fila o de un grupo de filas, en milisegundos enteros.
+
+    Las cifras son ``None`` si ``status`` es ``not_computable`` o ``unavailable`` (nunca 0, D11).
+    Lo que **suma** es ``counted_ms`` (confirmado más por revisar); ``controlled_ms`` va aparte y
+    nunca suma (D3). ``observable_ms`` es lo observable desde ``counts_from`` (D8): en una sola
+    zona, la suma de sus filas; entre varias, la de la zona que más tuvo («hasta», R-EXP-10)."""
+
+    status: InZoneStatus
+    in_progress: bool = False
+    """El periodo aún no termina: «en curso, hasta ahora» (D9)."""
+    confirmed_ms: int | None = None
+    pending_ms: int | None = None
+    controlled_ms: int | None = None
+    observable_ms: int | None = None
+    period_ms: int = 0
+    """La duración de las filas (el denominador del umbral de cobertura)."""
+    threshold_percent: int = 0
+    zones: int = 1
+    """De cuántas zonas es la cifra (R-EXP-10: más de una es «suma de las zonas»)."""
+    single_occupancy: bool = False
+    """Alguna zona sale por ventanas (R-EXP-9): sin porcentaje."""
+
+    @property
+    def counted_ms(self) -> int | None:
+        if self.confirmed_ms is None or self.pending_ms is None:
+            return None
+        return self.confirmed_ms + self.pending_ms
+
+    @property
+    def ratio(self) -> float | None:
+        """``counted_ms / observable_ms`` (D8) de una sola zona que no es unipersonal; ``None`` sin
+        cifras, sin nada observable, entre varias zonas o en una unipersonal."""
+        counted = self.counted_ms
+        if counted is None or not self.observable_ms or self.zones != 1 or self.single_occupancy:
+            return None
+        return counted / self.observable_ms
+
+
+UNREAD: Final = InZone(status=InZoneStatus.UNAVAILABLE)
+"""La exposición de una fila que no se pudo leer (o que aún no se leyó)."""
+
+
+def _clipped_ms(spans: Iterable[tuple[int, int]], low: int, high: int) -> int:
+    return sum(max(0, min(high, end) - max(low, start)) for start, end in spans)
+
+
+def row_in_zone(
+    start: datetime,
+    end: datetime,
+    months: Sequence[SeriesMonth],
+    *,
+    now: datetime,
+    closed_before: datetime,
+) -> InZone:
+    """La exposición del rato ``[start, end)`` de una zona (una fila de periodo), cortada **por
+    instante**: cada porción de la serie es del minuto UTC en que pasó y la fila se queda las de
+    sus minutos (los bordes de los turnos y de los días caen en minuto entero). En una zona
+    unipersonal (``SeriesMonth.window_minutes``), solo ventanas enteras de la cuadrícula única: la
+    fila se queda las que **empiezan** en ella y ya cerraron antes de ``closed_before`` (la regla
+    de Métricas, R-EXP-9); nunca un minuto suelto."""
+    low, high = to_ms(start), to_ms(end)
+    windows = [month.window_minutes for month in months if month.window_minutes is not None]
+    window = max(windows, default=None)
+    reach = high if window is None else high + window * 60_000
+    touched = [month for month in months if month.touches(low, reach)]
+    status = _worst(month.status for month in touched)
+    base = InZone(
+        status=status,
+        in_progress=end > now,
+        period_ms=high - low,
+        single_occupancy=window is not None,
+    )
+    if status not in _WITH_FIGURES:
+        return base
+    figures = StateTotals()
+    for month in touched:
+        for piece in month.series:
+            if window is None:
+                moment = to_ms(piece.minute_utc)
+                keep = low <= moment < high
+            else:
+                opens = bucket_start(piece.minute_utc, window)
+                keep = (
+                    low <= to_ms(opens) < high
+                    and opens + timedelta(minutes=window) <= closed_before
+                )
+            if keep:
+                figures += zone_totals((piece,))
+    observable = sum(
+        _clipped_ms(month.observable, low, high) for month in touched if month.touches(low, high)
+    )
+    threshold = max((month.threshold_percent for month in touched), default=0)
+    return InZone(
+        status=_partial(InZoneStatus.COMPUTED, observable, high - low, threshold),
+        in_progress=end > now,
+        confirmed_ms=figures.confirmed_ms,
+        pending_ms=figures.pending_ms,
+        controlled_ms=figures.controlled_ms,
+        observable_ms=observable,
+        period_ms=high - low,
+        threshold_percent=threshold,
+        single_occupancy=window is not None,
+    )
+
+
+def _partial(status: InZoneStatus, observable: int, period: int, threshold: int) -> InZoneStatus:
+    """``partial`` si lo observable queda bajo el umbral del periodo entero (la regla del
+    indicador mensual: ``observable·100 < umbral·periodo``)."""
+    if status is InZoneStatus.COMPUTED and observable * 100 < threshold * period:
+        return InZoneStatus.PARTIAL
+    return status
+
+
+def _of_zone(rows: Sequence[PeriodRow]) -> InZone:
+    """Las filas de **una** zona: la suma, con el estado del periodo entero."""
+    status = _worst(row.in_zone.status for row in rows)
+    single = any(row.in_zone.single_occupancy for row in rows)
+    progress = any(row.in_zone.in_progress for row in rows)
+    period = sum(row.in_zone.period_ms for row in rows)
+    if status not in _WITH_FIGURES:
+        return InZone(
+            status=status, in_progress=progress, period_ms=period, single_occupancy=single
+        )
+    observable = sum(row.in_zone.observable_ms or 0 for row in rows)
+    threshold = max(row.in_zone.threshold_percent for row in rows)
+    return InZone(
+        status=_partial(InZoneStatus.COMPUTED, observable, period, threshold),
+        in_progress=progress,
+        confirmed_ms=sum(row.in_zone.confirmed_ms or 0 for row in rows),
+        pending_ms=sum(row.in_zone.pending_ms or 0 for row in rows),
+        controlled_ms=sum(row.in_zone.controlled_ms or 0 for row in rows),
+        observable_ms=observable,
+        period_ms=period,
+        threshold_percent=threshold,
+        single_occupancy=single,
+    )
+
+
+def combine_in_zone(rows: Iterable[PeriodRow]) -> InZone:
+    """La exposición de un grupo de filas: la **suma de sus zonas** (R-EXP-10, D12), cada zona
+    con su estado; el del grupo, el peor. Sin filas, ``unavailable``."""
+    by_zone: dict[uuid.UUID, list[PeriodRow]] = {}
+    for row in rows:
+        by_zone.setdefault(row.zone_id, []).append(row)
+    if not by_zone:
+        return UNREAD
+    zones = [_of_zone(found) for _, found in sorted(by_zone.items(), key=lambda i: str(i[0]))]
+    status = _worst(zone.status for zone in zones)
+    progress = any(zone.in_progress for zone in zones)
+    single = any(zone.single_occupancy for zone in zones)
+    period = max(zone.period_ms for zone in zones)
+    if status not in _WITH_FIGURES:
+        return InZone(
+            status=status,
+            in_progress=progress,
+            period_ms=period,
+            zones=len(zones),
+            single_occupancy=single,
+        )
+    return InZone(
+        status=status,
+        in_progress=progress,
+        confirmed_ms=sum(zone.confirmed_ms or 0 for zone in zones),
+        pending_ms=sum(zone.pending_ms or 0 for zone in zones),
+        controlled_ms=sum(zone.controlled_ms or 0 for zone in zones),
+        observable_ms=max(zone.observable_ms or 0 for zone in zones),
+        period_ms=period,
+        threshold_percent=max(zone.threshold_percent for zone in zones),
+        zones=len(zones),
+        single_occupancy=single,
+    )
+
+
+def with_in_zone(
+    rows: Iterable[PeriodRow],
+    months: Mapping[uuid.UUID, Sequence[SeriesMonth]],
+    *,
+    now: datetime,
+    closed_before: datetime,
+) -> tuple[PeriodRow, ...]:
+    """Las filas con su exposición (``row_in_zone``) desde los meses de su zona; una zona sin meses
+    leídos queda ``unavailable``."""
+    return tuple(
+        replace(
+            row,
+            in_zone=(
+                row_in_zone(
+                    row.start,
+                    row.end,
+                    months[row.zone_id],
+                    now=now,
+                    closed_before=closed_before,
+                )
+                if row.zone_id in months
+                else UNREAD
+            ),
+        )
+        for row in rows
+    )
 
 
 # --- Indicadores por periodo -------------------------------------------------------------------
@@ -128,6 +400,8 @@ class PeriodRow:
     presence_running_ms: int
     signals: tuple[SignalTotals, ...] = ()
     conditions: tuple[ConditionTotals, ...] = ()
+    in_zone: InZone = UNREAD
+    """La exposición de la fila desde la serie única (A-154, E7; ``with_in_zone``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,9 +473,15 @@ class Totals:
     minutes_received: int
     running_ms: int
     exposure_ms: int
+    """Obsoleto (A-139): lo mismo que ``seen_running_ms``; la exposición es ``in_zone``."""
     controlled_exposure_ms: int
+    """Obsoleto: la duración de las condiciones en riesgo controlado, no la de la serie."""
     signals: tuple[SignalIndicator, ...]
     conditions: tuple[ConditionIndicator, ...]
+    seen_running_ms: int = 0
+    """Σ ``presence_running_ms``: «visto por la cámara con la máquina en marcha» (R-EXP-11)."""
+    in_zone: InZone = UNREAD
+    """La exposición: la serie única del tiempo en zona (A-154, E7)."""
 
 
 def availability(asserted_running_ms: int, running_ms: int) -> float | None:
@@ -213,6 +493,7 @@ def availability(asserted_running_ms: int, running_ms: int) -> float | None:
 
 def totals(rows: Iterable[PeriodRow], treatments: Treatments) -> Totals:
     """Los indicadores de un conjunto de filas (sumas y cocientes)."""
+    rows = tuple(rows)
     expected = received = running = exposure = controlled_exposure = 0
     signals: dict[str, list[int]] = {}
     conditions: dict[uuid.UUID, list[int]] = {}
@@ -241,6 +522,8 @@ def totals(rows: Iterable[PeriodRow], treatments: Treatments) -> Totals:
         minutes_received=received,
         running_ms=running,
         exposure_ms=exposure,
+        seen_running_ms=exposure,
+        in_zone=combine_in_zone(rows),
         controlled_exposure_ms=controlled_exposure,
         signals=tuple(
             SignalIndicator(

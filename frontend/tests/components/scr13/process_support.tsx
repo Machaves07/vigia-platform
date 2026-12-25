@@ -188,6 +188,24 @@ export function minuteSeries(zoneId: string, points = minutePoints()): MinuteSer
   };
 }
 
+/** La exposición de un periodo (A-154, E7): 35 min confirmados, 5 por revisar y 10 controlados. */
+export function inZone(overrides: Partial<Totals['in_zone']> = {}): Totals['in_zone'] {
+  const confirmed = overrides.confirmed_ms ?? 35 * MINUTE;
+  const pending = overrides.pending_ms ?? 5 * MINUTE;
+  return {
+    status: 'computed',
+    in_progress: false,
+    confirmed_ms: confirmed,
+    pending_ms: pending,
+    controlled_ms: 10 * MINUTE,
+    counted_ms: confirmed + pending,
+    observable_ms: 400 * MINUTE,
+    ratio: null,
+    zones: 2,
+    ...overrides,
+  };
+}
+
 export function totals(overrides: Partial<Totals> = {}): Totals {
   return {
     minutes_expected: 480,
@@ -195,6 +213,8 @@ export function totals(overrides: Partial<Totals> = {}): Totals {
     running_ms: 400 * MINUTE,
     exposure_ms: 90 * MINUTE,
     controlled_exposure_ms: 30 * MINUTE,
+    seen_running_ms: 90 * MINUTE,
+    in_zone: inZone(),
     signals: [
       {
         signal_code: 'JUMBO-IN-POSITION',
@@ -233,8 +253,36 @@ export function areaIndicators(groupBy: Indicators['group_by'] = 'shift'): Indic
         shift_label: groupBy === 'shift' ? '06:00-14:00' : null,
         totals: totals(),
         parts: [
-          { level: 'zone', id: POPE, totals: totals({ exposure_ms: 50 * MINUTE }) },
-          { level: 'zone', id: FOSO, totals: totals({ exposure_ms: 30 * MINUTE }) },
+          {
+            level: 'zone',
+            id: POPE,
+            totals: totals({
+              exposure_ms: 50 * MINUTE,
+              seen_running_ms: 50 * MINUTE,
+              in_zone: inZone({
+                confirmed_ms: 20 * MINUTE,
+                pending_ms: 5 * MINUTE,
+                controlled_ms: 4 * MINUTE,
+                ratio: 25 / 400,
+                zones: 1,
+              }),
+            }),
+          },
+          {
+            level: 'zone',
+            id: FOSO,
+            totals: totals({
+              exposure_ms: 30 * MINUTE,
+              seen_running_ms: 30 * MINUTE,
+              in_zone: inZone({
+                confirmed_ms: 15 * MINUTE,
+                pending_ms: 0,
+                controlled_ms: 6 * MINUTE,
+                ratio: 15 / 400,
+                zones: 1,
+              }),
+            }),
+          },
         ],
       },
       ...(groupBy === 'shift'

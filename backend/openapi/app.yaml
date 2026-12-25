@@ -11095,6 +11095,21 @@
             - "type": "integer"
             - "type": "null"
           "title": "Condition Ms"
+        "time_in_zone_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Time In Zone Ms"
+        "time_in_zone_approximate":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Time In Zone Approximate"
+        "single_occupancy":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Single Occupancy"
       "type": "object"
       "required":
         - "episode_ms"
@@ -11145,10 +11160,14 @@
           "type": "string"
           "title": "Last Seen At"
         "time_in_zone_ms":
-          "type": "integer"
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
           "title": "Time In Zone Ms"
         "time_in_zone_approximate":
-          "type": "boolean"
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
           "title": "Time In Zone Approximate"
       "additionalProperties": false
       "type": "object"
@@ -13172,6 +13191,69 @@
         - "plants"
         - "nodes"
       "title": "HierarchyView"
+    "InZoneOut":
+      "properties":
+        "status":
+          "$ref": "#/components/schemas/InZoneStatus"
+        "in_progress":
+          "type": "boolean"
+          "title": "In Progress"
+        "confirmed_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "observable_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Observable Ms"
+        "ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Ratio"
+        "zones":
+          "type": "integer"
+          "title": "Zones"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "status"
+        - "in_progress"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "observable_ms"
+        - "ratio"
+        - "zones"
+      "title": "InZoneOut"
+      "description": "La exposición del periodo desde la serie única del tiempo en zona (A-154, E7), la misma de\nMétricas y del indicador mensual, en milisegundos enteros. Sin cifras (``null``) si ``status``\nes ``not_computable`` (sin señal dura, D11: nunca 0) o ``unavailable`` (faltó un insumo)."
+    "InZoneStatus":
+      "type": "string"
+      "enum":
+        - "computed"
+        - "partial"
+        - "not_computable"
+        - "unavailable"
+      "title": "InZoneStatus"
+      "description": "El estado de la exposición de un periodo (R-EXP-7), el mismo de Métricas (E5)."
     "InboxFindingNotice":
       "type": "string"
       "enum":
@@ -21114,6 +21196,11 @@
             "$ref": "#/components/schemas/ConditionIndicatorOut"
           "type": "array"
           "title": "Conditions"
+        "seen_running_ms":
+          "type": "integer"
+          "title": "Seen Running Ms"
+        "in_zone":
+          "$ref": "#/components/schemas/InZoneOut"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -21124,6 +21211,8 @@
         - "controlled_exposure_ms"
         - "signals"
         - "conditions"
+        - "seen_running_ms"
+        - "in_zone"
       "title": "TotalsOut"
     "TrancheOut":
       "properties":

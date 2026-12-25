@@ -13,7 +13,9 @@ tiers y estados, husos con cambio de hora, cobertura con huecos, compuerta revoc
 - ``p_lista_igual_detalle``: con la fila vigente, la lista y el detalle dan el mismo tiempo en zona
   y la lista lo que guarda la fila; sin fila (o con una vieja), las dos lo calculan al vuelo con la
   misma función, y solo difieren si la zona se perdió en la espera de cierre;
-- ``p_no_calculable``: sin señal dura, ninguna cifra de serie (nunca 0) y el tiempo en zona sigue.
+- ``p_no_calculable``: sin señal dura, ninguna cifra de serie (nunca 0) y el tiempo en zona sigue;
+- ``p_cruza_a_un_mes_no_calculable`` (M6, A-154 E7): a caballo de un mes sin señal dura, lo que
+  aporta es lo de su parte calculable, lo mismo que el mensual de ese mes.
 
 Solo datos generados.
 """
@@ -47,6 +49,7 @@ from vigia_platform.loop.domain.zone_exposure import (
     EpisodeState,
     Span,
     StateTotals,
+    by_episode,
     state_of,
     to_ms,
     totals,
@@ -451,3 +454,36 @@ def test_marks_below_the_millisecond_keep_one_definition_of_the_time_in_zone() -
     grid = to_ms(figure.last_seen_at) - to_ms(figure.entered_at)
     assert figure.time_in_zone_ms == listed.time_in_zone_ms == grid
     assert figure.counted_ms == figure.own_counted_ms == grid
+
+
+@given(case=series_cases(), cut=st.integers(0, 4 * 3_600_000), blind_first=st.booleans())
+def test_p_cruza_a_un_mes_no_calculable(case: SeriesCase, cut: int, blind_first: bool) -> None:
+    """M6 (A-154, E7): un episodio a caballo de un mes con señal dura y otro sin ella aporta lo de
+    su parte calculable, lo mismo que el mensual de ese mes (así C7 y C8 cuadran); solo sin señal
+    dura en **ningún** mes que toca es «no calculable». La parte sin señal dura queda «sin
+    cobertura»: nunca pasa a lo propio contado."""
+    first, second = _parts(case, cut)
+    blind = replace(first if blind_first else second, computable=False, counted=(), series=())
+    parts = [blind, second] if blind_first else [first, blind]
+    seen = second if blind_first else first
+    given_by_month = by_episode(seen.series)
+    figures = episode_figures(_facts(case), parts)
+    added = StateTotals()
+    for facts, figure in zip(_facts(case), figures, strict=True):
+        low, high = to_ms(facts.started_at), to_ms(facts.ended_at)
+        if not seen.touches(low, high):
+            assert figure.status is CountedStatus.NOT_COMPUTABLE
+            assert figure.counted_ms is None
+            continue
+        assert figure.status is not CountedStatus.NOT_COMPUTABLE
+        amount = given_by_month.get(facts.episode_id, StateTotals())
+        if figure.status is CountedStatus.COUNTS:
+            assert figure.counted_ms == amount.confirmed_ms + amount.pending_ms
+            added += StateTotals(confirmed_ms=figure.counted_ms)
+        if figure.status is CountedStatus.CONTROLLED:
+            assert figure.controlled_ms == amount.controlled_ms
+        assert figure.own_counted_ms is not None
+        assert (figure.counted_ms or 0) + (figure.controlled_ms or 0) <= figure.own_counted_ms
+        assert figure.own_counted_ms <= figure.time_in_zone_ms
+    reference = totals(seen.series)
+    assert added.confirmed_ms == reference.confirmed_ms + reference.pending_ms

@@ -7,8 +7,12 @@ igual que su tiempo en zona, el mes cerrado y su indicador materializado por el 
 - **todo cuadra** (sale 0), la orden no escribe ni audita nada, y la salida legible es la misma
   que la de ``--json``; el día se corta en la hora de la planta (el caso es de las 21 h de Bogotá,
   ya otro día en UTC);
-- **lo visto en marcha (A-139) difiere** del tiempo en zona: sale 1, lo nombra ``C13`` y lo
-  informa aparte (``seen_running_ms``), sin mover la referencia;
+- **lo visto en marcha (A-139) difiere** del tiempo en zona: sale 1, lo nombra ``C13`` en Métricas
+  y lo informa aparte (``seen_running_ms``), sin mover la referencia; Proceso ya pliega la serie
+  (A-154, E7) y no lo sigue;
+- **una planta con turnos** (A-154, E7): cada turno de Proceso, con su exposición de la serie,
+  cuadra con la referencia de su rato (``C4``), y un día cuyo turno de noche sigue abierto no se
+  da por cerrado hasta que el turno termina;
 - **1 ms más de pendientes** en el indicador guardado: sale 1 y lo nombra ``C1`` (sin tolerancia);
 - el mismo mes con su **paquete sellado**: se informa y sale 0;
 - **solo lee**: toda transacción del comprobador es ``READ ONLY`` y una escritura falla en la base;
@@ -369,7 +373,8 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert output["result"] == "incoherent"
     found = _discrepancies(output)
     assert ("C13", "metricas_dia", "confirmed", time_in_zone, time_in_zone - 100, -100) in found
-    assert ("C13", "proceso_dia", "total", time_in_zone, time_in_zone - 100, -100) in found
+    # Proceso pliega la serie (A-154, E7): lo visto en marcha no lo mueve.
+    assert not [d for d in found if d[1] == "proceso_dia"]
     assert _checks(output)["C13"] == "mismatch"
     # Lo visto en marcha sale aparte, con su nombre; la exposición sigue siendo el tiempo en zona.
     ((zone,),) = [output["zones"]]
@@ -377,7 +382,7 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert summary["reference"]["confirmed_ms"] == time_in_zone
     assert summary["seen_running_ms"] == time_in_zone - 100
     c13 = next(row for row in output["checks"] if row["check"] == "C13")
-    assert c13["closes_in"] == ["E5", "E7"]
+    assert c13["closes_in"] == ["E5"]
 
 
 def test_the_lists_and_the_stored_row_square_c7_and_c8_to_the_millisecond(
@@ -455,10 +460,11 @@ def test_a_single_occupancy_zone_gets_no_fine_grain_and_its_detail_is_measured(
 
     code, output, _ = _order(stack, *_range(organization, day))
 
-    # Hoy el detalle da la cifra de la observación también en una zona unipersonal (D4, R-EXP-9):
-    # es lo único que no cuadra, y el comprobador tampoco da nada más fino que el día.
-    assert code == ExitCode.FAILURE
-    assert _discrepancies(output) == [("C12", "detalle", "con_cifra", 0, 1, None)]
+    # Desde A-154 E7 el detalle no da la cifra de la observación en una zona unipersonal (D4,
+    # R-EXP-9): todo cuadra, y el comprobador tampoco da nada más fino que el día.
+    assert code == ExitCode.OK, _discrepancies(output)
+    assert _discrepancies(output) == []
+    assert _checks(output)["C12"] == "ok"
     ((zone,),) = [output["zones"]]
     assert zone["single_occupancy"] is True
     ((summary,),) = [zone["days"]]
@@ -525,11 +531,11 @@ def test_without_hard_signal_every_view_must_say_not_computable(
 
     code, output, _ = _order(stack, *_range(organization, day))
 
-    # Sin señal dura el indicador no guarda nada (D11), pero Métricas y Proceso dan una cifra.
+    # Sin señal dura el indicador no guarda nada (D11), pero Métricas da una cifra. Proceso ya
+    # dice «no calculable», como el mensual (A-154, E7).
     assert code == ExitCode.FAILURE
     assert sorted(_discrepancies(output)) == [
         ("C10", "metricas_dia", "status", "not_computable", time_in_zone, None),
-        ("C10", "proceso_dia", "status", "not_computable", time_in_zone, None),
     ]
     ((zone,),) = [output["zones"]]
     ((summary,),) = [zone["days"]]
@@ -563,3 +569,121 @@ def test_a_missing_input_exits_2(scripted: ExposureStack, monkeypatch: pytest.Mo
         m["detail_code"] for m in output["missing_inputs"]
     }
     assert output["discrepancies"] == []
+
+
+# --- Proceso con turnos (A-154, E7) ------------------------------------------------------------
+
+
+def _schedule(stack: ExposureStack, organization: LoopOrganization) -> None:
+    """El horario de tres turnos de la planta (06:00, 14:00 y 22:00), vigente desde mucho antes."""
+    stack.execute(
+        "INSERT INTO fleet.plant_shift_schedule (organization_id, plant_id, version, shifts,"
+        " effective_from, set_by, reason_es, created_at) VALUES ($1, $2, 1, $3, $4, $5, $6, $4)"
+        " ON CONFLICT DO NOTHING",
+        organization.organization_id,
+        organization.plant_id,
+        json.dumps(
+            [
+                {"code": "T1", "start_local": "06:00", "end_local": "14:00"},
+                {"code": "T2", "start_local": "14:00", "end_local": "22:00"},
+                {"code": "T3", "start_local": "22:00", "end_local": "06:00"},
+            ]
+        ),
+        stack.now() - timedelta(days=400),
+        stack.world.stack.authz.operator_id,
+        "Horario de turnos sintético de la planta",
+    )
+
+
+def _shifts(
+    stack: ExposureStack, organization: LoopOrganization, day: date, presence: int
+) -> list[tuple[datetime, datetime]]:
+    """Las tres filas del resumen por turno del día (como las escribe TASK-618), con lo visto en
+    marcha del caso en T2."""
+    starts = [datetime.combine(day, time(hour), tzinfo=_PLANT) for hour in (6, 14, 22)]
+    spans = [(start, start + timedelta(hours=8)) for start in starts]
+    for code, (start, end) in zip(("T1", "T2", "T3"), spans, strict=True):
+        seen = presence if code == "T2" else 0
+        stack.execute(
+            "INSERT INTO fleet.zone_shift_summary (organization_id, plant_id, area_id, zone_id,"
+            " shift_date, shift_code, shift_start, shift_end, schedule_version, minutes_expected,"
+            " minutes_received, running_ms, presence_ms, presence_running_ms, entries,"
+            " computed_at) VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, 1, 480, 480, 28800000, $8,"
+            " $8, 1, $7)",
+            organization.organization_id,
+            organization.plant_id,
+            organization.zone_id,
+            day,
+            code,
+            start,
+            end,
+            seen,
+        )
+    return spans
+
+
+def test_with_shifts_each_shift_of_process_squares_with_the_reference_of_its_span(
+    scripted: ExposureStack,
+) -> None:
+    """Proceso con turnos (A-154, E7): la exposición de cada turno es la serie cortada en su rato,
+    la misma que la referencia (C4), y el día de Proceso, la suma de sus turnos (C13 y C14)."""
+    stack = scripted
+    organization = stack.world.organization()
+    _schedule(stack, organization)
+    day, _, time_in_zone = _seed(stack, organization)
+    _shifts(stack, organization, day, time_in_zone)
+
+    code, output, errors = _order(stack, *_range(organization, day))
+
+    assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
+    checks = {row["check"]: row for row in output["checks"]}
+    assert checks["C4"]["status"] == "ok"
+    assert checks["C4"]["compared"] == 3
+    assert (checks["C13"]["status"], checks["C14"]["status"]) == ("ok", "ok")
+
+
+def test_a_day_whose_night_shift_is_still_open_is_not_closed_in_process(
+    scripted: ExposureStack,
+) -> None:
+    """Un turno de noche (22:00 a 06:00) sigue abierto pasada la medianoche: el día ya terminó en
+    el calendario, pero en Proceso no está cerrado y no se compara hasta que el turno termina
+    (A-154, E7)."""
+    stack = scripted
+    organization = stack.world.organization()
+    _schedule(stack, organization)
+    _to_the_evening(stack)
+    finding = stack.finding(
+        organization, started=stack.now() - timedelta(minutes=20), duration=timedelta(seconds=30)
+    )
+    stack.execute(
+        "UPDATE loop.finding_state SET single_occupancy_zone = false"
+        " WHERE zone_id = $1 AND subject_id = $2",
+        organization.zone_id,
+        finding.subject_id,
+    )
+    episode = stack.world.episode(finding)
+    assert episode is not None
+    entered = episode["started_at"]
+    last_seen = episode["ended_at"] - _closing_wait(stack, organization)
+    _seen_running(stack, organization, entered, last_seen, 0)
+    day = entered.astimezone(_PLANT).date()
+    spans = _shifts(stack, organization, day, (last_seen - entered) // _MS)
+    night_end = spans[-1][1]
+    # Pasada la medianoche de la planta, con T3 aún en curso.
+    stack.advance((night_end - timedelta(hours=5) - stack.now()).total_seconds())
+    _fill_time_in_zone(stack, organization, stack.period(entered))
+
+    code, output, _ = _order(stack, *_range(organization, day))
+
+    assert output["discrepancies"] == []
+    assert all(zone["days"] == [] for zone in output["zones"])
+    assert code == ExitCode.USAGE  # 2: falta un día cerrado que comprobar
+    assert [m["detail_code"] for m in output["missing_inputs"]] == ["no_closed_day"]
+
+    stack.advance((night_end - stack.now()).total_seconds() + 60)
+    code, output, errors = _order(stack, *_range(organization, day))
+
+    assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
+    ((zone,),) = [output["zones"]]
+    assert [summary["day"] for summary in zone["days"]] == [day.isoformat()]
+    assert _checks(output)["C4"] == "ok"

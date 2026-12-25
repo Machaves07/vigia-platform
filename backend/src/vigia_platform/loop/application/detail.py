@@ -40,7 +40,10 @@
    resta la espera y la cifra se marca aproximada. **Desde A-154 (E4)** manda la fila de
    ``loop.episode_time_in_zone`` si se calculó con la regla vigente y con el mismo último tramo:
    es la misma cifra que dan las listas, y entonces no se lee la cobertura del cierre
-   (``loop.domain.episode_time_in_zone.detail_time_in_zone``).
+   (``loop.domain.episode_time_in_zone.detail_time_in_zone``). **En una zona unipersonal**
+   (A-154, E7; BR-LAZ-06, R-EXP-9, D4) el detalle no da ninguna cifra por observación:
+   ``time_in_zone_ms`` y ``time_in_zone_approximate`` van ``None`` (``detail_figure``), como en
+   las listas, y las dos marcas salen por ventana como las demás.
 6. **Fotos del hallazgo** (A-128, TASK-589) por ``FindingPhotoPort.record_photos`` (``fleet``, sin
    SQL de ``fleet`` aquí), en **una** consulta para todos los registros leídos: por cada registro,
    las fotos ``productive`` vivas con su ``record_id`` del nodo (``finding_id`` o
@@ -137,7 +140,11 @@ from vigia_platform.loop.application.classification import SUBJECT_RESOURCE_KIND
 from vigia_platform.loop.calendar import age_in_days
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import FindingDetailNotice, FindingLifecycleState, SubjectKind
-from vigia_platform.loop.domain.episode_time_in_zone import StoredFigures, detail_time_in_zone
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    StoredFigures,
+    detail_figure,
+    detail_time_in_zone,
+)
 from vigia_platform.loop.domain.time_aggregation import presented
 from vigia_platform.loop.domain.time_in_zone import (
     CLOSE_TOLERANCE,
@@ -474,11 +481,12 @@ class EpisodeView:
     """Tiempo en zona (A-153): la primera detección (presentada como las demás marcas)."""
     last_seen_at: datetime
     """La última detección: ``ended_at`` sin la espera de cierre del catálogo."""
-    time_in_zone_ms: int
-    """De la primera a la última detección, exacto (como las demás duraciones)."""
-    time_in_zone_approximate: bool
+    time_in_zone_ms: int | None
+    """De la primera a la última detección, exacto (como las demás duraciones); ``None`` en una
+    zona unipersonal (R-EXP-9)."""
+    time_in_zone_approximate: bool | None
     """No se pudo restar la espera con seguridad (cierre al perder la cobertura, sin catálogo o
-    sin cobertura que lo diga)."""
+    sin cobertura que lo diga); ``None`` en una zona unipersonal."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1059,8 +1067,8 @@ def _episode(
     return EpisodeView(
         entered_at=shown(in_zone.entered_at),
         last_seen_at=shown(in_zone.last_seen_at),
-        time_in_zone_ms=in_zone.time_in_zone_ms,
-        time_in_zone_approximate=in_zone.approximate,
+        time_in_zone_ms=detail_figure(in_zone.time_in_zone_ms, single_occupancy=shown.single),
+        time_in_zone_approximate=None if shown.single else in_zone.approximate,
         episode_id=_uuid(row["episode_id"]),
         segment_record_ids=tuple(_uuid(i) for i in row["segment_record_ids"]),
         segment_count=int(row["segment_count"]),

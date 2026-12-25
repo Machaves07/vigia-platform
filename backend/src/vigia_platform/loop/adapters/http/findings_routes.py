@@ -527,11 +527,12 @@ class EpisodeOut(_Strict):
     """Tiempo en zona (A-153): la primera detección."""
     last_seen_at: str
     """La última detección: el cierre sin la espera de cierre del catálogo."""
-    time_in_zone_ms: int
-    """De la primera a la última detección: la exposición del episodio."""
-    time_in_zone_approximate: bool
+    time_in_zone_ms: int | None
+    """De la primera a la última detección: la exposición del episodio. ``null`` en una zona
+    unipersonal: ninguna cifra por observación, tampoco en el detalle (A-154 E7, R-EXP-9)."""
+    time_in_zone_approximate: bool | None
     """No se pudo restar la espera con seguridad: la zona dejó de ser observable al cierre, no
-    había catálogo vigente o no se pudo leer la cobertura."""
+    había catálogo vigente o no se pudo leer la cobertura. ``null`` en una zona unipersonal."""
 
 
 class ClassifiedByOut(_Strict):

@@ -65,9 +65,11 @@ function before(): Record<string, unknown> {
   return old;
 }
 
-async function opened(episodeBody: unknown) {
+async function opened(episodeBody: unknown, single = false) {
   const env = await fixture();
-  env.responses.detail = () => HttpResponse.json({ ...detail(), episode: episodeBody });
+  const aggregation = single ? { time_aggregated: true, aggregation_window_minutes: 60 } : {};
+  env.responses.detail = () =>
+    HttpResponse.json({ ...detail(), ...aggregation, episode: episodeBody });
   const view = env.view();
   const summary = await screen.findByRole('region', { name: text('scr08.detail.summary') }, WAIT);
   await waitFor(() => {
@@ -279,5 +281,33 @@ describe('timeInZoneOf: lectura tolerante del episodio (A-153)', () => {
     ['continues_open', null],
   ])('%s = %s no cuenta como dato (m_acepta_tipo_ajeno, m_ignora_continues)', (name, wrong) => {
     expect(timeInZoneOf({ ...episode(), [name]: wrong })).toBeNull();
+  });
+
+  it('A-154 E7 · aproximado: el fin del episodio «puede incluir» la espera de cierre (m_fin_aproximado_dice_incluye)', async () => {
+    const { summary } = await opened(episode({ time_in_zone_approximate: true }));
+    const order = names(summary);
+    expect(order).toContain(text('scr08.detail.episode_ended_at_approximate'));
+    expect(order).not.toContain(text('scr08.detail.episode_ended_at'));
+    expect(instantOf(field(summary, 'scr08.detail.episode_ended_at_approximate'))).toBe(CLOSED);
+  });
+
+  it('A-154 E7 · zona unipersonal: ninguna cifra por observación, ni el tiempo en zona ni las duraciones (m_detalle_unipersonal_con_cifra)', async () => {
+    const { view, summary } = await opened(
+      episode({ time_in_zone_ms: null, time_in_zone_approximate: null }),
+      true,
+    );
+    expect(field(summary, 'scr08.detail.time_in_zone').textContent).toBe(
+      text('scr08.detail.time_in_zone_single'),
+    );
+    const order = names(summary);
+    for (const key of [
+      'scr08.detail.episode_duration',
+      'scr08.detail.condition_duration',
+      'scr08.detail.episode_ended_at',
+    ])
+      expect(order).not.toContain(text(key));
+    const shown = [...summary.querySelectorAll('dd')].map((value) => value.textContent);
+    for (const ms of [42_000, 72_000, 12_500]) expect(shown).not.toContain(formatDuration(ms));
+    expect(await axe(view.container)).toHaveNoViolations();
   });
 });

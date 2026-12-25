@@ -190,7 +190,17 @@ class SignalOut(BaseModel):
 
 class EpisodeDurationsOut(BaseModel):
     episode_ms: StrictInt | None
+    """Hasta el fin del episodio: **incluye la espera de cierre** (R-EXP-11)."""
     condition_ms: StrictInt | None
+    time_in_zone_ms: StrictInt | None = None
+    """El tiempo en zona (A-153, A-154 E7): la exposición del episodio, la misma de las listas y del
+    detalle. ``null`` en una zona unipersonal (R-EXP-9) o en un análisis anterior a E7."""
+    time_in_zone_approximate: bool | None = None
+    """No se pudo descontar con certeza la espera de cierre: el fin del episodio **puede**
+    incluirla."""
+    single_occupancy: bool | None = None
+    """Zona unipersonal (BR-LAZ-06): ninguna cifra por observación, tampoco las duraciones
+    (R-EXP-9, D4). ``null`` en un análisis anterior a A-154 E7."""
 
 
 class PeriodOut(BaseModel):

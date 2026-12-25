@@ -49,6 +49,7 @@ ALLOWED: Final = frozenset(
         "finding.signals_by_role[].value",
         "finding.signals_by_role[].valid",
         "finding.durations",
+        "finding.durations.time_in_zone_ms",
         "finding.durations.episode_ms",
         "finding.durations.condition_ms",
         "standard",

@@ -30,14 +30,18 @@ proveedor responde ``ResourceNotFound`` (``not_found``) sin escribir nada.
 
 **El contexto objetivo** (BR-LAZ-63): solo hechos medidos, ningún texto de un usuario ni un nombre
 de persona. Del sujeto, su familia, *tier*, estado de observabilidad y estándar; del registro de
-anclaje, las señales por rol (``role``, ``value``, ``valid``); del episodio, sus duraciones; de
-``CatalogQueryPort.standard_version``, el texto del estándar con que se evaluó (si no lo da,
-``standard_text_unavailable``); de ``CoveragePort``, el resumen de cobertura del periodo; de
-``FleetQueryPort.nodes_by_zone``, el estado de comunicación de los nodos; de la proyección, los
-hallazgos por familia del periodo, las reincidencias, las acciones previas con su resultado y las
-categorías de causa ya firmadas en la zona. El **periodo** son los ``CONTEXT_PERIOD_DAYS`` días
-hasta el inicio del análisis ``[objetivo propio]``: ``CoveragePort`` admite 31 como mucho. Son
-dos llamadas a U-03 (PAT-LAZ-REN-05: a lo sumo cinco por operación que responde a una persona).
+anclaje, las señales por rol (``role``, ``value``, ``valid``); del episodio, su **tiempo en zona**
+(A-153, A-154 E7: ``time_in_zone_ms``, la misma cifra de las listas y del detalle) y, como datos
+aparte, la duración hasta el fin del episodio (con la espera de cierre) y la de la condición; en una
+zona unipersonal, ninguna de las tres (R-EXP-9, D4) y ``single_occupancy``. Lo guardado de un
+análisis anterior a E7 no se toca. De ``CatalogQueryPort.standard_version``, el texto del estándar
+con que se evaluó (si no lo da, ``standard_text_unavailable``); de ``CoveragePort``, el resumen de
+cobertura del periodo; de ``FleetQueryPort.nodes_by_zone``, el estado de comunicación de los nodos;
+de la proyección, los hallazgos por familia del periodo, las reincidencias, las acciones previas con
+su resultado y las categorías de causa ya firmadas en la zona. El **periodo** son los
+``CONTEXT_PERIOD_DAYS`` días hasta el inicio del análisis ``[objetivo propio]``: ``CoveragePort``
+admite 31 como mucho. Son dos llamadas a U-03 (PAT-LAZ-REN-05: a lo sumo cinco por operación que
+responde a una persona).
 
 **Orden de candados** (el de ``loop.application.classification``; AGENTS.md):
 
@@ -92,12 +96,18 @@ from vigia_platform.ledger.free_text import (
     FreeTextRejected,
     apply_base_policy,
 )
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.detail_codes import LoopDetailCode
 from vigia_platform.loop.domain.enums import (
     AnalysisMissingItem,
     CauseCategory,
     EvidenceRefKind,
     RootCauseAnalysisState,
+)
+from vigia_platform.loop.domain.episode_time_in_zone import (
+    StoredFigures,
+    detail_figure,
+    detail_time_in_zone,
 )
 from vigia_platform.loop.domain.root_cause import (
     MAX_EVIDENCE_REFS,
@@ -187,7 +197,7 @@ _LOCK_SUBJECT: Final = text(
 _SUBJECT: Final = text(
     "SELECT finding_state_id, organization_id, plant_id, zone_id, subject_kind, subject_id,"
     " anchor_record_id, family, tier, standard_id, standard_version,"
-    " observability_state_at_event FROM loop.finding_state"
+    " observability_state_at_event, single_occupancy_zone FROM loop.finding_state"
     " WHERE organization_id = :organization_id AND finding_state_id = :finding_state_id"
 )
 _TRIAL_SUBJECT: Final = text(
@@ -262,10 +272,16 @@ _SIGNALS: Final = text(
     " WHERE organization_id = :organization_id AND record_id = :record_id"
 )
 _EPISODE: Final = text(
-    "SELECT total_episode_duration_ms, total_condition_duration_ms FROM loop.episode"
-    " WHERE organization_id = :organization_id AND plant_id = :plant_id AND zone_id = :zone_id"
-    " AND episode_id = :subject_id"
+    "SELECT e.total_episode_duration_ms, e.total_condition_duration_ms, e.started_at,"
+    " e.ended_at, e.continues_open, w.closing_wait_ms,"
+    " (SELECT to_jsonb(t) FROM loop.episode_time_in_zone AS t"
+    " WHERE t.organization_id = e.organization_id AND t.episode_id = e.episode_id)"
+    " AS stored_in_zone FROM loop.episode AS e@WAIT@"
+    " WHERE e.organization_id = :organization_id AND e.plant_id = :plant_id"
+    " AND e.zone_id = :zone_id AND e.episode_id = :subject_id".replace("@WAIT@", CLOSING_WAIT_JOIN)
 )
+"""El episodio con su espera de cierre y su fila de ``loop.episode_time_in_zone`` (A-154, E7):
+el tiempo en zona sale de la misma función que el detalle y las listas."""
 _FAMILY_COUNTS: Final = text(
     "SELECT family, count(*) AS findings,"
     " count(*) FILTER (WHERE subject_id <> :subject_id) AS others FROM loop.finding_state"
@@ -328,6 +344,8 @@ class _Subject:
     standard_id: uuid.UUID
     standard_version: int
     observability_state_at_event: str
+    single_occupancy_zone: bool = True
+    """Zona unipersonal (BR-LAZ-06): sin tiempo en zona en el contexto (R-EXP-9). Sin dato, sí."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -889,6 +907,7 @@ class RootCauseService:
             standard_id=_uuid(data["standard_id"]),
             standard_version=int(data["standard_version"]),
             observability_state_at_event=str(data["observability_state_at_event"]),
+            single_occupancy_zone=data.get("single_occupancy_zone") is not False,
         )
         authorized = await self._authorize(
             context,
@@ -1192,12 +1211,9 @@ class RootCauseService:
                 {"role": signal["role"], "value": signal["value"], "valid": signal["valid"]}
                 for signal in document.get("signals", ())
             ],
-            "episode_durations": {
-                "episode_ms": None if episode is None else int(episode.total_episode_duration_ms),
-                "condition_ms": (
-                    None if episode is None else int(episode.total_condition_duration_ms)
-                ),
-            },
+            "episode_durations": _durations(
+                episode, single_occupancy=subject.single_occupancy_zone
+            ),
             "finding_counts_by_family_in_period": [
                 {"family": str(r.family), "count": int(r.findings)} for r in families
             ],
@@ -1207,6 +1223,47 @@ class RootCauseService:
                 {"category": str(r.root_cause_category), "count": int(r.analyses)} for r in causes
             ],
         }
+
+
+def _durations(episode: Any, *, single_occupancy: bool) -> dict[str, Any]:
+    """Las duraciones del episodio para el contexto (A-154, E7): su tiempo en zona y, aparte, la
+    del episodio con la espera de cierre y la de la condición. En una zona unipersonal ninguna
+    cifra por observación (BR-LAZ-06, R-EXP-9, D4: tampoco aquí), y lo dice ``single_occupancy``;
+    sin episodio (una detección), ninguna."""
+    if episode is None or single_occupancy:
+        return {
+            "time_in_zone_ms": None,
+            "time_in_zone_approximate": None,
+            "episode_ms": None,
+            "condition_ms": None,
+            "single_occupancy": single_occupancy,
+        }
+    return {
+        **_time_in_zone(episode),
+        "episode_ms": int(episode.total_episode_duration_ms),
+        "condition_ms": int(episode.total_condition_duration_ms),
+        "single_occupancy": False,
+    }
+
+
+def _time_in_zone(episode: Any) -> dict[str, Any]:
+    """El tiempo en zona del episodio (A-153) para el contexto: el de la fila de
+    ``loop.episode_time_in_zone`` si sirve; si no, al vuelo con la misma función del detalle, sin
+    la cobertura del cierre (resta la espera y la cifra va aproximada)."""
+    stored = episode.stored_in_zone
+    wait = episode.closing_wait_ms
+    in_zone = detail_time_in_zone(
+        StoredFigures.of(json.loads(stored) if isinstance(stored, str | bytes) else stored),
+        started_at=episode.started_at,
+        ended_at=episode.ended_at,
+        continues_open=bool(episode.continues_open),
+        closing_wait_ms=None if wait is None else int(wait),
+        unobservable_at_close=None,
+    )
+    return {
+        "time_in_zone_ms": detail_figure(in_zone.time_in_zone_ms, single_occupancy=False),
+        "time_in_zone_approximate": in_zone.approximate,
+    }
 
 
 def _previous_action(row: Any) -> dict[str, Any]:

@@ -61,6 +61,7 @@ from tests.loop_root_cause_support import (
     root_cause_stack,
 )
 from vigia_platform.identity.authz.authorize import ResourceNotFound
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.application.root_cause import (
     AnalysisRejected,
     AnalysisView,
@@ -69,12 +70,18 @@ from vigia_platform.loop.application.root_cause import (
 )
 from vigia_platform.loop.detail_codes import HTTP_STATUS_BY_DETAIL_CODE, LoopDetailCode
 from vigia_platform.loop.domain.root_cause import QUESTIONS_ES
+from vigia_platform.loop.domain.time_in_zone import time_in_zone
 from vigia_platform.shared.api.errors import ApiErrorCode
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.signing.keys import format_timestamp
 
 pytestmark = pytest.mark.integration
+_CLOSING_WAIT: Final = (
+    "SELECT w.closing_wait_ms FROM loop.episode AS e@WAIT@ WHERE e.episode_id = $1".replace(
+        "@WAIT@", CLOSING_WAIT_JOIN
+    )
+)
 
 LOCK_WAIT_SECONDS: Final = 60.0
 """Tope para ver una transacción esperando un candado (no decide el resultado)."""
@@ -122,6 +129,9 @@ def test_start_creates_a_draft_with_the_objective_zone_context(
     stack: RootCauseStack, coordinator: Who
 ) -> None:
     subject = stack.received()
+    # Sin respuesta de single_occupancy al proyectar, la fila nace unipersonal (fallo hacia la
+    # privacidad): se desmarca para ver el tiempo en zona (A-154, E7).
+    _occupancy(stack, subject, single=False)
     row = stack.world.finding_state(subject)
     assert row is not None
     body = stack.started(coordinator, subject)
@@ -145,10 +155,28 @@ def test_start_creates_a_draft_with_the_objective_zone_context(
     assert all(set(signal) == {"role", "value", "valid"} for signal in context["signals_by_role"])
     episode = stack.world.episode(subject)
     assert episode is not None
-    assert context["episode_durations"] == {
-        "episode_ms": episode["total_episode_duration_ms"],
-        "condition_ms": episode["total_condition_duration_ms"],
-    }
+    durations = context["episode_durations"]
+    assert (durations["episode_ms"], durations["condition_ms"]) == (
+        episode["total_episode_duration_ms"],
+        episode["total_condition_duration_ms"],
+    )
+    # A-154, E7: el tiempo en zona con la misma función que el detalle y las listas (sin fila
+    # guardada, al vuelo y sin la cobertura del cierre); nunca más que el episodio con su espera.
+    (wait,) = stack.fetch(_CLOSING_WAIT, subject.subject_id)
+    expected = time_in_zone(
+        started_at=episode["started_at"],
+        ended_at=episode["ended_at"],
+        closing_wait_ms=wait["closing_wait_ms"],
+        continues_open=episode["continues_open"],
+        unobservable_at_close=None,
+    )
+    assert (durations["time_in_zone_ms"], durations["time_in_zone_approximate"]) == (
+        expected.time_in_zone_ms,
+        expected.approximate,
+    )
+    assert 0 <= durations["time_in_zone_ms"] <= durations["episode_ms"]
+    assert durations["single_occupancy"] is False
+    assert isinstance(durations["time_in_zone_approximate"], bool)
     assert set(context["coverage_summary_period"]) == {
         "observable_ms",
         "degraded_ms",
@@ -171,13 +199,45 @@ def test_start_creates_a_draft_with_the_objective_zone_context(
     assert stored["zone_id"] == subject.organization.zone_id
 
 
+def _occupancy(stack: RootCauseStack, subject: Any, *, single: bool) -> None:
+    stack.world.stack.execute(
+        "UPDATE loop.finding_state SET single_occupancy_zone = $2 WHERE organization_id = $1"
+        " AND subject_id = $3",
+        subject.organization.organization_id,
+        single,
+        subject.subject_id,
+    )
+
+
+def test_a_single_occupancy_zone_gets_no_time_in_zone_in_the_context(
+    stack: RootCauseStack, coordinator: Who
+) -> None:
+    """A-154, E7 (R-EXP-9, D4): en una zona unipersonal el contexto no da el tiempo en zona."""
+    subject = stack.received()
+    _occupancy(stack, subject, single=True)
+    durations = stack.started(coordinator, subject)["zone_context"]["episode_durations"]
+    assert durations == {
+        "time_in_zone_ms": None,
+        "time_in_zone_approximate": None,
+        "episode_ms": None,
+        "condition_ms": None,
+        "single_occupancy": True,
+    }
+
+
 def test_start_on_a_detection_has_no_episode_durations(
     stack: RootCauseStack, coordinator: Who
 ) -> None:
     detection = stack.in_review()
     body = stack.started(coordinator, detection)
     assert body["subject_kind"] == "detection"
-    assert body["zone_context"]["episode_durations"] == {"episode_ms": None, "condition_ms": None}
+    durations = body["zone_context"]["episode_durations"]
+    assert {k: v for k, v in durations.items() if k != "single_occupancy"} == {
+        "time_in_zone_ms": None,
+        "time_in_zone_approximate": None,
+        "episode_ms": None,
+        "condition_ms": None,
+    }
 
 
 class _NoStandard:
