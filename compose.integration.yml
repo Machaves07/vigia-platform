@@ -15,8 +15,9 @@
 #   - Solo `vigia-mtls-edge` publica puertos, y solo en la IP de VIGIA_EDGE_BIND (la IP de la
 #     tailnet; la de `lo` en la prueba). Sin ella el archivo no se interpreta (`:?`), y el contenedor
 #     se niega a arrancar si es 0.0.0.0, `::` o no es una IP (`edge_guard.py`).
-#   - Ningún otro servicio lleva `ports`, ni `network_mode: host`. `vigia-api`, PostgreSQL y
-#     LocalStack viven en la red `interna` (`internal: true`): sin salida ni entrada de la máquina.
+#   - Ningún otro servicio lleva `ports`, ni `network_mode: host`. `vigia-api`, PostgreSQL,
+#     LocalStack y la bóveda (`boveda`, OpenBao) viven en la red `interna` (`internal: true`): sin
+#     salida ni entrada de la máquina.
 #     Esto no es un detalle: `AlbCertificateHeaders` confía en las cabeceras `X-Amzn-Mtls-*` sin
 #     verificar la cadena (la verificación la hace quien termina TLS, aquí `vigia-mtls-edge`), así
 #     que una petición directa a `vigia-api` con las cabeceras públicas de un nodo se aceptaría
@@ -214,6 +215,39 @@ services:
       retries: 40
       start_period: 10s
 
+  boveda:
+    # Bóveda de llaves de la reversión (difuminado reversible; contrato v1.8.0). OpenBao 2.7.4,
+    # licencia MPL-2.0 (`/licenses/mozilla.txt` de la imagen), fijada por digest. Motor Transit:
+    # una llave RSA-4096 por mes (`reversion-AAAA-MM`); la privada nunca sale de aquí y la plataforma
+    # solo puede pedir que abra (`local/integration/boveda/plataforma-reversion.hcl`).
+    # - Sin `ports`: solo en la red `interna`. Almacén integrado en el volumen `boveda`.
+    # - Arranca SIEMPRE sellada (sin apertura automática) y está sana sellada: la ingesta y la
+    #   consola no dependen de ella. La primera vez, `local/integration/boveda/inicializar.sh`; tras
+    #   cada reinicio, `local/integration/boveda/abrir.sh` (el administrador, con la llave maestra).
+    # - La llave maestra y el token de la plataforma los genera `inicializar.sh` FUERA de git y de
+    #   esta composición (`~/.local/state/vigia-integration/boveda/`, 0600). La auditoría va
+    #   declarada en `bao.hcl`, en su propio volumen (`boveda-auditoria`), fuera del almacén.
+    # - El volumen `boveda` NO se respalda con retención larga (ver el README): sus copias viven
+    #   menos de 30 días, o destruir la llave de un mes no alcanzaría a esas copias.
+    image: openbao/openbao@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+    restart: unless-stopped
+    networks: [interna]
+    entrypoint: ["bao"]
+    command: ["server", "-config=/openbao/config/bao.hcl"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./local/integration/boveda:/openbao/config:ro
+      - boveda:/openbao/file
+      - boveda-auditoria:/openbao/logs
+    healthcheck:
+      # `bao status` sale con 0 abierta, 2 sellada y 1 si no responde: solo 1 es enfermedad.
+      test: ["CMD-SHELL", "bao status >/dev/null 2>&1; test $$? -ne 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
   # --- Aplicación (perfil `app`: lo levanta bootstrap.sh) -----------------------------------
 
   vigia-api-1: &api
@@ -365,3 +399,5 @@ volumes:
   autoridad: # clave de vigia-node-ca por archivo (VIG-382)
   proveedora: # identificador de la organización proveedora (no es secreto)
   borde: # certificado de servidor de vigia-mtls-edge
+  boveda: # almacén cifrado de OpenBao (llaves de la reversión); copias de menos de 30 días
+  boveda-auditoria: # auditoría de la bóveda, fuera del almacén

@@ -14,7 +14,7 @@ y su cliente de transporte generado (``transport.api.commissioning.post_episode_
   ``accepted_duplicate``; una foto nueva, ``zone_gate_not_approved``.
 - **Rechazos**, uno por caso, sin dejar fila: sin marca, con ``APP1`` o con bytes tras ``EOI``
   (``clip_not_anonymized``); suma o tamaño alterados (``clip_hash_mismatch``); base64 inválido
-  (``schema_invalid`` en ``image.data_base64``); más de 307 200 bytes (``payload_too_large``); la
+  (``schema_invalid`` en ``image.data_base64``); más de 524 288 bytes (``payload_too_large``); la
   zona de otro nodo con el cuerpo además inválido (``node_zone_mismatch``); montaje sin aprobar
   (``zone_gate_not_approved``); cámara fuera del catálogo (``schema_invalid`` en ``camera_id``).
 - **Idempotencia concurrente**: diez presentaciones simultáneas del mismo ``photo_id`` (dos
@@ -67,7 +67,8 @@ pytestmark = pytest.mark.integration
 SUBMISSIONS: Final = 10
 BARRIER_SECONDS: Final = 60.0
 SEED: Final = 20261112
-LIMIT: Final = 307_200
+LIMIT: Final = 524_288
+"""512 KB desde v1.8.0 (300 KB hasta 1.7.x): la foto con sus trozos originales cifrados."""
 BASE: Final = "http://testserver/api/nodes"
 
 
@@ -299,7 +300,7 @@ def test_each_rejection_has_its_code_and_writes_nothing(stack: PhotoStack, case:
     assert stack.rows(site.organization_id) == []
 
 
-def test_a_body_over_307200_bytes_is_payload_too_large(stack: PhotoStack) -> None:
+def test_a_body_over_524288_bytes_is_payload_too_large(stack: PhotoStack) -> None:
     site = stack.site()
     document = stack.photo(site)
     body = _oversized(document)

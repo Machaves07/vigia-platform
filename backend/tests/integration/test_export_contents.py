@@ -28,6 +28,7 @@ Solo datos generados. Reloj simulado desde la hora de la base (retro 14); topes 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import uuid
@@ -552,6 +553,16 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
     world.stack.tick(5)
     at = job.generated_at
     stored = _photo(world, confirmed, 0, at - timedelta(seconds=2))
+    # Contrato v1.8.0: la foto que se exporta tiene trozos cifrados guardados; no salen.
+    marker = b"TROZO-CENTINELA-" + uuid.uuid4().hex.encode()
+    world.stack.execute(
+        "INSERT INTO fleet.episode_photo_reversal (organization_id, photo_id, plant_id, frame_at,"
+        " received_at, patch_count, patches, patches_sha256)"
+        " SELECT organization_id, photo_id, plant_id, frame_at, received_at, 1, $2,"
+        " encode(sha256($2), 'hex') FROM fleet.episode_photo WHERE image = $1",
+        stored,
+        b'[{"ciphertext_base64":"' + base64.b64encode(marker) + b'"}]',
+    )
     _photo(world, discarded, 0, at + timedelta(seconds=1))  # llegó después
     _photo(world, foreign, 0, at - timedelta(seconds=2))  # de la otra organización
     doubles = WorldPorts(job_world(job))
@@ -624,4 +635,9 @@ def test_pr_laz_26_on_the_real_ledger_with_the_brute_force_oracle(world: LoopWor
     }
     (sent,) = [item for item in manifest["photos"] if item["included"]]
     assert archive.read(sent["path"]) == stored
+    for name in archive.namelist():
+        content = archive.read(name)
+        for value in (marker, base64.b64encode(marker), b"reversal_patches"):
+            assert value not in content, (name, value)
+    assert b"TROZO-CENTINELA" not in json.dumps(manifest).encode()
     assert sent["sha256"] == hashlib.sha256(stored).hexdigest()

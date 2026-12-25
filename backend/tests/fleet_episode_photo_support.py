@@ -11,7 +11,8 @@ alta, su certificado, su catálogo y su compuerta de uso) y añade:
   en memoria para leerlas;
 - ``mounting``: la compuerta de **montaje** de la zona aprobada o revocada desde un instante;
 - ``photo`` y ``rows``: una presentación válida de la zona y lo que quedó en
-  ``fleet.episode_photo``.
+  ``fleet.episode_photo``; ``reversal_rows``, lo que quedó en ``fleet.episode_photo_reversal``
+  (los trozos originales cifrados, v1.8.0), y ``audit_of``, las constancias de una operación.
 
 Reloj simulado desde la hora de la base (retro 14), el mismo para la verificación previa y el
 servicio (un solo reloj inyectado). Solo datos generados (NFR-CTR-43).
@@ -105,6 +106,7 @@ class PhotoStack:
                 clock=clock,
                 store=PostgresEpisodePhotoStore(database),
                 retention_days=self.retention_days,
+                audit=ingest.authz.sessions.audit,
             )
         )
         gate = NodeApiGate(
@@ -226,6 +228,32 @@ class PhotoStack:
                 " ended_at FROM fleet.episode_photo WHERE organization_id = $1"
                 " ORDER BY received_at, photo_id",
                 organization_id,
+            )
+        ]
+
+    def reversal_rows(self, organization_id: uuid.UUID) -> list[dict[str, Any]]:
+        return [
+            dict(row)
+            for row in self.fetch(
+                "SELECT photo_id, plant_id, frame_at, received_at, patch_count, patches,"
+                " patches_sha256 FROM fleet.episode_photo_reversal WHERE organization_id = $1"
+                " ORDER BY photo_id",
+                organization_id,
+            )
+        ]
+
+    def audit_of(self, organization_id: uuid.UUID, operation: str) -> list[dict[str, Any]]:
+        return [
+            {
+                **dict(row),
+                "filters": None if row["filters"] is None else json.loads(bytes(row["filters"])),
+            }
+            for row in self.fetch(
+                "SELECT operation, outcome, actor_kind, scope_plant_id, scope_zone_id,"
+                " resource_kind, resource_id, filters FROM shared.audit_entry"
+                " WHERE organization_id = $1 AND operation = $2 ORDER BY chain_sequence",
+                organization_id,
+                operation,
             )
         ]
 

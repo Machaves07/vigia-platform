@@ -408,3 +408,34 @@ def test_the_screen_says_until_when_and_that_they_were_deleted(
     stack.tick(3 * 86_400)
     who = stack.member(organization)
     assert shown()[2] == gone
+
+
+def test_the_encrypted_patches_of_a_deleted_finding_photo_go_with_it(
+    stack: DetailStack, organization: LoopOrganization
+) -> None:
+    """Contrato v1.8.0: el borrado del paso 3 se lleva también los trozos cifrados (cascada)."""
+    discarded = stack.received(organization)
+    photo = _photo(stack, discarded).photo_id
+    stack.fetch(
+        "INSERT INTO fleet.episode_photo_reversal (organization_id, photo_id, plant_id, frame_at,"
+        " received_at, patch_count, patches, patches_sha256)"
+        " SELECT organization_id, photo_id, plant_id, COALESCE(frame_at, received_at),"
+        " received_at, 1, $2, encode(sha256($2), 'hex') FROM fleet.episode_photo"
+        " WHERE photo_id = $1 RETURNING photo_id",
+        photo,
+        b'[{"region":{}}]',
+    )
+
+    def patches() -> set[uuid.UUID]:
+        rows = stack.fetch(
+            "SELECT photo_id FROM fleet.episode_photo_reversal WHERE organization_id = $1",
+            organization.organization_id,
+        )
+        return {uuid.UUID(str(row["photo_id"])) for row in rows}
+
+    assert patches() == {photo}
+    _answer(stack, discarded, FALSE_ALARM)
+    report = _purge(stack, organization, 32 * DAY)
+    assert photo in report.deleted
+    assert photo not in _alive(stack, organization)
+    assert patches() == set()

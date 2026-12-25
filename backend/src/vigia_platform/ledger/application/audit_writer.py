@@ -263,6 +263,16 @@ class AuditOperation(enum.StrEnum):
     """U-03 (R-3, A-148): fotos que el borrado diario **no** pudo decidir porque no se sabe el
     estado de su caso, y que por eso se conservan. Una entrada por ejecución y motivo, con cuántas:
     ``case_state_unknown`` (el caso) o ``plant_cases_in_doubt`` (la planta)."""
+    REVERSAL_PATCHES_DROPPED = "reversal_patches_dropped"
+    """Contrato v1.8.0 (difuminado reversible; ``vigia_contracts.reversal.DROP_NOTICE``): la
+    ingesta aceptó la foto **sin** sus trozos originales cifrados porque la suma de un cifrado no
+    cuadraba o la llave no era del mes de la recepción ni del anterior. Una entrada por foto, en
+    la transacción que la acepta, con ``outcome = denied``, el nodo como actor, la planta, la zona,
+    ``resource`` ``episode_photo`` y ``filters`` ``{reason}`` (``hash_mismatch`` o ``key_month``).
+    Nunca los trozos, sus sumas ni la imagen. Sin migración (A-88). ``denied`` y no otro resultado
+    porque ``audit_outcome`` es una lista cerrada de tres (``success``, ``denied``, ``error``) y lo
+    que se rechaza son los trozos (la foto se acepta: su constancia es el recibo); ampliar la lista
+    sería un cambio del esquema de la auditoría que no compensa."""
 
 
 class AuditOutcome(enum.StrEnum):

@@ -2,9 +2,9 @@
 
 ``POST /api/nodes/episode-photos`` (``node_api.routes.episode_photos``) llega aquí con la
 verificación previa común de ``node_api`` hecha: (1) versión, (2) certificado y zona del nodo
-**antes** que el esquema (``before_schema``), (3) tamaño (307 200 bytes) y (4) esquema con el modelo
-estricto ``EpisodePhotoSubmission`` del contrato vigente (v1.6.0). Este servicio completa, en el
-orden de BR-GOB-84 (el primer fallo decide el código):
+**antes** que el esquema (``before_schema``), (3) tamaño (524 288 bytes desde v1.8.0) y (4) esquema
+con el modelo estricto ``EpisodePhotoSubmission`` del contrato vigente (v1.8.0). Este servicio
+completa, en el orden de BR-GOB-84 (el primer fallo decide el código):
 
 - **paso 4, lo que el esquema no expresa**: ``contract_version`` del cuerpo igual a la cabecera,
   ``Idempotency-Key`` igual a ``photo_id`` (BR-CTR-26) y ``data_base64`` que se decodifica →
@@ -17,7 +17,13 @@ orden de BR-GOB-84 (el primer fallo decide el código):
   ``idempotency_conflict``. Una presentación simultánea del mismo ``photo_id`` espera en la clave a
   que la primera confirme o se revierta;
 - **paso 6, imagen** (si la hay): ``fleet.domain.episode_photo.image_violation`` (tamaño, suma,
-  ``jpeg_facts``, dimensiones y marca; no mira los píxeles);
+  ``jpeg_facts``, dimensiones y marca; no mira los píxeles) y, desde v1.8.0, los **trozos
+  originales cifrados** (``fleet.domain.reversal_patches``), que **nunca rechazan la foto**: si la
+  suma de un cifrado no cuadra o la llave no es del mes de ``received_at`` ni del anterior, la foto
+  se acepta sin ninguno y queda ``reversal_patches_dropped`` en la auditoría (con el motivo) y en el
+  registro; si valen, se guardan como dato opaco en ``fleet.episode_photo_reversal`` en la misma
+  transacción. Un reenvío idéntico sigue siendo ``accepted_duplicate`` (la idempotencia compara el
+  cuerpo tal como llegó, con sus trozos) y no deja otra constancia;
 - **paso 7**: antigüedad (``timestamp_out_of_window``, con ``sent_records_retention_days`` del
   nodo, como los demás registros fechados), el estándar vigente y la cámara del catálogo de la
   zona y sus valores de proceso, si los trae (``schema_invalid`` en ``standard``, ``camera_id`` o
@@ -78,11 +84,23 @@ from vigia_platform.fleet.domain.ingest_order import (
     GateSpan,
     usage_approved_during,
 )
+from vigia_platform.fleet.domain.reversal_patches import (
+    DropReason,
+    ReversalRow,
+    reversal_decision,
+)
 from vigia_platform.identity.authz.context import NodeScope
+from vigia_platform.ledger.application.audit_writer import (
+    AuditOperation,
+    AuditOutcome,
+    AuditWriter,
+    ResourceRef,
+)
 from vigia_platform.ledger.application.writer import LedgerDatabase
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.db import Transaction
 from vigia_platform.shared.ids import uuid7
+from vigia_platform.shared.observability.logging import get_logger
 from vigia_platform.shared.observability.tracing import TRACER_NAME, span_name
 from vigia_platform.shared.signing.keys import format_timestamp, to_millisecond
 
@@ -95,6 +113,8 @@ __all__ = [
 CLAIM_SPAN: Final = span_name("fleet.episode_photo.idempotency")
 CATALOG_SPAN: Final = span_name("fleet.episode_photo.catalog")
 GATE_SPAN: Final = span_name("fleet.episode_photo.gate")
+
+_log = get_logger("fleet.episode_photos")
 
 
 class EpisodePhotoStore(Protocol):
@@ -118,6 +138,8 @@ class EpisodePhotoStore(Protocol):
         self, transaction: Transaction, zone_id: uuid.UUID, window: Window
     ) -> Sequence[GateSpan]: ...
 
+    async def keep_reversal(self, transaction: Transaction, row: ReversalRow) -> None: ...
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EpisodePhotoDependencies:
@@ -128,6 +150,9 @@ class EpisodePhotoDependencies:
     store: EpisodePhotoStore
     retention_days: int = DEFAULT_RETENTION_DAYS
     """``VIGIA_EPISODE_PHOTO_RETENTION_DAYS``: de 1 a 90 o el servicio no se construye."""
+    audit: AuditWriter | None = None
+    """La constancia ``reversal_patches_dropped`` (v1.8.0). La raíz siempre la pasa; sin ella, una
+    foto cuyos trozos hay que descartar falla (transitoria) en lugar de quedar sin constancia."""
     tracer: otel_trace.Tracer = field(default_factory=lambda: otel_trace.get_tracer(TRACER_NAME))
 
 
@@ -214,6 +239,9 @@ class EpisodePhotoService:
         # a la base, ni como tupla muerta del montón ni en el WAL (A-75, A-112). El código que
         # recibe el nodo sigue siendo el de BR-GOB-84: la idempotencia (5) antes que la imagen (6).
         violation = None if image is None or data is None else image_violation(image, data)
+        # Los trozos (v1.8.0) también se deciden en memoria; se guardan o se descartan tras la
+        # idempotencia, y nunca rechazan la foto.
+        reversal = reversal_decision(submission, received)
         attributes = {"node_id": str(node.node_id), "zone_id": str(zone_id)}
         slot_taken = False
         async with deps.database.transaction(node.context) as transaction:
@@ -253,10 +281,48 @@ class EpisodePhotoService:
                 raise IngestRejected(
                     RejectionCode.SCHEMA_INVALID, field="photo_index", zone_id=zone_id
                 )
+            # (6, v1.8.0) los trozos: con la foto, o su constancia si se descartaron.
+            if reversal.row is not None:
+                await deps.store.keep_reversal(transaction, reversal.row)
+            elif reversal.dropped is not None:
+                await self._record_drop(transaction, node, zone_id, row, reversal.dropped)
         # (9) la transacción confirmó.
+        if reversal.dropped is not None:
+            _log.warning(
+                "foto aceptada sin sus trozos originales cifrados (reversal_patches_dropped)",
+                reason=reversal.dropped,
+                organization_id=str(node.organization_id),
+                plant_id=str(node.plant_id),
+                node_id=str(node.node_id),
+                zone_id=str(zone_id),
+            )
         return IngestReply(
             _receipt(row.platform_record_id, received, AcceptanceStatus.ACCEPTED),
             duplicate=False,
+        )
+
+    async def _record_drop(
+        self,
+        transaction: Transaction,
+        node: NodeScope,
+        zone_id: uuid.UUID,
+        row: EpisodePhotoRow,
+        reason: DropReason,
+    ) -> None:
+        """``reversal_patches_dropped`` en la auditoría, en la transacción de la foto:
+        identificadores y el motivo, nunca los trozos."""
+        audit = self._deps.audit
+        if audit is None:  # la transacción se revierte: nada queda sin constancia
+            raise RuntimeError("descartar los trozos de una foto necesita su constancia (v1.8.0)")
+        await audit.append(
+            node.context,
+            AuditOperation.REVERSAL_PATCHES_DROPPED,
+            outcome=AuditOutcome.DENIED,
+            plant_id=node.plant_id,
+            zone_id=zone_id,
+            resource=ResourceRef("episode_photo", row.photo_id),
+            filters={"reason": reason.value},
+            transaction=transaction,
         )
 
     async def _claim(self, transaction: Transaction, row: EpisodePhotoRow) -> IngestReply | None:

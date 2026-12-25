@@ -1,8 +1,11 @@
 # Backend de vigia-platform (U-02, TASK-101). Paquete `vigia_platform` en `src/`.
-# Consume `vigia-contracts` por `git+ssh` (ADR-004) por la etiqueta `v1.7.0` (TASK-153; v1.1.0 por A-63,
+# Consume `vigia-contracts` por `git+ssh` (ADR-004) por la etiqueta `vX.Y.Z` (TASK-153; v1.1.0 por A-63,
 # v1.4.0 por A-77 y A-112, TASK-571, v1.5.0 por A-112, TASK-572, v1.6.0 por A-128 y A-129, TASK-593,
 # v1.7.0 por TASK-616), con el hash de su commit fijado en `uv.lock` (NFR-NUC-24; lo exige
 # `tests/unit/test_contract_pin.py`).
+# TODO(v1.8.0): PROVISIONAL. v1.8.0 (difuminado reversible) va fijado al commit 689a654 de main de
+# vigia-contracts mientras su `release.yml` no crea la etiqueta: al existir, cambiar `@<hash>` por
+# `@v1.8.0`, `uv lock` y quitar las marcas `PENDING_TAG` de `test_contract_pin.py` (fallarán solas).
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -20,7 +23,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "vigia-contracts @ git+ssh://git@github.com/Machaves07/vigia-contracts.git@v1.7.0#subdirectory=generated/python",
+  "vigia-contracts @ git+ssh://git@github.com/Machaves07/vigia-contracts.git@689a6547a8a0ab3d00b52051dfcf185abeecb5d5#subdirectory=generated/python",
   "fastapi>=0.115",
   "uvicorn>=0.30",
   "pydantic>=2,<3",

@@ -56,6 +56,7 @@ INTERNAL_ONLY: Final = (
     "init",
     "vigia-migrate",
     "vigia-admin",
+    "boveda",
 )
 BIND_REFERENCE: Final = "${VIGIA_EDGE_BIND:?"
 
@@ -132,7 +133,7 @@ def test_every_application_service_waits_for_the_provider_in_the_app_profile() -
         assert SERVICES[name]["profiles"] == ["app"], name
     for name in ("vigia-migrate", "vigia-admin"):
         assert SERVICES[name]["profiles"] == ["tools"], name
-    for name in ("init", "postgres", "localstack"):
+    for name in ("init", "postgres", "localstack", "boveda"):
         assert "profiles" not in SERVICES[name], name
 
 
@@ -153,6 +154,112 @@ def test_the_localstack_services_match_the_test_environment() -> None:
     mine = SERVICES["localstack"]["environment"]
     for key in ("SERVICES", "S3_SKIP_SIGNATURE_VALIDATION", "SKIP_SSL_CERT_DOWNLOAD"):
         assert mine[key] == wanted[key], key
+
+
+# --- Bóveda de llaves de la reversión (difuminado reversible; contrato v1.8.0) -----------------
+
+BOVEDA: Final = INTEGRATION / "boveda"
+
+
+def _hcl_blocks(text: str) -> list[str]:
+    """Las líneas de un HCL sin comentarios ni vacías."""
+    return [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_the_vault_is_openbao_pinned_internal_and_starts_sealed() -> None:
+    service = SERVICES["boveda"]
+    assert re.fullmatch(r"openbao/openbao@sha256:[0-9a-f]{64}", service["image"])
+    assert service["networks"] == ["interna"]
+    assert "ports" not in service and "cap_add" not in service
+    assert service["volumes"] == [
+        "./local/integration/boveda:/openbao/config:ro",
+        "boveda:/openbao/file",
+        "boveda-auditoria:/openbao/logs",
+    ]
+    assert service["command"] == ["server", "-config=/openbao/config/bao.hcl"]
+    assert {"boveda", "boveda-auditoria"} <= set(COMPOSE["volumes"])
+    config = _hcl_blocks((BOVEDA / "bao.hcl").read_text("utf-8"))
+    assert 'storage "raft" {' in config
+    assert 'audit "file" "auditoria" {' in config  # auditoría declarada en la configuración
+    # ... y fuera del almacén raft, en su propio volumen.
+    assert 'file_path = "/openbao/logs/auditoria.log"' in config
+    assert 'path    = "/openbao/file"' in config
+    # Arranca sellada: ningún bloque de apertura automática (`seal "…"`) ni modo de desarrollo.
+    assert not any(line.startswith("seal ") for line in config)
+    assert "-dev" not in json.dumps(service)
+    # Nadie más monta su almacén.
+    for name, other in SERVICES.items():
+        if name != "boveda":
+            assert not any(str(v).startswith("boveda:") for v in other.get("volumes", [])), name
+
+
+def test_the_platform_token_can_only_open_and_read_monthly_keys() -> None:
+    policy = _hcl_blocks((BOVEDA / "plataforma-reversion.hcl").read_text("utf-8"))
+    assert policy == [
+        'path "transit/decrypt/reversion-*" {',
+        'capabilities = ["update"]',
+        "}",
+        'path "transit/keys/reversion-*" {',
+        'capabilities = ["read"]',
+        "}",
+        'path "auth/token/renew-self" {',
+        'capabilities = ["update"]',
+        "}",
+    ]
+
+
+def test_no_root_token_is_kept_and_the_master_key_is_asked_for() -> None:
+    init = (BOVEDA / "inicializar.sh").read_text("utf-8")
+    common = (BOVEDA / "comun.sh").read_text("utf-8")
+    opener = (BOVEDA / "abrir.sh").read_text("utf-8")
+    # inicio.json solo con la llave maestra; el token raíz se revoca al terminar.
+    assert '{"unseal_keys_b64": json.load(sys.stdin)["unseal_keys_b64"]}' in init
+    # La respuesta de `operator init` (token raíz y llave maestra) nunca va como argumento: se
+    # vería en `ps`. Solo por la entrada estándar.
+    assert '"$respuesta" "$INICIO"' not in init and "sys.argv[1])[" not in init
+    assert init.count('<<<"$respuesta"') == 2
+    assert 'revocar_raiz "$RAIZ"' in init and "token revoke -self" in common
+    assert "generate-root" in common
+    # Por omisión se pide la llave; el archivo, solo con la opción explícita.
+    assert 'DESDE_ARCHIVO="${DESDE_ARCHIVO:-0}"' in common
+    assert "--desde-archivo) DESDE_ARCHIVO=1" in opener
+    # Sin ampliar el tope global de los tokens: rol propio, periódico, con tope.
+    assert "auth tune" not in init
+    assert "token_period=720h" in init and "explicit_max_ttl" not in init
+    # El token raíz de un solo uso solo por el socket de administración, nunca por la red.
+    config = (BOVEDA / "bao.hcl").read_text("utf-8")
+    assert 'address                                  = "/tmp/bao-admin.sock"' in config
+    assert config.count("disable_unauthed_generate_root_endpoints = false") == 1
+    assert 'ADMIN_ADDR="unix:///tmp/bao-admin.sock"' in common
+    # La prueba negativa exige 403 «permission denied», no cualquier error.
+    assert 'grep -q "Code: 403"' in init and "permission denied" in init
+    for attempt in ("transit/rewrap/", "/rotate", "transit/backup/", "auth/token/create"):
+        assert attempt in init, attempt
+
+
+def test_destroying_a_month_needs_its_name_written_and_proves_it_no_longer_opens() -> None:
+    script = (BOVEDA / "destruir_mes.sh").read_text("utf-8")
+    assert '[ "$CONFIRMACION" = "$LLAVE" ]' in script
+    assert "deletion_allowed=true" in script and 'delete "transit/keys/$LLAVE"' in script
+    assert "todavía abre" in script and ">= 12" in script
+    # Saltar el plazo exige declarar el ensayo.
+    assert '[ "${VIGIA_BOVEDA_ENSAYO:-0}" = "1" ] ||' in script
+
+
+def test_no_vault_secret_is_in_the_repository() -> None:
+    script = (BOVEDA / "inicializar.sh").read_text("utf-8")
+    common = (BOVEDA / "comun.sh").read_text("utf-8")
+    assert 'CLAVES="${VIGIA_BOVEDA_CLAVES:-$HOME/.local/state/vigia-integration/boveda}"' in common
+    assert "umask 077" in script
+    for path in BOVEDA.iterdir():
+        text = path.read_text("utf-8")
+        # Ni tokens de OpenBao (`s.`/`hvs.` + 24 o más) ni llaves maestras en base64.
+        assert not re.search(r"\b(hvs|s)\.[A-Za-z0-9]{24,}", text), path.name
+        assert not re.search(r"[A-Za-z0-9+/]{43}=", text), path.name
 
 
 def test_no_secret_value_in_the_compose_file() -> None:

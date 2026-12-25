@@ -167,6 +167,9 @@ def _load_episode_photo_migration() -> Any:
 
 
 EPISODE_PHOTO_TABLE = _load_episode_photo_migration().TABLE
+REVERSAL_TABLE = "episode_photo_reversal"
+"""``gob_0058`` (contrato v1.8.0): los trozos originales cifrados de la foto, hija de la foto con
+borrado en cascada, con el mismo aislamiento y la misma purga (sin UPDATE)."""
 
 
 @dataclass(frozen=True)
@@ -321,6 +324,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        REVERSAL_TABLE,
         *M14_TABLES,
     }
     # Excepción documentada (gob_0021, TASK-218): la marca global de la lista, sin datos de cliente.
@@ -347,6 +351,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         GLOBAL_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        REVERSAL_TABLE,
         *M14_TABLES,
     }
     for table in (
@@ -354,6 +359,7 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
         ORPHAN_CLOSE_TABLE,
         ALARM_EVALUATION_TABLE,
         EPISODE_PHOTO_TABLE,
+        REVERSAL_TABLE,
         *M14_TABLES,
     ):
         named = by_table[table]
@@ -391,22 +397,21 @@ async def test_upgrade_head_applies_gob_0018(superuser: Any) -> None:
             "TRUNCATE": False,
         }, table
     # La foto del episodio (gob_0042) no es de solo anexar: su purga (gob_0043, TASK-573) borra.
-    # Nunca UPDATE ni TRUNCATE.
-    episode_photo = {
-        privilege: await superuser.fetchval(
-            "SELECT has_table_privilege('vigia_app', $1, $2)",
-            f"fleet.{EPISODE_PHOTO_TABLE}",
-            privilege,
-        )
-        for privilege in ("SELECT", "INSERT", "DELETE", "UPDATE", "TRUNCATE")
-    }
-    assert episode_photo == {
-        "SELECT": True,
-        "INSERT": True,
-        "DELETE": True,
-        "UPDATE": False,
-        "TRUNCATE": False,
-    }
+    # Sus trozos cifrados (gob_0058) tampoco. Nunca UPDATE ni TRUNCATE.
+    for table in (EPISODE_PHOTO_TABLE, REVERSAL_TABLE):
+        episode_photo = {
+            privilege: await superuser.fetchval(
+                "SELECT has_table_privilege('vigia_app', $1, $2)", f"fleet.{table}", privilege
+            )
+            for privilege in ("SELECT", "INSERT", "DELETE", "UPDATE", "TRUNCATE")
+        }
+        assert episode_photo == {
+            "SELECT": True,
+            "INSERT": True,
+            "DELETE": True,
+            "UPDATE": False,
+            "TRUNCATE": False,
+        }, table
 
 
 @pytest.mark.asyncio
@@ -592,12 +597,14 @@ async def test_every_index_starts_with_the_scope_or_is_a_key(superuser: Any) -> 
         "zone_shift_summary",
         SHIFT_SCHEDULE_TABLE,  # TASK-618: su clave empieza por organización y planta
     } - {"revocation_list_dirty"}
-    loose = [
-        row["index_name"]
+    loose = {
+        row["index_name"]: row["columns"]
         for row in rows
         if row["columns"][:2] != ["organization_id", "plant_id"] and not row["constraint_index"]
-    ]
-    assert loose == []
+    }
+    # La excepción documentada (gob_0058): el borrado a los 12 meses recorre la organización entera
+    # por antigüedad; ninguna lectura por planta usa los trozos cifrados.
+    assert loose == {"episode_photo_reversal_by_frame": ["organization_id", "frame_at"]}
     identity = [row for row in rows if row["index_name"] == "node_credential_identity"]
     assert identity and identity[0]["constraint_index"]
     assert identity[0]["columns"] == [

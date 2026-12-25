@@ -30,6 +30,7 @@ Solo datos generados.
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime as dt
 import hashlib
 import uuid
@@ -699,3 +700,49 @@ def test_reads_launched_together_with_the_purge_are_whole_or_not_found(
     audit = [e["outcome"] for e in _photo_audit(stack, photo.photo_id)]
     assert sorted(audit) == sorted(outcomes)
     _not_found(_image(stack, coordinator, finding_state_id, photo.photo_id))
+
+
+def test_the_encrypted_patches_of_a_finding_photo_are_never_served(
+    stack: DetailStack, coordinator: Who
+) -> None:
+    """Contrato v1.8.0: con trozos cifrados guardados, ni el detalle, ni su historia (el
+    expediente del caso), ni la imagen, ni la secuencia los sirven."""
+    finding = stack.received()
+    organization = finding.organization
+    finding_state_id = stack.finding_state_id(finding)
+    stack.occupancy(finding_state_id, False)
+    record = _node_record(finding)
+    photo = _seed(stack, organization, record_id=record, episode_id=_episode(finding))
+    marker = b"TROZO-CENTINELA-" + uuid.uuid4().hex.encode()
+    encoded = base64.b64encode(marker)
+    patches = (
+        b'[{"ciphertext_base64":"'
+        + encoded
+        + b'","ciphertext_sha256":"'
+        + (hashlib.sha256(marker).hexdigest().encode())
+        + b'"}]'
+    )
+    stack.fetch(
+        "INSERT INTO fleet.episode_photo_reversal (organization_id, photo_id, plant_id, frame_at,"
+        " received_at, patch_count, patches, patches_sha256)"
+        " SELECT organization_id, photo_id, plant_id, frame_at, received_at, 1, $2,"
+        " encode(sha256($2), 'hex') FROM fleet.episode_photo WHERE photo_id = $1"
+        " RETURNING photo_id",
+        photo.photo_id,
+        patches,
+    )
+    sequence = "/loop/findings/{finding_state_id}/photos/sequence?record_id={record_id}"
+    responses = {
+        "detalle": stack.detail(coordinator, finding_state_id),
+        "historia": stack.history(coordinator, finding_state_id),
+        "imagen": _image(stack, coordinator, finding_state_id, photo.photo_id),
+        "secuencia": stack.get(
+            coordinator,
+            sequence.format(finding_state_id=finding_state_id, record_id=finding.record_id),
+        ),
+    }
+    for name, response in responses.items():
+        assert response.status_code == 200, (name, response.text)
+        for value in (marker, encoded, hashlib.sha256(marker).hexdigest().encode(), b"reversal"):
+            assert value not in response.content, (name, value)
+    assert responses["imagen"].content == photo.data
