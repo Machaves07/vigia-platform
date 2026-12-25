@@ -185,3 +185,41 @@ def test_a_row_under_the_coverage_threshold_is_partial_and_one_not_ended_is_in_p
     assert figure.in_progress is False
     running = row_in_zone(start, end, (half,), now=end - timedelta(minutes=1), closed_before=end)
     assert running.in_progress is True
+
+
+def test_between_zones_the_ratio_is_not_given() -> None:
+    """R-EXP-10: entre varias zonas, la suma de las zonas y sin porcentaje; de una sola, sí."""
+    from dataclasses import replace
+
+    from vigia_platform.fleet.application.indicators import PeriodRow, combine_in_zone
+
+    start = datetime(2026, 11, 10, 11, tzinfo=UTC)
+    end = start + timedelta(hours=8)
+    seen = SeriesMonth(
+        start=start - timedelta(days=9),
+        end=end + timedelta(days=20),
+        status=InZoneStatus.COMPUTED,
+        observable=((to_ms(start), to_ms(end)),),
+        threshold_percent=80,
+    )
+
+    def row(zone: int) -> PeriodRow:
+        base = PeriodRow(
+            plant_id=uuid.UUID(int=1),
+            area_id=None,
+            zone_id=uuid.UUID(int=zone),
+            shift_date=start.date(),
+            shift_label=None,
+            start=start,
+            end=end,
+            minutes_expected=0,
+            minutes_received=0,
+            running_ms=0,
+            presence_running_ms=0,
+        )
+        return replace(base, in_zone=row_in_zone(start, end, (seen,), now=end, closed_before=end))
+
+    one = combine_in_zone([row(1)])
+    two = combine_in_zone([row(1), row(2)])
+    assert (one.zones, one.ratio) == (1, 0.0)
+    assert (two.zones, two.ratio, two.counted_ms) == (2, None, 0)
