@@ -63,7 +63,9 @@
   "scr11.context_signals": "Señales por rol en el hallazgo",
   "scr11.context_signal_invalid": "lectura no válida",
   "scr11.context_durations": "Duraciones del episodio",
+  "scr11.context_time_in_zone": "Tiempo en zona",
   "scr11.context_episode": "Duración del episodio (incluye la espera de cierre)",
+  "scr11.context_episode_approximate": "Duración del episodio (puede incluir la espera de cierre)",
   "scr11.context_condition": "Duración de la condición",
   "scr11.context_not_measured": "no medida",
   "scr11.context_history": "Hallazgos de la zona en el periodo por familia",
@@ -80,5 +82,6 @@
   "scr11.in_progress_no_draft": "Aún no hay borrador del asistente.",
   "scr11.continue": "Continuar el análisis",
   "scr11.left_behind": "El análisis que tenías a medias ya no está en curso: puede que quedara firmado. Esto es lo que habías escrito.",
-  "scr11.left_discard": "Descartar"
+  "scr11.left_discard": "Descartar",
+  "scr11.context_durations_single": "Zona de una sola persona: no se dan cifras de cada observación, solo sumas por ventana."
 }

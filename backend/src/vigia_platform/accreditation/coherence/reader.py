@@ -11,7 +11,11 @@ cada vista, para que el comprobador mida lo que la plataforma enseña y no una c
   ``accreditation.monthly_package``;
 - Métricas (A-139): ``MeasuredQueries`` y ``measured.compute.day_report``, con la ventana y las
   franjas que usa ``MeasuredExposure``;
-- Proceso: ``ZoneMinuteQueries`` (turnos o día natural) y ``fleet.application.indicators.totals``;
+- Proceso: ``ZoneMinuteQueries`` (turnos o día natural) con el mismo corte del ensayo
+  (``zone_indicators.process_rows``), el mismo cierre de los periodos de una zona unipersonal
+  (``indicators.closed_rows`` con ``CLOSED_GRACE``) y la misma exposición
+  (``zone_indicators.series_month`` e ``indicators.with_in_zone`` sobre los insumos del mes) que la
+  ruta (A-154, E7). Un día cuyo turno de noche aún no terminó no se da por cerrado;
 - las listas del lazo: ``loop.adapters.postgres.list_facts.IN_ZONE_SQL`` y ``listed_in_zone``,
   el mismo código que la bandeja y el historial (A-154, E4), y la fila guardada de cada episodio
   (``loop.episode_time_in_zone``);
@@ -36,7 +40,7 @@ import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo
@@ -79,11 +83,24 @@ from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_p
 from vigia_platform.catalog.domain.catalog_version import AGGREGATION_WINDOW_MAX
 from vigia_platform.catalog.domain.ports import PortLimitExceeded, PortQueryInvalid
 from vigia_platform.fleet.adapters.postgres.zone_minute_queries import ZoneMinuteQueries
-from vigia_platform.fleet.application.indicators import PeriodRow, Treatments
+from vigia_platform.fleet.application.indicators import (
+    GroupBy,
+    InZone,
+    InZoneStatus,
+    PeriodRow,
+    SeriesMonth,
+    Treatments,
+    closed_rows,
+    row_in_zone,
+    with_in_zone,
+)
 from vigia_platform.fleet.application.indicators import totals as process_totals
 from vigia_platform.fleet.application.zone_indicators import (
     CLOSED_GRACE,
     FALLBACK_WINDOW_MINUTES,
+    process_rows,
+    series_month,
+    trial_cuts,
 )
 from vigia_platform.identity.authz.authorize import Authorizer, ResourceNotFound
 from vigia_platform.ledger.application.coverage import UnauditedCoverage
@@ -93,8 +110,8 @@ from vigia_platform.loop.adapters.postgres.list_facts import IN_ZONE_SQL, listed
 from vigia_platform.loop.calendar import month_bounds, period_of
 from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.domain.enums import MetricKey
-from vigia_platform.loop.domain.episode_time_in_zone import StoredFigures
-from vigia_platform.loop.domain.zone_exposure import state_of
+from vigia_platform.loop.domain.episode_time_in_zone import StoredFigures, detail_figure
+from vigia_platform.loop.domain.zone_exposure import state_of, to_ms
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ActorUnit, ScopeContext, repository
 from vigia_platform.shared.db import ReadRows, Transaction
@@ -117,7 +134,7 @@ _READ_ONLY: Final = text("SET TRANSACTION READ ONLY")
 """Tras el ``SET LOCAL`` del alcance: pasar a solo lectura se admite en cualquier momento."""
 _ORGANIZATIONS: Final = text("SELECT organization_id FROM shared.vigia_active_organizations()")
 _ZONES: Final = text(
-    "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone FROM identity.zone AS z"
+    "SELECT z.zone_id, z.plant_id, z.created_at, z.counts_from, p.timezone FROM identity.zone AS z"
     " JOIN identity.plant AS p ON p.organization_id = z.organization_id"
     " AND p.plant_id = z.plant_id"
     " WHERE z.organization_id = :organization_id"
@@ -298,6 +315,15 @@ class _Zone:
     plant_id: uuid.UUID
     created_at: datetime
     timezone: str
+    trial_until: date | None = None
+    """El día desde el que cuenta la zona, haya llegado o no (A-152)."""
+
+    @property
+    def trial_before(self) -> datetime | None:
+        """El instante del corte del ensayo, con la misma función que la ruta (``trial_cuts``)."""
+        return trial_cuts([(self.zone_id, self.trial_until)], {self.zone_id: self.timezone}).get(
+            self.zone_id
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -308,6 +334,8 @@ class _Read:
     reports: Mapping[date, Any]
     process: Mapping[date, tuple[PeriodRow, ...]]
     observations: tuple[Row[Any], ...]
+    open_days: frozenset[date] = frozenset()
+    """Los días con un periodo de Proceso que aún no cerró (un turno de noche en curso)."""
 
 
 class _Checker:
@@ -353,6 +381,7 @@ class _Checker:
                 _uuid(row.plant_id),
                 row.created_at,
                 str(row.timezone),
+                row.counts_from,
             )
             for row in rows
         )
@@ -404,7 +433,8 @@ class _Checker:
             ]
             if not wanted:
                 continue
-            read = await self._days(context, zone, wanted)
+            series = tuple(series_month(m.inputs) for m in months)
+            read = await self._days(context, zone, wanted, series, months)
             if read.window is not None:
                 windows.append(read.window)
             for row in read.observations:
@@ -418,19 +448,30 @@ class _Checker:
                 for row in read.observations
             }
             for day in wanted:
+                if day in read.open_days:
+                    continue  # un turno de noche aún en curso: el día no está cerrado en Proceso
                 rows = read.process.get(day, ())
+                in_zone = (
+                    process_totals(rows, Treatments()).in_zone
+                    if rows
+                    else _without_rows(zone, day, series, self._now)
+                )
                 days.append(
                     DayEvidence(
                         day=day,
                         start=_day_start(day, zone.timezone),
                         end=_day_start(day + _DAY, zone.timezone),
                         metrics=read.reports[day],
-                        process_ms=process_totals(rows, Treatments()).exposure_ms,
+                        process_ms=in_zone.counted_ms,
+                        process_controlled_ms=in_zone.controlled_ms,
+                        process_trial_ms=in_zone.trial_ms,
+                        process_status=in_zone.status.value,
                         shifts=tuple(
                             ShiftRow(
                                 start=row.start,
                                 end=row.end,
-                                presence_running_ms=row.presence_running_ms,
+                                counted_ms=row.in_zone.counted_ms,
+                                controlled_ms=row.in_zone.controlled_ms,
                             )
                             for row in rows
                             if row.shift_label is not None
@@ -450,6 +491,7 @@ class _Checker:
                 observations=tuple(observations.values()),
                 closed_grace=CLOSED_GRACE,
                 stored=stored,
+                trial_before=zone.trial_before,
             )
         )
 
@@ -511,7 +553,14 @@ class _Checker:
             if answer.single_occupancy
         }
 
-    async def _days(self, context: ScopeContext, zone: _Zone, days: Sequence[date]) -> _Read:
+    async def _days(
+        self,
+        context: ScopeContext,
+        zone: _Zone,
+        days: Sequence[date],
+        series: Sequence[SeriesMonth],
+        months: Sequence[MonthEvidence],
+    ) -> _Read:
         first, last = days[0], days[-1]
         start, end = _day_start(first, zone.timezone), _day_start(last + _DAY, zone.timezone)
         marks = await self._marks(context, zone.zone_id)
@@ -572,18 +621,47 @@ class _Checker:
                     window_minutes=window,
                     closed_before=now - CLOSED_GRACE,
                 )
+            # Proceso como lo sirve la ruta (A-154, E7): con su exposición, el ensayo cortado por
+            # instante con el corte de la zona (el mismo pida el rango que pida) y, si la zona es
+            # unipersonal, solo los días que cerraron con el margen de gracia.
+            cut = zone.trial_before
+            served = with_in_zone(
+                process_rows(period_rows, frozenset({zone.zone_id})),
+                {zone.zone_id: tuple(series)},
+                now=now,
+                closed_before=now - CLOSED_GRACE,
+                trial_before={} if cut is None else {zone.zone_id: cut},
+            )
+            single = zone.zone_id in marks
+            closed = closed_rows(served, GroupBy.DAY, plants, now - CLOSED_GRACE if single else now)
             process: dict[date, list[PeriodRow]] = {}
-            for row in period_rows:
-                if row.zone_id == zone.zone_id:
-                    process.setdefault(row.shift_date, []).append(row)
+            for row in closed:
+                process.setdefault(row.shift_date, []).append(row)
             return _Read(
                 window=window,
                 reports=reports,
                 process={day: tuple(rows_) for day, rows_ in process.items()},
                 observations=observations,
+                open_days=frozenset(row.shift_date for row in served) - frozenset(process),
             )
 
         return await self._database.read_many(context, work)
+
+
+_NO_ROWS: Final = InZone(
+    status=InZoneStatus.COMPUTED, confirmed_ms=0, pending_ms=0, controlled_ms=0
+)
+
+
+def _without_rows(zone: _Zone, day: date, series: Sequence[SeriesMonth], now: datetime) -> InZone:
+    """Un día sin ninguna fila de Proceso (una planta con turnos sin minutos): Proceso no da nada,
+    que se lee 0, **salvo** que el día no sea calculable (sin señal dura) o falte un insumo:
+    entonces su estado, sin cifra, como lo daría una fila (C10, D11)."""
+    start, end = _day_start(day, zone.timezone), _day_start(day + _DAY, zone.timezone)
+    probe = row_in_zone(start, end, series, now=now, closed_before=now - CLOSED_GRACE)
+    if probe.status in (InZoneStatus.NOT_COMPUTABLE, InZoneStatus.UNAVAILABLE):
+        return probe
+    return replace(_NO_ROWS, trial_ms=0)
 
 
 def _observation(row: Row[Any], losses: Sequence[datetime]) -> Observation:
@@ -608,6 +686,10 @@ def _observation(row: Row[Any], losses: Sequence[datetime]) -> Observation:
         entered_at=in_zone.started_at,
         last_seen_at=in_zone.last_seen_at,
         trial=bool(row.trial),
+        detail_ms=detail_figure(
+            to_ms(in_zone.last_seen_at) - to_ms(in_zone.started_at),
+            single_occupancy=bool(row.single_occupancy_zone),
+        ),
     )
 
 

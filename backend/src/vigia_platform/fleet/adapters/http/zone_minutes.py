@@ -16,11 +16,14 @@ salen como **franjas horarias** («06:00-14:00»), y el código interno (``T1``�
   ventana (si no, ``invalid_request`` con ``fleet_minutes_window_not_aligned``) y una ventana
   que aún no ha terminado no se devuelve.
 - ``GET /indicators/shifts?level=&id=&from=&to=&group_by=``: por cada turno, día o mes entre los
-  días locales ``from`` y ``to`` (366 como mucho), la exposición medida, la controlada según el
-  tratamiento, la disponibilidad de cada señal en marcha, sus caídas en marcha, cada condición y
-  los minutos recibidos frente a los esperados, con el desglose del nivel inferior (organización →
-  planta → área → zona). ``group_by=shift`` sin turnos configurados o sobre una zona unipersonal:
-  ``invalid_request`` con su ``detail_code``.
+  días locales ``from`` y ``to`` (366 como mucho), la **exposición** (``in_zone``, A-154 E7: la
+  serie única del tiempo en zona, la del indicador mensual, por estado y con su estado del
+  periodo), lo **visto por la cámara con la máquina en marcha** al lado (``seen_running_ms``,
+  otra magnitud), la disponibilidad de cada señal en marcha, sus caídas en marcha, cada condición
+  y los minutos recibidos frente a los esperados, con el desglose del nivel inferior (organización
+  → planta → área → zona). ``exposure_ms`` y ``controlled_exposure_ms`` (A-139) siguen, obsoletos,
+  hasta que la consola deje de leerlos (E8). ``group_by=shift`` sin turnos configurados o sobre
+  una zona unipersonal: ``invalid_request`` con su ``detail_code``.
 
 El servicio vive en ``app.state`` con su propia clave (``ZONE_INDICATORS_STATE_KEY``), que deja la
 unidad ``fleet``; sin él, ``internal_error``. La lógica está en
@@ -40,6 +43,8 @@ from vigia_platform.fleet.application.indicators import (
     GroupBy,
     IndicatorGroup,
     IndicatorLevel,
+    InZone,
+    InZoneStatus,
     MinutePoint,
     Totals,
 )
@@ -165,16 +170,51 @@ class ConditionIndicatorOut(_Strict):
     entries: int
 
 
+class InZoneOut(_Strict):
+    """La exposición del periodo desde la serie única del tiempo en zona (A-154, E7), la misma de
+    Métricas y del indicador mensual, en milisegundos enteros. Sin cifras (``null``) si ``status``
+    es ``not_computable`` (sin señal dura, D11: nunca 0) o ``unavailable`` (faltó un insumo)."""
+
+    status: InZoneStatus
+    in_progress: bool
+    """El periodo aún no termina: «en curso, hasta ahora» (D9)."""
+    confirmed_ms: int | None
+    pending_ms: int | None
+    """Por revisar: sin ninguna clasificación todavía."""
+    controlled_ms: int | None
+    """Riesgo controlado: aparte, nunca suma a los otros dos (D3)."""
+    counted_ms: int | None
+    """Lo que suma en la exposición: ``confirmed_ms + pending_ms``."""
+    observable_ms: int | None
+    """Lo observable desde el día desde el que cuenta la zona (D8); entre varias zonas, el de la
+    que más tuvo."""
+    ratio: float | None
+    """``counted_ms / observable_ms`` (D8) de una sola zona; ``null`` sin cifras, sin nada
+    observable, entre varias zonas («suma de las zonas», R-EXP-10) o en una zona unipersonal."""
+    zones: int
+    """De cuántas zonas es la cifra: con más de una, «suma de las zonas» (R-EXP-10)."""
+    trial_ms: int | None = None
+    """Lo que habría sumado antes del instante desde el que cuenta la zona (A-152), cortado por
+    instante, el mismo pida el rango que pida: del ensayo, **no cuenta** ni entra en el porcentaje y
+    sale aparte. 0 sin ensayo; ``null`` sin cifras."""
+
+
 class TotalsOut(_Strict):
     minutes_expected: int
     minutes_received: int
     running_ms: int
     exposure_ms: int
-    """Exposición medida: Σ ``presence_running_ms``."""
+    """Obsoleto (A-139): lo mismo que ``seen_running_ms``. La exposición es ``in_zone``."""
     controlled_exposure_ms: int
-    """Σ ``true_ms`` de los estándares en «Riesgo controlado» durante todo el periodo."""
+    """Obsoleto: Σ ``true_ms`` de los estándares en «Riesgo controlado» durante todo el periodo
+    (duración de la condición). El riesgo controlado de la exposición: ``in_zone.controlled_ms``."""
     signals: tuple[SignalIndicatorOut, ...]
     conditions: tuple[ConditionIndicatorOut, ...]
+    seen_running_ms: int
+    """«Visto por la cámara con la máquina en marcha» (A-139; R-EXP-11): Σ ``presence_running_ms``,
+    con las falsas alarmas y los trabajos autorizados. Otra magnitud, nunca la exposición."""
+    in_zone: InZoneOut
+    """La exposición (A-154, E7)."""
 
 
 class PartOut(_Strict):
@@ -207,6 +247,21 @@ class IndicatorsOut(_Strict):
     """Si el periodo lo cruza, el día desde el que se suma: lo anterior es del ensayo (A-152)."""
 
 
+def _in_zone(figures: InZone) -> InZoneOut:
+    return InZoneOut(
+        status=figures.status,
+        in_progress=figures.in_progress,
+        confirmed_ms=figures.confirmed_ms,
+        pending_ms=figures.pending_ms,
+        controlled_ms=figures.controlled_ms,
+        counted_ms=figures.counted_ms,
+        observable_ms=figures.observable_ms,
+        ratio=figures.ratio,
+        zones=figures.zones,
+        trial_ms=figures.trial_ms,
+    )
+
+
 def _totals(totals: Totals) -> TotalsOut:
     return TotalsOut(
         minutes_expected=totals.minutes_expected,
@@ -214,6 +269,8 @@ def _totals(totals: Totals) -> TotalsOut:
         running_ms=totals.running_ms,
         exposure_ms=totals.exposure_ms,
         controlled_exposure_ms=totals.controlled_exposure_ms,
+        seen_running_ms=totals.seen_running_ms,
+        in_zone=_in_zone(totals.in_zone),
         signals=tuple(
             SignalIndicatorOut(
                 signal_code=signal.signal_code,

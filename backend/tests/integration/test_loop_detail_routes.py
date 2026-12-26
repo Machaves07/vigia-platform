@@ -679,5 +679,11 @@ def test_pr_laz_02_in_a_single_occupancy_zone_every_mark_is_aggregated_and_the_h
         *[c["classified_at"] for c in history["classifications"]],
     ]
     assert marks and all(_on_grid(mark) for mark in marks), marks
+    # A-154, E7 (R-EXP-9, D4): ninguna cifra por observación, tampoco su tiempo en zona.
+    assert (body["episode"]["time_in_zone_ms"], body["episode"]["time_in_zone_approximate"]) == (
+        None,
+        None,
+    )
+    assert all(_on_grid(body["episode"][mark]) for mark in ("entered_at", "last_seen_at"))
     assert record["content_hash"] == ledger["content_hash"]
     assert _record(stack, finding) == ledger  # el expediente no cambia

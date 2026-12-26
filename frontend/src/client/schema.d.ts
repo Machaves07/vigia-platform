@@ -5393,6 +5393,12 @@ export interface components {
       episode_ms: number | null;
       /** Condition Ms */
       condition_ms: number | null;
+      /** Time In Zone Ms */
+      time_in_zone_ms?: number | null;
+      /** Time In Zone Approximate */
+      time_in_zone_approximate?: boolean | null;
+      /** Single Occupancy */
+      single_occupancy?: boolean | null;
     };
     /** EpisodeOut */
     EpisodeOut: {
@@ -5424,9 +5430,9 @@ export interface components {
       /** Last Seen At */
       last_seen_at: string;
       /** Time In Zone Ms */
-      time_in_zone_ms: number;
+      time_in_zone_ms: number | null;
       /** Time In Zone Approximate */
-      time_in_zone_approximate: boolean;
+      time_in_zone_approximate: boolean | null;
     };
     /**
      * EpisodeParameters
@@ -6568,6 +6574,39 @@ export interface components {
       /** Nodes */
       nodes: components['schemas']['NodeView'][];
     };
+    /**
+     * InZoneOut
+     * @description La exposición del periodo desde la serie única del tiempo en zona (A-154, E7), la misma de
+     *     Métricas y del indicador mensual, en milisegundos enteros. Sin cifras (``null``) si ``status``
+     *     es ``not_computable`` (sin señal dura, D11: nunca 0) o ``unavailable`` (faltó un insumo).
+     */
+    InZoneOut: {
+      status: components['schemas']['InZoneStatus'];
+      /** In Progress */
+      in_progress: boolean;
+      /** Confirmed Ms */
+      confirmed_ms: number | null;
+      /** Pending Ms */
+      pending_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms: number | null;
+      /** Counted Ms */
+      counted_ms: number | null;
+      /** Observable Ms */
+      observable_ms: number | null;
+      /** Ratio */
+      ratio: number | null;
+      /** Zones */
+      zones: number;
+      /** Trial Ms */
+      trial_ms?: number | null;
+    };
+    /**
+     * InZoneStatus
+     * @description El estado de la exposición de un periodo (R-EXP-7), el mismo de Métricas (E5).
+     * @enum {string}
+     */
+    InZoneStatus: 'computed' | 'partial' | 'not_computable' | 'unavailable';
     /**
      * InboxFindingNotice
      * @description ``inbox_finding_notice``: los avisos de un elemento, desde las columnas enriquecidas de
@@ -10728,6 +10767,9 @@ export interface components {
       signals: components['schemas']['SignalIndicatorOut'][];
       /** Conditions */
       conditions: components['schemas']['ConditionIndicatorOut'][];
+      /** Seen Running Ms */
+      seen_running_ms: number;
+      in_zone: components['schemas']['InZoneOut'];
     };
     /** TrancheOut */
     TrancheOut: {

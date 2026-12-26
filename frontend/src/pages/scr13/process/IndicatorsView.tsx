@@ -1,9 +1,17 @@
 /**
  * Indicadores por turno, día y mes (TASK-625; V3.3 y V3.10) de la organización, una planta, un
  * área (con el `AreaFilter` de TASK-622) o una zona, con el desglose del nivel inferior que da el
- * servidor. La tabla muestra los valores de la API sin recalcularlos (solo cambia la unidad de ms a
- * min); una disponibilidad `null` es «sin marcha en el periodo», nunca 0 %. Los turnos son franjas
- * horarias, nunca un nombre (BR-LAZ-122); en una zona unipersonal no se ofrece agrupar por turno.
+ * servidor. La tabla muestra los valores de la API sin recalcularlos (solo los pinta el único
+ * formateador de duraciones); una disponibilidad `null` es «sin marcha en el periodo», nunca 0 %.
+ * Los turnos son franjas horarias, nunca un nombre (BR-LAZ-122); en una zona unipersonal no se
+ * ofrece agrupar por turno.
+ *
+ * **La exposición** (A-154, E7) es `in_zone`: el tiempo en zona de la serie única, la misma del
+ * indicador mensual y de Métricas. Lo que suma (`counted_ms`), con lo por revisar dicho aparte; el
+ * riesgo controlado en su columna, que nunca suma (D3); «No calculable» sin señal dura (nunca 0,
+ * D11), «Sin dato» si faltó un insumo, «en curso, hasta ahora» (D9) y «suma de las zonas»
+ * (R-EXP-10). Al lado, con su nombre, la presencia en marcha con todo lo visto (A-139), que es otra
+ * cifra. El gráfico es la exposición; los periodos sin cifra no salen en él y se dice.
  */
 import { formatInTimeZone } from 'date-fns-tz';
 import { useState } from 'react';
@@ -38,6 +46,7 @@ import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { fill, number, percent } from './format';
 import { duration } from '@/texts/duration';
+import { InZoneCell } from './InZoneCell';
 import { ProblemOr } from './Problem';
 import { signalCodes } from './series';
 import styles from './process.module.css';
@@ -126,8 +135,13 @@ function TotalsCells({
           </p>
         )}
       </td>
-      <td data-part="exposure">{duration(totals.exposure_ms)}</td>
-      <td data-part="controlled">{duration(totals.controlled_exposure_ms)}</td>
+      <InZoneCell figures={totals.in_zone} />
+      <td data-part="controlled">
+        {totals.in_zone.controlled_ms === null
+          ? text('common.duration_unavailable')
+          : duration(totals.in_zone.controlled_ms)}
+      </td>
+      <td data-part="seen_running">{duration(totals.seen_running_ms)}</td>
       {codes.map((code) => {
         const signal = totals.signals.find((entry) => entry.signal_code === code);
         return (
@@ -184,17 +198,22 @@ function IndicatorsTable({
     standards.get(id) ?? text('scr13_process.minute.condition_unnamed');
   const name = (id: string) => names.get(id) ?? text('scr13_process.unknown_part');
   const total = name(data.id);
-  const points = data.groups.flatMap((group) => {
+  // El gráfico es la exposición (A-154, E7): un periodo sin cifra no sale, nunca como 0.
+  const bars = data.groups.flatMap((group) => {
     const period = groupLabel(group, data.group_by);
     return [
-      { zone: total, period, value: chartMinutes(group.totals.exposure_ms) },
+      { zone: total, period, counted: group.totals.in_zone.counted_ms },
       ...group.parts.map((part) => ({
         zone: name(part.id),
         period,
-        value: chartMinutes(part.totals.exposure_ms),
+        counted: part.totals.in_zone.counted_ms,
       })),
     ];
   });
+  const points = bars.flatMap(({ zone, period, counted }) =>
+    counted === null ? [] : [{ zone, period, value: chartMinutes(counted) }],
+  );
+  const omitted = points.length < bars.length;
   return (
     <>
       <ScrollBox
@@ -208,8 +227,9 @@ function IndicatorsTable({
               <th scope="col">{text('scr13_process.indicators.period')}</th>
               <th scope="col">{text('scr13_process.indicators.part')}</th>
               <th scope="col">{text('scr13_process.indicators.minutes')}</th>
-              <th scope="col">{text('scr13_process.indicators.exposure')}</th>
+              <th scope="col">{text('scr13_process.indicators.in_zone')}</th>
               <th scope="col">{text('scr13_process.indicators.controlled')}</th>
+              <th scope="col">{text('scr13_process.indicators.seen_running')}</th>
               {codes.map((code) => (
                 <th key={code} scope="col">
                   {fill('scr13_process.indicators.availability', { code })}
@@ -263,6 +283,7 @@ function IndicatorsTable({
           points,
         }}
       />
+      {omitted && <p data-part="chart_omitted">{text('scr13_process.indicators.chart_omitted')}</p>}
     </>
   );
 }
@@ -361,6 +382,9 @@ function Results({
             ))}
           {data.day_basis === 'calendar' && <p>{text('scr13_process.indicators.calendar')}</p>}
           {data.day_basis === 'mixed' && <p>{text('scr13_process.indicators.mixed')}</p>}
+          {data.group_by === 'month' && data.day_basis !== 'calendar' && (
+            <p data-part="month_shifts">{text('scr13_process.indicators.month_shifts')}</p>
+          )}
           {data.groups.length === 0 ? (
             <p>{text('scr13_process.indicators.none')}</p>
           ) : (

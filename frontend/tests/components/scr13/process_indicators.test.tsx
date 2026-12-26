@@ -25,6 +25,7 @@ import {
   fixture,
   hierarchy,
   IndicatorsHost,
+  inZone,
   totals,
 } from './process_support';
 import type { Indicators } from '@/ports/scr13Process';
@@ -101,15 +102,36 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
       [POPE, 'Zona Azul Pope'],
       [FOSO, 'Zona Roja Foso'],
     ]);
-    // Lo visto en marcha: 90 min del total y 50 y 30 de las zonas: el total es el del servidor, no
-    // la suma. Con el único formateador de duraciones (A-154, R-EXP-12), no en minutos sueltos.
-    const exposure = (row: HTMLElement) =>
-      row.querySelector('[data-part="exposure"]')?.textContent ?? '';
-    expect(exposure(must(groups[0], 'el primer grupo'))).toBe(duration(90 * 60_000));
-    expect(parts.map(exposure)).toEqual([duration(50 * 60_000), duration(30 * 60_000)]);
-    expect(groups[0]?.querySelector('[data-part="controlled"]')?.textContent).toBe(
+    // La exposición (A-154, E7): el tiempo en zona que suma, del servidor y sin recalcular, con el
+    // único formateador de duraciones (R-EXP-12). Lo por revisar se dice; el total es la suma de
+    // las zonas; el porcentaje, solo de una zona.
+    const cell = (row: HTMLElement | undefined, part: string) =>
+      must(row, 'la fila').querySelector<HTMLElement>(`[data-part="${part}"]`);
+    const value = (row: HTMLElement | undefined) => cell(row, 'in_zone_value')?.textContent ?? '';
+    const notes = (row: HTMLElement | undefined) =>
+      [...must(row, 'la fila').querySelectorAll('[data-part="in_zone_note"]')].map(
+        (note) => note.textContent,
+      );
+    expect(value(groups[0])).toBe(duration(40 * 60_000));
+    expect(notes(groups[0])).toEqual([
+      fill('scr13_process.indicators.in_zone_pending', { duration: duration(5 * 60_000) }),
+      text('scr13_process.indicators.zones_sum'),
+    ]);
+    expect(parts.map(value)).toEqual([duration(25 * 60_000), duration(15 * 60_000)]);
+    expect(notes(parts[1])).toEqual([
+      fill('scr13_process.indicators.in_zone_ratio', { percent: percent(15 / 400) }),
+    ]);
+    // El riesgo controlado, aparte, y la presencia con todo lo visto al lado, con su nombre.
+    expect(cell(groups[0], 'controlled')?.textContent).toBe(duration(10 * 60_000));
+    expect(parts.map((row) => cell(row, 'seen_running')?.textContent)).toEqual([
+      duration(50 * 60_000),
       duration(30 * 60_000),
-    );
+    ]);
+    expect(cell(groups[0], 'seen_running')?.textContent).toBe(duration(90 * 60_000));
+    const headers = [...result.querySelectorAll('thead th')].map((th) => th.textContent);
+    expect(headers).toContain(text('scr13_process.indicators.in_zone'));
+    expect(headers).toContain(text('scr13_process.indicators.seen_running'));
+    expect(view.container.querySelector('[data-part="chart_omitted"]')).toBeNull();
     // Disponibilidad por señal, P1 primero (rol guard), en formato es-CO.
     const availability = [
       ...must(groups[0], 'el primer grupo').querySelectorAll<HTMLElement>(
@@ -221,6 +243,10 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     consult(form);
     const result = await table(view.container);
     expect(result.querySelector('tr[data-part="group"] th')?.textContent).toBe('Diciembre de 2026');
+    // Con turnos, el mes de Proceso va del primer turno del día 1 al del día 1 siguiente (E7).
+    expect(view.container.querySelector('[data-part="month_shifts"]')?.textContent).toBe(
+      text('scr13_process.indicators.month_shifts'),
+    );
   });
 
   it('sin personas: ningún texto nombra cuadrillas; una franja que no es horaria no se muestra', async () => {
@@ -472,6 +498,70 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     await table(view.container);
     expect(view.container.querySelector('[data-part="indicators_status"]')?.textContent).toBe(
       fill('scr13_process.indicators.status', { name: 'Zona Azul Pope', count: 1 }),
+    );
+  });
+
+  it('A-154 E7: sin señal dura «No calculable», sin insumo «Sin dato», en curso, y el gráfico sin ellos', async () => {
+    const f = await fixture();
+    const blind = inZone({
+      status: 'not_computable',
+      confirmed_ms: null,
+      pending_ms: null,
+      controlled_ms: null,
+      counted_ms: null,
+      observable_ms: null,
+    });
+    server.use(
+      http.get(`${API}/indicators/shifts`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const data = echo(areaIndicators('day'), query);
+        const [first] = data.groups;
+        if (first === undefined) throw new Error('sin grupo');
+        const [pope, foso] = first.parts;
+        if (pope === undefined || foso === undefined) throw new Error('sin zonas');
+        return HttpResponse.json({
+          ...data,
+          groups: [
+            {
+              ...first,
+              totals: totals({ in_zone: blind }),
+              parts: [
+                { ...pope, totals: totals({ in_zone: { ...blind, status: 'unavailable' } }) },
+                {
+                  ...foso,
+                  totals: totals({ in_zone: inZone({ zones: 1, in_progress: true }) }),
+                },
+              ],
+            },
+          ],
+        } satisfies Indicators);
+      }),
+    );
+    const view = render(<IndicatorsHost />, { wrapper: f.Wrapper });
+    const form = await section();
+    await chooseArea(form, 'day');
+    consult(form);
+    const result = await table(view.container);
+    const status = (row: Element | undefined) =>
+      row?.querySelector<HTMLElement>('[data-part="in_zone"]');
+    const [group] = [...result.querySelectorAll('tr[data-part="group"]')];
+    const parts = [...result.querySelectorAll('tr[data-part="part"]')];
+    expect(status(group)?.dataset.status).toBe('not_computable');
+    // El total de un área con una zona sin señal no dice «la zona no tiene señal dura».
+    expect(status(group)?.textContent).toBe(text('scr13_process.indicators.not_computable_zones'));
+    expect(status(parts[0])?.textContent).toBe(text('scr13_process.indicators.unavailable'));
+    // Nunca 0 en lugar de «no calculable» (D11): ninguna cifra en esas celdas.
+    expect(status(group)?.querySelector('[data-part="in_zone_value"]')).toBeNull();
+    expect(group?.querySelector('[data-part="controlled"]')?.textContent).toBe(
+      text('common.duration_unavailable'),
+    );
+    expect(
+      [...(parts[1]?.querySelectorAll('[data-part="in_zone_note"]') ?? [])].map(
+        (note) => note.textContent,
+      ),
+    ).toContain(text('scr13_process.indicators.in_progress'));
+    expect(view.container.querySelector('[data-part="chart_omitted"]')?.textContent).toBe(
+      text('scr13_process.indicators.chart_omitted'),
     );
   });
 

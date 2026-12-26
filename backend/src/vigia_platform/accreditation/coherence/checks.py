@@ -12,8 +12,8 @@ entre las partes y el todo de una misma vista:
   (``accreditation.exposure_indicator``), confirmados y pendientes, en un mes terminado;
 - ``C2`` horas = día y ``C3`` franjas = día: las horas y las franjas de la referencia y de Métricas
   suman su día, y los cubos del indicador guardado suman sus confirmados;
-- ``C4`` turnos = rango: cada turno de Proceso (``fleet.zone_shift_summary``) contra la referencia
-  del mismo rato;
+- ``C4`` turnos = rango: la exposición de cada turno de Proceso (A-154, E7: la serie cortada en el
+  rato de la fila de ``fleet.zone_shift_summary``) contra la referencia del mismo rato;
 - ``C5`` Σ aportes = día y ``C6`` aporte ≤ tiempo propio: la referencia, episodio a episodio;
 - ``C7`` lista = detalle: la cifra de cada observación en las listas del lazo (su tiempo en zona
   **y** lo que aporta, de ``loop.episode_time_in_zone`` o al vuelo, A-154 E4) y en Métricas contra
@@ -24,15 +24,20 @@ entre las partes y el todo de una misma vista:
   referencia;
 - ``C9`` instantánea = indicador: la exposición de ``program_metric_snapshot`` contra la
   referencia;
-- ``C10`` «no calculable» igual en todas: sin señal dura, ninguna vista da una cifra (nunca 0);
-- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna;
+- ``C10`` «no calculable» igual en todas: sin señal dura, ninguna vista da una cifra (nunca 0); en
+  Proceso, su estado (A-154, E7);
+- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna; en Proceso
+  (A-154, E7), lo anterior al corte de la zona, por instante, sale aparte (``trial_ms``) y es lo
+  mismo que la referencia antes del corte;
 - ``C12`` nada fino en las unipersonales (BR-LAZ-06, R-EXP-9): ni cifra por observación ni cubos
   más finos que la ventana;
 - ``C13`` lo visto en marcha (A-139, ``presence_running_ms``) no es la exposición: las vistas que
-  hoy lo enseñan como exposición (el día y las horas de Métricas, el día de Proceso) contra la
-  referencia. **Hoy no cuadra**: es la deuda que miden E4 a E7;
+  hoy lo enseñan como exposición (el día y las horas de Métricas) y la exposición del día de
+  Proceso (A-154, E7, desde la serie) contra la referencia. Lo de Métricas **hoy no cuadra**: es
+  la deuda que mide E5;
 - ``C14`` lo que no suma (falsa alarma, trabajo autorizado, riesgo controlado) sale aparte y no se
-  suma en ninguna vista.
+  suma en ninguna vista: en Proceso (E7), lo que suma de más que la referencia y su riesgo
+  controlado, aparte, contra el de la referencia.
 
 **Lo sellado se informa y no falla** (BR-LAZ-102, R-EXP-13): una discrepancia de un mes con su
 paquete mensual ``sealed`` sale marcada ``sealed`` y no cuenta para el código de salida.
@@ -260,6 +265,9 @@ class Observation:
     last_seen_at: datetime
     trial: bool = False
     """Del ensayo (A-152, ``shared.trial``): no aporta nada en ninguna vista."""
+    detail_ms: int | None = None
+    """La cifra que da el detalle del hallazgo (``episode_time_in_zone.detail_figure``): su tiempo
+    en zona, o ninguna en una zona unipersonal (R-EXP-9)."""
 
     @property
     def time_in_zone_ms(self) -> int:
@@ -273,11 +281,13 @@ class Observation:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ShiftRow:
-    """Un turno de Proceso (``fleet.zone_shift_summary``) del día."""
+    """Un turno de Proceso (``fleet.zone_shift_summary``) del día, con su exposición (A-154, E7)."""
 
     start: datetime
     end: datetime
-    presence_running_ms: int
+    counted_ms: int | None
+    """Lo que suma en la exposición del turno (``in_zone.counted_ms``); ``None`` sin cifra."""
+    controlled_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -287,11 +297,18 @@ class DayEvidence:
     end: datetime
     metrics: DayReport
     """El día de Métricas tal como lo calcula hoy ``accreditation.measured`` (A-139)."""
-    process_ms: int
-    """La exposición del día en los indicadores de Proceso (``fleet.application.indicators``)."""
+    process_ms: int | None
+    """La exposición del día en los indicadores de Proceso (``fleet.application.indicators``,
+    ``in_zone.counted_ms``, A-154 E7); ``None`` sin cifra (``process_status``)."""
     shifts: tuple[ShiftRow, ...]
     listed: Mapping[uuid.UUID, ListedTimeInZone]
     """La cifra de cada episodio en las listas del lazo (``list_facts.listed_in_zone``)."""
+    process_controlled_ms: int | None = None
+    """El riesgo controlado del día en Proceso (``in_zone.controlled_ms``): aparte, nunca suma."""
+    process_status: str = "computed"
+    """El estado de la exposición del día en Proceso (``in_zone.status``)."""
+    process_trial_ms: int | None = 0
+    """Lo del ensayo del día en Proceso (``in_zone.trial_ms``): antes del corte, no suma."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -309,6 +326,9 @@ class ZoneEvidence:
     """Cuánto antes de ``now`` tiene que haber terminado una ventana unipersonal para contar."""
     stored: Mapping[uuid.UUID, StoredFigures] = field(default_factory=dict)
     """La fila de ``loop.episode_time_in_zone`` de cada episodio que la tiene (A-154, E4)."""
+    trial_before: datetime | None = None
+    """El instante desde el que cuenta la zona, haya llegado o no (A-152): en Proceso, lo anterior
+    es del ensayo (``fleet.application.zone_indicators.trial_cuts``)."""
 
     @property
     def single_occupancy(self) -> bool:
@@ -474,6 +494,35 @@ def _in_zone_union(observations: Iterable[Observation], start: datetime, end: da
             total += until - since
             cursor = until
     return total
+
+
+def _process_reference(
+    series: Sequence[MinuteSlice],
+    spans: Sequence[tuple[datetime, datetime]],
+    evidence: ZoneEvidence,
+) -> tuple[StateTotals, StateTotals]:
+    """La referencia de Proceso en ``spans`` (sus filas del día): ``(lo que suma, lo del
+    ensayo)``. Cada porción, por su minuto o, en una zona unipersonal, por el inicio de su ventana
+    de la cuadrícula (solo si ya cerró); la anterior al corte de la zona es del ensayo."""
+    window = evidence.window_minutes
+    width = None if window is None else timedelta(minutes=window)
+    closed_before = evidence.now - evidence.closed_grace
+    cut = evidence.trial_before
+    counted = trial = StateTotals()
+    for piece in series:
+        if window is None or width is None:
+            moment = piece.minute_utc
+        else:
+            moment = bucket_start(piece.minute_utc, window)
+            if moment + width > closed_before:
+                continue
+        if not any(low <= moment < high for low, high in spans):
+            continue
+        if cut is not None and moment < cut:
+            trial += totals((piece,))
+        else:
+            counted += totals((piece,))
+    return counted, trial
 
 
 def check_zone(evidence: ZoneEvidence) -> ZoneResult:
@@ -741,7 +790,7 @@ def _check_day(
             View.PROCESS_DAY,
             "status",
             "not_computable",
-            day.process_ms,
+            day.process_status if day.process_ms is None else day.process_ms,
             unit=Unit.STATUS,
             day=day.day,
         )
@@ -772,23 +821,44 @@ def _check_day(
             day=day.day,
         )
     result.compare(Check.C13, View.METRICS_DAY, "unobserved", 0, metrics.unobserved_ms, day=day.day)
-    process_reference = (
-        sum(_counted(totals(_within(series, s.start, s.end))) for s in day.shifts)
-        if day.shifts
-        else _counted(reference)
-    )
+    # C13: la exposición del día de Proceso (A-154, E7) frente a la referencia del mismo rato: sus
+    # turnos o el día natural; en una zona unipersonal, las ventanas cerradas que empiezan en él.
+    spans = [(s.start, s.end) for s in day.shifts] or [(day.start, day.end)]
+    process_reference, process_trial = _process_reference(series, spans, evidence)
     result.compare(
-        Check.C13, View.PROCESS_DAY, "total", process_reference, day.process_ms, day=day.day
+        Check.C13,
+        View.PROCESS_DAY,
+        "total",
+        _counted(process_reference),
+        day.process_ms,
+        day=day.day,
     )
-    # C14: Proceso suma también lo que no suma (falsas alarmas y trabajos autorizados). Proceso
-    # no separa esos minutos: lo que suma de más se mide con el reparto de Métricas (A-139), que sí
-    # los aparta. Cuando E7 pase Proceso a la serie, esta cifra tiene que salir de Proceso.
+    # C14: Proceso pliega la serie, así que lo que no suma (falsas alarmas y trabajos autorizados)
+    # no puede estar en lo que suma: lo que suma de más que la referencia, leído de Proceso, y su
+    # riesgo controlado, aparte, frente al de la referencia (D3).
     result.compare(
         Check.C14,
         View.PROCESS_DAY,
-        "de_mas_segun_metricas",
+        "de_mas_segun_proceso",
         0,
-        metrics.false_alarm_ms + metrics.authorized_ms,
+        max(0, (day.process_ms or 0) - _counted(process_reference)),
+        day=day.day,
+    )
+    result.compare(
+        Check.C14,
+        View.PROCESS_DAY,
+        "controlado_aparte",
+        process_reference.controlled_ms,
+        day.process_controlled_ms,
+        day=day.day,
+    )
+    # C11: lo del ensayo en Proceso, por instante y aparte, es lo de la referencia antes del corte.
+    result.compare(
+        Check.C11,
+        View.PROCESS_DAY,
+        "ensayo",
+        _counted(process_trial),
+        day.process_trial_ms,
         day=day.day,
     )
     # C2: las horas de Métricas suman su día.
@@ -860,14 +930,14 @@ def _check_day(
         sum(band.exposure_ms for band in day.metrics.bands),
         day=day.day,
     )
-    # C4: cada turno de Proceso frente a la referencia del mismo rato.
+    # C4: la exposición de cada turno de Proceso frente a la referencia del mismo rato.
     for shift in day.shifts:
         result.compare(
             Check.C4,
             View.PROCESS_SHIFTS,
             f"turno:{shift.start.isoformat()}",
-            _counted(totals(_within(series, shift.start, shift.end))),
-            shift.presence_running_ms,
+            _counted(_process_reference(series, [(shift.start, shift.end)], evidence)[0]),
+            shift.counted_ms,
             day=day.day,
         )
     # C7: la cifra de cada observación en las listas y en Métricas es su tiempo en zona, y lo que
@@ -916,22 +986,27 @@ def _check_day(
                 unit=Unit.STATUS,
                 day=day.day,
             )
-            result.compare(
-                Check.C8,
-                View.EPISODE_ROWS,
-                f"aporte:{observation.episode_id}",
-                counted,
-                stored.counted_ms,
-                day=day.day,
-            )
-            result.compare(
-                Check.C8,
-                View.EPISODE_ROWS,
-                f"controlado:{observation.episode_id}",
-                controlled,
-                stored.controlled_ms,
-                day=day.day,
-            )
+            # Lo que aporta, solo si la fila sirve para eso: con el mismo estado y la misma marca
+            # del ensayo que el episodio hoy (``StoredFigures.same_contribution``). Si no, el
+            # trabajador la tiene por rehacer y las listas dicen «por calcular»: no es una cifra
+            # servida que comparar.
+            if stored.state is observation.state and stored.trial == observation.trial:
+                result.compare(
+                    Check.C8,
+                    View.EPISODE_ROWS,
+                    f"aporte:{observation.episode_id}",
+                    counted,
+                    stored.counted_ms,
+                    day=day.day,
+                )
+                result.compare(
+                    Check.C8,
+                    View.EPISODE_ROWS,
+                    f"controlado:{observation.episode_id}",
+                    controlled,
+                    stored.controlled_ms,
+                    day=day.day,
+                )
             result.compare(
                 Check.C8,
                 View.EPISODE_ROWS,
@@ -978,13 +1053,13 @@ def _check_single_day(result: ZoneResult, day: DayEvidence, mine: Sequence[Obser
         unit=Unit.COUNT,
         day=day.day,
     )
-    # El detalle del hallazgo da hoy su tiempo en zona también en una zona unipersonal.
+    # El detalle del hallazgo (A-154, E7): ninguna cifra por observación en una zona unipersonal.
     result.compare(
         Check.C12,
         View.DETAIL,
         "con_cifra",
         0,
-        sum(1 for o in mine if o.finding_state_id is not None),
+        sum(1 for o in mine if o.finding_state_id is not None and o.detail_ms is not None),
         unit=Unit.COUNT,
         day=day.day,
     )

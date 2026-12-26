@@ -75,7 +75,11 @@ def coordinator(stack: DetailStack) -> Who:
 
 @pytest.fixture(scope="module")
 def finding(stack: DetailStack) -> IngestedSubject:
-    return stack.received()
+    found = stack.received()
+    # Sin respuesta de single_occupancy al proyectar, la fila nace unipersonal (fallo hacia la
+    # privacidad) y, desde A-154 E7, el detalle no da el tiempo en zona: se desmarca.
+    stack.occupancy(stack.finding_state_id(found), False)
+    return found
 
 
 def _detail(stack: DetailStack, who: Who, finding: IngestedSubject) -> dict[str, Any]:

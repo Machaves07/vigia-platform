@@ -121,6 +121,7 @@ const PAINTERS = [
   'pages/scr13/metrics/review/Facts.tsx',
   'pages/scr13/metrics/review/Review.tsx',
   'pages/scr13/process/IndicatorsView.tsx',
+  'pages/scr13/process/InZoneCell.tsx',
   'pages/scr13/process/MinuteView.tsx',
 ];
 

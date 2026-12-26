@@ -515,16 +515,23 @@ class ExposureService:
         return _from_stored(saved, period)
 
     async def month_inputs(
-        self, context: ScopeContext, zone_id: uuid.UUID, period: str
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        period: str,
+        *,
+        now: datetime | None = None,
     ) -> MonthInputs:
         """Los insumos del indicador de ``period`` tal como los lee el cálculo, sin guardar nada ni
         mirar lo guardado (A-154, E3: ``vigia-admin check-exposure-coherence`` arma con ellos la
-        serie de referencia y el indicador recalculado). Sin permiso de persona, como
-        ``recompute``. Sin señal dura, ``MonthInputs.not_computable_reason_es`` dice por qué y no
-        hay episodios ni cobertura. Los mismos fallos que el cálculo: ``ResourceNotFound``,
+        serie de referencia y el indicador recalculado; E5: Métricas y el historial pliegan esa
+        misma serie). Sin permiso de persona, como ``recompute``: quien la llama ya autorizó la
+        lectura. Sin señal dura, ``MonthInputs.not_computable_reason_es`` dice por qué y no hay
+        episodios ni cobertura. ``now``: el reloj de quien llama (un solo reloj por lectura); sin
+        él, el del servicio. Los mismos fallos que el cálculo: ``ResourceNotFound``,
         ``ExposurePeriodInvalid`` y ``ExposureInputMissing``."""
         place = await self._place(context, zone_id)
-        now = _floor_ms(self._clock.now())
+        now = _floor_ms(self._clock.now() if now is None else now)
         bounds = self._period(place, period, now)
         async with self._database.transaction(context) as transaction:
             settings, _ = await self._settings.settings_in(transaction, place.plant_id)

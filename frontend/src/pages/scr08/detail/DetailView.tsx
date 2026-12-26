@@ -286,6 +286,14 @@ function EpisodeTimes({
   readonly aggregated: boolean;
 }) {
   const inZone = timeInZoneOf(episode);
+  if (aggregated && episode.time_in_zone_ms === null) {
+    // Zona unipersonal (A-154, E7; R-EXP-9, D4): ninguna cifra por observación, ni aquí.
+    return (
+      <Field name={text('scr08.detail.time_in_zone')}>
+        <span data-part="time_in_zone_single">{text('scr08.detail.time_in_zone_single')}</span>
+      </Field>
+    );
+  }
   if (inZone === null) {
     return (
       <>
@@ -317,7 +325,13 @@ function EpisodeTimes({
         </Hinted>
       </Field>
       {!inZone.continues && (
-        <Field name={text('scr08.detail.episode_ended_at')}>
+        <Field
+          name={text(
+            inZone.approximate
+              ? 'scr08.detail.episode_ended_at_approximate'
+              : 'scr08.detail.episode_ended_at',
+          )}
+        >
           <Instant instant={episode.ended_at} timeZone={timeZone} aggregated={aggregated} />
         </Field>
       )}

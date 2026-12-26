@@ -155,6 +155,7 @@ def assistant_contexts(
         ],
         "signals_by_role": signals,
         "episode_durations": {
+            "time_in_zone_ms": draw(st.none() | _ms()),
             "episode_ms": draw(st.none() | _ms()),
             "condition_ms": draw(st.none() | _ms()),
         },

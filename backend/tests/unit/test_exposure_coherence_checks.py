@@ -1,7 +1,9 @@
 """Las comprobaciones de ``vigia-admin check-exposure-coherence`` sin base (A-154, E3).
 
 Con la evidencia armada a mano (los insumos del indicador, el día de Métricas calculado por
-``measured.compute.day_report`` y las cifras de Proceso y de las listas), cada prueba rompe **una**
+``measured.compute.day_report``, el día y los turnos de Proceso con el mismo código que la ruta,
+``fleet.application.indicators.with_in_zone`` desde ``zone_indicators.series_month`` (A-154, E7),
+y las cifras de las listas), cada prueba rompe **una**
 vista y comprueba que la discrepancia nombra su comprobación, su vista, lo esperado, lo encontrado
 y la diferencia en ms; y que la referencia no se mueve. Se comparan campos, nunca textos.
 
@@ -44,6 +46,9 @@ from vigia_platform.accreditation.measured.compute import (
     ObservationInput,
     day_report,
 )
+from vigia_platform.fleet.application.indicators import PeriodRow, Treatments, with_in_zone
+from vigia_platform.fleet.application.indicators import totals as process_totals
+from vigia_platform.fleet.application.zone_indicators import series_month
 from vigia_platform.loop.calendar import month_bounds
 from vigia_platform.loop.domain.episode_time_in_zone import (
     RULE_VERSION,
@@ -200,6 +205,39 @@ def _zone_observations(episodes: Iterable[EpisodeInput]) -> tuple[Observation, .
     )
 
 
+def _process(
+    month: MonthInputs,
+    spans: Sequence[tuple[datetime, datetime]],
+    window: int | None,
+    trial_before: datetime | None = None,
+) -> tuple[PeriodRow, ...]:
+    """Las filas de Proceso de ``spans`` con su exposición, como la da la ruta (A-154, E7)."""
+    shown = month if window is None else replace(month, window_minutes=window)
+    rows = tuple(
+        PeriodRow(
+            plant_id=PLANT,
+            area_id=None,
+            zone_id=ZONE,
+            shift_date=DAY,
+            shift_label=None,
+            start=start,
+            end=end,
+            minutes_expected=0,
+            minutes_received=0,
+            running_ms=0,
+            presence_running_ms=0,
+        )
+        for start, end in spans
+    )
+    return with_in_zone(
+        rows,
+        {ZONE: (series_month(shown),)},
+        now=NOW,
+        closed_before=NOW - timedelta(hours=1),
+        trial_before={} if trial_before is None else {ZONE: trial_before},
+    )
+
+
 def _evidence(
     month: MonthInputs,
     seen: Sequence[EpisodeInput],
@@ -209,7 +247,10 @@ def _evidence(
     stored: StoredMonth | None = None,
     snapshot: SnapshotMonth | None = None,
     packages: tuple[str, ...] = (),
-    shifts: tuple[ShiftRow, ...] = (),
+    shifts: tuple[tuple[datetime, datetime], ...] = (),
+    shift_change_ms: int = 0,
+    process_change_ms: int = 0,
+    process_controlled_change_ms: int = 0,
     listed_change_ms: int = 0,
     listed_counted_change_ms: int = 0,
     rows: bool = False,
@@ -264,15 +305,38 @@ def _evidence(
             closed_before=NOW - timedelta(hours=1),
         )
         start, end = _local(day, 0), _local(day + timedelta(days=1), 0)
-        of_day = sum(row.presence_running_ms for row in minutes if start <= row.minute < end)
+        spans = shifts if index == 0 and shifts else ((start, end),)
+        rows = _process(month, spans, window)
+        in_zone = process_totals(rows, Treatments()).in_zone
+        counted = in_zone.counted_ms
         evidences.append(
             DayEvidence(
                 day=day,
                 start=start,
                 end=end,
                 metrics=report,
-                process_ms=process_ms if process_ms is not None and index == 0 else of_day,
-                shifts=shifts if index == 0 else (),
+                process_ms=(
+                    process_ms
+                    if process_ms is not None and index == 0
+                    else None
+                    if counted is None
+                    else counted + (process_change_ms if index == 0 else 0)
+                ),
+                process_controlled_ms=None
+                if in_zone.controlled_ms is None
+                else in_zone.controlled_ms + process_controlled_change_ms,
+                process_status=in_zone.status.value,
+                shifts=tuple(
+                    ShiftRow(
+                        start=row.start,
+                        end=row.end,
+                        counted_ms=(row.in_zone.counted_ms or 0) + shift_change_ms,
+                        controlled_ms=row.in_zone.controlled_ms,
+                    )
+                    for row in rows
+                )
+                if index == 0 and shifts
+                else (),
                 listed=listed,
             )
         )
@@ -386,7 +450,8 @@ def test_seen_running_a139_is_reported_apart_and_never_moves_the_reference() -> 
         (f.check, f.view, f.part): (f.expected, f.found, f.difference_ms) for f in result.findings
     }
     assert day_findings[(Check.C13, View.METRICS_DAY, "confirmed")] == (27_000, 26_900, -100)
-    assert day_findings[(Check.C13, View.PROCESS_DAY, "total")] == (27_000, 26_900, -100)
+    # Proceso ya pliega la serie (A-154, E7): lo visto en marcha no lo mueve.
+    assert (Check.C13, View.PROCESS_DAY, "total") not in day_findings
     (summary,) = result.days
     assert summary.confirmed_ms == 27_000
     assert summary.seen_running_ms == 26_900
@@ -425,18 +490,31 @@ def test_a_sealed_month_is_reported_and_does_not_fail() -> None:
     assert report.exit_code == 0
 
 
-def test_the_process_day_sums_what_does_not_count() -> None:
+def test_the_process_day_folds_the_series_and_never_sums_what_does_not_count() -> None:
+    """A-154, E7: Proceso pliega la serie, así que las falsas alarmas no están en lo que suma (C14
+    cuadra). Un Proceso que las sumara (40 s de más) sale en C14, leído de Proceso, y en C13."""
     false_alarm = _episode("false-alarm", _local(DAY, 10, 0, 5), 40, "false_positive")
     inside = _episode("false-alarm-inside", _local(DAY, 10, 0, 10), 20, "false_positive")
-    month = _month([EVENING])  # el indicador no lee las falsas alarmas
-    result = check_zone(
-        _evidence(month, [EVENING, false_alarm], observed=[inside], stored=_stored(month))
-    )
-    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
-    assert findings[(Check.C14, View.PROCESS_DAY, "de_mas_segun_metricas")] == (0, 40_000)
+    month = _month([EVENING, false_alarm, inside])
+    evidence = _evidence(month, [EVENING, false_alarm], observed=[inside], stored=_stored(month))
+    result = check_zone(evidence)
+    assert not [f for f in result.findings if f.view is View.PROCESS_DAY]
+    assert result.tallies[Check.C14].compared >= 2
     (summary,) = result.days
     assert summary.confirmed_ms == 27_000
     assert summary.false_alarm_in_zone_ms == 40_000
+    more = check_zone(
+        _evidence(
+            month,
+            [EVENING, false_alarm],
+            observed=[inside],
+            stored=_stored(month),
+            process_change_ms=40_000,
+        )
+    )
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in more.findings}
+    assert findings[(Check.C14, View.PROCESS_DAY, "de_mas_segun_proceso")] == (0, 40_000)
+    assert findings[(Check.C13, View.PROCESS_DAY, "total")] == (27_000, 67_000)
 
 
 def test_without_hard_signal_every_view_must_say_not_computable() -> None:
@@ -451,10 +529,16 @@ def test_without_hard_signal_every_view_must_say_not_computable() -> None:
         (Check.C10, View.MONTHLY, "status"): ("not_computable", "computed", Unit.STATUS),
         (Check.C10, View.SNAPSHOT, "status"): ("not_computable", "computed", Unit.STATUS),
         (Check.C10, View.METRICS_DAY, "status"): ("not_computable", 27_000, Unit.STATUS),
-        (Check.C10, View.PROCESS_DAY, "status"): ("not_computable", 27_000, Unit.STATUS),
     }
+    # Proceso (A-154, E7) dice «no calculable», como el mensual (D11).
+    (day,) = _evidence(month, [EVENING]).days
+    assert (day.process_ms, day.process_status) == (None, "not_computable")
     (summary,) = result.days
     assert not summary.computable and summary.confirmed_ms is None
+    # Un Proceso que diera una cifra sin señal dura sale en C10.
+    shown = replace(_evidence(month, [EVENING]), days=(replace(day, process_ms=0),))
+    findings = {(f.check, f.view): f.found for f in check_zone(shown).findings}
+    assert findings[(Check.C10, View.PROCESS_DAY)] == 0
 
 
 def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measured() -> None:
@@ -464,19 +548,28 @@ def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measure
     parts = {f.part for f in result.findings}
     assert not any(part.startswith(("episodio:", "hora:", "turno:", "cubo:")) for part in parts)
     findings = {(f.check, f.view, f.part): (f.expected, f.found, f.unit) for f in result.findings}
-    # Hoy el detalle da el tiempo en zona de la observación también en una zona unipersonal (D4).
-    assert findings[(Check.C12, View.DETAIL, "con_cifra")] == (0, 1, Unit.COUNT)
+    # El detalle ya no da el tiempo en zona en una zona unipersonal (A-154, E7; D4).
+    assert (Check.C12, View.DETAIL, "con_cifra") not in findings
     # Las listas no dan cifra por observación en una unipersonal: el comprobador las lee así.
     assert (Check.C12, View.LISTS, "con_cifra") not in findings
     assert result.tallies[Check.C12].compared == 4
     # El aporte de cada episodio se mira, pero solo sale contado.
     assert result.tallies[Check.C6].compared == 1
+    # Un detalle que diera la cifra sale en C12.
+    evidence = _evidence(month, [EVENING], window=60, stored=_stored(month))
+    leaked = replace(
+        evidence, observations=tuple(replace(o, detail_ms=27_000) for o in evidence.observations)
+    )
+    findings = {(f.check, f.view, f.part): f.found for f in check_zone(leaked).findings}
+    assert findings[(Check.C12, View.DETAIL, "con_cifra")] == 1
 
 
 def test_a_shift_of_process_against_the_reference_of_its_span() -> None:
     month = _month([EVENING])
-    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=27_000 - 1)
-    result = check_zone(_evidence(month, [EVENING], stored=_stored(month), shifts=(shift,)))
+    shift = (_local(DAY, 14), _local(DAY, 22))
+    result = check_zone(
+        _evidence(month, [EVENING], stored=_stored(month), shifts=(shift,), shift_change_ms=-1)
+    )
     findings = {(f.check, f.view): (f.expected, f.found, f.difference_ms) for f in result.findings}
     assert findings[(Check.C4, View.PROCESS_SHIFTS)] == (27_000, 26_999, -1)
 
@@ -611,18 +704,14 @@ def test_a_single_occupancy_month_with_buckets_of_two_widths_fails_c12() -> None
 def test_the_process_day_of_a_plant_with_shifts_is_the_sum_of_its_shifts() -> None:
     morning = _episode("morning", _local(DAY, 10, 0, 5), 12)
     month = _month([EVENING, morning])
-    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=27_000)
+    shift = (_local(DAY, 14), _local(DAY, 22))
     result = check_zone(
-        _evidence(
-            month,
-            [EVENING, morning],
-            stored=_stored(month),
-            shifts=(shift,),
-            process_ms=27_000,
-        )
+        _evidence(month, [EVENING, morning], stored=_stored(month), shifts=(shift,))
     )
     assert result.findings == []
     assert result.tallies[Check.C4].compared == 1
+    # El día de Proceso es el de su turno: lo de la mañana, fuera de él, no está.
+    assert result.days[0].confirmed_ms == 27_000 + 12_000
 
 
 def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> None:
@@ -647,23 +736,40 @@ def test_observations_without_state_or_out_of_the_lists_are_not_compared() -> No
 
 
 def test_controlled_risk_is_shown_apart_and_never_counts_in_process() -> None:
-    """D3: el riesgo controlado no suma ni a confirmados ni a pendientes. Proceso suma todo lo visto
-    en marcha, también lo controlado: sale como discrepancia por esa cifra, y ni la referencia de
-    las franjas (C3) ni la del turno (C4) la cuentan."""
+    """D3: el riesgo controlado no suma ni a confirmados ni a pendientes. Proceso (A-154, E7) lo da
+    aparte: ni su día (C13) ni su turno (C4) lo suman, y su riesgo controlado es el de la
+    referencia (C14). Uno que lo sumara, o que lo diera de otro tamaño, sale."""
     controlled = _episode("controlled", _local(DAY, 20, 0, 0), 15, "controlled_risk")
     month = _month([EVENING, controlled])
-    shift = ShiftRow(start=_local(DAY, 14), end=_local(DAY, 22), presence_running_ms=42_000)
-    result = check_zone(
-        _evidence(month, [EVENING, controlled], stored=_stored(month), shifts=(shift,))
+    shift = (_local(DAY, 14), _local(DAY, 22))
+    evidence = _evidence(month, [EVENING, controlled], stored=_stored(month), shifts=(shift,))
+    result = check_zone(evidence)
+    assert result.findings == []
+    assert (evidence.days[0].process_ms, evidence.days[0].process_controlled_ms) == (
+        27_000,
+        15_000,
     )
-    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in result.findings}
-    assert findings == {
-        (Check.C13, View.PROCESS_DAY, "total"): (27_000, 42_000),
-        (Check.C4, View.PROCESS_SHIFTS, f"turno:{shift.start.isoformat()}"): (27_000, 42_000),
-    }
     (summary,) = result.days
     assert (summary.confirmed_ms, summary.controlled_ms) == (27_000, 15_000)
     assert result.tallies[Check.C3].mismatches == 0
+    summed = check_zone(
+        _evidence(
+            month,
+            [EVENING, controlled],
+            stored=_stored(month),
+            shifts=(shift,),
+            shift_change_ms=15_000,
+            process_change_ms=15_000,
+            process_controlled_change_ms=-15_000,
+        )
+    )
+    findings = {(f.check, f.view, f.part): (f.expected, f.found) for f in summed.findings}
+    assert findings == {
+        (Check.C13, View.PROCESS_DAY, "total"): (27_000, 42_000),
+        (Check.C14, View.PROCESS_DAY, "de_mas_segun_proceso"): (0, 15_000),
+        (Check.C14, View.PROCESS_DAY, "controlado_aparte"): (15_000, 0),
+        (Check.C4, View.PROCESS_SHIFTS, f"turno:{shift[0].isoformat()}"): (27_000, 42_000),
+    }
 
 
 def test_a_single_occupancy_zone_counts_the_figures_of_the_lists_of_its_own_day() -> None:
@@ -759,3 +865,71 @@ def test_one_millisecond_more_in_the_last_detection_of_the_row_fails_c8() -> Non
     assert [(f.check, f.view, f.part, f.difference_ms) for f in result.findings] == [
         (Check.C8, View.EPISODE_ROWS, f"tiempo_en_zona:{EVENING.episode_id}", 1)
     ]
+
+
+# --- Ronda de la revisión del #444 ------------------------------------------------------------
+
+
+def test_the_trial_of_process_is_cut_by_the_zone_and_shown_apart() -> None:
+    """B1 (A-152, una sola regla): con el corte de la zona en el día, lo anterior es del ensayo
+    en Proceso (``trial_ms``) y en la referencia, y lo de después suma; C11 y C13 cuadran. Un
+    Proceso que sumara el ensayo, o que lo diera de otro tamaño, sale en C13 o en C11."""
+    morning = _episode("morning-trial", _local(DAY, 9, 0, 0), 12)
+    month = _month([EVENING, morning])
+    cut = _local(DAY, 12)
+    evidence = _evidence(month, [EVENING, morning], stored=_stored(month))
+    rows = _process(month, [(_local(DAY, 0), _local(DAY + timedelta(days=1), 0))], None, cut)
+    in_zone = rows[0].in_zone
+    assert (in_zone.counted_ms, in_zone.trial_ms) == (27_000, 12_000)
+    (day,) = evidence.days
+    day = replace(
+        day,
+        process_ms=in_zone.counted_ms,
+        process_trial_ms=in_zone.trial_ms,
+        process_controlled_ms=in_zone.controlled_ms,
+    )
+    cut_evidence = replace(evidence, days=(day,), trial_before=cut)
+    result = check_zone(cut_evidence)
+    assert not [f for f in result.findings if f.view is View.PROCESS_DAY]
+    assert result.tallies[Check.C11].compared >= 1
+    summed = check_zone(replace(cut_evidence, days=(replace(day, process_ms=39_000),)))
+    found = {(f.check, f.part): (f.expected, f.found) for f in summed.findings}
+    assert found[(Check.C13, "total")] == (27_000, 39_000)
+    smaller = check_zone(replace(cut_evidence, days=(replace(day, process_trial_ms=0),)))
+    found = {(f.check, f.view, f.part): (f.expected, f.found) for f in smaller.findings}
+    assert found[(Check.C11, View.PROCESS_DAY, "ensayo")] == (12_000, 0)
+
+
+def test_the_process_reference_of_a_single_occupancy_zone_waits_for_its_windows_to_close() -> None:
+    """R-EXP-9 en la referencia de C13 (r17): una ventana de la cuadrícula que empieza en el día
+    pero aún no cerró no está en Proceso, y tampoco en la referencia."""
+    from vigia_platform.accreditation.coherence.checks import _process_reference
+
+    late = _episode("late-window", _local(DAY, 23, 10, 0), 20)
+    month = _month([late], single=True)
+    series = month.series()
+    day = (_local(DAY, 0), _local(DAY + timedelta(days=1), 0))
+    base = _evidence(month, [late], window=480)
+    opens = bucket_start(late.started_at, 480)
+    assert day[0] <= opens < day[1]  # la ventana de 480 min empieza en el día
+    still_open = replace(base, now=opens + timedelta(minutes=479), closed_grace=timedelta(0))
+    counted, _ = _process_reference(series, [day], still_open)
+    assert counted.confirmed_ms == 0
+    closed = replace(base, now=opens + timedelta(minutes=480), closed_grace=timedelta(0))
+    counted, _ = _process_reference(series, [day], closed)
+    assert counted.confirmed_ms == 20_000
+
+
+def test_a_stored_row_to_redo_is_not_compared_as_a_served_figure() -> None:
+    """C8 y la reproducción de la revisión: una fila guardada con otra marca del ensayo (llegó el
+    corte después de calcularla) la tiene por rehacer el trabajador y las listas la dicen «por
+    calcular»; lo que aporta no se compara (no es un C8 falso). La regla y el tiempo en zona, sí."""
+    month = _month([EVENING])
+    evidence = _evidence(month, [EVENING], stored=_stored(month), rows=True)
+    trial = replace(
+        evidence, observations=tuple(replace(o, trial=True) for o in evidence.observations)
+    )
+    result = check_zone(trial)
+    rows = [f for f in result.findings if f.view is View.EPISODE_ROWS]
+    assert rows == []
+    assert result.tallies[Check.C8].compared >= 2

@@ -8976,6 +8976,36 @@
               "type": "null"
             }
           ]
+        },
+        "time_in_zone_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_in_zone_approximate": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "single_occupancy": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "type": "object",
@@ -9031,10 +9061,24 @@
           "type": "string"
         },
         "time_in_zone_ms": {
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "time_in_zone_approximate": {
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -11515,6 +11559,111 @@
         "organization",
         "plants",
         "nodes"
+      ]
+    },
+    "InZoneOut": {
+      "properties": {
+        "status": {
+          "$ref": "#/components/schemas/InZoneStatus"
+        },
+        "in_progress": {
+          "type": "boolean"
+        },
+        "confirmed_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "controlled_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counted_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observable_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "zones": {
+          "type": "integer"
+        },
+        "trial_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "status",
+        "in_progress",
+        "confirmed_ms",
+        "pending_ms",
+        "controlled_ms",
+        "counted_ms",
+        "observable_ms",
+        "ratio",
+        "zones"
+      ]
+    },
+    "InZoneStatus": {
+      "type": "string",
+      "enum": [
+        "computed",
+        "partial",
+        "not_computable",
+        "unavailable"
       ]
     },
     "InboxFindingNotice": {
@@ -21822,6 +21971,12 @@
             "$ref": "#/components/schemas/ConditionIndicatorOut"
           },
           "type": "array"
+        },
+        "seen_running_ms": {
+          "type": "integer"
+        },
+        "in_zone": {
+          "$ref": "#/components/schemas/InZoneOut"
         }
       },
       "additionalProperties": false,
@@ -21833,7 +21988,9 @@
         "exposure_ms",
         "controlled_exposure_ms",
         "signals",
-        "conditions"
+        "conditions",
+        "seen_running_ms",
+        "in_zone"
       ]
     },
     "TrancheOut": {

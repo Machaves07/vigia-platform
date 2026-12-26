@@ -19,8 +19,11 @@ esa fila. Módulo **puro**: sin base, sin reloj y sin marco.
 - ``controlled_ms``: lo que aporta como **riesgo controlado** (D3). Se muestra aparte y **nunca**
   entra en ``counted_ms``.
 
-**Si suma** (``CountedStatus``, por este orden): sin señal dura en algún mes que toca, «no
-calculable» y ninguna cifra de serie (``None``, nunca 0: D11); del ensayo (A-152), no suma; de una
+**Si suma** (``CountedStatus``, por este orden): sin señal dura en **ningún** mes que toca, «no
+calculable» y ninguna cifra de serie (``None``, nunca 0: D11). Un episodio a caballo de un mes con
+señal dura y otro sin ella (M6, A-154 E7) aporta lo de su parte calculable, que es lo que tiene el
+indicador mensual de ese mes; la parte sin señal dura queda en ``uncovered`` («sin cobertura»): no
+es un instante contado. Del ensayo (A-152), no suma; de una
 familia o un tier que no suman (R-EXP-3, D5), no suma; riesgo controlado, aparte; confirmado o por
 revisar, suma; falsa alarma y operación autorizada, no suman. Lo que no suma conserva su tiempo en
 zona y su ``own_counted_ms``, con ``counted_ms`` y ``controlled_ms`` a 0.
@@ -38,7 +41,8 @@ zona y su ``own_counted_ms``, con ``counted_ms`` y ``controlled_ms`` a 0.
   cambio de clasificación cambia lo que aporta él **y** lo que aportan sus vecinos. Mientras el
   trabajador no la rehace, se dice «por calcular» (``counted_status=None``), salvo lo que no suma,
   que es 0 sin calcular nada;
-- en una zona unipersonal (BR-LAZ-06, R-EXP-9) las listas no dan ninguna cifra por observación.
+- en una zona unipersonal (BR-LAZ-06, R-EXP-9) las listas no dan ninguna cifra por observación,
+  y el detalle tampoco (``detail_figure``, A-154 E7).
 """
 
 from __future__ import annotations
@@ -74,6 +78,7 @@ __all__ = [
     "MonthPart",
     "StoredFigures",
     "counted_status",
+    "detail_figure",
     "detail_time_in_zone",
     "episode_figures",
     "in_zone_of",
@@ -191,7 +196,9 @@ def episode_figures(
         touched = [month for month in months if month.touches(low, high)]
         if not touched:
             raise ValueError("faltan los meses del episodio")
-        computable = all(month.computable for month in touched)
+        # M6: con señal dura en alguno de sus meses, lo de esos meses está en el mensual y es lo
+        # que aporta; solo sin ninguna es «no calculable» (D11).
+        computable = any(month.computable for month in touched)
         losses = sorted({loss for month in touched for loss in month.losses})
         in_zone = in_zone_of(
             facts,
@@ -216,7 +223,9 @@ def episode_figures(
                 entered_at=in_zone.entered_at,
                 last_seen_at=in_zone.last_seen_at,
             )
-            own = sum(own_counted_ms(episode, month.counted) for month in touched)
+            own = sum(
+                own_counted_ms(episode, month.counted) for month in touched if month.computable
+            )
             amount = given.get(facts.episode_id, StateTotals())
             counted = (
                 amount.confirmed_ms + amount.pending_ms if status is CountedStatus.COUNTS else 0
@@ -432,6 +441,12 @@ def listed_time_in_zone(
             else None
         ),
     )
+
+
+def detail_figure(time_in_zone_ms: int, *, single_occupancy: bool) -> int | None:
+    """La cifra que da el detalle de una observación: su tiempo en zona; en una zona unipersonal,
+    ninguna (BR-LAZ-06, R-EXP-9, D4: ni en el detalle). El comprobador (C12) usa esta misma."""
+    return None if single_occupancy else time_in_zone_ms
 
 
 def detail_time_in_zone(

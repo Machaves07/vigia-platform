@@ -58,6 +58,7 @@ from vigia_platform.accreditation.registration import (
     accreditation_record_types,
     accreditation_routers,
     accreditation_tasks,
+    exposure_service,
 )
 from vigia_platform.catalog.adapters.http import CATALOG_STATE_KEY, CatalogHttp, catalog_routers
 from vigia_platform.catalog.adapters.postgres.admission_repository import (
@@ -931,6 +932,9 @@ def _fleet_state(services: UnitServices) -> Mapping[str, object]:
             authorizer=services.authorizer,
             catalog=PostgresCatalogQuery(services.database),
             clock=services.clock,
+            # A-154 (E7): la exposición de Proceso desde la serie única, con los insumos del
+            # indicador mensual.
+            exposure=exposure_service(services),
         ),
     }
 

@@ -7,8 +7,12 @@ igual que su tiempo en zona, el mes cerrado y su indicador materializado por el 
 - **todo cuadra** (sale 0), la orden no escribe ni audita nada, y la salida legible es la misma
   que la de ``--json``; el día se corta en la hora de la planta (el caso es de las 21 h de Bogotá,
   ya otro día en UTC);
-- **lo visto en marcha (A-139) difiere** del tiempo en zona: sale 1, lo nombra ``C13`` y lo
-  informa aparte (``seen_running_ms``), sin mover la referencia;
+- **lo visto en marcha (A-139) difiere** del tiempo en zona: sale 1, lo nombra ``C13`` en Métricas
+  y lo informa aparte (``seen_running_ms``), sin mover la referencia; Proceso ya pliega la serie
+  (A-154, E7) y no lo sigue;
+- **una planta con turnos** (A-154, E7): cada turno de Proceso, con su exposición de la serie,
+  cuadra con la referencia de su rato (``C4``), y un día cuyo turno de noche sigue abierto no se
+  da por cerrado hasta que el turno termina;
 - **1 ms más de pendientes** en el indicador guardado: sale 1 y lo nombra ``C1`` (sin tolerancia);
 - el mismo mes con su **paquete sellado**: se informa y sale 0;
 - **solo lee**: toda transacción del comprobador es ``READ ONLY`` y una escritura falla en la base;
@@ -33,7 +37,7 @@ import pytest
 from sqlalchemy import text
 
 from tests.accreditation_db import AccreditationScope, monthly_package
-from tests.exposure_support import TIMEZONE, ExposureStack, exposure_stack
+from tests.exposure_support import SAME_ORIGIN, TIMEZONE, ExposureStack, exposure_stack
 from tests.integration.conftest import PostgresEndpoint
 from tests.laz_support import LoopOrganization
 from vigia_platform.accreditation.coherence import admin, reader
@@ -48,6 +52,7 @@ from vigia_platform.identity.application.admin_cli import (
     build_parser,
     execute,
 )
+from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.ledger.application.coverage import CoverageZoneNotFound
 from vigia_platform.loop.domain.zone_exposure import RULE_VERSION
 
@@ -120,6 +125,7 @@ def _seed(
     change_ms: int = 0,
     single: bool = False,
     hard_signal: bool = True,
+    controlled: bool = False,
 ) -> tuple[date, str, int]:
     """Un caso confirmado de 30 s a las 21:10 de la planta, lo visto en marcha de sus minutos y
     el mes cerrado con su indicador materializado. Devuelve el día, el mes y el tiempo en zona.
@@ -138,6 +144,22 @@ def _seed(
             " WHERE zone_id = $1 AND subject_id = $2",
             organization.zone_id,
             finding.subject_id,
+        )
+    if controlled:
+        # Un riesgo controlado de 25 s diez minutos antes, en el mismo día de la planta.
+        other = stack.finding(
+            organization,
+            started=stack.now() - timedelta(minutes=30),
+            duration=timedelta(seconds=25),
+            confirmed=False,
+        )
+        stack.execute(
+            "UPDATE loop.finding_state SET current_classification_outcome = 'controlled_risk',"
+            " classification_count = 1, lifecycle_state = 'controlled_risk',"
+            " single_occupancy_zone = false"
+            " WHERE zone_id = $1 AND subject_kind = 'finding' AND subject_id = $2",
+            organization.zone_id,
+            other.subject_id,
         )
     episode = stack.world.episode(finding)
     assert episode is not None
@@ -179,7 +201,8 @@ def _fill_time_in_zone(stack: ExposureStack, organization: LoopOrganization, per
             write=True,
         )
     )
-    assert (fill.episodes, fill.inserted, fill.missing) == (1, 1, [])
+    assert fill.missing == []
+    assert fill.episodes == fill.inserted >= 1
 
 
 def _rewrite_pending(
@@ -369,7 +392,8 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert output["result"] == "incoherent"
     found = _discrepancies(output)
     assert ("C13", "metricas_dia", "confirmed", time_in_zone, time_in_zone - 100, -100) in found
-    assert ("C13", "proceso_dia", "total", time_in_zone, time_in_zone - 100, -100) in found
+    # Proceso pliega la serie (A-154, E7): lo visto en marcha no lo mueve.
+    assert not [d for d in found if d[1] == "proceso_dia"]
     assert _checks(output)["C13"] == "mismatch"
     # Lo visto en marcha sale aparte, con su nombre; la exposición sigue siendo el tiempo en zona.
     ((zone,),) = [output["zones"]]
@@ -377,7 +401,7 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert summary["reference"]["confirmed_ms"] == time_in_zone
     assert summary["seen_running_ms"] == time_in_zone - 100
     c13 = next(row for row in output["checks"] if row["check"] == "C13")
-    assert c13["closes_in"] == ["E5", "E7"]
+    assert c13["closes_in"] == ["E5"]
 
 
 def test_the_lists_and_the_stored_row_square_c7_and_c8_to_the_millisecond(
@@ -455,10 +479,11 @@ def test_a_single_occupancy_zone_gets_no_fine_grain_and_its_detail_is_measured(
 
     code, output, _ = _order(stack, *_range(organization, day))
 
-    # Hoy el detalle da la cifra de la observación también en una zona unipersonal (D4, R-EXP-9):
-    # es lo único que no cuadra, y el comprobador tampoco da nada más fino que el día.
-    assert code == ExitCode.FAILURE
-    assert _discrepancies(output) == [("C12", "detalle", "con_cifra", 0, 1, None)]
+    # Desde A-154 E7 el detalle no da la cifra de la observación en una zona unipersonal (D4,
+    # R-EXP-9): todo cuadra, y el comprobador tampoco da nada más fino que el día.
+    assert code == ExitCode.OK, _discrepancies(output)
+    assert _discrepancies(output) == []
+    assert _checks(output)["C12"] == "ok"
     ((zone,),) = [output["zones"]]
     assert zone["single_occupancy"] is True
     ((summary,),) = [zone["days"]]
@@ -525,11 +550,11 @@ def test_without_hard_signal_every_view_must_say_not_computable(
 
     code, output, _ = _order(stack, *_range(organization, day))
 
-    # Sin señal dura el indicador no guarda nada (D11), pero Métricas y Proceso dan una cifra.
+    # Sin señal dura el indicador no guarda nada (D11), pero Métricas da una cifra. Proceso ya
+    # dice «no calculable», como el mensual (A-154, E7).
     assert code == ExitCode.FAILURE
     assert sorted(_discrepancies(output)) == [
         ("C10", "metricas_dia", "status", "not_computable", time_in_zone, None),
-        ("C10", "proceso_dia", "status", "not_computable", time_in_zone, None),
     ]
     ((zone,),) = [output["zones"]]
     ((summary,),) = [zone["days"]]
@@ -563,3 +588,309 @@ def test_a_missing_input_exits_2(scripted: ExposureStack, monkeypatch: pytest.Mo
         m["detail_code"] for m in output["missing_inputs"]
     }
     assert output["discrepancies"] == []
+
+
+# --- Proceso con turnos (A-154, E7) ------------------------------------------------------------
+
+
+def _schedule(stack: ExposureStack, organization: LoopOrganization) -> None:
+    """El horario de tres turnos de la planta (06:00, 14:00 y 22:00), vigente desde mucho antes."""
+    stack.execute(
+        "INSERT INTO fleet.plant_shift_schedule (organization_id, plant_id, version, shifts,"
+        " effective_from, set_by, reason_es, created_at) VALUES ($1, $2, 1, $3, $4, $5, $6, $4)"
+        " ON CONFLICT DO NOTHING",
+        organization.organization_id,
+        organization.plant_id,
+        json.dumps(
+            [
+                {"code": "T1", "start_local": "06:00", "end_local": "14:00"},
+                {"code": "T2", "start_local": "14:00", "end_local": "22:00"},
+                {"code": "T3", "start_local": "22:00", "end_local": "06:00"},
+            ]
+        ),
+        stack.now() - timedelta(days=400),
+        stack.world.stack.authz.operator_id,
+        "Horario de turnos sintético de la planta",
+    )
+
+
+def _shifts(
+    stack: ExposureStack, organization: LoopOrganization, day: date, presence: int
+) -> list[tuple[datetime, datetime]]:
+    """Las tres filas del resumen por turno del día (como las escribe TASK-618), con lo visto en
+    marcha del caso en T2."""
+    starts = [datetime.combine(day, time(hour), tzinfo=_PLANT) for hour in (6, 14, 22)]
+    spans = [(start, start + timedelta(hours=8)) for start in starts]
+    for code, (start, end) in zip(("T1", "T2", "T3"), spans, strict=True):
+        seen = presence if code == "T2" else 0
+        stack.execute(
+            "INSERT INTO fleet.zone_shift_summary (organization_id, plant_id, area_id, zone_id,"
+            " shift_date, shift_code, shift_start, shift_end, schedule_version, minutes_expected,"
+            " minutes_received, running_ms, presence_ms, presence_running_ms, entries,"
+            " computed_at) VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, 1, 480, 480, 28800000, $8,"
+            " $8, 1, $7)",
+            organization.organization_id,
+            organization.plant_id,
+            organization.zone_id,
+            day,
+            code,
+            start,
+            end,
+            seen,
+        )
+    return spans
+
+
+def test_with_shifts_each_shift_of_process_squares_with_the_reference_of_its_span(
+    scripted: ExposureStack,
+) -> None:
+    """Proceso con turnos (A-154, E7): la exposición de cada turno es la serie cortada en su rato,
+    la misma que la referencia (C4), y el día de Proceso, la suma de sus turnos (C13 y C14)."""
+    stack = scripted
+    organization = stack.world.organization()
+    _schedule(stack, organization)
+    day, _, time_in_zone = _seed(stack, organization)
+    _shifts(stack, organization, day, time_in_zone)
+
+    code, output, errors = _order(stack, *_range(organization, day))
+
+    assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
+    checks = {row["check"]: row for row in output["checks"]}
+    assert checks["C4"]["status"] == "ok"
+    assert checks["C4"]["compared"] == 3
+    assert (checks["C13"]["status"], checks["C14"]["status"]) == ("ok", "ok")
+
+
+def test_a_day_whose_night_shift_is_still_open_is_not_closed_in_process(
+    scripted: ExposureStack,
+) -> None:
+    """Un turno de noche (22:00 a 06:00) sigue abierto pasada la medianoche: el día ya terminó en
+    el calendario, pero en Proceso no está cerrado y no se compara hasta que el turno termina
+    (A-154, E7)."""
+    stack = scripted
+    organization = stack.world.organization()
+    _schedule(stack, organization)
+    _to_the_evening(stack)
+    finding = stack.finding(
+        organization, started=stack.now() - timedelta(minutes=20), duration=timedelta(seconds=30)
+    )
+    stack.execute(
+        "UPDATE loop.finding_state SET single_occupancy_zone = false"
+        " WHERE zone_id = $1 AND subject_id = $2",
+        organization.zone_id,
+        finding.subject_id,
+    )
+    episode = stack.world.episode(finding)
+    assert episode is not None
+    entered = episode["started_at"]
+    last_seen = episode["ended_at"] - _closing_wait(stack, organization)
+    _seen_running(stack, organization, entered, last_seen, 0)
+    day = entered.astimezone(_PLANT).date()
+    spans = _shifts(stack, organization, day, (last_seen - entered) // _MS)
+    night_end = spans[-1][1]
+    # Pasada la medianoche de la planta, con T3 aún en curso.
+    stack.advance((night_end - timedelta(hours=5) - stack.now()).total_seconds())
+    _fill_time_in_zone(stack, organization, stack.period(entered))
+
+    code, output, _ = _order(stack, *_range(organization, day))
+
+    assert output["discrepancies"] == []
+    assert all(zone["days"] == [] for zone in output["zones"])
+    assert code == ExitCode.USAGE  # 2: falta un día cerrado que comprobar
+    assert [m["detail_code"] for m in output["missing_inputs"]] == ["no_closed_day"]
+
+    stack.advance((night_end - stack.now()).total_seconds() + 60)
+    code, output, errors = _order(stack, *_range(organization, day))
+
+    assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
+    ((zone,),) = [output["zones"]]
+    assert [summary["day"] for summary in zone["days"]] == [day.isoformat()]
+    assert _checks(output)["C4"] == "ok"
+
+
+# --- Ronda de la revisión del #444: el ensayo con una sola regla (B1) ---------------------------
+
+
+def _counts_from_next_month(
+    stack: ExposureStack, organization: LoopOrganization, period: str
+) -> date:
+    """La zona cuenta desde el día 1 del mes siguiente, y el reloj pasa a ese día ya cerrado; las
+    filas del tiempo en zona se rehacen como las rehace el trabajador (cambió la marca del
+    ensayo)."""
+    _, end = stack.bounds(period)
+    cut_day = end.astimezone(_PLANT).date()
+    stack.execute(
+        "UPDATE identity.zone SET counts_from = $1 WHERE zone_id = $2",
+        cut_day,
+        organization.zone_id,
+    )
+    stack.advance((end + timedelta(days=1, hours=2) - stack.now()).total_seconds())
+    worker = EpisodeTimeInZoneWorker(
+        database=stack.database,
+        exposure=stack.service(),
+        clock=stack.world.stack.authz.sessions.clock,
+    )
+    fill = stack.run(
+        worker.fill(
+            stack.context(organization),
+            zone_id=organization.zone_id,
+            plant_id=organization.plant_id,
+            timezone=TIMEZONE,
+            months=(period,),
+            write=True,
+        )
+    )
+    assert fill.missing == []
+    return cut_day
+
+
+def test_the_trial_month_alone_after_the_cut_is_trial_in_process(scripted: ExposureStack) -> None:
+    """B1: el mes entero anterior al corte, pedido solo y ya llegado el corte. El mensual no lo
+    corta (un periodo entero anterior se ve tal como fue), pero en Proceso lo anterior al instante
+    desde el que cuenta la zona no suma y sale aparte: la referencia de C13 y C11 hace lo mismo."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, period, _ = _seed(stack, organization)
+    _counts_from_next_month(stack, organization, period)
+
+    code, output, _ = _order(stack, *_range(organization, day))
+
+    assert [d for d in _discrepancies(output) if d[1] == "proceso_dia"] == []
+    assert _checks(output)["C11"] == "ok"
+    assert code == ExitCode.OK, _discrepancies(output)
+
+
+def test_the_trial_is_the_same_whatever_the_range_crossing_the_cut(scripted: ExposureStack) -> None:
+    """B1: dos meses que cruzan el corte dan, para el mismo día, lo mismo que pedir solo ese día
+    (antes, cruzar el corte borraba el día de Proceso y el lector daba un C13 falso)."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, period, _ = _seed(stack, organization)
+    cut_day = _counts_from_next_month(stack, organization, period)
+    base = (
+        "--organization",
+        str(organization.organization_id),
+        "--zone",
+        str(organization.zone_id),
+    )
+
+    alone = _order(stack, "--from", day.isoformat(), "--to", day.isoformat(), *base)
+    crossing = _order(stack, "--from", day.isoformat(), "--to", cut_day.isoformat(), *base)
+
+    assert _discrepancies(crossing[1]) == _discrepancies(alone[1]) == []
+    assert crossing[0] == alone[0] == ExitCode.OK
+    ((zone,),) = [crossing[1]["zones"]]
+    checked = [summary["day"] for summary in zone["days"]]
+    assert {day.isoformat(), cut_day.isoformat()} <= set(checked)
+
+
+def _indicators(
+    stack: ExposureStack, who: Any, organization: LoopOrganization, first: date, last: date
+) -> dict[str, Any]:
+    """``GET /indicators/shifts`` de la zona por día, con ``ZoneIndicators`` y el
+    ``ExposureService`` real de la pila (la cobertura guionada de la pila)."""
+    from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
+    from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STATE_KEY
+    from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
+
+    app = stack.client._transport.app  # type: ignore[attr-defined]
+    setattr(
+        app.state,
+        ZONE_INDICATORS_STATE_KEY,
+        ZoneIndicators(
+            database=stack.database,
+            authorizer=stack.world.stack.authz.authorizer,
+            catalog=catalog_query_ports(stack.database).catalog,
+            clock=stack.world.stack.authz.sessions.clock,
+            exposure=stack.service(),
+        ),
+    )
+    params = {
+        "level": "zone",
+        "id": str(organization.zone_id),
+        "group_by": "day",
+        "from": first.isoformat(),
+        "to": last.isoformat(),
+    }
+    headers = {**SAME_ORIGIN, "Cookie": f"{SESSION_COOKIE_NAME}={who.value}"}
+    response = stack.run(stack.client.get("/indicators/shifts", params=params, headers=headers))
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_the_route_with_the_real_service_keeps_the_trial_apart_in_any_range(
+    scripted: ExposureStack,
+) -> None:
+    """B1 por la ruta, con el ``ExposureService`` real: el día del ensayo pedido solo (un periodo
+    entero anterior se ve completo) no suma ni entra en el porcentaje y sale en ``trial_ms``; un
+    rango que cruza la fecha suma solo desde ella (A-152, punto 3). Lo que suma es lo mismo."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, period, time_in_zone = _seed(stack, organization)
+    cut_day = _counts_from_next_month(stack, organization, period)
+    who = stack.member(organization)
+
+    alone = _indicators(stack, who, organization, day, day)
+    crossing = _indicators(stack, who, organization, day, cut_day)
+
+    (only,) = alone["groups"]
+    in_zone = only["totals"]["in_zone"]
+    assert (in_zone["counted_ms"], in_zone["trial_ms"]) == (0, time_in_zone), in_zone
+    assert (in_zone["observable_ms"], in_zone["ratio"]) == (0, None)
+    assert crossing["counts_from"] == cut_day.isoformat()
+    assert [group["period"] for group in crossing["groups"]] == [cut_day.isoformat()]
+    counted = sum(group["totals"]["in_zone"]["counted_ms"] for group in crossing["groups"])
+    assert counted == in_zone["counted_ms"] == 0
+    assert crossing["groups"][0]["totals"]["in_zone"]["trial_ms"] == 0
+
+
+def test_the_controlled_risk_of_process_is_the_one_of_the_reference(
+    scripted: ExposureStack,
+) -> None:
+    """C14 con riesgo controlado de verdad: Proceso lo da aparte (``controlled_ms``) y es el de la
+    referencia del día (``controlado_aparte``)."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, _, _ = _seed(stack, organization, controlled=True)
+
+    _, output, _ = _order(stack, *_range(organization, day))
+
+    ((zone,),) = [output["zones"]]
+    ((summary,),) = [zone["days"]]
+    assert summary["reference"]["controlled_ms"] > 0
+    assert [d for d in _discrepancies(output) if d[1] == "proceso_dia"] == []
+    c14 = next(row for row in output["checks"] if row["check"] == "C14")
+    assert (c14["status"], c14["compared"] >= 2) == ("ok", True)
+
+
+def test_a_single_occupancy_day_waits_for_its_grace_in_process(scripted: ExposureStack) -> None:
+    """BR-LAZ-06 en el lector: en una zona unipersonal el día de Proceso se compara solo cuando
+    cerró con el margen de gracia (``CLOSED_GRACE``), como lo sirve la ruta."""
+    stack = scripted
+    organization = stack.world.organization()
+    stack.set_single_occupancy(organization, 60)
+    _to_the_evening(stack)
+    finding = stack.finding(
+        organization, started=stack.now() - timedelta(minutes=20), duration=timedelta(seconds=30)
+    )
+    episode = stack.world.episode(finding)
+    assert episode is not None
+    last_seen = episode["ended_at"] - _closing_wait(stack, organization)
+    _seen_running(stack, organization, episode["started_at"], last_seen, 0)
+    local = stack.now().astimezone(_PLANT)
+    day = local.date()
+    midnight = datetime.combine(day + timedelta(days=1), time(), tzinfo=_PLANT)
+    # Pasada la medianoche, dentro del margen de gracia.
+    stack.advance((midnight + timedelta(minutes=30) - stack.now()).total_seconds())
+
+    _, output, _ = _order(stack, *_range(organization, day))
+
+    assert all(zone["days"] == [] for zone in output["zones"])
+    assert [m["detail_code"] for m in output["missing_inputs"]] == ["no_closed_day"]
+
+    stack.advance(3600)
+    _, output, _ = _order(stack, *_range(organization, day))
+
+    ((zone,),) = [output["zones"]]
+    assert [summary["day"] for summary in zone["days"]] == [day.isoformat()]

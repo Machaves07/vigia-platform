@@ -56,7 +56,13 @@ function zoneContext(): ZoneContext {
     },
     node_state: [{ communication_state: 'online', last_heartbeat_at: INSTANT }],
     signals_by_role: [{ role: 'energy', value: 'asserted', valid: true }],
-    episode_durations: { episode_ms: 42_000, condition_ms: 12_000 },
+    episode_durations: {
+      time_in_zone_ms: 38_200,
+      time_in_zone_approximate: false,
+      episode_ms: 42_000,
+      condition_ms: 12_000,
+      single_occupancy: false,
+    },
     finding_counts_by_family_in_period: [{ family: 'coexistence', count: 4 }],
     recurrences_in_period: 2,
     previous_actions: [
