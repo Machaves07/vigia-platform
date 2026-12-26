@@ -43,5 +43,9 @@
   "labels.usage_basis.without_agreement": "Sin acuerdo firmado",
   "labels.usage_basis.unrecorded": "No consta quién la aprobó",
   "labels.gate_change.revoked": "Se retiró una aprobación",
-  "labels.gate_change.without_agreement": "Sin acuerdo firmado"
+  "labels.gate_change.without_agreement": "Sin acuerdo firmado",
+  "labels.in_zone_status.computed": "Calculada",
+  "labels.in_zone_status.partial": "Parcial",
+  "labels.in_zone_status.not_computable": "No calculable",
+  "labels.in_zone_status.unavailable": "Sin dato"
 }
