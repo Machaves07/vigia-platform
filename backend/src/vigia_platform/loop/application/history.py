@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Final, Protocol
@@ -81,6 +81,21 @@ _READ: Final = PermissionKey.FINDINGS_READ
 
 class HistoryRequestInvalid(Exception):
     """Un filtro con valor imposible: estado fuera del histórico, periodo vacío o límite."""
+
+
+class ControlledExposure(Protocol):
+    """El riesgo controlado de cada día de una zona desde la serie única (A-154, E5): lo da
+    ``accreditation.measured.controlled_days`` con el mismo cálculo que el indicador mensual."""
+
+    async def controlled_by_day(
+        self,
+        context: ScopeContext,
+        *,
+        zone_id: uuid.UUID,
+        timezone: str,
+        days: Sequence[date],
+        now: datetime,
+    ) -> Mapping[date, int | None]: ...
 
 
 class _Database(Protocol):
@@ -158,7 +173,11 @@ class ControlledDay:
     zone_id: uuid.UUID
     count: int
     exposure_ms: int | None
-    """``None`` si no se midió o la zona es unipersonal."""
+    """Lo visto en marcha (A-139); ``None`` si no se midió o la zona es unipersonal."""
+    controlled_ms: int | None = None
+    """El riesgo controlado del día desde la serie única del tiempo en zona (A-154, E5; D3),
+    cortado por instante en la hora de la planta; ``None`` en una zona unipersonal (BR-LAZ-06) o
+    si no se pudo calcular (sin señal dura o sin un insumo)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -252,11 +271,15 @@ class ClosedFindingsService:
         authorizer: Authorizer,
         query: ClosedFindingsQuery | None = None,
         clock: Clock | None = None,
+        controlled: ControlledExposure | None = None,
     ) -> None:
         self._database = database
         self._authorizer = authorizer
         self._query = query if query is not None else ClosedFindingsQuery()
         self._clock: Clock = clock if clock is not None else SystemClock()
+        self._controlled = controlled
+        """Sin él (pruebas de las listas), ``ControlledDay.controlled_ms`` es ``None``: «sin
+        dato», nunca 0. La raíz lo da siempre (``build_loop_http``)."""
 
     async def page(
         self,
@@ -309,7 +332,9 @@ class ClosedFindingsService:
         self, context: ScopeContext, *, before: date | None = None, closed_in: str | None = None
     ) -> ClosedSummary:
         """Cuántas hay de cada estado por zona, y las de riesgo controlado por día (A-141). Con
-        ``before``, solo los días anteriores: los totales no cambian y ya se dieron."""
+        ``before``, solo los días anteriores: los totales no cambian y ya se dieron. El riesgo
+        controlado de cada día sale de la serie única (A-154, E5), zona por zona y con el mismo
+        reloj que la sentencia."""
         reduced = narrowed(
             context, _READ, provider_organization_id=self._authorizer.provider_organization_id
         )
@@ -317,15 +342,17 @@ class ClosedFindingsService:
             await self._authorizer.deny(
                 context, _READ, Resource.organization(context.organization_id)
             )
+        now = self._clock.now()
         async with self._database.transaction(reduced) as transaction:
             rows = await self._query.summary(
                 transaction,
                 organization_id=context.organization_id,
                 scope=session_scope(reduced),
                 before=before,
-                now=self._clock.now(),
+                now=now,
                 closed_in=closed_in,
             )
+        controlled = await self._controlled_days(reduced, rows.days, now)
         counted: dict[uuid.UUID, dict[str, int]] = {}
         for row in rows.totals:
             zone = counted.setdefault(uuid.UUID(str(row["zone_id"])), {})
@@ -354,9 +381,32 @@ class ClosedFindingsService:
                     zone_id=uuid.UUID(str(row["zone_id"])),
                     count=int(row["total"]),
                     exposure_ms=None if row["exposure_ms"] is None else int(row["exposure_ms"]),
+                    controlled_ms=controlled.get(
+                        (uuid.UUID(str(row["zone_id"])), date.fromisoformat(str(row["day"])))
+                    ),
                 )
                 for row in rows.days
             ),
             next_before=rows.next_before,
             partitions=_partitions(rows.partitions),
         )
+
+    async def _controlled_days(
+        self, context: ScopeContext, days: Iterable[Mapping[str, Any]], now: datetime
+    ) -> dict[tuple[uuid.UUID, date], int | None]:
+        """El riesgo controlado de cada día de cada zona que no es unipersonal (BR-LAZ-06)."""
+        if self._controlled is None:
+            return {}
+        wanted: dict[tuple[uuid.UUID, str], list[date]] = {}
+        for row in days:
+            if bool(row.get("single_occupancy")):
+                continue
+            key = (uuid.UUID(str(row["zone_id"])), str(row["timezone"]))
+            wanted.setdefault(key, []).append(date.fromisoformat(str(row["day"])))
+        found: dict[tuple[uuid.UUID, date], int | None] = {}
+        for (zone_id, timezone), dated in wanted.items():
+            values = await self._controlled.controlled_by_day(
+                context, zone_id=zone_id, timezone=timezone, days=sorted(dated), now=now
+            )
+            found.update(((zone_id, day), values.get(day)) for day in dated)
+        return found

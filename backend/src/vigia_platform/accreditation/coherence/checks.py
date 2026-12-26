@@ -10,14 +10,16 @@ entre las partes y el todo de una misma vista:
 
 - ``C1`` días = mes: la suma de los días de la referencia contra el indicador mensual guardado
   (``accreditation.exposure_indicator``), confirmados y pendientes, en un mes terminado;
-- ``C2`` horas = día y ``C3`` franjas = día: las horas y las franjas de la referencia y de Métricas
-  suman su día, y los cubos del indicador guardado suman sus confirmados;
+- ``C2`` horas = día y ``C3`` franjas = día: las horas y las franjas de la referencia, de Métricas
+  y del resumen de la Semana y el Mes suman su día (o su periodo), y los cubos del indicador
+  guardado suman sus confirmados. Las horas son **de pared** (``zone_exposure.by_local_slot`` de 60
+  minutos): el día del atraso de hora, la repetida va junta (R-EXP-9, regla de E5);
 - ``C4`` turnos = rango: la exposición de cada turno de Proceso (A-154, E7: la serie cortada en el
   rato de la fila de ``fleet.zone_shift_summary``) contra la referencia del mismo rato;
 - ``C5`` Σ aportes = día y ``C6`` aporte ≤ tiempo propio: la referencia, episodio a episodio;
 - ``C7`` lista = detalle: la cifra de cada observación en las listas del lazo (su tiempo en zona
-  **y** lo que aporta, de ``loop.episode_time_in_zone`` o al vuelo, A-154 E4) y en Métricas contra
-  su tiempo en zona (A-153), el del detalle, y lo que aporta en la referencia;
+  **y** lo que aporta, de ``loop.episode_time_in_zone`` o al vuelo, A-154 E4) y en Métricas (E5)
+  contra su tiempo en zona (A-153), el del detalle, y lo que aporta en la referencia;
 - ``C8`` guardado = recalculado: estado, cobertura y cubos del indicador guardado contra el mismo
   cálculo hecho ahora, y la fila guardada de cada episodio (``loop.episode_time_in_zone``): su
   versión de la regla, lo que aporta y su riesgo controlado (``controlled_ms``) contra la
@@ -26,18 +28,18 @@ entre las partes y el todo de una misma vista:
   referencia;
 - ``C10`` «no calculable» igual en todas: sin señal dura, ninguna vista da una cifra (nunca 0); en
   Proceso, su estado (A-154, E7);
-- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna; en Proceso
-  (A-154, E7), lo anterior al corte de la zona, por instante, sale aparte (``trial_ms``) y es lo
-  mismo que la referencia antes del corte;
-- ``C12`` nada fino en las unipersonales (BR-LAZ-06, R-EXP-9): ni cifra por observación ni cubos
-  más finos que la ventana;
-- ``C13`` lo visto en marcha (A-139, ``presence_running_ms``) no es la exposición: las vistas que
-  hoy lo enseñan como exposición (el día y las horas de Métricas) y la exposición del día de
-  Proceso (A-154, E7, desde la serie) contra la referencia. Lo de Métricas **hoy no cuadra**: es
-  la deuda que mide E5;
+- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna; en Proceso y en
+  Métricas (A-154, E7 y E5), lo anterior al corte de la zona, por instante, sale aparte
+  (``trial_ms``) y es lo mismo que la referencia antes del corte;
+- ``C12`` nada fino en las unipersonales (BR-LAZ-06, R-EXP-9): ni cifra por observación, ni horas
+  ni franjas, ni cubos más finos que la ventana;
+- ``C13`` la exposición de cada vista frente a la referencia: el día de Métricas, sus horas y su
+  estado, y el día del resumen (A-154, E5), y la exposición del día de Proceso (A-154, E7), todos
+  desde la serie;
 - ``C14`` lo que no suma (falsa alarma, trabajo autorizado, riesgo controlado) sale aparte y no se
   suma en ninguna vista: en Proceso (E7), lo que suma de más que la referencia y su riesgo
-  controlado, aparte, contra el de la referencia.
+  controlado, aparte, contra el de la referencia; los días con riesgo controlado del historial (E5)
+  dan el de la referencia.
 
 **Lo sellado se informa y no falla** (BR-LAZ-102, R-EXP-13): una discrepancia de un mes con su
 paquete mensual ``sealed`` sale marcada ``sealed`` y no cuenta para el código de salida.
@@ -61,7 +63,9 @@ from zoneinfo import ZoneInfo
 
 from vigia_platform.accreditation.exposure.service import MonthInputs
 from vigia_platform.accreditation.measured.compute import DayReport
-from vigia_platform.accreditation.measured.compute import Totals as MeasuredTotals
+from vigia_platform.accreditation.measured.in_zone import InZoneFigures
+from vigia_platform.accreditation.measured.summary import DaySummary as MetricsSummaryDay
+from vigia_platform.accreditation.measured.summary import PeriodSummary
 from vigia_platform.loop.domain.episode_time_in_zone import (
     RULE_VERSION,
     ListedTimeInZone,
@@ -72,11 +76,14 @@ from vigia_platform.loop.domain.zone_exposure import (
     COUNTED_STATES,
     EpisodeState,
     MinuteSlice,
+    Span,
     StateTotals,
     by_episode,
     by_local_day,
-    by_local_hour,
+    by_local_slot,
+    counted_instants,
     counts,
+    measure_ms,
     own_counted_ms,
     to_ms,
     totals,
@@ -146,10 +153,7 @@ CHECK_NAMES: Final[Mapping[Check, str]] = {
     Check.C14: "lo que no suma, aparte",
 }
 
-PENDING_NOTES: Final[Mapping[Check, str]] = {
-    Check.C13: "pendiente E5: el resumen de Semana y Mes y los días con riesgo controlado del"
-    " historial usan la misma regla A-139 que el día y no se recorren aquí",
-}
+PENDING_NOTES: Final[Mapping[Check, str]] = {}
 """Lo que una comprobación aún no puede mirar porque su vista no existe: sale en la salida."""
 
 
@@ -161,6 +165,10 @@ class View(enum.StrEnum):
     SNAPSHOT = "instantanea_metricas"
     METRICS_DAY = "metricas_dia"
     METRICS_OBSERVATIONS = "metricas_observaciones"
+    METRICS_SUMMARY = "metricas_resumen"
+    """El resumen de la Semana y el Mes (A-154, E5)."""
+    CONTROLLED_DAYS = "historial_dias_controlados"
+    """Los días con riesgo controlado del historial (A-154, E5)."""
     PROCESS_DAY = "proceso_dia"
     PROCESS_SHIFTS = "proceso_turnos"
     LISTS = "listas"
@@ -175,6 +183,8 @@ CLOSES_IN: Final[Mapping[View, str | None]] = {
     View.SNAPSHOT: "E8",
     View.METRICS_DAY: "E5",
     View.METRICS_OBSERVATIONS: "E5",
+    View.METRICS_SUMMARY: "E5",
+    View.CONTROLLED_DAYS: "E5",
     View.PROCESS_DAY: "E7",
     View.PROCESS_SHIFTS: "E7",
     View.LISTS: "E4",
@@ -296,7 +306,8 @@ class DayEvidence:
     start: datetime
     end: datetime
     metrics: DayReport
-    """El día de Métricas tal como lo calcula hoy ``accreditation.measured`` (A-139)."""
+    """El día de Métricas tal como lo calcula ``accreditation.measured``: su exposición
+    (``in_zone``, A-154 E5) y lo visto en marcha (``totals``, A-139)."""
     process_ms: int | None
     """La exposición del día en los indicadores de Proceso (``fleet.application.indicators``,
     ``in_zone.counted_ms``, A-154 E7); ``None`` sin cifra (``process_status``)."""
@@ -309,6 +320,10 @@ class DayEvidence:
     """El estado de la exposición del día en Proceso (``in_zone.status``)."""
     process_trial_ms: int | None = 0
     """Lo del ensayo del día en Proceso (``in_zone.trial_ms``): antes del corte, no suma."""
+    summary: MetricsSummaryDay | None = None
+    """El mismo día en el resumen de la Semana y el Mes (A-154, E5)."""
+    controlled_history_ms: int | None = None
+    """El riesgo controlado del día en los días del historial (A-154, E5); ``None`` si no sale."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -329,6 +344,8 @@ class ZoneEvidence:
     trial_before: datetime | None = None
     """El instante desde el que cuenta la zona, haya llegado o no (A-152): en Proceso, lo anterior
     es del ensayo (``fleet.application.zone_indicators.trial_cuts``)."""
+    summaries: tuple[PeriodSummary, ...] = ()
+    """Los resúmenes de la Semana y el Mes de los días leídos, uno por mes (A-154, E5)."""
 
     @property
     def single_occupancy(self) -> bool:
@@ -446,6 +463,22 @@ _STATE_PARTS: Final = (
 )
 
 
+def _shown(figures: InZoneFigures | None) -> int | str | None:
+    """El estado de una vista de la exposición, para comparar (``missing`` si no lo da)."""
+    return "missing" if figures is None else figures.status.value
+
+
+def _day_status(month: MonthEvidence, start: datetime, end: datetime) -> str:
+    """El estado del día con la regla del indicador mensual: ``partial`` si lo observable desde
+    ``counts_from`` (D8) queda bajo el umbral del día entero (R-EXP-7)."""
+    inputs = month.inputs
+    observable = measure_ms(
+        counted_instants(inputs.observable, (), Span(start, end), counts_from=inputs.counts_from)
+    )
+    period = to_ms(end) - to_ms(start)
+    return "partial" if observable * 100 < inputs.threshold_percent * period else "computed"
+
+
 def _within(series: Iterable[MinuteSlice], start: datetime, end: datetime) -> list[MinuteSlice]:
     low, high = to_ms(start), to_ms(end)
     return [piece for piece in series if low <= to_ms(piece.minute_utc) < high]
@@ -543,7 +576,56 @@ def check_zone(evidence: ZoneEvidence) -> ZoneResult:
         if found is None:  # pragma: no cover - el lector solo da días de meses leídos
             continue
         _check_day(result, evidence, found, day, series, by_state, trial, given)
+    for summary in evidence.summaries:
+        _check_summary(result, summary)
     return result
+
+
+def _check_summary(result: ZoneResult, summary: PeriodSummary) -> None:
+    """C2 y C3 en el resumen de la Semana y el Mes: sus horas y sus franjas suman el periodo, estado
+    por estado (A-154, E5). En una zona unipersonal no hay horas ni franjas (C12)."""
+    whole = summary.in_zone
+    if whole is None or not whole.has_figures:
+        return
+    if whole.single_occupancy:
+        # Siempre, aunque cuadren: en una zona unipersonal no sale ninguna hora ni franja (R-EXP-9).
+        result.compare(
+            Check.C12,
+            View.METRICS_SUMMARY,
+            "horas_o_franjas",
+            0,
+            len(summary.in_zone_hours or ()) + len(summary.bands or ()),
+            unit=Unit.COUNT,
+        )
+        return
+    if summary.in_zone_hours is None or summary.bands is None:
+        # Una zona que no es unipersonal con cifras tiene que dar sus horas y sus franjas.
+        result.compare(
+            Check.C2,
+            View.METRICS_SUMMARY,
+            "horas_y_franjas",
+            "present",
+            "missing",
+            unit=Unit.STATUS,
+        )
+        return
+    hours = sum((hour.totals for hour in summary.in_zone_hours), StateTotals())
+    bands = sum((band.in_zone or StateTotals() for band in summary.bands), StateTotals())
+    for part, state in _STATE_PARTS:
+        result.compare(
+            Check.C2,
+            View.METRICS_SUMMARY,
+            f"suma_de_horas:{part}",
+            whole.of(state),
+            hours.of(state),
+        )
+        result.compare(
+            Check.C3,
+            View.METRICS_SUMMARY,
+            f"suma_de_franjas:{part}",
+            whole.of(state),
+            bands.of(state),
+        )
 
 
 def _expected_contribution(
@@ -748,6 +830,9 @@ def _check_day(
 ) -> None:
     zone = ZoneInfo(evidence.timezone)
     metrics = day.metrics.totals
+    zone_day = day.metrics.in_zone
+    in_zone = None if zone_day is None else zone_day.figures
+    summary = None if day.summary is None else day.summary.in_zone
     mine = [o for o in evidence.observations if o.entered_at.astimezone(zone).date() == day.day]
     not_counted = [o for o in evidence.observations if not o.counted]
     false_alarm = _in_zone_union(
@@ -760,14 +845,14 @@ def _check_day(
         (o for o in not_counted if not counts(o.family, o.tier)), day.start, day.end
     )
 
-    def summary(figures: StateTotals | None) -> DaySummary:
+    def summary_of(figures: StateTotals | None) -> DaySummary:
         return DaySummary(
             day=day.day,
             computable=figures is not None,
             confirmed_ms=None if figures is None else figures.confirmed_ms,
             pending_ms=None if figures is None else figures.pending_ms,
             controlled_ms=None if figures is None else figures.controlled_ms,
-            seen_running_ms=metrics.measured_ms,
+            seen_running_ms=metrics.seen_running_ms,
             false_alarm_in_zone_ms=false_alarm,
             authorized_in_zone_ms=authorized,
             not_counted_family_in_zone_ms=other,
@@ -775,14 +860,28 @@ def _check_day(
 
     if not month.computable:
         # C10: sin señal dura la exposición es «no calculable» en toda vista, nunca una cifra.
-        result.days.append(summary(None))
+        result.days.append(summary_of(None))
+        for view, shown_status in ((View.METRICS_DAY, in_zone), (View.METRICS_SUMMARY, summary)):
+            result.compare(
+                Check.C10,
+                view,
+                "status",
+                "not_computable",
+                _shown(shown_status),
+                unit=Unit.STATUS,
+                day=day.day,
+            )
         result.compare(
             Check.C10,
-            View.METRICS_DAY,
-            "status",
-            "not_computable",
-            metrics.exposure_ms,
-            unit=Unit.STATUS,
+            View.METRICS_OBSERVATIONS,
+            "con_cifra_de_serie",
+            0,
+            sum(
+                1
+                for r in day.metrics.observations
+                if r.in_zone is not None and r.in_zone.counted_ms is not None
+            ),
+            unit=Unit.COUNT,
             day=day.day,
         )
         result.compare(
@@ -797,7 +896,7 @@ def _check_day(
         return
     of_day = _within(series, day.start, day.end)
     reference = totals(of_day)
-    result.days.append(summary(reference))
+    result.days.append(summary_of(reference))
     single = evidence.window_minutes
     # C5: lo que aporta cada episodio suma el día.
     added = sum(by_episode(of_day).values(), StateTotals())
@@ -805,22 +904,26 @@ def _check_day(
         result.compare(
             Check.C5, View.REFERENCE, part, reference.of(state), added.of(state), day=day.day
         )
-    # C13: el día de Métricas (A-139) y el de Proceso frente a la exposición.
+    # C13: el día de Métricas y el del resumen (A-154, E5) y el de Proceso frente a la exposición.
     shown = (
         reference
         if single is None
         else _windows_of_day(series, zone, day.day, single, evidence.now - evidence.closed_grace)
     )
-    for part, state in _STATE_PARTS:
+    status = _day_status(month, day.start, day.end)
+    for view, figures in ((View.METRICS_DAY, in_zone), (View.METRICS_SUMMARY, summary)):
         result.compare(
-            Check.C13,
-            View.METRICS_DAY,
-            part,
-            shown.of(state),
-            getattr(metrics, f"{part}_ms"),
-            day=day.day,
+            Check.C13, view, "status", status, _shown(figures), unit=Unit.STATUS, day=day.day
         )
-    result.compare(Check.C13, View.METRICS_DAY, "unobserved", 0, metrics.unobserved_ms, day=day.day)
+        for part, state in _STATE_PARTS:
+            result.compare(
+                Check.C13,
+                view,
+                part,
+                shown.of(state),
+                None if figures is None else figures.of(state),
+                day=day.day,
+            )
     # C13: la exposición del día de Proceso (A-154, E7) frente a la referencia del mismo rato: sus
     # turnos o el día natural; en una zona unipersonal, las ventanas cerradas que empiezan en él.
     spans = [(s.start, s.end) for s in day.shifts] or [(day.start, day.end)]
@@ -861,25 +964,14 @@ def _check_day(
         day.process_trial_ms,
         day=day.day,
     )
-    # C2: las horas de Métricas suman su día.
-    hours = sum((hour.totals for hour in day.metrics.hours), MeasuredTotals())
-    for part, _ in _STATE_PARTS:
-        name = f"{part}_ms"
-        result.compare(
-            Check.C2,
-            View.METRICS_DAY,
-            f"suma_de_horas:{part}",
-            getattr(metrics, name),
-            getattr(hours, name),
-            day=day.day,
-        )
-    # C11: los casos del ensayo no suman en Métricas.
+    # C11: los casos del ensayo no aportan nada en Métricas.
     cut = month.inputs.counts_from_day is not None
     if cut and single is None:
         trial_ms = sum(
-            report.exposure_ms or 0
+            (report.in_zone.counted_ms or 0) + (report.in_zone.controlled_ms or 0)
             for report in day.metrics.observations
             if report.finding_state_id is not None
+            and report.in_zone is not None
             and (found := by_state.get(report.finding_state_id)) is not None
             and found.episode_id in trial
         )
@@ -887,10 +979,31 @@ def _check_day(
     if single is not None:
         _check_single_day(result, day, mine)
         return
-    # C2: las horas de la referencia suman el día, y cada hora de Métricas frente a ella.
+    # C14: los días con riesgo controlado del historial (A-154, E5), cortados por instante.
+    result.compare(
+        Check.C14,
+        View.CONTROLLED_DAYS,
+        "controlado",
+        reference.controlled_ms,
+        day.controlled_history_ms,
+        day=day.day,
+    )
+    # C2: las horas de pared de Métricas suman su día; las de la referencia, también; y cada hora
+    # de Métricas frente a la de la referencia.
+    metric_hours = {} if zone_day is None else {hour.hour: hour.totals for hour in zone_day.hours}
+    summed = sum(metric_hours.values(), StateTotals())
+    for part, state in _STATE_PARTS:
+        result.compare(
+            Check.C2,
+            View.METRICS_DAY,
+            f"suma_de_horas:{part}",
+            None if in_zone is None else in_zone.of(state),
+            summed.of(state),
+            day=day.day,
+        )
     by_hour: dict[int, StateTotals] = {}
-    for key, value in by_local_hour(of_day, zone).items():
-        by_hour[key.hour] = by_hour.get(key.hour, StateTotals()) + value
+    for (_, minute_of_day), value in by_local_slot(of_day, zone, 60).items():
+        by_hour[minute_of_day // 60] = by_hour.get(minute_of_day // 60, StateTotals()) + value
     for part, state in _STATE_PARTS:
         result.compare(
             Check.C2,
@@ -900,20 +1013,19 @@ def _check_day(
             sum(value.of(state) for value in by_hour.values()),
             day=day.day,
         )
-    metric_hours = {hour.hour: hour.totals for hour in day.metrics.hours}
-    for hour in sorted({*by_hour, *(h for h, t in metric_hours.items() if t.exposure_ms)}):
+    for hour in sorted({*by_hour, *metric_hours}):
         expected = by_hour.get(hour, StateTotals())
-        shown_hour = metric_hours.get(hour, MeasuredTotals())
+        shown_hour = metric_hours.get(hour, StateTotals())
         for part, state in _STATE_PARTS:
             result.compare(
                 Check.C13,
                 View.METRICS_DAY,
                 f"hora:{hour:02d}:{part}",
                 expected.of(state),
-                getattr(shown_hour, f"{part}_ms"),
+                shown_hour.of(state),
                 day=day.day,
             )
-    # C3: las franjas suman el día, en la referencia y en Métricas.
+    # C3: las franjas suman el día, en la referencia y en Métricas, estado por estado.
     banded = 0
     for low, high in (band.span for band in day.metrics.bands):
         banded += _counted(
@@ -922,14 +1034,18 @@ def _check_day(
     result.compare(
         Check.C3, View.REFERENCE, "suma_de_franjas", _counted(reference), banded, day=day.day
     )
-    result.compare(
-        Check.C3,
-        View.METRICS_DAY,
-        "suma_de_franjas",
-        metrics.exposure_ms,
-        sum(band.exposure_ms for band in day.metrics.bands),
-        day=day.day,
+    bands = sum(
+        (band.totals for band in (() if zone_day is None else zone_day.bands)), StateTotals()
     )
+    for part, state in _STATE_PARTS:
+        result.compare(
+            Check.C3,
+            View.METRICS_DAY,
+            f"suma_de_franjas:{part}",
+            None if in_zone is None else in_zone.of(state),
+            bands.of(state),
+            day=day.day,
+        )
     # C4: la exposición de cada turno de Proceso frente a la referencia del mismo rato.
     for shift in day.shifts:
         result.compare(
@@ -941,7 +1057,7 @@ def _check_day(
             day=day.day,
         )
     # C7: la cifra de cada observación en las listas y en Métricas es su tiempo en zona, y lo que
-    # aporta en las listas, lo que aporta en la referencia (A-154, E4).
+    # aporta, lo que aporta en la referencia (A-154, E4 y E5).
     reports = {r.finding_state_id: r for r in day.metrics.observations if r.finding_state_id}
     for observation in mine:
         if observation.finding_state_id is None:
@@ -1017,24 +1133,56 @@ def _check_day(
             )
         report = reports.get(observation.finding_state_id)
         if report is not None:
+            figure = report.in_zone
             result.compare(
                 Check.C7,
                 View.METRICS_OBSERVATIONS,
                 part,
                 observation.time_in_zone_ms,
-                report.exposure_ms,
+                None if figure is None else figure.time_in_zone_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C7,
+                View.METRICS_OBSERVATIONS,
+                f"aporte:{observation.episode_id}",
+                counted,
+                None if figure is None else figure.counted_ms,
+                day=day.day,
+            )
+            result.compare(
+                Check.C7,
+                View.METRICS_OBSERVATIONS,
+                f"controlado:{observation.episode_id}",
+                controlled,
+                None if figure is None else figure.controlled_ms,
                 day=day.day,
             )
 
 
 def _check_single_day(result: ZoneResult, day: DayEvidence, mine: Sequence[Observation]) -> None:
-    """C12: en una zona unipersonal ninguna vista da la cifra de una observación (D4)."""
+    """C12: en una zona unipersonal ninguna vista da la cifra de una observación (D4), ni horas ni
+    franjas de la exposición (R-EXP-9)."""
     result.compare(
         Check.C12,
         View.METRICS_OBSERVATIONS,
         "con_cifra",
         0,
-        sum(1 for r in day.metrics.observations if r.exposure_ms is not None),
+        sum(
+            1
+            for r in day.metrics.observations
+            if r.exposure_ms is not None or r.in_zone is not None
+        ),
+        unit=Unit.COUNT,
+        day=day.day,
+    )
+    zone_day = day.metrics.in_zone
+    result.compare(
+        Check.C12,
+        View.METRICS_DAY,
+        "horas_o_franjas",
+        0,
+        0 if zone_day is None else len(zone_day.hours) + len(zone_day.bands),
         unit=Unit.COUNT,
         day=day.day,
     )

@@ -195,6 +195,9 @@ DELEGATING_FUNCTIONS: frozenset[str] = frozenset(
         # A-154, E7: sin consultas propias; pide los insumos de cada mes a
         # ``ExposureService.month_inputs`` (registrado y guardado) con el contexto que recibe.
         "vigia_platform.fleet.application.zone_indicators.zone_months",
+        # A-154, E5: los meses de la serie única para Métricas y el historial. Solo llama a
+        # ``ExposureService.month_inputs`` (registrado y guardado), con el contexto que recibe.
+        "vigia_platform.accreditation.measured.service.read_in_zone",
     }
 )
 """Funciones de módulo con operación de datos que delegan en una operación guardada.

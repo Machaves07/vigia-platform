@@ -15,7 +15,10 @@ en la auditoría: son datos de máquina agregados, como las métricas.
   minuto a minuto de las señales es lo que más pesa.
 - ``observations``: los episodios de ``loop.episode`` que tocan el periodo, con la última
   clasificación de su hallazgo y, si la zona era unipersonal cuando ocurrió, su ventana. Sin fila
-  de estado todavía, cuenta como por revisar: nunca se omite.
+  de estado todavía, cuenta como por revisar: nunca se omite. Para su tiempo en zona (A-154, E5)
+  traen también su familia, su tier, si su último tramo sigue, la espera de cierre del catálogo
+  vigente al cierre (``CLOSING_WAIT_JOIN``) y si son del ensayo (``shared.trial``, a la hora de la
+  lectura).
 - ``active``: cuándo estuvo activa cada zona: montaje **y** uso aprobados (``productive``).
 
 Para el resumen de la Semana y el Mes (``MeasuredExposure.summary``), sin minutos ni tramos:
@@ -39,9 +42,10 @@ from sqlalchemy import text
 
 from vigia_platform.accreditation.measured.compute import MinuteInput, ObservationInput
 from vigia_platform.accreditation.measured.summary import PresenceInput, SlotInput
+from vigia_platform.loop.adapters.postgres.closing_wait import CLOSING_WAIT_JOIN
 from vigia_platform.loop.domain.enums import FindingLifecycleState, SubjectKind
 from vigia_platform.shared.db import ReadRows
-from vigia_platform.shared.trial import counts_from_sql
+from vigia_platform.shared.trial import counts_from_sql, trial_sql
 
 __all__ = ["MeasuredQueries", "SignalDay", "SignalTotal", "ZonePlace", "ZoneSlots"]
 
@@ -169,20 +173,28 @@ _SIGNAL_TOTALS: Final = text(
     " AND t.shift_date >= :first_day AND t.shift_date <= :last_day"
     " GROUP BY g.zone_id, g.signal_code"
 )
+_IS_TRIAL: Final = "COALESCE(fs.finding_state_id IS NOT NULL AND @T@, false)".replace(
+    "@T@", trial_sql("fs")
+)
+"""¿Es del ensayo el caso (A-152, ``shared.trial``)? Sin fila de estado, no."""
 _OBSERVATIONS: Final = text(
-    "SELECT e.zone_id, fs.finding_state_id, e.started_at, e.ended_at,"
+    "SELECT e.zone_id, e.episode_id, e.family, e.tier, e.continues_open, w.closing_wait_ms,"
+    " fs.finding_state_id, e.started_at, e.ended_at,"
     " e.total_condition_duration_ms, e.standard_id, e.standard_version, fs.lifecycle_state,"
     " fs.current_classification_outcome,"
     " CASE WHEN fs.single_occupancy_zone THEN fs.aggregation_window_minutes END"
-    " AS window_minutes"
+    " AS window_minutes, @TRIAL@ AS trial"
     " FROM loop.episode AS e"
     " LEFT JOIN loop.finding_state AS fs ON fs.organization_id = e.organization_id"
     " AND fs.plant_id = e.plant_id AND fs.zone_id = e.zone_id"
     " AND fs.subject_kind = :subject_kind AND fs.subject_id = e.episode_id"
+    "@WAIT@"
     " WHERE e.organization_id = :organization_id AND e.plant_id = ANY(CAST(:plant_ids AS uuid[]))"
     " AND e.zone_id = ANY(CAST(:zone_ids AS uuid[]))"
     " AND e.started_at < :end AND (e.ended_at > :start OR e.started_at >= :start)"
-    " ORDER BY e.started_at, e.episode_id"
+    " ORDER BY e.started_at, e.episode_id".replace("@WAIT@", CLOSING_WAIT_JOIN).replace(
+        "@TRIAL@", _IS_TRIAL
+    )
 )
 _ACTIVE: Final = text(
     "SELECT u.zone_id, greatest(u.effective_from, m.effective_from) AS since,"
@@ -411,9 +423,15 @@ class MeasuredQueries:
         return result
 
     async def observations(
-        self, rows: ReadRows, places: Sequence[ZonePlace], start: datetime, end: datetime
+        self,
+        rows: ReadRows,
+        places: Sequence[ZonePlace],
+        start: datetime,
+        end: datetime,
+        now: datetime,
     ) -> dict[uuid.UUID, list[ObservationInput]]:
-        """Los episodios de las zonas que tocan ``[start, end)``, con su última clasificación."""
+        """Los episodios de las zonas que tocan ``[start, end)``, con su última clasificación; lo
+        del ensayo, visto a la hora ``now``."""
         result: dict[uuid.UUID, list[ObservationInput]] = {}
         for row in await rows(
             _OBSERVATIONS,
@@ -423,6 +441,7 @@ class MeasuredQueries:
                 subject_kind=SubjectKind.FINDING.value,
                 start=start,
                 end=end,
+                now=now,
             ),
         ):
             state = row.lifecycle_state
@@ -441,6 +460,14 @@ class MeasuredQueries:
                     ),
                     outcome=row.current_classification_outcome,
                     window_minutes=row.window_minutes,
+                    episode_id=_uuid(row.episode_id),
+                    family=str(row.family),
+                    tier=str(row.tier),
+                    continues_open=bool(row.continues_open),
+                    closing_wait_ms=None
+                    if row.closing_wait_ms is None
+                    else int(row.closing_wait_ms),
+                    trial=bool(row.trial),
                 )
             )
         return result

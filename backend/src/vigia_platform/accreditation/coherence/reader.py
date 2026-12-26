@@ -9,8 +9,11 @@ cada vista, para que el comprobador mida lo que la plataforma enseña y no una c
 - lo guardado: ``ExposureRepository.stored`` (``accreditation.exposure_indicator``),
   ``MetricsRepository.stored`` (``program_metric_snapshot``) y los estados de
   ``accreditation.monthly_package``;
-- Métricas (A-139): ``MeasuredQueries`` y ``measured.compute.day_report``, con la ventana y las
-  franjas que usa ``MeasuredExposure``;
+- Métricas: ``MeasuredQueries`` y ``measured.compute.day_report``, con la ventana y las franjas que
+  usa ``MeasuredExposure``, y su exposición (A-154, E5) con los mismos meses de la serie
+  (``measured.service.in_zone_month``); el resumen de la Semana y el Mes
+  (``measured.summary.period_summary``) y los días con riesgo controlado del historial
+  (``measured.in_zone.controlled_by_day``), con el mismo código que sus rutas;
 - Proceso: ``ZoneMinuteQueries`` (turnos o día natural) con el mismo corte del ensayo
   (``zone_indicators.process_rows``), el mismo cierre de los periodos de una zona unipersonal
   (``indicators.closed_rows`` con ``CLOSED_GRACE``) y la misma exposición
@@ -75,9 +78,20 @@ from vigia_platform.accreditation.exposure.service import (
     MonthInputs,
 )
 from vigia_platform.accreditation.measured.compute import day_report
+from vigia_platform.accreditation.measured.in_zone import ZoneInZone, controlled_by_day
 from vigia_platform.accreditation.measured.repository import MeasuredQueries
 from vigia_platform.accreditation.measured.repository import ZonePlace as MeasuredPlace
-from vigia_platform.accreditation.measured.service import band_starts_at, windows_with_findings
+from vigia_platform.accreditation.measured.service import (
+    band_starts_at,
+    in_zone_month,
+    windows_with_findings,
+)
+from vigia_platform.accreditation.measured.summary import (
+    PeriodSummary,
+    band_cuts,
+    from_reports,
+    period_summary,
+)
 from vigia_platform.accreditation.metrics.repository import MetricsRepository
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.catalog.domain.catalog_version import AGGREGATION_WINDOW_MAX
@@ -336,6 +350,10 @@ class _Read:
     observations: tuple[Row[Any], ...]
     open_days: frozenset[date] = frozenset()
     """Los días con un periodo de Proceso que aún no cerró (un turno de noche en curso)."""
+    summary: PeriodSummary
+    """El resumen de la Semana y el Mes de esos días (A-154, E5)."""
+    controlled: Mapping[date, int | None]
+    """El riesgo controlado de cada día como lo dan los días del historial (A-154, E5)."""
 
 
 class _Checker:
@@ -421,6 +439,9 @@ class _Checker:
         losses = tuple(sorted({loss for month in months for loss in month.inputs.losses}))
         # Unipersonal si Métricas o el indicador la agregan (BR-LAZ-06): con la mayor ventana.
         windows = [m.inputs.window_minutes for m in months if m.inputs.single_occupancy]
+        # La serie de Métricas y del historial: los mismos meses que la referencia (A-154, E5).
+        metrics_series = ZoneInZone(months=tuple(in_zone_month(month.inputs) for month in months))
+        summaries: list[PeriodSummary] = []
         for month in months:
             wanted = [
                 day
@@ -434,7 +455,8 @@ class _Checker:
             if not wanted:
                 continue
             series = tuple(series_month(m.inputs) for m in months)
-            read = await self._days(context, zone, wanted, series, months)
+            read = await self._days(context, zone, wanted, series, months, metrics_series)
+            summaries.append(read.summary)
             if read.window is not None:
                 windows.append(read.window)
             for row in read.observations:
@@ -447,6 +469,7 @@ class _Checker:
                 _uuid(row.episode_id): listed_in_zone(dict(row._mapping))
                 for row in read.observations
             }
+            summarized = {found.day: found for found in read.summary.days}
             for day in wanted:
                 if day in read.open_days:
                     continue  # un turno de noche aún en curso: el día no está cerrado en Proceso
@@ -462,6 +485,8 @@ class _Checker:
                         start=_day_start(day, zone.timezone),
                         end=_day_start(day + _DAY, zone.timezone),
                         metrics=read.reports[day],
+                        summary=summarized.get(day),
+                        controlled_history_ms=read.controlled.get(day),
                         process_ms=in_zone.counted_ms,
                         process_controlled_ms=in_zone.controlled_ms,
                         process_trial_ms=in_zone.trial_ms,
@@ -492,6 +517,7 @@ class _Checker:
                 closed_grace=CLOSED_GRACE,
                 stored=stored,
                 trial_before=zone.trial_before,
+                summaries=tuple(summaries),
             )
         )
 
@@ -560,6 +586,7 @@ class _Checker:
         days: Sequence[date],
         series: Sequence[SeriesMonth],
         months: Sequence[MonthEvidence],
+        in_zone: ZoneInZone,
     ) -> _Read:
         first, last = days[0], days[-1]
         start, end = _day_start(first, zone.timezone), _day_start(last + _DAY, zone.timezone)
@@ -571,7 +598,7 @@ class _Checker:
         async def work(rows: ReadRows) -> _Read:
             measured = MeasuredQueries(zone.organization_id)
             margin = AGGREGATION_WINDOW_MAX * _MINUTE
-            found = await measured.observations(rows, [place], start - margin, end + margin)
+            found = await measured.observations(rows, [place], start - margin, end + margin, now)
             windows = windows_with_findings(marks, found, {zone.zone_id: (start, end)})
             window = windows.get(zone.zone_id)
             minutes = await measured.minutes(
@@ -620,6 +647,7 @@ class _Checker:
                     signals=(),
                     window_minutes=window,
                     closed_before=now - CLOSED_GRACE,
+                    in_zone=in_zone,
                 )
             # Proceso como lo sirve la ruta (A-154, E7): con su exposición, el ensayo cortado por
             # instante con el corte de la zona (el mismo pida el rango que pida) y, si la zona es
@@ -634,6 +662,33 @@ class _Checker:
             )
             single = zone.zone_id in marks
             closed = closed_rows(served, GroupBy.DAY, plants, now - CLOSED_GRACE if single else now)
+            summary = (
+                from_reports(reports[day] for day in days)
+                if window is not None
+                else period_summary(
+                    days=days,
+                    zone=tz,
+                    now=now,
+                    created_at=zone.created_at,
+                    slots=(),
+                    presence=(),
+                    observations=found.get(zone.zone_id, ()),
+                    cuts=band_cuts(band_starts_at(bands, end)),
+                    in_zone=in_zone,
+                )
+            )
+            controlled = (
+                {}
+                if window is not None
+                else controlled_by_day(
+                    in_zone,
+                    [
+                        (day, _day_start(day, zone.timezone), _day_start(day + _DAY, zone.timezone))
+                        for day in days
+                    ],
+                    now,
+                )
+            )
             process: dict[date, list[PeriodRow]] = {}
             for row in closed:
                 process.setdefault(row.shift_date, []).append(row)
@@ -643,6 +698,8 @@ class _Checker:
                 process={day: tuple(rows_) for day, rows_ in process.items()},
                 observations=observations,
                 open_days=frozenset(row.shift_date for row in served) - frozenset(process),
+                summary=summary,
+                controlled=controlled,
             )
 
         return await self._database.read_many(context, work)

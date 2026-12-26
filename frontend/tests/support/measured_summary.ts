@@ -46,6 +46,7 @@ function totals(exposure: number, running: number, received: number, expected: n
     minutes_received: received,
     running_ms: running,
     measured_ms: exposure,
+    seen_running_ms: exposure,
     exposure_ms: exposure,
     exposure_ratio: running === 0 ? null : exposure / running,
     confirmed_ms: 0,

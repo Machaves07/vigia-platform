@@ -10,6 +10,11 @@ Reunión del mes, que pide solo las zonas en uso (O-101). Las mismas cifras que
   nombre, BR-LAZ-122) con su tiempo en marcha y su exposición, y de cada señal declarada solo si
   **no cambió** o si **se abrió con la máquina en marcha** (nunca un porcentaje). Sin minutos,
   tramos, bajadas, velocidad ni identificadores de observación;
+- **la exposición** es ``in_zone`` (A-154, E5): la de cada día, igual a la del día de
+  ``GET /accreditation/measured-exposure`` (``p_resumen_igual_al_dia``), la del periodo y, en
+  ``in_zone_hours`` e ``in_zone_bands``, la de cada hora de pared y cada franja en todos los días,
+  cortadas por instante. ``totals``, ``hours`` y ``bands`` son lo visto en marcha (A-139), otra
+  magnitud;
 - una zona unipersonal sale agregada a su ventana (BR-LAZ-06): sus días, con
   ``aggregation_minutes``, y sin horas, franjas ni señales (``null``);
 - ``400 period_too_long`` con más de 31 días o de 155 zona-días (un mes de 5 zonas);
@@ -32,10 +37,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from vigia_platform.accreditation.adapters.http.measured_routes import (
     MEASURED_PATH,
     MeasuredCountsOut,
+    MeasuredInZoneHourOut,
+    MeasuredInZoneOut,
+    MeasuredInZoneStatesOut,
     MeasuredNodeOut,
     MeasuredTotalsOut,
     measured_counts,
     measured_date,
+    measured_in_zone,
+    measured_in_zone_hour,
+    measured_in_zone_states,
     measured_node,
     measured_totals,
 )
@@ -78,6 +89,8 @@ class MeasuredSummaryDayOut(_Strict):
     """Hasta dónde se espera algún dato: 0 en un día que aún no empieza."""
     totals: MeasuredTotalsOut
     counts: MeasuredCountsOut
+    in_zone: MeasuredInZoneOut | None = None
+    """La exposición del día (A-154, E5), la misma del día de Métricas."""
 
 
 class MeasuredSummaryHourOut(_Strict):
@@ -109,6 +122,14 @@ class MeasuredSummaryBandOut(_Strict):
     counts: MeasuredCountsOut
 
 
+class MeasuredSummaryInZoneBandOut(MeasuredInZoneStatesOut):
+    """La exposición de una franja (``HH:MM`` a ``HH:MM``; si ``to`` no es mayor, cruza la
+    medianoche) en todos los días del periodo, por instante (A-154, E5)."""
+
+    from_: str = Field(serialization_alias="from")
+    to: str
+
+
 class MeasuredSummarySignalOut(_Strict):
     signal_code: str
     role: str
@@ -138,6 +159,14 @@ class MeasuredSummaryZoneOut(_Strict):
     bands: tuple[MeasuredSummaryBandOut, ...] | None
     signals: tuple[MeasuredSummarySignalOut, ...] | None
     """``null`` en una zona unipersonal."""
+    in_zone: MeasuredInZoneOut | None = None
+    """La exposición del periodo: sus días juntos (A-154, E5)."""
+    in_zone_hours: tuple[MeasuredInZoneHourOut, ...] | None = None
+    """La exposición de cada hora de pared en todos los días; ``null`` en una zona unipersonal o
+    sin cifras."""
+    in_zone_bands: tuple[MeasuredSummaryInZoneBandOut, ...] | None = None
+    """La exposición de cada franja en todos los días; ``null`` en una zona unipersonal o sin
+    cifras."""
     counts_from: date | None = None
     """El día desde el que cuenta, si ya llegó (A-152). Los anteriores son del ensayo: si el periodo
     lo cruza, ni se suman ni van en ``days``; si es entero anterior, va completo."""
@@ -159,6 +188,7 @@ def _day(found: DaySummary) -> MeasuredSummaryDayOut:
         elapsed_minutes=found.elapsed_minutes,
         totals=measured_totals(found.totals, found.totals.exposure_ratio),
         counts=measured_counts(found.counts),
+        in_zone=measured_in_zone(found.in_zone),
     )
 
 
@@ -192,6 +222,22 @@ def _band(found: BandSummary) -> MeasuredSummaryBandOut:
     )
 
 
+def _in_zone_bands(
+    bands: tuple[BandSummary, ...] | None,
+) -> tuple[MeasuredSummaryInZoneBandOut, ...] | None:
+    if bands is None or any(band.in_zone is None for band in bands):
+        return None
+    return tuple(
+        MeasuredSummaryInZoneBandOut(
+            from_=f"{band.start:%H:%M}",
+            to=f"{band.end:%H:%M}",
+            **measured_in_zone_states(band.in_zone),
+        )
+        for band in bands
+        if band.in_zone is not None
+    )
+
+
 def _zone(zone: ZoneSummary) -> MeasuredSummaryZoneOut:
     period = zone.period
     return MeasuredSummaryZoneOut(
@@ -221,6 +267,11 @@ def _zone(zone: ZoneSummary) -> MeasuredSummaryZoneOut:
             )
             for signal in zone.signals
         ),
+        in_zone=measured_in_zone(zone.in_zone),
+        in_zone_hours=None
+        if period.in_zone_hours is None
+        else tuple(measured_in_zone_hour(hour) for hour in period.in_zone_hours),
+        in_zone_bands=_in_zone_bands(period.bands),
         counts_from=zone.place.counts_from,
     )
 

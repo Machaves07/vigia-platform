@@ -22,9 +22,11 @@ A-141).
 ``ClosedFindingsQuery.summary`` es la otra sentencia (A-141): cuántas hay de cada estado por zona, y
 las de riesgo controlado **por día de la planta y zona**, que son cientos y nadie abre una a una:
 los ``CONTROLLED_DAYS`` días más recientes que tienen alguna (o los anteriores a ``before``), con
-cuántas y cuánta exposición. La exposición del día son los minutos que toca alguna de ellas y
+cuántas y lo visto en marcha (A-139, ``exposure_ms``): los minutos que toca alguna de ellas y
 ninguna otra observación (``accreditation.measured.compute.owner``: la de riesgo controlado cede el
-minuto); en zona unipersonal no sale (BR-LAZ-06) y el día es el de la ventana.
+minuto); en zona unipersonal no sale (BR-LAZ-06) y el día es el de la ventana. Cada día trae
+también el huso de su planta y si la zona es unipersonal: su riesgo controlado **desde la serie
+única** (A-154, E5) lo añade el servicio (``ClosedFindingsService.summary``), no esta sentencia.
 
 **Sin auditoría de consulta** (BR-LAZ-09): la sentencia nunca lee el expediente; la ficha de vida
 que abre cada fila sí se audita. **Alcance** (BR-LAZ-01): la seguridad a nivel de fila acota la
@@ -205,7 +207,8 @@ _SUMMARY: Final = """@SCOPE@finished AS MATERIALIZED (
            (CASE WHEN f.single_occupancy_zone
                  THEN date_bin(make_interval(mins => f.aggregation_window_minutes),
                                f.occurred_at_exact, TIMESTAMPTZ 'epoch')
-                 ELSE f.occurred_at_exact END AT TIME ZONE pl.timezone)::date AS day
+                 ELSE f.occurred_at_exact END AT TIME ZONE pl.timezone)::date AS day,
+           pl.timezone
     FROM loop.finding_state f
     JOIN zones z
       ON f.organization_id = z.organization_id AND f.plant_id = z.plant_id
@@ -286,7 +289,8 @@ measured AS (
     FROM minutes m GROUP BY m.zone_id, m.day
 ),
 days AS (
-    SELECT c.day, c.plant_id, c.zone_id, count(*) AS total, e.exposure_ms
+    SELECT c.day, c.plant_id, c.zone_id, count(*) AS total, e.exposure_ms,
+           min(c.timezone) AS timezone, bool_or(c.single_occupancy_zone) AS single_occupancy
     FROM controlled c
     LEFT JOIN measured e ON e.zone_id = c.zone_id AND e.day = c.day
     GROUP BY c.day, c.plant_id, c.zone_id, e.exposure_ms

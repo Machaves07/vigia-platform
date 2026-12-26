@@ -387,6 +387,7 @@ def _accreditation(services: LazServices) -> Mapping[str, object]:
                 database=services.database,
                 authorizer=services.authorizer,
                 catalog=catalog_query_ports(services.database).catalog,
+                exposure=_exposure(services),
                 clock=services.clock,
                 pool=get_cpu_pool(),
             ),

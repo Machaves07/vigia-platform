@@ -48,6 +48,7 @@ def _windows(catalog: _Catalog, zones: Sequence[uuid.UUID]) -> dict[uuid.UUID, i
         database=None,  # type: ignore[arg-type]
         authorizer=None,  # type: ignore[arg-type]
         catalog=catalog,  # type: ignore[arg-type]
+        exposure=None,  # type: ignore[arg-type]
         clock=SimpleNamespace(now=lambda: datetime(2026, 3, 10, tzinfo=UTC)),  # type: ignore[arg-type]
         pool=None,  # type: ignore[arg-type]
     )

@@ -38,16 +38,20 @@ from vigia_platform.accreditation.adapters.http.services import (
     ACCREDITATION_STATE_KEY,
     AccreditationHttp,
 )
+from vigia_platform.accreditation.exposure.service import ExposureService
 from vigia_platform.accreditation.measured import service as measured_service
 from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.catalog.adapters.postgres.catalog_query import PostgresCatalogQuery
+from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.fleet.adapters.http.zone_minutes import ZONE_INDICATORS_STATE_KEY
 from vigia_platform.fleet.application.zone_indicators import ZoneIndicators
 from vigia_platform.identity.authz.authorize import decide
 from vigia_platform.identity.authz.matrix import PermissionKey
+from vigia_platform.ledger.application.coverage import CoverageService
 from vigia_platform.loop.adapters.http.services import LOOP_STATE_KEY, LoopHttp
 from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.application.inbox import InboxService
+from vigia_platform.loop.config.repository import PostgresLoopConfigurationRepository
 from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.shared.context import Role, ScopeLevel
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -92,10 +96,23 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[FleetStack]:
         catalog = PostgresCatalogQuery(built.database)
         clock = built.authz.sessions.clock
         pool = CpuPool(clock, max_workers=2)
+        ports = catalog_query_ports(built.database)
         measured = MeasuredExposure(
             database=built.database,
             authorizer=built.authz.authorizer,
             catalog=catalog,
+            # A-154, E5: la exposición pliega la serie del indicador mensual, con la cobertura real.
+            exposure=ExposureService(
+                database=built.database,
+                authorizer=built.authz.authorizer,
+                catalog=ports.catalog,
+                gates=ports.gates,
+                coverage=CoverageService(
+                    database=built.database, audit=built.authz.sessions.audit, clock=clock
+                ),
+                settings=PostgresLoopConfigurationRepository(built.database),
+                clock=clock,
+            ),
             clock=clock,
             pool=pool,
         )
@@ -1086,6 +1103,8 @@ def test_the_lists_say_the_exposure_of_the_day(stack: FleetStack) -> None:
             "zone_id": str(zone),
             "count": 2,
             "exposure_ms": day["totals"]["controlled_ms"],
+            # Esta pila no conecta la serie al historial (A-154, E5): «sin dato», nunca 0.
+            "controlled_ms": None,
         }
     ]
     assert day["totals"]["controlled_ms"] == 1_000
