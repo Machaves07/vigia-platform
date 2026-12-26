@@ -2,9 +2,9 @@
  * Lo que dice AngeLIA en Métricas (A-138, A-139): frases fijas elegidas por reglas, en primera
  * persona y de tú. Sale de las cifras del servidor, aconseja por dónde empezar y no decide nada.
  *
- * Ninguna frase habla del estado de una zona (P2): si no vio a nadie con la máquina en marcha, solo
- * dice que no lo vio en los minutos con dato; sin datos, que no sabe qué pasó. La cifra es lo visto en
- * marcha (A-139), no la exposición, que es el tiempo en zona (A-154).
+ * Ninguna frase habla del estado de una zona (P2): si no contó tiempo en zona, solo dice que no lo
+ * contó en lo observable; sin datos, que no sabe qué pasó. La cifra es la exposición, el tiempo en zona
+ * de la serie (A-154, E6); lo visto con la máquina en marcha (A-139) no sale en la frase.
  */
 import { createElement, Fragment, type ReactNode } from 'react';
 
@@ -14,9 +14,10 @@ import type {
   MeasuredNode,
   MeasuredZone,
 } from '@/ports/scr13Measured';
+import { countedOf, missingOf, ratioValue, type InZone } from '@/pages/shared/inZone';
 import { isTrialDay } from '@/pages/shared/Trial';
 import { text } from '@/texts';
-import { clockAt, counted, decimal, fill, percent, rich, weekday } from './format';
+import { clockAt, counted, fill, rich, weekday } from './format';
 import { duration } from '@/texts/duration';
 
 export interface Speech {
@@ -37,8 +38,6 @@ function when(day: string, today: string): string {
     ? text('scr13_day.when.today')
     : fill('scr13_day.when.day', { weekday: weekday(day) });
 }
-
-const capital = (value: string) => value.charAt(0).toLocaleUpperCase('es-CO') + value.slice(1);
 
 /** Lo que vale la pena decir de las observaciones: cuántas faltan y, a quien clasifica, el consejo. */
 function aboutReview(counts: MeasuredCounts, canClassify: boolean): string {
@@ -82,34 +81,68 @@ export function silentSpeech(zones: readonly ZoneDay[], today: string): Speech {
   };
 }
 
+/**
+ * La frase de la exposición (A-154, E6): el tiempo en zona que suma, sobre lo observable, lo por
+ * revisar y el riesgo controlado aparte (D3). Sin cifras, por qué (D11: sin señal dura, nunca 0).
+ * `zones`: con más de una, la suma de las zonas y el porcentaje «hasta» (R-EXP-10).
+ */
+function exposureSaid(
+  inZone: InZone | null | undefined,
+  values: Readonly<Record<string, string>>,
+  zones = 1,
+): ReactNode | null {
+  const found = countedOf(inZone);
+  if (found === null) return fill(`scr13_day.say.in_zone_${missingOf(inZone)}`, values);
+  if (found.counted === 0 && found.controlled === 0) return null;
+  const parts: ReactNode[] = [];
+  if (found.counted === 0)
+    parts.push(
+      rich('scr13_day.say.in_zone_all_controlled', {
+        ...values,
+        controlled: duration(found.controlled),
+      }),
+    );
+  else {
+    const ratio = ratioValue(inZone, zones);
+    const key =
+      zones > 1
+        ? ratio === null
+          ? 'scr13_day.say.in_zone_zones'
+          : 'scr13_day.say.in_zone_zones_ratio'
+        : ratio === null
+          ? 'scr13_day.say.in_zone'
+          : 'scr13_day.say.in_zone_ratio';
+    parts.push(rich(key, { ...values, duration: duration(found.counted), percent: ratio ?? '' }));
+    if (found.pending > 0)
+      parts.push(' ', rich('scr13_day.say.in_zone_pending', { part: duration(found.pending) }));
+    if (found.controlled > 0)
+      parts.push(
+        ' ',
+        rich('scr13_day.say.in_zone_controlled', { controlled: duration(found.controlled) }),
+      );
+  }
+  if (found.inProgress) parts.push(' ', text('scr13_day.say.in_zone_in_progress'));
+  return createElement(Fragment, null, ...parts);
+}
+
 export function zoneSpeech(entry: ZoneDay, today: string, canClassify: boolean): Speech {
   const { day, name } = entry;
   const { totals, counts } = day;
   if (totals.minutes_received === 0) return silentSpeech([entry], today);
-  if (totals.exposure_ms === 0)
+  const said = exposureSaid(day.in_zone, { place: name });
+  if (said === null)
     return {
       said: fill('scr13_day.say.no_exposure', { place: name }),
-      advice: text('scr13_day.say.no_exposure_hint'),
+      advice: aboutActivation(entry) ?? text('scr13_day.say.no_exposure_hint'),
     };
-  const values = {
-    place: name,
-    duration: duration(totals.exposure_ms),
-    percent: percent(totals.exposure_ratio),
-    moments: counted('scr13_day.say.moments', day.exposure_moments),
-    part: duration(totals.pending_ms),
-  };
-  let key = 'scr13_day.say.zone';
-  if (totals.controlled_ms === totals.exposure_ms) key = 'scr13_day.say.zone_controlled';
-  else if (totals.controlled_ms > 0)
-    key =
-      totals.controlled_ms + totals.pending_ms === totals.exposure_ms
-        ? 'scr13_day.say.zone_pending'
-        : 'scr13_day.say.zone_mixed';
   return {
-    said: rich(key, values),
+    said,
     advice: aboutActivation(entry) ?? aboutReview(counts, canClassify),
   };
 }
+
+/** El riesgo controlado del día según la serie (D3); sin cifras, nada. */
+const controlledOf = ({ day }: ZoneDay): number => countedOf(day.in_zone)?.controlled ?? 0;
 
 /**
  * Por qué zona empezar: de las que tienen observaciones por revisar, primero aquellas en que nada fue
@@ -123,7 +156,7 @@ export function startingZone(zones: readonly ZoneDay[]): ZoneDay | null {
   return (
     [...pending].sort(
       (a, b) =>
-        Number(a.day.totals.controlled_ms > 0) - Number(b.day.totals.controlled_ms > 0) ||
+        Number(controlledOf(a) > 0) - Number(controlledOf(b) > 0) ||
         b.day.counts.pending - a.day.counts.pending,
     )[0] ?? null
   );
@@ -134,42 +167,28 @@ export function nodeSpeech(
   node: MeasuredNode,
   zones: readonly ZoneDay[],
   place: string,
-  today: string,
   canClassify: boolean,
 ): Speech {
-  const day = zones[0]?.day.day ?? today;
-  const moment = when(day, today);
-  if (node.totals.exposure_ms === 0)
+  const several = zones.length > 1;
+  const exposure = exposureSaid(
+    node.in_zone,
+    { place: several ? place : (zones[0]?.name ?? place) },
+    several ? zones.length : 1,
+  );
+  if (exposure === null)
     return {
       said: fill('scr13_day.say.no_exposure', { place }),
       advice: text('scr13_day.say.no_exposure_hint'),
     };
-  const values = {
-    when: capital(moment),
-    place,
-    duration: duration(node.totals.exposure_ms),
-    percent: percent(node.totals.exposure_ratio),
-  };
-  const top = zones.find(({ zone }) => zone.zone_id === node.top_zone_id);
-  const several = zones.length > 1;
-  const share =
-    several && top !== undefined && node.top_zone_share !== null
-      ? ` ${fill('scr13_day.say.share', {
-          share: `${decimal(node.top_zone_share * 100, 0)}\u00a0%`,
-          zone: top.name,
-        })}`
-      : null;
-  // Las zonas sin nodo no son la misma máquina: no hay porcentaje conjunto.
-  const joint = node.totals.exposure_ratio !== null;
-  const key = !several ? 'node_single' : joint ? 'node' : 'node_apart';
-  const said = createElement(Fragment, null, rich(`scr13_day.say.${key}`, values), share);
+  const said = exposure;
   if (zones.every(({ day: each }) => each.active.length === 0))
     return { said, advice: text('scr13_day.say.zones_inactive') };
   const start = startingZone(zones);
   if (start === null || !canClassify) return { said, advice: aboutReview(node.counts, false) };
-  const uncontrolled =
-    several && start.day.totals.controlled_ms === 0 && start.zone.zone_id !== node.top_zone_id;
-  const advice = uncontrolled ? 'start_with_uncontrolled' : 'start_with';
+  const advice =
+    several && controlledOf(start) === 0 && zones.some((each) => controlledOf(each) > 0)
+      ? 'start_with_uncontrolled'
+      : 'start_with';
   return {
     said,
     advice: `${fill(`scr13_day.say.${advice}`, { zone: start.name })} ${counted('scr13_day.say.left', start.day.counts.pending)}`,

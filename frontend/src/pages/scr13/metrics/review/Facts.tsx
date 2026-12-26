@@ -4,6 +4,7 @@
  */
 import { useId, type ReactNode } from 'react';
 
+import { figureOf } from '@/pages/shared/inZone';
 import { text } from '@/texts';
 import { Hatch, useChartWidth } from '../chart';
 import { Table, Tables } from '../Details';
@@ -50,13 +51,15 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
       Math.abs(point.at - at) <= REACH,
   );
   const speed = [speedAt(entry, at) ?? UNKNOWN, 'speed'] as const;
+  // La exposición de la observación es su tiempo en zona (R-EXP-8, D7); lo visto en marcha va
+  // aparte y con su nombre (R-EXP-11). En una zona unipersonal, ninguna de las dos (R-EXP-9).
+  const figure = figureOf(observation, zone.single_occupancy);
+  const seen = observation.exposure_ms ?? 0;
   const facts: readonly (readonly [string, string])[] = zone.single_occupancy
     ? [speed]
     : [
-        [
-          (observation.exposure_ms ?? 0) === 0 ? UNKNOWN : duration(observation.exposure_ms ?? 0),
-          'exposure',
-        ],
+        [figure.value ?? UNKNOWN, 'exposure'],
+        [seen === 0 ? UNKNOWN : duration(seen), 'seen'],
         [entries === 0 ? UNKNOWN : counted('scr13_review.fact.times', entries), 'entries'],
         speed,
         [text(others ? 'scr13_review.fact.yes' : 'scr13_review.fact.no'), 'more'],
@@ -71,6 +74,11 @@ export function Facts({ entry, index }: FactsProps): ReactNode {
           </div>
         ))}
       </dl>
+      {figure.notes.length > 0 && (
+        <p className={metrics.muted} data-part="in_zone_notes">
+          {figure.notes.join(' · ')}
+        </p>
+      )}
       {shared && !zone.single_occupancy && (
         <p className={metrics.muted} data-part="shared_minute">
           {text('scr13_review.fact.shared')}

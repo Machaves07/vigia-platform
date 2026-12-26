@@ -453,10 +453,11 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
       [...row.querySelectorAll('th, td')].map((cell) => cell.textContent),
     );
     expect(rows).toEqual(
+      // La exposición del mes es el tiempo en zona de la serie (A-154, E6), la de «Mes».
       [month[0], month[1]].map((zone, index) => [
         zoneName(index),
-        duration(zone?.totals.exposure_ms ?? 0),
-        percent(zone?.totals.exposure_ratio ?? null),
+        duration(zone?.in_zone?.counted_ms ?? -1),
+        percent(zone?.in_zone?.ratio ?? null),
         String(zone?.counts.confirmed),
       ]),
     );
@@ -529,13 +530,13 @@ describe('Reunión del mes · el mes en curso', { timeout: 60_000 }, () => {
     expect((await view.shown('zones')).textContent).toContain(zoneName(2));
   });
 
-  it('m_al_menos: si faltan días con dato, lo dice, y la exposición es «al menos»', async () => {
+  it('m_parcial: si faltan días con dato, lo dice, y la exposición lleva la marca de parcial', async () => {
     const view = await open({ missing: 3 });
     const table = await view.shown('zones_table');
     const exposure = [...table.querySelectorAll('tbody tr')].map(
       (row) => row.querySelector('td')?.textContent,
     );
-    expect(exposure[0]).toBe(`al menos ${duration(8 * 30_000)}`);
+    expect(exposure[0]).toBe(`${duration(8 * 30_000)} · ${text('common.in_zone.partial')}`);
     expect(exposure[1]).toBe(duration(11 * 60_000));
     expect(view.part('gap')?.textContent).toBe(
       `${zoneName(0)}: faltan 3 días con dato, de 11. No sé qué pasó esos días.`,

@@ -5,7 +5,8 @@ import { Link } from 'react-router';
 
 import { roleOf } from '@/pages/scr08/observations/role';
 import { lastDay } from '@/pages/scr08/observations/rows';
-import { conjunction, counted, fill, longDay, percent } from '@/pages/scr13/metrics/format';
+import { conjunction, counted, fill, longDay } from '@/pages/scr13/metrics/format';
+import { inZoneMarks, inZoneValue, ratioValue } from '@/pages/shared/inZone';
 import { duration } from '@/texts/duration';
 import { gapsOf } from '@/pages/scr13/metrics/gaps';
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
@@ -191,11 +192,14 @@ function Figures({ figures }: { readonly figures: readonly Figure[] }): ReactNod
   );
 }
 
-/** Cuánto, en una zona. Si faltan días o minutos con dato, pudo ser más: «al menos». */
+/**
+ * La exposición del mes en una zona (A-154, E6): el tiempo en zona de la serie, la misma que el
+ * indicador mensual, con sus marcas («en curso, hasta ahora» o «parcial»). Sin señal dura, «No
+ * calculable», nunca 0; sin ningún minuto, «Sin datos».
+ */
 function exposureText(zone: MeasuredSummaryZone): string {
   if (zone.totals.minutes_received === 0) return text('scr12_month.zone.no_data');
-  const said = duration(zone.totals.exposure_ms);
-  return gapsOf(zone) === null ? said : fill('scr12_month.zone.at_least', { exposure: said });
+  return [inZoneValue(zone.in_zone), ...inZoneMarks(zone.in_zone)].join(' · ');
 }
 
 function gapText(zone: MeasuredSummaryZone, name: string): string | null {
@@ -215,8 +219,11 @@ function Bands({
   readonly nameOf: (id: string) => string;
   readonly printing: boolean;
 }): ReactNode {
-  const banded = zones.filter((zone) => zone.bands !== null);
-  const bandsOf = (zone: MeasuredSummaryZone) => zone.bands ?? [];
+  // Las franjas de la exposición, de la serie (`in_zone_bands`); una zona unipersonal no tiene.
+  const banded = zones.filter((zone) => zone.in_zone_bands != null);
+  const bandsOf = (zone: MeasuredSummaryZone) => zone.in_zone_bands ?? [];
+  const heard = (zone: MeasuredSummaryZone, from: string) =>
+    (zone.bands ?? []).find((band) => band.from === from)?.minutes_received !== 0;
   const spans = [
     ...new Set(banded.flatMap((zone) => bandsOf(zone).map(({ from, to }) => `${from} a ${to}`))),
   ];
@@ -248,9 +255,9 @@ function Bands({
                   const band = bandsOf(zone).find(({ from, to }) => `${from} a ${to}` === span);
                   return (
                     <td key={zone.zone_id}>
-                      {band === undefined || band.minutes_received === 0
+                      {band === undefined || !heard(zone, band.from)
                         ? text('scr12_month.zone.no_data')
-                        : duration(band.exposure_ms)}
+                        : duration(band.counted_ms)}
                     </td>
                   );
                 })}
@@ -362,8 +369,13 @@ export function Happened({
                     <th scope="row">
                       <Link to={`${inMonth}&z=${zone.zone_id}`}>{nameOf(zone.zone_id)}</Link>
                     </th>
-                    <td>{exposureText(zone)}</td>
-                    <td>{percent(zone.totals.exposure_ratio)}</td>
+                    <td
+                      data-part="month_in_zone"
+                      data-status={zone.in_zone?.status ?? 'unavailable'}
+                    >
+                      {exposureText(zone)}
+                    </td>
+                    <td>{ratioValue(zone.in_zone) ?? '—'}</td>
                     <td>{zone.counts.confirmed}</td>
                   </tr>
                 ))}

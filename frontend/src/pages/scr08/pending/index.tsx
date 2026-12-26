@@ -38,9 +38,11 @@ import { ObservationRow } from '../observations/ObservationRow';
 import {
   byDay,
   dayTitle,
+  figureOfRow,
   lastDay,
   longestOf,
   placed,
+  seenOfRow,
   waiting,
   type Placed,
 } from '../observations/rows';
@@ -270,7 +272,8 @@ export default function Page(): ReactNode {
         dated={dated}
         zoneName={nameOf(item.zone_id)}
         showZone={zoneId === null}
-        exposureMs={item.exposure_ms}
+        figure={figureOfRow(item)}
+        seenMs={seenOfRow(item)}
         longest={longest}
         strong={tab === 'to_review' || tab === 'doubtful'}
         note={

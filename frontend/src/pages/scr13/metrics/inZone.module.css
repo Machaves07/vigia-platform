@@ -1,0 +1,80 @@
+/* La exposición del día por hora (A-154, E6): barras apiladas por estado. */
+.scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.scroll:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.strip {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 40rem;
+}
+
+.hours {
+  display: grid;
+  gap: 3px;
+  height: 8rem;
+  margin: 0;
+  padding: 0;
+  border-block-end: 1px solid var(--color-text-muted);
+  list-style: none;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+}
+
+.value {
+  margin-block-end: 2px;
+  font-size: var(--font-size-xsmall);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bar {
+  display: block;
+  width: min(1.375rem, 80%);
+}
+
+.bar:first-of-type {
+  border-radius: 4px 4px 0 0;
+}
+
+.bar[data-state='confirmed'] {
+  background: var(--measure-confirmed);
+}
+
+.bar[data-state='pending'] {
+  background: var(--measure-pending);
+}
+
+.bar[data-state='controlled'] {
+  background: var(--measure-controlled);
+}
+
+.axis {
+  display: grid;
+  gap: 3px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xsmall);
+  text-align: center;
+}
+
+.windows {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}

@@ -18,6 +18,7 @@ import type {
 import { ScrollBox } from '@/pages/scr13/shared/ScrollBox';
 import { text } from '@/texts';
 import type { Span } from './DayChart';
+import { figureOf } from '@/pages/shared/inZone';
 import { clockAt, counted, edgeAt, fill } from './format';
 import { duration } from '@/texts/duration';
 import type { Filter, Order } from './location';
@@ -110,13 +111,15 @@ export function ObservationList(props: ObservationListProps): ReactNode {
     observation,
   }));
   const rows = all.filter(({ observation }) => matches(filter, observation.state));
-  const longest = Math.max(1, ...rows.map(({ observation }) => observation.exposure_ms ?? 0));
+  // La cifra de cada observación es su tiempo en zona (R-EXP-8, D7); en una zona unipersonal no hay
+  // ninguna (R-EXP-9): ni barra ni orden por largo.
+  const single = zone.single_occupancy;
+  const lengthOf = (observation: MeasuredObservation) => figureOf(observation, single).ms ?? 0;
+  const longest = Math.max(1, ...rows.map(({ observation }) => lengthOf(observation)));
   const shown =
     order === 'hour'
       ? rows
-      : [...rows].sort(
-          (a, b) => (b.observation.exposure_ms ?? 0) - (a.observation.exposure_ms ?? 0),
-        );
+      : [...rows].sort((a, b) => lengthOf(b.observation) - lengthOf(a.observation));
 
   const report = useCallback(() => {
     const element = box.current;
@@ -162,7 +165,8 @@ export function ObservationList(props: ObservationListProps): ReactNode {
       key={entry.index}
       {...entry}
       time={clockAt(day.start, entry.observation.at, zone.timezone)}
-      share={(entry.observation.exposure_ms ?? 0) / longest}
+      share={lengthOf(entry.observation) / longest}
+      single={single}
       canClassify={canClassify}
       canAct={canAct}
       pointed={pointed === entry.index}
@@ -282,6 +286,7 @@ function ObservationRow({
   observation,
   time,
   share,
+  single,
   canClassify,
   canAct,
   pointed,
@@ -292,6 +297,7 @@ function ObservationRow({
 }: Row & {
   readonly time: string;
   readonly share: number;
+  readonly single: boolean;
   readonly canClassify: boolean;
   readonly canAct: boolean;
   readonly pointed: boolean;
@@ -301,8 +307,7 @@ function ObservationRow({
   readonly onOpen: (observation: MeasuredObservation) => void;
 }): ReactNode {
   const state = observation.closed ? text('scr13_day.state.closed') : stateName(observation.state);
-  const exposure = observation.exposure_ms ?? 0;
-  const length = exposure > 0 ? duration(exposure) : '—';
+  const figure = figureOf(observation, single);
   // Los espacios separan las columnas para quien las oye en vez de verlas.
   const content = (
     <>
@@ -312,7 +317,15 @@ function ObservationRow({
           <span data-state={observation.state} style={{ width: `${String(share * 100)}%` }} />
         )}
       </span>
-      <span className={styles.amount}>{length}</span>{' '}
+      <span className={styles.amount} data-part="observation_in_zone">
+        {figure.value ?? ''}
+        {figure.notes.map((note) => (
+          <small key={note} data-part="observation_note">
+            {' '}
+            {note}
+          </small>
+        ))}
+      </span>{' '}
       <span className={styles.state}>
         <StateIcon state={observation.state} />
         {state}

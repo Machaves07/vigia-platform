@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import * as metricsFormat from '@/pages/scr13/metrics/format';
 import * as processFormat from '@/pages/scr13/process/format';
 import { ObservationRow } from '@/pages/scr08/observations/ObservationRow';
+import { figureOf } from '@/pages/shared/inZone';
 import { text } from '@/texts';
 import * as single from '@/texts/duration';
 import { duration, durationOfMinutes, durationPerHour, formatDuration } from '@/texts/duration';
@@ -96,6 +97,7 @@ const NOT_FORMATTERS = new Set(['durationMsOf']);
 
 /** Las pantallas que pintan duraciones de la zona. */
 const PAINTERS = [
+  'pages/shared/inZone.tsx',
   'components/EpisodePhotoPanel/EpisodePhotoPanel.tsx',
   'components/EpisodePhotoPanel/TimeInZone.tsx',
   'pages/scr08/detail/DetailView.tsx',
@@ -107,6 +109,8 @@ const PAINTERS = [
   'pages/scr13/ProgramPage.tsx',
   'pages/scr13/Views.tsx',
   'pages/scr13/metrics/Day.tsx',
+  'pages/scr13/metrics/InZoneCards.tsx',
+  'pages/scr13/metrics/InZoneHours.tsx',
   'pages/scr13/metrics/DayChart.tsx',
   'pages/scr13/metrics/Details.tsx',
   'pages/scr13/metrics/ObservationList.tsx',
@@ -182,7 +186,7 @@ describe('un solo formateador de duraciones (A-154, R-EXP-12)', () => {
     const code = new Map(files);
     const missing = PAINTERS.filter(
       (name) =>
-        !/from '@\/texts\/duration'|from '@\/components\/EpisodePhotoPanel\/EpisodePhotoPanel'/.test(
+        !/from '@\/texts\/duration'|from '@\/components\/EpisodePhotoPanel\/EpisodePhotoPanel'|from '@\/pages\/shared\/inZone'/.test(
           code.get(name) ?? '',
         ),
     );
@@ -216,7 +220,9 @@ describe('un solo formateador de duraciones (A-154, R-EXP-12)', () => {
                 time: '10:00',
                 zoneName: 'Zona sintética',
                 showZone: false,
-                exposureMs: ms,
+                // La fila de la lista pinta el tiempo en zona con el mismo formateador (E6).
+                figure: figureOf({ time_in_zone_ms: ms, counted_status: 'counts' }, false),
+                seenMs: null,
                 longest: Math.max(1, ms),
                 note: null,
                 action: 'Ver',
@@ -228,7 +234,7 @@ describe('un solo formateador de duraciones (A-154, R-EXP-12)', () => {
           );
           const row = view.container.querySelector('[data-part="exposure"]');
           expect(row?.querySelector('b')?.textContent).toBe(said);
-          expect(row?.querySelector('small')?.textContent).toBe(text('scr08_lists.seen_running'));
+          expect(row?.querySelector('small')?.textContent).toBe(text('common.in_zone.short'));
           view.unmount();
         }),
       );

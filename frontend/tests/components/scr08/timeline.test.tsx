@@ -1212,10 +1212,25 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
       asked.push(url);
       return HttpResponse.json({
         ...EMPTY_INBOX,
-        items: [row(other(1), { exposure_ms: 5_000 }), row(FINDING, { exposure_ms: 90_000 })],
+        items: [
+          row(other(1), { exposure_ms: 5_000 }),
+          row(FINDING, {
+            exposure_ms: 90_000,
+            time_aggregated: false,
+            time_in_zone_ms: 120_000,
+            time_in_zone_approximate: false,
+            counted_status: 'counts',
+            shared_ms: 0,
+            uncovered_ms: 0,
+          }),
+        ],
       });
     };
     await opened(env);
+    // La cifra es su tiempo en zona (A-154, E6); lo visto en marcha, aparte y con su nombre.
+    expect(document.querySelector('[data-part="in_zone"] dd')?.textContent).toBe(
+      formatDuration(120_000),
+    );
     expect(document.querySelector('[data-part="exposure"] dd')?.textContent).toBe(
       formatDuration(90_000),
     );
@@ -1226,6 +1241,7 @@ describe('SCR-08 hoja de vida (A-141, R-6)', { timeout: 60_000 }, () => {
     const none = await fixture();
     await opened(none);
     expect(document.querySelector('[data-part="exposure"]')).toBeNull();
+    expect(document.querySelector('[data-part="in_zone"] dd')).toBeNull();
   });
 
   it('desde que se firmó: las otras confirmadas de la zona, como dato y sin conclusión (P2)', async () => {

@@ -145,8 +145,10 @@ describe('Métricas · el Mes de una zona', { timeout: 60_000 }, () => {
     expect(links.filter((link) => link.dataset.top === 'true').map((l) => l.dataset.day)).toEqual([
       '2026-03-07',
     ]);
-    // El 8 tuvo dato y nada de marcha: sin porcentaje, nunca 0 %.
-    expect(links.find((link) => link.dataset.day === '2026-03-08')?.dataset.kind).toBe('idle');
+    // El 8 tuvo dato y nada en zona: la exposición es 0 s, observable (A-154, E6), no «sin dato».
+    const eighth = links.find((link) => link.dataset.day === '2026-03-08');
+    expect(eighth?.dataset.kind).toBe('measured');
+    expect(eighth?.dataset.counted).toBe('0');
     const gaps = [...days.querySelectorAll<HTMLElement>('li[data-kind]')].map((gap) => [
       gap.dataset.kind,
       gap.style.gridColumn,
@@ -204,8 +206,9 @@ describe('Métricas · el Mes de una zona', { timeout: 60_000 }, () => {
       '1',
       text('scr13_period.bands.none'),
     ]);
-    expect(rows[1]?.querySelectorAll('td')[0]?.textContent).toContain(percent(300 / (40 * 3600)));
-    expect(rows[1]?.querySelectorAll('td')[1]?.textContent).toBe(duration(300_000));
+    // La exposición de la franja sale de la serie (`in_zone_bands`); el riesgo controlado, aparte.
+    expect(rows[1]?.querySelectorAll('td')[0]?.textContent).toContain(duration(300_000));
+    expect(rows[1]?.querySelectorAll('td')[1]?.textContent).toBe('');
     expect(bands.querySelector('caption')?.textContent).toBe(text('scr13_period.bands.caption'));
     expect(bands.textContent).not.toMatch(/turno/i);
     // A 390 y a 1366 px la tabla cabe en su tarjeta: si no, se desplaza dentro, nunca fuera.
@@ -385,3 +388,137 @@ describe('Los indicadores del programa', { timeout: 60_000 }, () => {
     ).toBeDefined();
   });
 });
+
+describe(
+  'Métricas · la exposición del periodo es el tiempo en zona (A-154, E6)',
+  { timeout: 60_000 },
+  () => {
+    it('coherencia: los días del mes suman la tarjeta del periodo, y ninguno es lo visto en marcha', async () => {
+      const view = await open(`?z=${ZONE}&v=mes&d=2026-03-10`, (from, to) =>
+        summary(from, to, [march(ZONE)]),
+      );
+      const days = await shown(view.container, 'period_days');
+      const counted = parts(days, 'period_day').map((each) => Number(each.dataset.counted));
+      const zone = march(ZONE);
+      const total = counted.reduce((sum, each) => sum + each, 0);
+      expect(total).toBe(zone.in_zone?.counted_ms);
+      const card = need(view.container.querySelector('[data-card="exposure"]'));
+      expect(card.querySelector('p + p')?.textContent).toBe(duration(total));
+      expect(card.querySelector('[data-part="seen_running"]')?.textContent).toContain(
+        duration(zone.totals.seen_running_ms),
+      );
+    });
+
+    it('m_ensayo_suma: un mes del ensayo sale con sus cifras y la marca, y no suma al total ni al porcentaje', async () => {
+      // Febrero entero es anterior al día desde el que cuenta la zona (el 5 de marzo, ya llegado).
+      const february = (from: string, to: string) => {
+        const zone = summaryZone(
+          ZONE,
+          datesBetween(from, to).map((day) =>
+            summaryDay(day, {
+              seconds: 20,
+              inZoneOf: { confirmed_ms: 0, counted_ms: 0, ratio: 0, trial_ms: 30_000 },
+            }),
+          ),
+        );
+        return summary(from, to, [{ ...zone, counts_from: '2026-03-05' }]);
+      };
+      const view = await open(`?z=${ZONE}&v=mes&d=2026-02-10`, february);
+      const days = await shown(view.container, 'period_days');
+      expect(parts(days, 'period_day')).toEqual([]);
+      expect(
+        [...days.querySelectorAll<HTMLElement>('li[data-kind="trial"]')].map(
+          (gap) => gap.style.gridColumn,
+        ),
+      ).toEqual(['span 28']);
+      // En la tabla, cada día del ensayo con su cifra y la marca.
+      const rows = [...days.querySelectorAll('table tbody tr')];
+      expect(rows).toHaveLength(28);
+      for (const row of rows)
+        expect(row.querySelectorAll('td')[0]?.textContent).toBe(
+          fill('common.in_zone.trial', { duration: duration(30_000) }),
+        );
+      // El total y el porcentaje no lo suman; la tarjeta lo dice aparte, con la marca.
+      const card = need(view.container.querySelector('[data-card="exposure"]'));
+      expect(card.querySelector('p + p')?.textContent).toBe(duration(0));
+      expect(card.querySelector('[data-part="in_zone_trial"]')?.textContent).toContain(
+        fill('common.in_zone.trial', { duration: duration(28 * 30_000) }),
+      );
+      expect(view.container.querySelector('[data-card="ratio"] p + p')?.textContent).toBe(
+        percent(0),
+      );
+    });
+
+    it('un mes que cruza el corte suma desde ese día; lo de antes, aparte y con la marca', async () => {
+      const crossing = (from: string, to: string) => {
+        const zone = summaryZone(
+          ZONE,
+          datesBetween('2026-03-05', to).map((day) =>
+            day > TODAY ? futureDay(day) : summaryDay(day, { seconds: 20, inZone: 30 }),
+          ),
+        );
+        return summary(from, to, [
+          {
+            ...zone,
+            counts_from: '2026-03-05',
+            in_zone:
+              zone.in_zone === null || zone.in_zone === undefined
+                ? null
+                : { ...zone.in_zone, trial_ms: 90_000 },
+          },
+        ]);
+      };
+      const view = await open(`?z=${ZONE}&v=mes&d=2026-03-10`, crossing);
+      const days = await shown(view.container, 'period_days');
+      expect(
+        [...days.querySelectorAll<HTMLElement>('li[data-kind="trial"]')].map(
+          (gap) => gap.style.gridColumn,
+        ),
+      ).toEqual(['span 4']);
+      const counted = parts(days, 'period_day').map((each) => Number(each.dataset.counted));
+      expect(counted.reduce((sum, each) => sum + each, 0)).toBe(7 * 30_000);
+      const card = need(view.container.querySelector('[data-card="exposure"]'));
+      expect(card.querySelector('p + p')?.textContent).toBe(duration(7 * 30_000));
+      expect(card.querySelector('[data-part="in_zone_trial"]')?.textContent).toContain(
+        fill('common.in_zone.trial', { duration: duration(90_000) }),
+      );
+    });
+
+    it('m_no_calculable_cero: un mes sin señal dura dice «No calculable», sin barras de 0', async () => {
+      const none = {
+        status: 'not_computable',
+        confirmed_ms: null,
+        pending_ms: null,
+        controlled_ms: null,
+        counted_ms: null,
+        observable_ms: null,
+        ratio: null,
+      } as const;
+      const view = await open(`?z=${ZONE}&v=mes&d=2026-03-10`, (from, to) =>
+        summary(from, to, [
+          summaryZone(
+            ZONE,
+            datesBetween('2026-03-01', '2026-03-31').map((day) =>
+              day > TODAY ? futureDay(day) : summaryDay(day, { seconds: 20, inZoneOf: none }),
+            ),
+            { inZoneBands: null, inZoneHours: null },
+          ),
+        ]),
+      );
+      const days = await shown(view.container, 'period_days');
+      expect(parts(days, 'period_day')).toEqual([]);
+      expect(days.querySelector('li[data-kind="not_computable"]')?.textContent).toBe(
+        text('labels.in_zone_status.not_computable'),
+      );
+      const card = need(view.container.querySelector('[data-card="exposure"]'));
+      expect(card.querySelector('p + p')?.textContent).toBe(
+        text('labels.in_zone_status.not_computable'),
+      );
+      expect(card.querySelector('[data-part="in_zone_breakdown"]')).toBeNull();
+      expect(
+        view.container.querySelector('[data-part="period_bands"] [data-part="in_zone_missing"]')
+          ?.textContent,
+      ).toContain(text('labels.in_zone_status.not_computable'));
+    });
+  },
+);

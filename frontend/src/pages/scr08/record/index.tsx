@@ -32,7 +32,15 @@ import { text } from '@/texts';
 import { labelInline } from '@/texts/labels';
 
 import { ObservationRow } from '../observations/ObservationRow';
-import { byDay, dayTitle, longestOf, placed, type Placed } from '../observations/rows';
+import {
+  byDay,
+  dayTitle,
+  figureOfRow,
+  longestOf,
+  placed,
+  seenOfRow,
+  type Placed,
+} from '../observations/rows';
 import { roleOf } from '../observations/role';
 import { useKept } from '../observations/useKept';
 import { MOST_PAGES } from '../observations/location';
@@ -180,7 +188,8 @@ function Finished({
                   time={row.time}
                   zoneName={names.get(row.item.zone_id) ?? text('scr08.inbox.unknown')}
                   showZone={zoneId === null}
-                  exposureMs={row.item.exposure_ms}
+                  figure={figureOfRow(row.item)}
+                  seenMs={seenOfRow(row.item)}
                   longest={longest}
                   note={<Ending row={row} />}
                   trial={row.item.trial}

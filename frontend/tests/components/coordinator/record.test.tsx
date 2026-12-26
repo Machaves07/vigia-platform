@@ -18,6 +18,11 @@ import { closedRow, lists } from './lists_support';
 /** Lo visto en marcha de un día, con su nombre (A-154): nunca una cifra suelta. */
 const seen = (ms: number) =>
   text('scr08_lists.seen_running_value').replace('{duration}', duration(ms));
+/** El riesgo controlado del día según la serie, aparte y sin sumar (A-154, E6; D3). */
+const controlled = (ms: number) =>
+  text('scr08_lists.controlled.in_zone').replace('{duration}', duration(ms));
+const fill = (key: string, values: { readonly duration: string }) =>
+  text(key).replace('{duration}', values.duration);
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
@@ -37,9 +42,31 @@ const SUMMARY = {
     { zone_id: OTHER, closed: 2, discarded: 3, controlled_risk: 1, trial: 0 },
   ],
   controlled_days: [
-    { day: '2026-03-10', plant_id: PLANT, zone_id: ZONE, count: 70, exposure_ms: 95_000 },
-    { day: '2026-03-10', plant_id: PLANT, zone_id: OTHER, count: 1, exposure_ms: null },
-    { day: '2026-03-09', plant_id: PLANT, zone_id: ZONE, count: 3, exposure_ms: 4_000 },
+    // El riesgo controlado del día según la serie (A-154, E5): distinto de lo visto en marcha.
+    {
+      day: '2026-03-10',
+      plant_id: PLANT,
+      zone_id: ZONE,
+      count: 70,
+      exposure_ms: 95_000,
+      controlled_ms: 96_000,
+    },
+    {
+      day: '2026-03-10',
+      plant_id: PLANT,
+      zone_id: OTHER,
+      count: 1,
+      exposure_ms: null,
+      controlled_ms: null,
+    },
+    {
+      day: '2026-03-09',
+      plant_id: PLANT,
+      zone_id: ZONE,
+      count: 3,
+      exposure_ms: 4_000,
+      controlled_ms: 5_000,
+    },
   ],
 };
 const dayOf = (day: string) => ({
@@ -179,9 +206,9 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     expect(view.asked.closed).toHaveLength(0);
     const days = () => view.all('[data-part="controlled_day"]');
     expect(days().map((day) => day.querySelector('h2')?.textContent)).toEqual([
-      `Martes 10 de marzo · Zona sintética 1 70 observaciones · ${seen(95_000)} Ver`,
+      `Martes 10 de marzo · Zona sintética 1 70 observaciones · ${controlled(96_000)} · ${seen(95_000)} Ver`,
       'Martes 10 de marzo · Zona sintética 2 1 observación Ver',
-      `Lunes 9 de marzo · Zona sintética 1 3 observaciones · ${seen(4_000)} Ver`,
+      `Lunes 9 de marzo · Zona sintética 1 3 observaciones · ${controlled(5_000)} · ${seen(4_000)} Ver`,
     ]);
     const toggle = `[data-day="2026-03-10"][data-zone="${ZONE}"] button`;
     expect(view.one(toggle)?.getAttribute('aria-expanded')).toBe('false');
@@ -195,8 +222,10 @@ describe('«Historial»', { timeout: 40_000 }, () => {
     expect(asked?.get('to')).toBe('2026-03-11T05:00:00.000Z');
     expect(asked?.getAll('zone_id')).toEqual([ZONE]);
     expect(view.rows()[0]).toBe(findingId(0));
-    // m_fila_controlada_muda: cada una dice qué es su cifra, como el día que la agrupa (A-154).
-    expect(view.one(`[data-row="${findingId(0)}"] span`)?.textContent).toBe(seen(10_000));
+    // m_fila_controlada_muda: cada una dice qué es su cifra: su tiempo en zona (A-154, E6).
+    expect(view.one(`[data-row="${findingId(0)}"] span`)?.textContent).toBe(
+      fill('scr08_lists.in_zone_value', { duration: duration(14_000) }),
+    );
     expect(view.where()).toBe(`/history?t=controlled&d=2026-03-10&dz=${ZONE}`);
     expect(await axe(view.container)).toHaveNoViolations();
     press(view, `[data-row="${findingId(12)}"]`);

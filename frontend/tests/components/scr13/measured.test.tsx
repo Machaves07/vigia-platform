@@ -11,9 +11,11 @@ import { axe } from 'vitest-axe';
 
 import Page from '@/pages/scr13/metrics';
 import { counted, fill, percent } from '@/pages/scr13/metrics/format';
+import { seenRunningText } from '@/pages/shared/inZone';
 import { duration } from '@/texts/duration';
 import type { Measured } from '@/ports/scr13Measured';
 import { text } from '@/texts';
+import { label } from '@/texts/labels';
 import { apiError } from '../../msw/handlers';
 import { server } from '../../msw/server';
 import {
@@ -166,20 +168,25 @@ describe('Métricas · el día de una zona', { timeout: 60_000 }, () => {
       to: MEASURED_DAY,
       zone_id: ZONE,
     });
-    // 3 + 21 + 12 + 4 + 30 s: la falsa alarma queda fuera.
-    expect(value(view.container, 'exposure')).toBe(duration(70_000));
-    expect(value(view.container, 'ratio')).toBe(percent(70_000 / 86_400_000));
+    // La exposición es el tiempo en zona que suma (A-154, E6): 3 + 21 + 12 s, confirmado y por
+    // revisar. Lo sin observación, la falsa alarma y el riesgo controlado (30 s, aparte) no suman.
+    expect(value(view.container, 'exposure')).toBe(duration(36_000));
+    expect(value(view.container, 'ratio')).toBe(percent(36_000 / 86_400_000));
     // m_por_hora_a_mano: «Son … por hora» con el único formateador (A-154, R-EXP-12).
     expect(card(view.container, 'ratio')?.textContent).toContain(
-      fill('scr13_day.card.per_hour', { duration: duration((70_000 / 86_400_000) * 3_600_000) }),
+      fill('scr13_day.card.per_hour', { duration: duration((36_000 / 86_400_000) * 3_600_000) }),
     );
+    // Lo visto en marcha, aparte y con su nombre: 3 + 21 + 12 + 4 + 30 + 10 s.
+    expect(
+      card(view.container, 'exposure')?.querySelector('[data-part="seen_running"]')?.textContent,
+    ).toBe(seenRunningText(80_000));
     expect(value(view.container, 'observations')).toBe('4');
     expect(value(view.container, 'longest')).toBe(duration(30_000));
     expect(value(view.container, 'minutes')).toBe('100 %');
     const parts = [
-      ...(part(view.container, 'breakdown')?.querySelectorAll<HTMLElement>('li') ?? []),
+      ...(part(view.container, 'in_zone_breakdown')?.querySelectorAll<HTMLElement>('li') ?? []),
     ].map((item) => item.dataset.state);
-    expect(parts).toEqual(['confirmed', 'pending', 'controlled', 'unobserved', 'false_alarm']);
+    expect(parts).toEqual(['confirmed', 'pending', 'controlled']);
     expect(part(view.container, 'usage_notice')?.textContent).toBe(NOTICE);
     expect(await axe(view.container)).toHaveNoViolations();
   });
@@ -670,9 +677,13 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
       from: '2026-03-11',
       to: '2026-03-11',
     });
-    expect(value(view.container, 'exposure')).toBe(duration(185_000));
+    // La suma de las zonas (36 + 40 s), rotulada así, y el porcentaje «hasta» (R-EXP-10, D12).
+    expect(value(view.container, 'exposure')).toBe(duration(76_000));
+    expect(card(view.container, 'exposure')?.textContent).toContain(
+      text('common.in_zone.zones_sum'),
+    );
     expect(value(view.container, 'ratio')).toBe(
-      fill('scr13_day.card.up_to', { percent: percent(185_000 / 86_400_000) }),
+      fill('common.in_zone.up_to', { percent: percent(76_000 / 86_400_000) }),
     );
     expect(view.container.querySelectorAll('[data-part="zone"]')).toHaveLength(2);
     expect(view.container.querySelectorAll('[data-part="zone_row"]')).toHaveLength(2);
@@ -731,9 +742,9 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
     );
     // m_muda_suma: la cifra es de la única que mandó datos, y se dice cuántas no mandaron.
     expect(card(same.container, 'exposure')?.getAttribute('aria-label')).toBe(
-      text('scr13_day.card.exposure'),
+      text('common.in_zone.title'),
     );
-    expect(value(same.container, 'ratio')).toBe(percent(70_000 / 86_400_000));
+    expect(value(same.container, 'ratio')).toBe(percent(36_000 / 86_400_000));
     expect(value(same.container, 'minutes')).toBe('100\u00a0%');
     expect(
       card(same.container, 'minutes')?.querySelector('[data-part="silent_zones"]')?.textContent,
@@ -755,9 +766,10 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
     expect(card(view.container, 'ratio')?.querySelector('p:last-child')?.textContent).toBe(
       text('scr13_day.card.no_joint'),
     );
-    expect(value(view.container, 'exposure')).toBe(duration(140_000));
-    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(duration(140_000));
-    expect(part(view.container, 'say')?.querySelectorAll('b')).toHaveLength(1);
+    expect(value(view.container, 'exposure')).toBe(duration(72_000));
+    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(duration(72_000));
+    // Sin porcentaje conjunto, la frase no da ninguno.
+    expect(part(view.container, 'say')?.textContent).not.toContain('%');
   });
 
   it('m_clave_repetida: dos plantas con zonas sin nodo son dos grupos', async () => {
@@ -788,7 +800,7 @@ describe('Métricas · el Resumen de las zonas', { timeout: 60_000 }, () => {
       text('scr13_day.no_node'),
     ]);
     // Una sola zona: su porcentaje es exacto, no «hasta».
-    expect(value(need(nodes[0]), 'ratio')).toBe(percent(70_000 / 86_400_000));
+    expect(value(need(nodes[0]), 'ratio')).toBe(percent(36_000 / 86_400_000));
     expect(await axe(view.container)).toHaveNoViolations();
   });
 });
@@ -1003,5 +1015,247 @@ describe('Métricas · «Mes» conserva las vistas mensuales', { timeout: 60_000
     await screen.findByRole('button', { name: text('scr13.consult') }, WAIT);
     expect(screen.queryByRole('group', { name: text('scr13_day.period') })).toBeNull();
     expect(view.asked).toEqual([]);
+  });
+});
+
+/**
+ * A-154, E6: la consola lee el tiempo en zona de la serie. El caso de prueba sintético: un
+ * confirmado de 38 200 ms en zona, del que la cámara vio 26 900 ms con la máquina en marcha.
+ */
+describe('Métricas · la exposición es el tiempo en zona (A-154, E6)', { timeout: 60_000 }, () => {
+  const CASE: readonly Seen[] = [{ at: 973, state: 'confirmed', seconds: 26.9, inZoneMs: 38_200 }];
+  const caseDay = (zoneId: string | null, day: string, options: DayOptions = {}) =>
+    measured([zoneDay(zoneId ?? ZONE, { seen: CASE, day, ...options })]);
+
+  it('m_lista_con_visto · m_tarjeta_con_visto · m_grafico_con_visto: 38,2 s en tarjeta, gráfico, lista y tabla; lo visto en marcha (26,9 s) solo aparte', async () => {
+    const view = await open({ route: ZONE_DAY, answer: caseDay });
+    await shown(view.container, 'observations');
+    const said = duration(38_200);
+    const seen = duration(26_900);
+    // Tarjeta.
+    expect(value(view.container, 'exposure')).toBe(said);
+    expect(
+      card(view.container, 'exposure')?.querySelector('[data-part="seen_running"]')?.textContent,
+    ).toBe(seenRunningText(26_900));
+    // Gráfico: la franja de las 14:00 y la hora 16 de la exposición.
+    const bands = [...view.container.querySelectorAll('[data-part="band_value"]')].map(
+      (each) => each.textContent,
+    );
+    expect(bands).toEqual(['0\u00a0s', '0\u00a0s', said, '0\u00a0s']);
+    const sixteen = need(
+      view.container.querySelector<HTMLElement>('[data-part="in_zone_hour"][data-hour="16"]'),
+    );
+    expect(sixteen.dataset.counted).toBe('38200');
+    expect(sixteen.textContent).toBe(said);
+    expect(hourly(view.container, 'scr13_day.in_zone.hours_table')('16:00')).toEqual([
+      said,
+      '',
+      '',
+    ]);
+    // Lista.
+    expect(
+      rows(view.container)[0]?.querySelector('[data-part="observation_in_zone"]')?.textContent,
+    ).toBe(said);
+    // La frase de AngeLIA dice la exposición, no lo visto en marcha.
+    expect(part(view.container, 'say')?.querySelector('b')?.textContent).toBe(said);
+    // m_porcentaje_sobre_marcha: el porcentaje es sobre lo observable (D8).
+    expect(value(view.container, 'ratio')).toBe(percent(38_200 / 86_400_000));
+    // Lo visto en marcha nunca sale como cifra principal ni con el nombre de la exposición.
+    for (const id of ['exposure', 'ratio', 'longest'])
+      expect(value(view.container, id), id).not.toBe(seen);
+    expect(value(view.container, 'longest')).toBe(said);
+  });
+
+  it('el puntero sobre el caso dice su tiempo en zona y, debajo, lo visto en marcha', async () => {
+    const view = await open({
+      route: ZONE_DAY,
+      permissions: ['metrics.read', 'exposure.read'],
+      answer: caseDay,
+    });
+    const chart = await shown(view.container, 'day_chart');
+    const surface = need(part(chart, 'surface'));
+    fireEvent.pointerMove(surface, { clientX: (973.5 / 1440) * 866, clientY: 10 });
+    expect(part(chart, 'tip')?.querySelector('b')?.textContent).toBe(
+      fill('scr13_day.chart.inside', { time: '16:13', duration: duration(38_200) }),
+    );
+    expect(part(chart, 'tip')?.textContent).toContain(seenRunningText(26_900));
+  });
+
+  it('coherencia: las horas y las franjas del día suman la tarjeta del día', async () => {
+    const several: readonly Seen[] = [
+      { at: 30, state: 'confirmed', seconds: 5, inZoneMs: 7_300 },
+      { at: 400, state: 'pending', seconds: 8, inZoneMs: 11_900 },
+      { at: 973, state: 'confirmed', seconds: 26.9, inZoneMs: 38_200 },
+      { at: 1000, state: 'controlled', seconds: 9, inZoneMs: 15_000 },
+      { at: 1390, state: 'pending', seconds: 2, inZoneMs: 4_100 },
+    ];
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId, day) => measured([zoneDay(zoneId ?? ZONE, { seen: several, day })]),
+    });
+    await shown(view.container, 'in_zone_hours');
+    const total = 7_300 + 11_900 + 38_200 + 4_100;
+    expect(value(view.container, 'exposure')).toBe(duration(total));
+    const hours = [...view.container.querySelectorAll<HTMLElement>('[data-part="in_zone_hour"]')];
+    expect(hours.reduce((sum, each) => sum + Number(each.dataset.counted), 0)).toBe(total);
+    // Las franjas, leídas de vuelta de su rótulo: el formateador único redondea al mostrar.
+    const back = (said: string) => Number(said.replace(/\u00a0s$/, '').replace(',', '.')) * 1000;
+    const bands = [...view.container.querySelectorAll('[data-part="band_value"]')].map((each) =>
+      back(each.textContent),
+    );
+    expect(bands.reduce((sum, each) => sum + each, 0)).toBeCloseTo(total, -2);
+    // m_controlado_suma: el riesgo controlado va aparte, con su marca, y no está en la cifra.
+    const controlled = need(
+      part(view.container, 'in_zone_breakdown')?.querySelector('[data-state="controlled"]'),
+    );
+    expect(controlled.textContent).toContain(
+      fill('scr13_day.excluded', { state: label('minute_state', 'controlled') }),
+    );
+    expect(controlled.textContent).toContain(duration(15_000));
+    expect(
+      [...(part(view.container, 'in_zone_segments')?.children ?? [])].map(
+        (each) => (each as HTMLElement).dataset.state,
+      ),
+    ).toEqual(['confirmed', 'pending']);
+  });
+
+  it('m_no_calculable_cero: sin señal dura dice «No calculable» en todas partes, nunca 0', async () => {
+    const none: DayOptions['inZone'] = {
+      status: 'not_computable',
+      confirmed_ms: null,
+      pending_ms: null,
+      controlled_ms: null,
+      counted_ms: null,
+      observable_ms: null,
+      ratio: null,
+      hours: [],
+      bands: [],
+    };
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId, day) => caseDay(zoneId, day, { inZone: none }),
+    });
+    await shown(view.container, 'in_zone_hours');
+    const shownValue = value(view.container, 'exposure');
+    expect(shownValue).toBe(label('in_zone_status', 'not_computable'));
+    expect(
+      card(view.container, 'exposure')?.querySelector('[data-part="in_zone_breakdown"]'),
+    ).toBeNull();
+    expect(value(view.container, 'ratio')).toBe('—');
+    expect(
+      view.container.querySelector<HTMLElement>(
+        '[data-part="in_zone_hours"] [data-part="in_zone_missing"]',
+      )?.dataset.status,
+    ).toBe('not_computable');
+    expect(view.container.querySelector('[data-part="in_zone_hour"]')).toBeNull();
+    const bands = [...view.container.querySelectorAll('[data-part="band_value"]')].map(
+      (each) => each.textContent,
+    );
+    expect(new Set(bands)).toEqual(new Set([label('in_zone_status', 'not_computable')]));
+    expect(part(view.container, 'say')?.querySelector('p > span')?.textContent).toBe(
+      fill('scr13_day.say.in_zone_not_computable', { place: NORTH }),
+    );
+    // La observación conserva su tiempo en zona, con la nota de que no suma.
+    expect(
+      rows(view.container)[0]?.querySelector('[data-part="observation_in_zone"]')?.textContent,
+    ).toContain(duration(38_200));
+  });
+
+  it('m_marcas_contradictorias: un día en curso dice «en curso, hasta ahora» y no «parcial»', async () => {
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId, day) =>
+        caseDay(zoneId, day, { inZone: { status: 'partial', in_progress: true } }),
+    });
+    await shown(view.container, 'observations');
+    const marks = [
+      ...(card(view.container, 'exposure')?.querySelectorAll('[data-part="in_zone_mark"]') ?? []),
+    ].map((each) => each.textContent);
+    expect(marks).toEqual([text('common.in_zone.in_progress')]);
+  });
+
+  it('m_unipersonal_con_cifra: en una zona unipersonal solo hay sumas por ventana, ninguna cifra por observación', async () => {
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId, day) =>
+        measured([
+          measuredZone(zoneId ?? ZONE, measuredDay({ seen: CASE, day, single: true, window: 60 }), {
+            node_id: NODE,
+            single_occupancy: true,
+            aggregation_minutes: 60,
+          }),
+        ]),
+    });
+    await shown(view.container, 'observations');
+    // La suma de la ventana de las 16:00 sí; la de la observación, no.
+    const windows = [...view.container.querySelectorAll('[data-part="in_zone_window"]')];
+    expect(
+      windows.map((each) => each.querySelector('[data-part="in_zone_window_value"]')?.textContent),
+    ).toEqual([duration(38_200)]);
+    expect(windows[0]?.querySelector('b')?.textContent).toBe('16:00–17:00');
+    expect(
+      rows(view.container)[0]?.querySelector('[data-part="observation_in_zone"]')?.textContent,
+    ).toBe('');
+    expect(value(view.container, 'longest')).toBe('—');
+    expect(value(view.container, 'ratio')).toBe('—');
+    expect(view.container.querySelector('[data-part="in_zone_hour"]')).toBeNull();
+  });
+
+  it('m_ensayo_suma: lo del ensayo sale con su cifra y la marca, y no suma ni al total ni al porcentaje', async () => {
+    const view = await open({
+      route: ZONE_DAY,
+      answer: (zoneId, day) =>
+        caseDay(zoneId, day, {
+          inZone: {
+            confirmed_ms: 0,
+            counted_ms: 0,
+            ratio: 0,
+            trial_ms: 38_200,
+            hours: [],
+            bands: [],
+          },
+        }),
+    });
+    await shown(view.container, 'observations');
+    expect(value(view.container, 'exposure')).toBe(duration(0));
+    expect(part(view.container, 'in_zone_trial')?.textContent).toContain(
+      fill('common.in_zone.trial', { duration: duration(38_200) }),
+    );
+    expect(
+      part(view.container, 'in_zone_trial')?.querySelector('[data-part="trial"]')?.textContent,
+    ).toBe(text('common.trial'));
+    expect(value(view.container, 'ratio')).toBe(percent(0));
+  });
+
+  it('m_suma_de_zonas: el total del nodo es la suma de sus zonas, rotulada así, y el porcentaje «hasta»', async () => {
+    const view = await open({
+      answer: (_zoneId, day) =>
+        measured([
+          zoneDay(ZONE, { seen: CASE, day }),
+          zoneDay(OTHER, {
+            seen: [{ at: 100, state: 'pending', seconds: 4, inZoneMs: 6_000 }],
+            day,
+          }),
+        ]),
+    });
+    await shown(view.container, 'node');
+    expect(value(view.container, 'exposure')).toBe(duration(44_200));
+    expect(
+      [
+        ...(card(view.container, 'exposure')?.querySelectorAll('[data-part="in_zone_mark"]') ?? []),
+      ].map((each) => each.textContent),
+    ).toEqual([text('common.in_zone.zones_sum')]);
+    expect(value(view.container, 'ratio')).toBe(
+      fill('common.in_zone.up_to', { percent: percent(44_200 / 86_400_000) }),
+    );
+    expect(
+      card(view.container, 'ratio')?.querySelector('[data-part="ratio_hint"]')?.textContent,
+    ).toContain(text('common.in_zone.ratio_up_to_hint'));
+    // Cada zona, con su propia exposición.
+    expect(
+      [...view.container.querySelectorAll('[data-part="zone_in_zone"]')].map(
+        (each) => each.textContent,
+      ),
+    ).toEqual([duration(38_200), duration(6_000)]);
   });
 });

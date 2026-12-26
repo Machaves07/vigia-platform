@@ -71,5 +71,7 @@
   "episode_photo_panel.sequence.segment": "Tramo",
   "episode_photo_panel.sequence.loading": "Cargando las fotos del tramo",
   "episode_photo_panel.sequence.integrity_failed": "Esta foto no pasó la comprobación de integridad y no se muestra",
-  "episode_photo_panel.sequence.request_again": "Volver a pedir las fotos"
+  "episode_photo_panel.sequence.request_again": "Volver a pedir las fotos",
+  "episode_photo_panel.single_occupancy": "Zona de una sola persona",
+  "episode_photo_panel.single_occupancy_value": "Sin cifras por observación: solo sumas por ventana."
 }

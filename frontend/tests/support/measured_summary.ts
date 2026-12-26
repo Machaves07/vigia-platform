@@ -4,6 +4,7 @@
  */
 import type {
   MeasuredCounts,
+  MeasuredInZone,
   MeasuredNode,
   MeasuredSummary,
   MeasuredSummaryBand,
@@ -14,7 +15,7 @@ import type {
   MeasuredTotals,
 } from '@/ports/scr13Measured';
 
-import { NOTICE } from './measured';
+import { NOTICE, periodInZone } from './measured';
 
 const PLANT = '0190a1b2-0000-7000-8000-000000000003';
 
@@ -28,6 +29,13 @@ export interface SummaryDayOptions {
   readonly pending?: number;
   readonly confirmed?: number;
   readonly elapsed?: number;
+  /**
+   * Segundos de exposición (tiempo en zona, E5); por omisión, `seconds`: por revisar si hay alguna
+   * por revisar, si no, confirmados.
+   */
+  readonly inZone?: number;
+  /** Lo que cambia de la exposición del día; `null`, la respuesta no la trae. */
+  readonly inZoneOf?: Partial<MeasuredInZone> | null;
 }
 
 const ZERO_COUNTS: MeasuredCounts = {
@@ -65,10 +73,28 @@ export function summaryDay(day: string, options: SummaryDayOptions = {}): Measur
   const running = received === 0 ? 0 : (options.hours ?? 20) * 3_600_000;
   const pending = options.pending ?? 0;
   const confirmed = options.confirmed ?? 0;
+  const elapsed = options.elapsed ?? 1_440;
+  const amount = (options.inZone ?? options.seconds ?? 0) * 1000;
+  const observable = received * 60_000;
+  const inZone: MeasuredInZone | null =
+    options.inZoneOf === null || received === 0
+      ? null
+      : {
+          status: 'computed',
+          in_progress: elapsed < 1_440,
+          confirmed_ms: pending > 0 ? 0 : amount,
+          pending_ms: pending > 0 ? amount : 0,
+          controlled_ms: 0,
+          counted_ms: amount,
+          observable_ms: observable,
+          ratio: observable === 0 ? null : amount / observable,
+          trial_ms: null,
+          ...options.inZoneOf,
+        };
   return {
     day,
     minutes: 1_440,
-    elapsed_minutes: options.elapsed ?? 1_440,
+    elapsed_minutes: elapsed,
     totals: totals((options.seconds ?? 0) * 1000, running, received, options.expected ?? 1_440),
     counts: {
       ...ZERO_COUNTS,
@@ -77,6 +103,7 @@ export function summaryDay(day: string, options: SummaryDayOptions = {}): Measur
       pending,
       confirmed,
     },
+    in_zone: inZone,
   };
 }
 
@@ -116,6 +143,18 @@ export function band(
   };
 }
 
+/** La misma franja en la exposición de la serie (E5): por omisión, los mismos segundos, confirmados. */
+function inZoneBand(from: string, to: string, seconds: number, controlled = 0) {
+  return {
+    from,
+    to,
+    confirmed_ms: seconds * 1000,
+    pending_ms: 0,
+    controlled_ms: controlled * 1000,
+    counted_ms: seconds * 1000,
+  };
+}
+
 export function hour(at: number, seconds: number, hours = 5): MeasuredSummaryHour {
   return {
     hour: at,
@@ -126,12 +165,31 @@ export function hour(at: number, seconds: number, hours = 5): MeasuredSummaryHou
   };
 }
 
+/** Con días esperados sin dato, lo observable queda bajo el umbral: el periodo es parcial. */
+function partialIf(inZone: MeasuredInZone | null, short: boolean): MeasuredInZone | null {
+  return inZone !== null && short && inZone.status === 'computed'
+    ? { ...inZone, status: 'partial' }
+    : inZone;
+}
+
 export interface ZoneOptions {
   readonly bands?: readonly MeasuredSummaryBand[] | null;
   readonly hours?: readonly MeasuredSummaryHour[] | null;
   readonly signals?: readonly MeasuredSummarySignal[] | null;
   readonly single?: boolean;
   readonly node?: string | null;
+  /** La exposición de cada franja (E5); por omisión, la de `bands` con los mismos segundos. */
+  readonly inZoneBands?: readonly ReturnType<typeof inZoneBand>[] | null;
+  /** La exposición de cada hora (E5); por omisión, la de `hours` con los mismos segundos. */
+  readonly inZoneHours?:
+    | readonly {
+        readonly hour: number;
+        readonly confirmed_ms: number;
+        readonly pending_ms: number;
+        readonly controlled_ms: number;
+        readonly counted_ms: number;
+      }[]
+    | null;
 }
 
 export function summaryZone(
@@ -170,6 +228,35 @@ export function summaryZone(
     bands: options.bands === undefined ? [] : options.bands === null ? null : [...options.bands],
     signals:
       options.signals === undefined ? [] : options.signals === null ? null : [...options.signals],
+    in_zone: partialIf(
+      periodInZone(days.map((day) => day.in_zone)),
+      days.some((day) => day.totals.minutes_expected > 0 && day.totals.minutes_received === 0),
+    ),
+    // Una zona unipersonal no trae horas ni franjas de la exposición (R-EXP-9).
+    in_zone_hours:
+      options.single === true
+        ? null
+        : options.inZoneHours !== undefined
+          ? options.inZoneHours === null
+            ? null
+            : [...options.inZoneHours]
+          : (options.hours ?? []).map((each) => ({
+              hour: each.hour,
+              confirmed_ms: each.exposure_ms,
+              pending_ms: 0,
+              controlled_ms: 0,
+              counted_ms: each.exposure_ms,
+            })),
+    in_zone_bands:
+      options.single === true
+        ? null
+        : options.inZoneBands !== undefined
+          ? options.inZoneBands === null
+            ? null
+            : [...options.inZoneBands]
+          : (options.bands ?? []).map((each) =>
+              inZoneBand(each.from, each.to, each.exposure_ms / 1000),
+            ),
   };
 }
 
@@ -181,6 +268,9 @@ export function summaryNode(
   const exposure = zones.reduce((total, zone) => total + zone.totals.exposure_ms, 0);
   const running = Math.max(0, ...zones.map((zone) => zone.totals.running_ms));
   const pending = zones.reduce((total, zone) => total + zone.counts.pending, 0);
+  const summed = periodInZone(zones.map((zone) => zone.in_zone));
+  const most = Math.max(0, ...zones.map((zone) => zone.in_zone?.observable_ms ?? 0));
+  const joint = node !== null || zones.length < 2;
   return {
     node_id: node,
     zone_ids: zones.map((zone) => zone.zone_id),
@@ -188,6 +278,17 @@ export function summaryNode(
     counts: { ...ZERO_COUNTS, pending, registered: pending },
     top_zone_id: null,
     top_zone_share: null,
+    in_zone:
+      summed === null
+        ? null
+        : {
+            ...summed,
+            observable_ms: summed.counted_ms === null ? null : most,
+            ratio:
+              summed.counted_ms === null || most === 0 || !joint
+                ? null
+                : Math.min(1, summed.counted_ms / most),
+          },
   };
 }
 

@@ -1,6 +1,6 @@
 /**
- * Puerto de SCR-13 para lo visto con la máquina en marcha por zona y día (A-139; no es la exposición,
- * que es el tiempo en zona, A-154). El servidor suma, reparte y
+ * Puerto de SCR-13 para la exposición por zona y día: el tiempo en zona de la serie única (`in_zone`,
+ * A-154) y, aparte, lo visto con la máquina en marcha (A-139). El servidor suma, reparte y
  * autoriza; la consola pide un día y lo muestra.
  *
  * Sin `zoneId`, las zonas que la sesión puede leer, agrupadas por nodo. Una respuesta de otro día o
@@ -29,6 +29,12 @@ export type MeasuredSummaryDay = Schemas['MeasuredSummaryDayOut'];
 export type MeasuredSummaryHour = Schemas['MeasuredSummaryHourOut'];
 export type MeasuredSummaryBand = Schemas['MeasuredSummaryBandOut'];
 export type MeasuredSummarySignal = Schemas['MeasuredSummarySignalOut'];
+/** La exposición desde la serie del tiempo en zona (A-154, E5): de un periodo y de un día. */
+export type MeasuredInZone = Schemas['MeasuredInZoneOut'];
+export type MeasuredInZoneDay = Schemas['MeasuredInZoneDayOut'];
+export type MeasuredInZoneHour = Schemas['MeasuredInZoneHourOut'];
+export type MeasuredInZoneSpan = Schemas['MeasuredInZoneSpanOut'];
+export type MeasuredSummaryInZoneBand = Schemas['MeasuredSummaryInZoneBandOut'];
 /** Cómo cuenta un minuto con presencia en marcha, y el estado de una observación. */
 export type MinuteState = Schemas['MinuteState'];
 export type HierarchyPlant = Schemas['PlantView'];

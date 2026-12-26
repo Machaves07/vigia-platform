@@ -3,9 +3,8 @@
   "scr08_lists.all_zones": "Las {count} zonas",
   "scr08_lists.tabs.pending": "Qué te toca",
   "scr08_lists.tabs.history": "Cómo terminaron",
-  "scr08_lists.no_exposure": "Sin medir",
   "scr08_lists.seen_running": "visto en marcha",
-  "scr08_lists.seen_running_long": "Visto por la cámara con la máquina en marcha. No es el tiempo en zona: ese está en el detalle.",
+  "scr08_lists.seen_running_long": "Visto por la cámara con la máquina en marcha: es otro dato, no la exposición.",
   "scr08_lists.seen_running_value": "{duration} visto en marcha",
   "scr08_lists.wait.today": "De hoy",
   "scr08_lists.wait.yesterday": "Espera desde ayer",
@@ -90,5 +89,8 @@
   "scr08_lists.no_role": "Responsable sin cargo en la zona",
   "scr08_lists.control_on": "Con control temporal; se revisa el {day}.",
   "scr08_lists.control_today": "Hoy toca revisar su control temporal.",
-  "scr08_lists.control_was": "Había que revisar su control temporal el {day}."
+  "scr08_lists.control_was": "Había que revisar su control temporal el {day}.",
+  "scr08_lists.single": "Zona de una sola persona: sin cifra por observación",
+  "scr08_lists.in_zone_value": "{duration} en zona",
+  "scr08_lists.controlled.in_zone": "riesgo controlado {duration}, no suma"
 }

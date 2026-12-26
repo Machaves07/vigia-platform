@@ -598,12 +598,22 @@ export function ContractPart({
       <Field name={text('scr08.detail.observability')}>
         {label('observability_state', finding.observability_state)}
       </Field>
-      <Field name={text('scr08.detail.condition_duration')}>
-        {duration(finding.condition_duration_ms)}
-      </Field>
-      <Field name={text('scr08.detail.record_duration')}>
-        {duration(finding.episode_duration_ms)}
-      </Field>
+      {/* Zona unipersonal (A-154, E6; R-EXP-9, D4): ninguna duración de la observación, tampoco
+          las del contrato del tramo. */}
+      {aggregated ? (
+        <Field name={text('scr08.detail.time_in_zone')}>
+          <span data-part="contract_single">{text('scr08.detail.time_in_zone_single')}</span>
+        </Field>
+      ) : (
+        <>
+          <Field name={text('scr08.detail.condition_duration')}>
+            {duration(finding.condition_duration_ms)}
+          </Field>
+          <Field name={text('scr08.detail.record_duration')}>
+            {duration(finding.episode_duration_ms)}
+          </Field>
+        </>
+      )}
       <Field name={text('scr08.detail.cameras')}>
         <ul>
           {finding.cameras.map((camera, index) => (

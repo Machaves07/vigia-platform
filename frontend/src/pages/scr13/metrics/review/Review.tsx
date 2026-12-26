@@ -77,7 +77,7 @@ import { allowedOn, TrialNote } from '@/pages/shared/Trial';
 import { useUiSession } from '@/state/session';
 import { loadScreenTexts, text } from '@/texts';
 import { fill, longDay } from '../format';
-import { duration } from '@/texts/duration';
+import { figureOf } from '@/pages/shared/inZone';
 import { StateIcon, stateName } from '../marks';
 import metrics from '../metrics.module.css';
 import type { ZoneDay } from '../phrases';
@@ -780,9 +780,12 @@ export default function Review(props: ReviewProps): ReactNode {
   };
   const happened = [
     `${longDay(day.day)}, ${where.time}`,
-    (observation?.exposure_ms ?? 0) === 0 || zone.single_occupancy
-      ? null
-      : fill('scr13_review.happened_seen', { duration: duration(observation?.exposure_ms ?? 0) }),
+    // La cifra de la observación es su tiempo en zona (R-EXP-8); en zona unipersonal, ninguna.
+    (() => {
+      const said =
+        observation === undefined ? null : figureOf(observation, zone.single_occupancy).value;
+      return said === null ? null : fill('scr13_review.happened_in_zone', { duration: said });
+    })(),
     entry.name,
   ]
     .filter((part) => part !== null)

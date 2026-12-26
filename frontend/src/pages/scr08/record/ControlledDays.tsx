@@ -1,6 +1,8 @@
 /**
- * Las de riesgo controlado, por día de la planta y zona (A-141): cuántas y cuánto las vio la cámara
- * con la máquina en marcha (no es la exposición, A-154), ya sumadas por el servidor. Las de un día se
+ * Las de riesgo controlado, por día de la planta y zona (A-141): cuántas y su riesgo controlado del
+ * día según la serie del tiempo en zona (`controlled_ms`, A-154, E6), que va aparte y no suma en la
+ * exposición (D3); lo visto con la máquina en marcha (A-139), como dato secundario. Sin cifra de la
+ * serie (zona unipersonal, sin señal dura o falta un insumo), no se dice ninguna. Las de un día se
  * piden solo al abrirlo, y cada una se puede abrir. Los días anteriores se piden solos, sin repetir
  * los que ya están.
  */
@@ -14,7 +16,7 @@ import { readClosed, readClosedSummary, type ClosedSummary } from '@/ports/scr08
 import { policyFor, screenKey, useScreenQuery } from '@/state/query';
 import { text } from '@/texts';
 
-import { dayTitle, placed } from '../observations/rows';
+import { dayTitle, figureOfRow, placed } from '../observations/rows';
 import type { useListPlace } from '../observations/useListPlace';
 import styles from '../observations/observations.module.css';
 import { dayEnd, dayStart, Result, type useFindingsContext } from '../shared';
@@ -91,7 +93,13 @@ function Days({
               {name}{' '}
               <span>
                 {counted('scr13_day.count.observations', day.count)}
-                {day.exposure_ms !== null &&
+                {day.controlled_ms != null && (
+                  <span data-part="controlled_ms">
+                    {` · ${fill('scr08_lists.controlled.in_zone', { duration: duration(day.controlled_ms) })}`}
+                  </span>
+                )}
+                {day.controlled_ms != null &&
+                  day.exposure_ms !== null &&
                   ` · ${fill('scr08_lists.seen_running_value', { duration: duration(day.exposure_ms) })}`}{' '}
                 <button
                   type="button"
@@ -201,10 +209,10 @@ function Opened({
                 }}
               >
                 <b>{row.time}</b>
-                {row.item.exposure_ms !== null && (
-                  <span>
-                    {fill('scr08_lists.seen_running_value', {
-                      duration: duration(row.item.exposure_ms),
+                {figureOfRow(row.item).value !== null && (
+                  <span data-part="in_zone">
+                    {fill('scr08_lists.in_zone_value', {
+                      duration: figureOfRow(row.item).value ?? '',
                     })}
                   </span>
                 )}
