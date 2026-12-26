@@ -88,9 +88,15 @@ def stack(postgres_endpoint: PostgresEndpoint) -> Iterator[ExposureStack]:
 
 
 @pytest.fixture
-def border(postgres_endpoint: PostgresEndpoint) -> Iterator[ExposureStack]:
+def border(postgres_endpoint: PostgresEndpoint, stack: ExposureStack) -> Iterator[ExposureStack]:
     with exposure_stack(postgres_endpoint, "episode_time_in_zone_border") as built:
         yield built
+    # Los roles son del clúster: la base de ``border`` deja en ``vigia_app`` su propia contraseña,
+    # y la pila del módulo (``stack``) ya no podría abrir conexiones nuevas. Se le devuelve la suya
+    # (el orden de los grupos de pytest-split ponía una prueba de ``stack`` detrás de una de éstas).
+    password = stack.world.stack.authz.sessions.migrated.app_password
+    assert password.replace("-", "").replace("_", "").isalnum()  # ALTER ROLE no admite parámetros
+    stack.execute(f"ALTER ROLE vigia_app PASSWORD '{password}'")
 
 
 def _worker(stack: ExposureStack) -> EpisodeTimeInZoneWorker:
