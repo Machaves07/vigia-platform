@@ -327,35 +327,65 @@ def test_p_unipersonal_sin_grano_fino(data: st.DataObject, window: int) -> None:
 
 @given(st.data())
 def test_p_ensayo_igual_en_todas(data: st.DataObject) -> None:
+    """A-152 con una sola regla (revisión de E7, B1): lo anterior al corte de la zona, por instante,
+    no suma en ninguna fila y sale aparte en ``trial_ms``, **pida el rango que pida** y haya
+    llegado o no la fecha. Lo que suma es el mensual con el corte; lo del ensayo, lo que el mismo
+    rato sin corte suma de más; y ``process_rows`` solo aparta días si el rango cruza la fecha."""
     case = data.draw(series_cases())
     start, end = _envelope(case)
-    # Un corte del ensayo en minuto entero dentro del rato.
     minutes = (to_ms(end) - to_ms(start)) // MINUTE_MS
-    offset = data.draw(st.integers(0, minutes))
-    counts_from = start + timedelta(minutes=offset)
+    counts_from = start + timedelta(minutes=data.draw(st.integers(0, minutes)))
+    uncut = replace(case, counts_from=None)
     cut = replace(case, counts_from=(counts_from - case.origin) // timedelta(milliseconds=1))
-    inputs = _inputs(cut)
-    rows = _in_zone(_rows(data.draw(_cuts(start, end))), series_month(inputs))
+    # El mes tal como lo lee el mensual cuando el periodo es entero anterior (sin corte): Proceso
+    # corta por su cuenta con el corte de la zona.
+    month = series_month(_inputs(uncut))
+    now = month.end + _FAR
+    whole = _rows([start, end])
+    rows = with_in_zone(
+        _rows(data.draw(_cuts(start, end))),
+        {ZONE: (month,)},
+        now=now,
+        closed_before=now,
+        trial_before={ZONE: counts_from},
+    )
     for row in rows:
         if row.end <= counts_from:
-            assert _states(row.in_zone) == (0, 0, 0)
-    monthly = inputs.figures()
+            assert (row.in_zone.counted_ms, row.in_zone.controlled_ms) == (0, 0)
+            assert row.in_zone.observable_ms == 0
     of_month = totals(rows, Treatments()).in_zone
-    assert (of_month.confirmed_ms, of_month.pending_ms) == (
-        monthly.confirmed_ms,
-        monthly.pending_ms,
+    with_cut = _inputs(cut).figures()
+    without = _inputs(uncut).figures()
+    assert of_month.counted_ms == (with_cut.confirmed_ms or 0) + (with_cut.pending_ms or 0)
+    assert of_month.trial_ms == (
+        (without.confirmed_ms or 0) + (without.pending_ms or 0) - (of_month.counted_ms or 0)
     )
-    # Y las filas de los días del ensayo ni se leen (``process_rows``).
+    # Pida el rango que pida: el rato entero da lo mismo que la suma de sus filas.
+    (one,) = with_in_zone(
+        whole, {ZONE: (month,)}, now=now, closed_before=now, trial_before={ZONE: counts_from}
+    )
+    assert (one.in_zone.counted_ms, one.in_zone.trial_ms) == (
+        of_month.counted_ms,
+        of_month.trial_ms,
+    )
+    # El porcentaje es sobre lo observable desde el corte (D8).
+    observable_since = sum(
+        max(0, min(to_ms(end), b) - max(to_ms(counts_from), a)) for a, b in month.observable
+    )
+    assert of_month.observable_ms == observable_since
+    # process_rows aparta los días anteriores solo si el rango cruza la fecha (A-152, punto 3); sin
+    # ella, todos. Lo que suma no cambia: lo corta trial_cuts.
     day = data.draw(st.dates(date(2026, 1, 1), date(2027, 12, 31)))
     first = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
     days = [
         _row(first + timedelta(days=i), first + timedelta(days=i + 1), day + timedelta(days=i))
         for i in range(4)
     ]
+    assert process_rows(days, frozenset({ZONE})) == tuple(days)
+    assert process_rows(days, frozenset()) == ()
     since = day + timedelta(days=data.draw(st.integers(0, 4)))
     kept = process_rows(days, frozenset({ZONE}), {ZONE: since})
     assert [row.shift_date for row in kept] == [r.shift_date for r in days if r.shift_date >= since]
-    assert process_rows(days, frozenset(), {}) == ()
 
 
 def test_without_hard_signal_or_without_an_input_no_row_has_a_figure() -> None:

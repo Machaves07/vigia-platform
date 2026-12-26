@@ -175,6 +175,9 @@ describe('un solo nombre por magnitud (A-154, E1 y E1b)', () => {
       expect(text(key), key).toMatch(/^Exposición \(tiempo en zona\)/);
     expect(text('scr13.exposure')).toBe(text('scr13_process.indicators.in_zone'));
     expect(text('scr13_process.indicators.controlled')).toMatch(/no suma/);
+    // Hasta que se fusione la E5, Proceso no dice que es «la misma de Métricas».
+    expect(text('scr13_process.names_note')).not.toMatch(/Métricas/);
+    expect(text('scr13_process.indicators.not_computable_zones')).not.toMatch(/la zona no/);
   });
 
   it('m_porcentaje_dos_nombres: el mismo porcentaje se llama igual en el día, el periodo y Mes', () => {

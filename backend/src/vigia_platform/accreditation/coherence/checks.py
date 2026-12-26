@@ -26,7 +26,9 @@ entre las partes y el todo de una misma vista:
   referencia;
 - ``C10`` «no calculable» igual en todas: sin señal dura, ninguna vista da una cifra (nunca 0); en
   Proceso, su estado (A-154, E7);
-- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna;
+- ``C11`` ensayo igual en todas: los casos del ensayo (A-152) no suman en ninguna; en Proceso
+  (A-154, E7), lo anterior al corte de la zona, por instante, sale aparte (``trial_ms``) y es lo
+  mismo que la referencia antes del corte;
 - ``C12`` nada fino en las unipersonales (BR-LAZ-06, R-EXP-9): ni cifra por observación ni cubos
   más finos que la ventana;
 - ``C13`` lo visto en marcha (A-139, ``presence_running_ms``) no es la exposición: las vistas que
@@ -305,6 +307,8 @@ class DayEvidence:
     """El riesgo controlado del día en Proceso (``in_zone.controlled_ms``): aparte, nunca suma."""
     process_status: str = "computed"
     """El estado de la exposición del día en Proceso (``in_zone.status``)."""
+    process_trial_ms: int | None = 0
+    """Lo del ensayo del día en Proceso (``in_zone.trial_ms``): antes del corte, no suma."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -322,6 +326,9 @@ class ZoneEvidence:
     """Cuánto antes de ``now`` tiene que haber terminado una ventana unipersonal para contar."""
     stored: Mapping[uuid.UUID, StoredFigures] = field(default_factory=dict)
     """La fila de ``loop.episode_time_in_zone`` de cada episodio que la tiene (A-154, E4)."""
+    trial_before: datetime | None = None
+    """El instante desde el que cuenta la zona, haya llegado o no (A-152): en Proceso, lo anterior
+    es del ensayo (``fleet.application.zone_indicators.trial_cuts``)."""
 
     @property
     def single_occupancy(self) -> bool:
@@ -493,20 +500,29 @@ def _process_reference(
     series: Sequence[MinuteSlice],
     spans: Sequence[tuple[datetime, datetime]],
     evidence: ZoneEvidence,
-) -> StateTotals:
-    """La referencia de lo que Proceso suma en ``spans`` (sus filas del día): la serie de cada rato
-    o, en una zona unipersonal, las ventanas de la cuadrícula que empiezan en él y ya cerraron."""
+) -> tuple[StateTotals, StateTotals]:
+    """La referencia de Proceso en ``spans`` (sus filas del día): ``(lo que suma, lo del
+    ensayo)``. Cada porción, por su minuto o, en una zona unipersonal, por el inicio de su ventana
+    de la cuadrícula (solo si ya cerró); la anterior al corte de la zona es del ensayo."""
     window = evidence.window_minutes
-    if window is None:
-        return sum((totals(_within(series, low, high)) for low, high in spans), StateTotals())
-    width = timedelta(minutes=window)
+    width = None if window is None else timedelta(minutes=window)
     closed_before = evidence.now - evidence.closed_grace
-    result = StateTotals()
+    cut = evidence.trial_before
+    counted = trial = StateTotals()
     for piece in series:
-        opens = bucket_start(piece.minute_utc, window)
-        if opens + width <= closed_before and any(low <= opens < high for low, high in spans):
-            result += totals((piece,))
-    return result
+        if window is None or width is None:
+            moment = piece.minute_utc
+        else:
+            moment = bucket_start(piece.minute_utc, window)
+            if moment + width > closed_before:
+                continue
+        if not any(low <= moment < high for low, high in spans):
+            continue
+        if cut is not None and moment < cut:
+            trial += totals((piece,))
+        else:
+            counted += totals((piece,))
+    return counted, trial
 
 
 def check_zone(evidence: ZoneEvidence) -> ZoneResult:
@@ -808,7 +824,7 @@ def _check_day(
     # C13: la exposición del día de Proceso (A-154, E7) frente a la referencia del mismo rato: sus
     # turnos o el día natural; en una zona unipersonal, las ventanas cerradas que empiezan en él.
     spans = [(s.start, s.end) for s in day.shifts] or [(day.start, day.end)]
-    process_reference = _process_reference(series, spans, evidence)
+    process_reference, process_trial = _process_reference(series, spans, evidence)
     result.compare(
         Check.C13,
         View.PROCESS_DAY,
@@ -834,6 +850,15 @@ def _check_day(
         "controlado_aparte",
         process_reference.controlled_ms,
         day.process_controlled_ms,
+        day=day.day,
+    )
+    # C11: lo del ensayo en Proceso, por instante y aparte, es lo de la referencia antes del corte.
+    result.compare(
+        Check.C11,
+        View.PROCESS_DAY,
+        "ensayo",
+        _counted(process_trial),
+        day.process_trial_ms,
         day=day.day,
     )
     # C2: las horas de Métricas suman su día.
@@ -911,7 +936,7 @@ def _check_day(
             Check.C4,
             View.PROCESS_SHIFTS,
             f"turno:{shift.start.isoformat()}",
-            _counted(totals(_within(series, shift.start, shift.end))),
+            _counted(_process_reference(series, [(shift.start, shift.end)], evidence)[0]),
             shift.counted_ms,
             day=day.day,
         )
@@ -961,22 +986,27 @@ def _check_day(
                 unit=Unit.STATUS,
                 day=day.day,
             )
-            result.compare(
-                Check.C8,
-                View.EPISODE_ROWS,
-                f"aporte:{observation.episode_id}",
-                counted,
-                stored.counted_ms,
-                day=day.day,
-            )
-            result.compare(
-                Check.C8,
-                View.EPISODE_ROWS,
-                f"controlado:{observation.episode_id}",
-                controlled,
-                stored.controlled_ms,
-                day=day.day,
-            )
+            # Lo que aporta, solo si la fila sirve para eso: con el mismo estado y la misma marca
+            # del ensayo que el episodio hoy (``StoredFigures.same_contribution``). Si no, el
+            # trabajador la tiene por rehacer y las listas dicen «por calcular»: no es una cifra
+            # servida que comparar.
+            if stored.state is observation.state and stored.trial == observation.trial:
+                result.compare(
+                    Check.C8,
+                    View.EPISODE_ROWS,
+                    f"aporte:{observation.episode_id}",
+                    counted,
+                    stored.counted_ms,
+                    day=day.day,
+                )
+                result.compare(
+                    Check.C8,
+                    View.EPISODE_ROWS,
+                    f"controlado:{observation.episode_id}",
+                    controlled,
+                    stored.controlled_ms,
+                    day=day.day,
+                )
             result.compare(
                 Check.C8,
                 View.EPISODE_ROWS,

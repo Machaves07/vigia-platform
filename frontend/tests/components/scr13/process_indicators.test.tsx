@@ -243,6 +243,10 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     consult(form);
     const result = await table(view.container);
     expect(result.querySelector('tr[data-part="group"] th')?.textContent).toBe('Diciembre de 2026');
+    // Con turnos, el mes de Proceso va del primer turno del día 1 al del día 1 siguiente (E7).
+    expect(view.container.querySelector('[data-part="month_shifts"]')?.textContent).toBe(
+      text('scr13_process.indicators.month_shifts'),
+    );
   });
 
   it('sin personas: ningún texto nombra cuadrillas; una franja que no es horaria no se muestra', async () => {
@@ -543,7 +547,8 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     const [group] = [...result.querySelectorAll('tr[data-part="group"]')];
     const parts = [...result.querySelectorAll('tr[data-part="part"]')];
     expect(status(group)?.dataset.status).toBe('not_computable');
-    expect(status(group)?.textContent).toBe(text('scr13_process.indicators.not_computable'));
+    // El total de un área con una zona sin señal no dice «la zona no tiene señal dura».
+    expect(status(group)?.textContent).toBe(text('scr13_process.indicators.not_computable_zones'));
     expect(status(parts[0])?.textContent).toBe(text('scr13_process.indicators.unavailable'));
     // Nunca 0 en lugar de «no calculable» (D11): ninguna cifra en esas celdas.
     expect(status(group)?.querySelector('[data-part="in_zone_value"]')).toBeNull();

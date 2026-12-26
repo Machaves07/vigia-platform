@@ -1,5 +1,5 @@
 {
-  "scr13_process.names_note": "La exposición es el tiempo en zona, la misma del indicador mensual y de Métricas: suma lo confirmado y lo por revisar, sin falsas alarmas ni trabajos autorizados, y el riesgo controlado va aparte. «Presencia en marcha con todo lo visto» es otra cifra: suma, minuto a minuto, todo lo que la cámara vio con la máquina en marcha, incluidas las falsas alarmas y los trabajos autorizados.",
+  "scr13_process.names_note": "La exposición es el tiempo en zona, la misma del indicador mensual: suma lo confirmado y lo por revisar, sin falsas alarmas ni trabajos autorizados, y el riesgo controlado va aparte. «Presencia en marcha con todo lo visto» es otra cifra: suma, minuto a minuto, todo lo que la cámara vio con la máquina en marcha, incluidas las falsas alarmas y los trabajos autorizados.",
   "scr13_process.zone": "Zona",
   "scr13_process.choose_zone": "Selecciona una zona",
   "scr13_process.from": "Desde",
@@ -50,6 +50,7 @@
   "scr13_process.indicators.none": "No hay periodos con datos en el rango pedido.",
   "scr13_process.indicators.calendar": "La planta no tiene turnos registrados en esos días: cada día es el día natural de la planta, de 00:00 a 24:00.",
   "scr13_process.indicators.mixed": "Algunas plantas tienen turnos y otras no: sus días se cuentan por turnos o por día natural según la planta.",
+  "scr13_process.indicators.month_shifts": "Con turnos, cada mes va del primer turno del día 1 al primer turno del día 1 del mes siguiente (por ejemplo, de las 06:00 a las 06:00): el turno de noche del último día cuenta en ese mes.",
   "scr13_process.indicators.closed_only": "Cuando el nivel incluye una zona de una sola persona, los días y meses que aún no han cerrado (con una hora de margen) no se muestran.",
   "scr13_process.indicators.table": "Indicadores de {name}",
   "scr13_process.indicators.period": "Periodo",
@@ -81,6 +82,7 @@
   "scr13_process.indicators.zones_sum": "suma de las zonas",
   "scr13_process.indicators.in_progress": "en curso, hasta ahora",
   "scr13_process.indicators.not_computable": "No calculable: la zona no tiene señal dura",
+  "scr13_process.indicators.not_computable_zones": "No calculable: alguna de las zonas no tiene señal dura",
   "scr13_process.indicators.unavailable": "Sin dato: no se pudo leer la cobertura o la compuerta",
   "scr13_process.indicators.seen_running": "Presencia en marcha con todo lo visto (incluye falsas alarmas y trabajos autorizados)",
   "scr13_process.indicators.chart_omitted": "Los periodos sin cifra (no calculables o sin dato) no salen en el gráfico."

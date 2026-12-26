@@ -206,7 +206,10 @@ def _zone_observations(episodes: Iterable[EpisodeInput]) -> tuple[Observation, .
 
 
 def _process(
-    month: MonthInputs, spans: Sequence[tuple[datetime, datetime]], window: int | None
+    month: MonthInputs,
+    spans: Sequence[tuple[datetime, datetime]],
+    window: int | None,
+    trial_before: datetime | None = None,
 ) -> tuple[PeriodRow, ...]:
     """Las filas de Proceso de ``spans`` con su exposición, como la da la ruta (A-154, E7)."""
     shown = month if window is None else replace(month, window_minutes=window)
@@ -227,7 +230,11 @@ def _process(
         for start, end in spans
     )
     return with_in_zone(
-        rows, {ZONE: (series_month(shown),)}, now=NOW, closed_before=NOW - timedelta(hours=1)
+        rows,
+        {ZONE: (series_month(shown),)},
+        now=NOW,
+        closed_before=NOW - timedelta(hours=1),
+        trial_before={} if trial_before is None else {ZONE: trial_before},
     )
 
 
@@ -858,3 +865,71 @@ def test_one_millisecond_more_in_the_last_detection_of_the_row_fails_c8() -> Non
     assert [(f.check, f.view, f.part, f.difference_ms) for f in result.findings] == [
         (Check.C8, View.EPISODE_ROWS, f"tiempo_en_zona:{EVENING.episode_id}", 1)
     ]
+
+
+# --- Ronda de la revisión del #444 ------------------------------------------------------------
+
+
+def test_the_trial_of_process_is_cut_by_the_zone_and_shown_apart() -> None:
+    """B1 (A-152, una sola regla): con el corte de la zona en el día, lo anterior es del ensayo
+    en Proceso (``trial_ms``) y en la referencia, y lo de después suma; C11 y C13 cuadran. Un
+    Proceso que sumara el ensayo, o que lo diera de otro tamaño, sale en C13 o en C11."""
+    morning = _episode("morning-trial", _local(DAY, 9, 0, 0), 12)
+    month = _month([EVENING, morning])
+    cut = _local(DAY, 12)
+    evidence = _evidence(month, [EVENING, morning], stored=_stored(month))
+    rows = _process(month, [(_local(DAY, 0), _local(DAY + timedelta(days=1), 0))], None, cut)
+    in_zone = rows[0].in_zone
+    assert (in_zone.counted_ms, in_zone.trial_ms) == (27_000, 12_000)
+    (day,) = evidence.days
+    day = replace(
+        day,
+        process_ms=in_zone.counted_ms,
+        process_trial_ms=in_zone.trial_ms,
+        process_controlled_ms=in_zone.controlled_ms,
+    )
+    cut_evidence = replace(evidence, days=(day,), trial_before=cut)
+    result = check_zone(cut_evidence)
+    assert not [f for f in result.findings if f.view is View.PROCESS_DAY]
+    assert result.tallies[Check.C11].compared >= 1
+    summed = check_zone(replace(cut_evidence, days=(replace(day, process_ms=39_000),)))
+    found = {(f.check, f.part): (f.expected, f.found) for f in summed.findings}
+    assert found[(Check.C13, "total")] == (27_000, 39_000)
+    smaller = check_zone(replace(cut_evidence, days=(replace(day, process_trial_ms=0),)))
+    found = {(f.check, f.view, f.part): (f.expected, f.found) for f in smaller.findings}
+    assert found[(Check.C11, View.PROCESS_DAY, "ensayo")] == (12_000, 0)
+
+
+def test_the_process_reference_of_a_single_occupancy_zone_waits_for_its_windows_to_close() -> None:
+    """R-EXP-9 en la referencia de C13 (r17): una ventana de la cuadrícula que empieza en el día
+    pero aún no cerró no está en Proceso, y tampoco en la referencia."""
+    from vigia_platform.accreditation.coherence.checks import _process_reference
+
+    late = _episode("late-window", _local(DAY, 23, 10, 0), 20)
+    month = _month([late], single=True)
+    series = month.series()
+    day = (_local(DAY, 0), _local(DAY + timedelta(days=1), 0))
+    base = _evidence(month, [late], window=480)
+    opens = bucket_start(late.started_at, 480)
+    assert day[0] <= opens < day[1]  # la ventana de 480 min empieza en el día
+    still_open = replace(base, now=opens + timedelta(minutes=479), closed_grace=timedelta(0))
+    counted, _ = _process_reference(series, [day], still_open)
+    assert counted.confirmed_ms == 0
+    closed = replace(base, now=opens + timedelta(minutes=480), closed_grace=timedelta(0))
+    counted, _ = _process_reference(series, [day], closed)
+    assert counted.confirmed_ms == 20_000
+
+
+def test_a_stored_row_to_redo_is_not_compared_as_a_served_figure() -> None:
+    """C8 y la reproducción de la revisión: una fila guardada con otra marca del ensayo (llegó el
+    corte después de calcularla) la tiene por rehacer el trabajador y las listas la dicen «por
+    calcular»; lo que aporta no se compara (no es un C8 falso). La regla y el tiempo en zona, sí."""
+    month = _month([EVENING])
+    evidence = _evidence(month, [EVENING], stored=_stored(month), rows=True)
+    trial = replace(
+        evidence, observations=tuple(replace(o, trial=True) for o in evidence.observations)
+    )
+    result = check_zone(trial)
+    rows = [f for f in result.findings if f.view is View.EPISODE_ROWS]
+    assert rows == []
+    assert result.tallies[Check.C8].compared >= 2

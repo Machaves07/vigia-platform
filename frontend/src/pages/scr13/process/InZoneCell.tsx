@@ -20,9 +20,11 @@ export function InZoneCell({ figures }: { readonly figures: InZone }) {
     return (
       <td data-part="in_zone" data-status={figures.status}>
         {text(
-          figures.status === 'not_computable'
-            ? 'scr13_process.indicators.not_computable'
-            : 'scr13_process.indicators.unavailable',
+          figures.status !== 'not_computable'
+            ? 'scr13_process.indicators.unavailable'
+            : figures.zones > 1
+              ? 'scr13_process.indicators.not_computable_zones'
+              : 'scr13_process.indicators.not_computable',
         )}
       </td>
     );

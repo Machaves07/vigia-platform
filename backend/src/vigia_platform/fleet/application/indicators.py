@@ -27,11 +27,15 @@ nombre de turno, cuadrilla o grupo (BR-LAZ-122; Q3 del dueño, 02-12).
   (``loop.domain.zone_exposure``), la misma que pliega el indicador mensual, cortada **por
   instante** en el rato de cada fila (``row_in_zone``) y sumada estado por estado: confirmado, por
   revisar y, aparte, riesgo controlado (D3). Sigue las reglas del mensual porque sale de sus mismos
-  insumos (``SeriesMonth``, de ``MonthInputs``): el ensayo y ``counts_from`` (A-152), lo no
-  observable y la compuerta revocada fuera (R-EXP-5), la falsa alarma y el trabajo autorizado no se
+  insumos (``SeriesMonth``, de ``MonthInputs``): lo no observable y la compuerta revocada fuera
+  (R-EXP-5), la falsa alarma y el trabajo autorizado no se
   quedan ningún instante (R-EXP-4) y, en una zona unipersonal, solo ventanas enteras y cerradas
   de la cuadrícula única (R-EXP-9). Sin señal dura en algún mes que toca, «no calculable» y sin
-  cifras, nunca 0 (D11). Ver ``InZone``;
+  cifras, nunca 0 (D11). **El ensayo** (A-152), con **una sola regla**, la misma pida el rango que
+  pida y haya llegado o no ``counts_from``: lo que pasa antes del instante desde el que cuenta la
+  zona (la medianoche de ``counts_from`` en la hora de la planta), cortado por instante, no entra
+  ni en lo que suma ni en lo observable del porcentaje; sale aparte, en ``trial_ms``. Ver
+  ``InZone``;
 - ``seen_running_ms``: Σ ``presence_running_ms``, lo **visto por la cámara con la máquina en
   marcha** (A-139; R-EXP-11): otra magnitud, con su nombre, que incluye las falsas alarmas y el
   trabajo autorizado. ``exposure_ms`` es la misma cifra con el nombre de antes: obsoleto, se
@@ -179,6 +183,9 @@ class InZone:
     """De cuántas zonas es la cifra (R-EXP-10: más de una es «suma de las zonas»)."""
     single_occupancy: bool = False
     """Alguna zona sale por ventanas (R-EXP-9): sin porcentaje."""
+    trial_ms: int | None = None
+    """Lo que habría sumado (confirmado y por revisar) **antes** del instante desde el que cuenta
+    la zona (A-152): del ensayo, no cuenta y sale aparte. 0 sin ensayo; ``None`` sin cifras."""
 
     @property
     def counted_ms(self) -> int | None:
@@ -211,28 +218,36 @@ def row_in_zone(
     *,
     now: datetime,
     closed_before: datetime,
+    trial_before: datetime | None = None,
 ) -> InZone:
     """La exposición del rato ``[start, end)`` de una zona (una fila de periodo), cortada **por
     instante**: cada porción de la serie es del minuto UTC en que pasó y la fila se queda las de
     sus minutos (los bordes de los turnos y de los días caen en minuto entero). En una zona
     unipersonal (``SeriesMonth.window_minutes``), solo ventanas enteras de la cuadrícula única: la
     fila se queda las que **empiezan** en ella y ya cerraron antes de ``closed_before`` (la regla
-    de Métricas, R-EXP-9); nunca un minuto suelto."""
+    de Métricas, R-EXP-9); nunca un minuto suelto.
+
+    ``trial_before``: el instante desde el que cuenta la zona (A-152). Lo anterior, por el minuto
+    de cada porción (o por el inicio de su ventana), va a ``trial_ms`` y no suma; lo observable y el
+    periodo del umbral empiezan en él."""
     low, high = to_ms(start), to_ms(end)
+    cut = None if trial_before is None else to_ms(trial_before)
+    since = low if cut is None else min(high, max(low, cut))
     windows = [month.window_minutes for month in months if month.window_minutes is not None]
     window = max(windows, default=None)
     reach = high if window is None else high + window * 60_000
     touched = [month for month in months if month.touches(low, reach)]
     status = _worst(month.status for month in touched)
+    progress = end > now
     base = InZone(
         status=status,
-        in_progress=end > now,
-        period_ms=high - low,
+        in_progress=progress,
+        period_ms=high - since,
         single_occupancy=window is not None,
     )
     if status not in _WITH_FIGURES:
         return base
-    figures = StateTotals()
+    figures = trial = StateTotals()
     for month in touched:
         for piece in month.series:
             if window is None:
@@ -240,35 +255,37 @@ def row_in_zone(
                 keep = low <= moment < high
             else:
                 opens = bucket_start(piece.minute_utc, window)
-                keep = (
-                    low <= to_ms(opens) < high
-                    and opens + timedelta(minutes=window) <= closed_before
-                )
-            if keep:
+                moment = to_ms(opens)
+                keep = low <= moment < high and opens + timedelta(minutes=window) <= closed_before
+            if keep and cut is not None and moment < cut:
+                trial += zone_totals((piece,))
+            elif keep:
                 figures += zone_totals((piece,))
     observable = sum(
-        _clipped_ms(month.observable, low, high) for month in touched if month.touches(low, high)
+        _clipped_ms(month.observable, since, high) for month in touched if month.touches(low, high)
     )
     threshold = max((month.threshold_percent for month in touched), default=0)
     return InZone(
-        status=_partial(InZoneStatus.COMPUTED, observable, high - low, threshold),
-        in_progress=end > now,
+        status=_partial(observable, high - since, threshold, in_progress=progress),
+        in_progress=progress,
         confirmed_ms=figures.confirmed_ms,
         pending_ms=figures.pending_ms,
         controlled_ms=figures.controlled_ms,
         observable_ms=observable,
-        period_ms=high - low,
+        period_ms=high - since,
         threshold_percent=threshold,
         single_occupancy=window is not None,
+        trial_ms=trial.confirmed_ms + trial.pending_ms,
     )
 
 
-def _partial(status: InZoneStatus, observable: int, period: int, threshold: int) -> InZoneStatus:
+def _partial(observable: int, period: int, threshold: int, *, in_progress: bool) -> InZoneStatus:
     """``partial`` si lo observable queda bajo el umbral del periodo entero (la regla del
-    indicador mensual: ``observable·100 < umbral·periodo``)."""
-    if status is InZoneStatus.COMPUTED and observable * 100 < threshold * period:
+    indicador mensual: ``observable·100 < umbral·periodo``). Un periodo **en curso** no es parcial:
+    lo que aún no pasó no es observable y ya se dice «en curso, hasta ahora» (D9)."""
+    if not in_progress and observable * 100 < threshold * period:
         return InZoneStatus.PARTIAL
-    return status
+    return InZoneStatus.COMPUTED
 
 
 def _of_zone(rows: Sequence[PeriodRow]) -> InZone:
@@ -284,7 +301,7 @@ def _of_zone(rows: Sequence[PeriodRow]) -> InZone:
     observable = sum(row.in_zone.observable_ms or 0 for row in rows)
     threshold = max(row.in_zone.threshold_percent for row in rows)
     return InZone(
-        status=_partial(InZoneStatus.COMPUTED, observable, period, threshold),
+        status=_partial(observable, period, threshold, in_progress=progress),
         in_progress=progress,
         confirmed_ms=sum(row.in_zone.confirmed_ms or 0 for row in rows),
         pending_ms=sum(row.in_zone.pending_ms or 0 for row in rows),
@@ -293,6 +310,7 @@ def _of_zone(rows: Sequence[PeriodRow]) -> InZone:
         period_ms=period,
         threshold_percent=threshold,
         single_occupancy=single,
+        trial_ms=sum(row.in_zone.trial_ms or 0 for row in rows),
     )
 
 
@@ -328,6 +346,7 @@ def combine_in_zone(rows: Iterable[PeriodRow]) -> InZone:
         threshold_percent=max(zone.threshold_percent for zone in zones),
         zones=len(zones),
         single_occupancy=single,
+        trial_ms=sum(zone.trial_ms or 0 for zone in zones),
     )
 
 
@@ -337,9 +356,12 @@ def with_in_zone(
     *,
     now: datetime,
     closed_before: datetime,
+    trial_before: Mapping[uuid.UUID, datetime] | None = None,
 ) -> tuple[PeriodRow, ...]:
     """Las filas con su exposición (``row_in_zone``) desde los meses de su zona; una zona sin meses
-    leídos queda ``unavailable``."""
+    leídos queda ``unavailable``. ``trial_before``: el instante desde el que cuenta cada zona que
+    tiene fecha (A-152), haya llegado o no."""
+    cuts = trial_before or {}
     return tuple(
         replace(
             row,
@@ -350,6 +372,7 @@ def with_in_zone(
                     months[row.zone_id],
                     now=now,
                     closed_before=closed_before,
+                    trial_before=cuts.get(row.zone_id),
                 )
                 if row.zone_id in months
                 else UNREAD

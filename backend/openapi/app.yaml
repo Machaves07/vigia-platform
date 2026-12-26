@@ -13231,6 +13231,11 @@
         "zones":
           "type": "integer"
           "title": "Zones"
+        "trial_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Trial Ms"
       "additionalProperties": false
       "type": "object"
       "required":

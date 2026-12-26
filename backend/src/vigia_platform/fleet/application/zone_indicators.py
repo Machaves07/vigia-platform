@@ -50,7 +50,7 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
 4. **la exposición** (A-154, E7): por cada zona, los meses que tocan sus filas con **los mismos
    insumos que el indicador mensual** (``ExposureService.month_inputs``, con el mismo reloj de la
    lectura; ``series_month``) y, fila a fila, su serie cortada por instante
-   (``indicators.with_in_zone``). Así siguen sus reglas: el ensayo y ``counts_from``, lo no
+   (``indicators.with_in_zone``). Así siguen sus reglas: lo no
    observable fuera, la falsa alarma y el trabajo autorizado sin ningún instante, el riesgo
    controlado aparte y, en una zona unipersonal, solo ventanas cerradas. Un mes sin señal dura deja
    las filas que toca «no calculable»; uno cuyo insumo no se pudo leer, «sin dato»
@@ -58,7 +58,14 @@ Ningún paso lee la hora del sistema: ``Clock`` inyectado.
    se lee con ``CoverageService`` y deja su ``coverage_read``, como el mensual (BR-NUC-59);
 5. la agregación y los cocientes, en ``fleet.application.indicators``.
 
-``process_rows`` (el corte del ensayo) y ``closed_rows`` son los mismos que usa el comprobador de
+**El ensayo** (A-152), con una sola regla, la misma pida el rango que pida: lo anterior al instante
+desde el que cuenta cada zona (``trial_cuts``: la medianoche de su ``counts_from`` en la hora de la
+planta, haya llegado o no) no suma ni entra en el porcentaje y sale aparte (``in_zone.trial_ms``).
+Si el rango **cruza** la fecha, los días anteriores no se suman (A-152, punto 3, también lo de
+máquina) y ``counts_from`` del informe lo dice; un periodo entero anterior se ve completo, con su
+exposición en ``trial_ms``. Lo que suma no cambia con el rango.
+
+``process_rows``, ``trial_cuts`` y ``closed_rows`` son los mismos que usa el comprobador de
 coherencia (``accreditation.coherence.reader``) para leer Proceso como lo sirve esta lectura.
 """
 
@@ -133,6 +140,7 @@ __all__ = [
     "ZoneIndicators",
     "process_rows",
     "series_month",
+    "trial_cuts",
     "zone_months",
 ]
 
@@ -265,21 +273,41 @@ async def zone_months(
         except ExposurePeriodInvalid:
             first, last = month_bounds(timezone, name)
             found.append(SeriesMonth(start=first, end=last, status=InZoneStatus.COMPUTED))
-        except (ExposureInputMissing, ResourceNotFound):
+        except (ExposureInputMissing, *_PORT_DOWN):
+            # Sin cobertura, compuerta o catálogo (``catalog_at`` que no responde): la zona queda
+            # «sin dato» y la respuesta sigue para las demás.
             first, last = month_bounds(timezone, name)
             found.append(SeriesMonth(start=first, end=last, status=InZoneStatus.UNAVAILABLE))
     return tuple(found)
 
 
+def trial_cuts(
+    zones: Iterable[tuple[uuid.UUID, date | None]], timezone_of: Mapping[uuid.UUID, str]
+) -> dict[uuid.UUID, datetime]:
+    """El instante desde el que cuenta cada zona con fecha (A-152): la medianoche de su
+    ``counts_from`` en la hora de su planta, **haya llegado o no**. ``zones``: ``(zona, fecha)``;
+    ``timezone_of``: el huso de cada zona."""
+    return {
+        zone_id: calendar_day_bounds(day, timezone_of[zone_id])[0]
+        for zone_id, day in zones
+        if day is not None
+    }
+
+
 def process_rows(
-    rows: Iterable[PeriodRow], zones: frozenset[uuid.UUID], starts: Mapping[uuid.UUID, date]
+    rows: Iterable[PeriodRow],
+    zones: frozenset[uuid.UUID],
+    starts: Mapping[uuid.UUID, date] | None = None,
 ) -> tuple[PeriodRow, ...]:
-    """Las filas de ``zones`` que Proceso suma: sin los días anteriores al día desde el que cuenta
-    cada zona (``starts``, A-152; lo de antes es del ensayo)."""
+    """Las filas de ``zones`` que Proceso sirve. ``starts`` (A-152, punto 3): si el rango pedido
+    **cruza** el día desde el que cuenta una zona, sus días anteriores no se suman (lo de máquina
+    tampoco); un periodo entero anterior se ve completo. La exposición no depende de esto: la corta
+    ``trial_cuts`` por instante, pida el rango que pida."""
+    cut = starts or {}
     return tuple(
         row
         for row in rows
-        if row.zone_id in zones and row.shift_date >= starts.get(row.zone_id, row.shift_date)
+        if row.zone_id in zones and row.shift_date >= cut.get(row.zone_id, row.shift_date)
     )
 
 
@@ -515,7 +543,18 @@ class ZoneIndicators:
 
         treatments = await self._database.read_many(context, treatments_of)
         months = await self._months(context, selected, timezones, single, now)
-        selected = with_in_zone(selected, months, now=now, closed_before=now - CLOSED_GRACE)
+        plant_of = {zone.zone_id: zone.plant_id for zone in readable}
+        cuts = trial_cuts(
+            ((zone.zone_id, zone.trial_until) for zone in readable),
+            {
+                zone_id: timezones[plant]
+                for zone_id, plant in plant_of.items()
+                if plant in timezones
+            },
+        )
+        selected = with_in_zone(
+            selected, months, now=now, closed_before=now - CLOSED_GRACE, trial_before=cuts
+        )
         return IndicatorReport(
             level=level,
             target_id=target_id,

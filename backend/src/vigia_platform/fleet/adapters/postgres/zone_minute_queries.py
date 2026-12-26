@@ -62,7 +62,8 @@ _PLANTS: Final = text(
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
 )
 _ZONES: Final = text(
-    "SELECT plant_id, zone_id, area_id, created_at, @COUNTS_FROM@ AS counts_from"
+    "SELECT plant_id, zone_id, area_id, created_at, @COUNTS_FROM@ AS counts_from,"
+    " counts_from AS trial_until"
     " FROM identity.zone WHERE organization_id = :organization_id"
     " AND (CAST(:plant_id AS uuid) IS NULL OR plant_id = CAST(:plant_id AS uuid))"
     " AND (CAST(:zone_id AS uuid) IS NULL OR zone_id = CAST(:zone_id AS uuid))".replace(
@@ -192,6 +193,8 @@ class ZoneRow:
     created_at: datetime
     counts_from: date | None = None
     """El día desde el que cuenta, si ya llegó (``shared.trial``)."""
+    trial_until: date | None = None
+    """El día desde el que cuenta, **haya llegado o no**: lo anterior es del ensayo (A-152)."""
 
 
 def _uuid(value: Any) -> uuid.UUID:
@@ -268,6 +271,7 @@ class ZoneMinuteQueries:
                 None if row.area_id is None else _uuid(row.area_id),
                 row.created_at,
                 row.counts_from,
+                row.trial_until,
             )
             for row in found
         )

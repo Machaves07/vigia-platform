@@ -6598,6 +6598,8 @@ export interface components {
       ratio: number | null;
       /** Zones */
       zones: number;
+      /** Trial Ms */
+      trial_ms?: number | null;
     };
     /**
      * InZoneStatus

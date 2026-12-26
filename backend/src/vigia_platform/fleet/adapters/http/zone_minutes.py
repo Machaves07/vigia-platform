@@ -193,6 +193,10 @@ class InZoneOut(_Strict):
     observable, entre varias zonas («suma de las zonas», R-EXP-10) o en una zona unipersonal."""
     zones: int
     """De cuántas zonas es la cifra: con más de una, «suma de las zonas» (R-EXP-10)."""
+    trial_ms: int | None = None
+    """Lo que habría sumado antes del instante desde el que cuenta la zona (A-152), cortado por
+    instante, el mismo pida el rango que pida: del ensayo, **no cuenta** ni entra en el porcentaje y
+    sale aparte. 0 sin ensayo; ``null`` sin cifras."""
 
 
 class TotalsOut(_Strict):
@@ -254,6 +258,7 @@ def _in_zone(figures: InZone) -> InZoneOut:
         observable_ms=figures.observable_ms,
         ratio=figures.ratio,
         zones=figures.zones,
+        trial_ms=figures.trial_ms,
     )
 
 

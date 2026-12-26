@@ -382,6 +382,9 @@ function Results({
             ))}
           {data.day_basis === 'calendar' && <p>{text('scr13_process.indicators.calendar')}</p>}
           {data.day_basis === 'mixed' && <p>{text('scr13_process.indicators.mixed')}</p>}
+          {data.group_by === 'month' && data.day_basis !== 'calendar' && (
+            <p data-part="month_shifts">{text('scr13_process.indicators.month_shifts')}</p>
+          )}
           {data.groups.length === 0 ? (
             <p>{text('scr13_process.indicators.none')}</p>
           ) : (
