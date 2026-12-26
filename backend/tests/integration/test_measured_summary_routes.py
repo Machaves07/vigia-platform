@@ -585,6 +585,15 @@ def _counts_from(stack: FleetStack, zone: uuid.UUID, day: dt.date | None) -> Non
     stack.execute("UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1", zone, day)
 
 
+def _a139(value: Any) -> Any:
+    """``value`` sin la exposición de la serie (``in_zone*``, A-154 E5): lo de A-139."""
+    if isinstance(value, dict):
+        return {k: _a139(v) for k, v in value.items() if not str(k).startswith("in_zone")}
+    if isinstance(value, list):
+        return [_a139(v) for v in value]
+    return value
+
+
 def test_a_period_that_crosses_the_date_adds_up_only_from_it(stack: FleetStack) -> None:
     """«Cuenta desde» (A-152): tres días, y la zona cuenta desde el segundo. Sus sumas, sus horas,
     sus franjas, sus señales y sus observaciones son las de los dos últimos; la otra zona del mismo
@@ -607,9 +616,15 @@ def test_a_period_that_crosses_the_date_adds_up_only_from_it(stack: FleetStack) 
         return {zone["zone_id"]: zone for zone in body["zones"]} | {"nodes": body["nodes"]}
 
     without = {path: read(path) for path in (PATH, DETAIL)}
-    # Una fecha que todavía no llega no cambia ni una cifra, ni se dice.
+    # Una fecha que todavía no llega no cambia ni una cifra de A-139, ni se dice. La exposición
+    # (``in_zone``) sí aparta lo anterior a su instante, haya llegado o no (A-154, E5 y E7: la
+    # regla de Proceso): todo el rato es del ensayo y no suma.
     _counts_from(stack, dated, stack.authz.now().date() + dt.timedelta(days=30))
-    assert {path: read(path) for path in (PATH, DETAIL)} == without
+    future = {path: read(path) for path in (PATH, DETAIL)}
+    assert _a139(future) == _a139(without)
+    for path in (PATH, DETAIL):
+        exposure = future[path][str(dated)]["in_zone"]
+        assert (exposure["counted_ms"], exposure["observable_ms"]) == (0, 0), path
     _counts_from(stack, dated, after)
     for path in (PATH, DETAIL):
         found = read(path)
@@ -643,5 +658,7 @@ def test_a_period_before_the_date_is_seen_whole(stack: FleetStack) -> None:
     (before,) = _get(stack, who, place.day, zone=zone).json()["zones"]
     _counts_from(stack, zone, after)
     (found,) = _get(stack, who, place.day, zone=zone).json()["zones"]
-    assert found == {**before, "counts_from": after.isoformat()}
+    # Lo de A-139 se ve entero; la exposición aparta lo anterior al corte (A-154, E5 y E7).
+    assert _a139(found) == _a139({**before, "counts_from": after.isoformat()})
+    assert (found["in_zone"]["counted_ms"], found["in_zone"]["observable_ms"]) == (0, 0)
     assert found["totals"]["exposure_ms"] == 1_000 and found["counts"]["pending"] == 1

@@ -398,3 +398,37 @@ def test_an_observation_without_all_its_months_read_has_no_figure() -> None:
     )
     found = observation_figures(zone, [crossing, inside])
     assert set(found) == {inside.episode_id}
+
+
+def test_a_single_occupancy_window_before_the_cut_is_trial() -> None:
+    """A-152 en una zona unipersonal (como Proceso): una ventana es del ensayo por su inicio. La
+    que empieza antes del corte no suma y sale en ``trial_ms``; la de después, suma."""
+    day = date(2026, 11, 10)
+    before = EpisodeInput(
+        episode_id=uuid.UUID(int=0xD1),
+        family="coexistence",
+        tier="tier_1",
+        started_at=_local(day, 9, 10),
+        ended_at=_local(day, 9, 10) + timedelta(seconds=22),
+        last_seen_at=_local(day, 9, 10) + timedelta(seconds=20),
+        classification_outcome="confirmed",
+    )
+    after = dataclasses.replace(
+        before,
+        episode_id=uuid.UUID(int=0xD2),
+        started_at=_local(day, 15, 10),
+        ended_at=_local(day, 15, 10) + timedelta(seconds=32),
+        last_seen_at=_local(day, 15, 10) + timedelta(seconds=30),
+    )
+    zone = _read(_Exposure({"2026-11": _inputs("2026-11", [before, after])}), ["2026-11"])
+    cut = dataclasses.replace(zone, trial_before=_local(day, 12))
+    found = single_day_in_zone(
+        cut,
+        start=_local(day),
+        end=_local(day + _DAY),
+        window_minutes=60,
+        closed_before=NOW,
+        now=NOW,
+    )
+    assert (found.figures.counted_ms, found.figures.trial_ms) == (30_000, 20_000)
+    assert sum(w.totals.confirmed_ms for w in found.windows) == 30_000
