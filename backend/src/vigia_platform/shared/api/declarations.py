@@ -188,8 +188,8 @@ class NodeRoute(enum.Enum):
 
     Cada entrada: ``operation_id`` de ``ingest.yaml``, método, plantilla relativa a
     ``/api/nodes`` y límite del cuerpo **descomprimido** en bytes (BR-CTR-12 y la nota de
-    NFR-GOB-33: 16 KB la rotación y sin cuerpo la confirmación y el catálogo; 307 200 la foto del
-    episodio, A-112). Añadir una entrada
+    NFR-GOB-33: 16 KB la rotación y sin cuerpo la confirmación y el catálogo; 524 288 la foto del
+    episodio, A-112, 307 200 hasta el contrato 1.7.x). Añadir una entrada
     es un cambio revisado del código; ``tests/unit/test_node_route_declarations.py`` la compara con
     ``OPERATIONS`` del esqueleto de U-01.
     """
@@ -210,8 +210,9 @@ class NodeRoute(enum.Enum):
     )
     ZONE_CATALOG = ("get_zone_catalog", "GET", "/zones/{zone_id}/catalog", 0)
     UPDATE_RESULT = ("post_update_result", "POST", "/update-results", 65_536)
-    # v1.5.0 (A-112, TASK-572): la foto del episodio de la sombra, con su límite propio.
-    EPISODE_PHOTO = ("post_episode_photo", "POST", "/episode-photos", 307_200)
+    # v1.5.0 (A-112, TASK-572): la foto del episodio de la sombra, con su límite propio; 512 KB
+    # desde v1.8.0, con los trozos originales cifrados (peor caso del contrato: 470 940 bytes).
+    EPISODE_PHOTO = ("post_episode_photo", "POST", "/episode-photos", 524_288)
 
     @property
     def operation_id(self) -> str:

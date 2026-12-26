@@ -20,10 +20,13 @@ Todas las sentencias van en la transacción de la presentación, con el ``ScopeC
   (``PostgresIngestStore``);
 - ``mounting_spans`` y ``usage_spans``: los intervalos de la compuerta de **montaje** (paso 8 de
   ``commissioning``, A-112) o **de uso** (paso 8 de ``productive``, la consulta de los hallazgos,
-  BR-GOB-92) que se cruzan con la ventana.
+  BR-GOB-92) que se cruzan con la ventana;
+- ``keep_reversal``: los trozos originales cifrados de la foto recién aceptada
+  (``fleet.episode_photo_reversal``, ``gob_0058``; contrato v1.8.0), como dato opaco, en la misma
+  transacción que la foto.
 
-SQL sin valores en trazas ni registros (NFR-GOB-57); los bytes de la imagen solo viajan como
-parámetro del ``INSERT``.
+SQL sin valores en trazas ni registros (NFR-GOB-57); los bytes de la imagen y de los trozos solo
+viajan como parámetro de su ``INSERT``.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from vigia_platform.fleet.adapters.postgres.ingest_queries import PostgresIngest
 from vigia_platform.fleet.domain.clock_tolerance import Window
 from vigia_platform.fleet.domain.episode_photo import EpisodePhotoRow, ZoneMode
 from vigia_platform.fleet.domain.ingest_order import CatalogVersionView, GateSpan
+from vigia_platform.fleet.domain.reversal_patches import ReversalRow
 from vigia_platform.ledger.application.writer import LedgerDatabase, violated_constraint
 from vigia_platform.shared.context import repository
 from vigia_platform.shared.db import Transaction
@@ -113,6 +117,12 @@ _STORED: Final = text(
     "SELECT p.canonical_sha256, p.platform_record_id, p.received_at FROM fleet.episode_photo AS p"
     " WHERE p.organization_id = :organization_id AND p.photo_id = :photo_id"
 )
+_KEEP_REVERSAL: Final = text(
+    "INSERT INTO fleet.episode_photo_reversal (organization_id, photo_id, plant_id, frame_at,"
+    " received_at, patch_count, patches, patches_sha256)"
+    " VALUES (:organization_id, :photo_id, :plant_id, :frame_at, :received_at, :patch_count,"
+    " :patches, :patches_sha256)"
+)
 _MOUNTING_SPANS: Final = text(
     "SELECT h.status, h.effective_from, h.effective_until FROM catalog.gate_state_history AS h"
     " WHERE h.organization_id = :organization_id AND h.zone_id = :zone_id"
@@ -180,6 +190,24 @@ class PostgresEpisodePhotoStore:
             return None
         return StoredPhoto(
             str(row.canonical_sha256), _plain(row.platform_record_id), row.received_at
+        )
+
+    async def keep_reversal(self, transaction: Transaction, row: ReversalRow) -> None:
+        """Guarda los trozos de la foto ``row.photo_id``, que la transacción acaba de insertar."""
+        if row.organization_id != transaction.context.organization_id:
+            raise ValueError("los trozos son de otra organización que la transacción")
+        await transaction.execute(
+            _KEEP_REVERSAL,
+            {
+                "organization_id": row.organization_id,
+                "photo_id": row.photo_id,
+                "plant_id": row.plant_id,
+                "frame_at": row.frame_at,
+                "received_at": row.received_at,
+                "patch_count": row.patch_count,
+                "patches": row.patches,
+                "patches_sha256": row.patches_sha256,
+            },
         )
 
     async def retention_days(self, transaction: Transaction, node_id: uuid.UUID) -> int | None:

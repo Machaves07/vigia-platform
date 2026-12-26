@@ -8,6 +8,10 @@ Mientras U-02 se cierra sin cuenta de AWS (adenda A-47), no hay ninguna etiqueta
 
 ### Añadido
 
+- **Difuminado reversible, pieza de plataforma** (contrato `vigia-contracts` 1.8.0, fijado a la etiqueta `v1.8.0`):
+  - la foto del episodio admite cuerpos de hasta **512 KB** y sus `reversal_patches` (trozos originales cifrados en el nodo con la pública del mes). Tras la idempotencia, con suma mala o llave de otro mes la foto se acepta **sin** trozos y queda `reversal_patches_dropped` en la auditoría con el motivo; si valen, se guardan como dato opaco en `fleet.episode_photo_reversal` (migración `gob_0058`, aditiva);
+  - los trozos **nunca se sirven** (prueba estructural sobre el SQL y sobre `openapi/app.yaml`, y prueba en las rutas de la foto) y se borran con su foto o a los **12 meses de `frame_at`** en `purge_episode_photos`;
+  - **bóveda OpenBao** (MPL-2.0, por digest) en `compose.integration.yml`: sin puertos, sellada al arrancar, Transit, auditoría declarada, llaves `reversion-AAAA-MM` de 24 meses, un token periódico limitado a abrir y sin token raíz guardado; `destruir_mes.sh` destruye la llave de un mes a los 12 meses, y el almacén no se respalda con retención larga (`local/integration/boveda/`). Puerto `shared.reversal_vault` con adaptador de OpenBao y uno falso para las pruebas; sin cablear a ninguna pantalla.
 - **Base del repositorio**: backend en Python 3.12 con `uv`, módulos `identity`, `ledger` y `shared` con puertos y adaptadores, y `vigia-contracts` fijado por commit (VIG-18, TASK-101). Entorno local con `docker-compose.yml` (PostgreSQL 16, LocalStack y colector), `Makefile` y testcontainers (VIG-21, TASK-103).
 - **Observabilidad**: registro JSON con redacción, métricas de nombre fijo y OpenTelemetry con exportación acotada (VIG-22). Emisores de las alarmas p95 de NFR-NUC-01 (VIG-136).
 - **Datos y migraciones**:

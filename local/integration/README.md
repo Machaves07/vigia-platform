@@ -9,6 +9,7 @@
 | `vigia-worker` | tareas periódicas y entrega de eventos | No |
 | `postgres` | PostgreSQL 16, volumen `datos` | No |
 | `localstack` | S3, KMS y Secrets Manager (4.14.0 comunitaria) | No |
+| `boveda` | OpenBao 2.7.4 (MPL-2.0): llaves de la reversión del difuminado, arranca sellada | No |
 | `init`, `vigia-migrate`, `vigia-admin` | arranque, migraciones y órdenes puntuales (perfil `tools`) | No |
 
 ## Por qué solo escucha el balanceador
@@ -152,6 +153,42 @@ Copia diaria por `cron` en el host (retiene 14 días; `VIGIA_BACKUP_DIR` y `VIGI
 
 - **`commissioning`** (la sombra, SCR-06): sin cambios respecto de A-112. Vencen a los `VIGIA_EPISODE_PHOTO_RETENTION_DAYS` (30) y la purga diaria (`purge_episode_photos`, 04:00 UTC) borra **todas** las de una zona al aprobarse su compuerta de uso. Para que no queden en disco tras ese paso a `productive` sigue valiendo la receta de A-112 («Precisiones del 13-11»): la purga, `VACUUM` de `fleet.episode_photo` y `CHECKPOINT`; las copias anteriores las conservan hasta su propia retención.
 - **`productive`** (la foto del hallazgo, TASK-588): **no** se purgan al aprobar la compuerta de uso ni al volver a aprobarla. Se conservan según su caso (R-3): confirmado o sin respuesta, 5 años; si no quedó como riesgo confirmado, 1 año; nunca menos de 30 días desde el último cambio, y un confirmado abierto, hasta que se cierre. No se configura. El borrado diario va en lotes pequeños y deja su constancia en la auditoría (`finding_photos_deleted`); si no puede saber en qué va el caso, conserva la foto y lo anota (`finding_photos_kept`). `VIGIA_FINDING_PHOTO_RETENTION_DAYS` ya no se lee: si hubiera que volver a una imagen anterior, se quita del `.env` antes de arrancarla (sin ella no borra ninguna). Las copias diarias las incluyen; la retención de las copias solo borra copias viejas, no estas fotos de la base.
+
+### Trozos originales cifrados de la foto (contrato v1.8.0, difuminado reversible)
+
+Desde v1.8.0 la foto puede traer `reversal_patches`: el recorte original de cada zona difuminada, cifrado en el nodo con la llave **pública** del mes. Se guardan como dato opaco en la tabla hija de la foto (`gob_0058`), **nunca se sirven** (consola, expediente, exportación) y el borrado diario (`purge_episode_photos`) quita su fila con la foto o a los **12 meses de `frame_at`** (el mes de su llave). Si la suma de un trozo no cuadra o su llave no es del mes de la recepción ni del anterior, la foto se acepta **sin** trozos y queda `reversal_patches_dropped` en la auditoría con el motivo.
+
+**Lo que el borrado de la fila no hace:** las copias de la base (`backup.sh`) conservan el cifrado hasta su propia retención. Esas copias solo quedan ilegibles cuando se **destruye en la bóveda la llave de ese mes** (procedimiento mensual, abajo) y no queda ninguna copia del almacén de la bóveda que todavía la tenga.
+
+## Bóveda de llaves de la reversión (`boveda`, OpenBao)
+
+La llave **privada** de cada mes (`reversion-AAAA-MM`, RSA-4096, motor Transit) vive solo en la bóveda: quien tenga el token de la plataforma le pide que abra y recibe la clave de un trozo, nunca la llave. Hoy no hay ninguna pantalla ni orden que lo pida (vendrán el lote de entrenamiento y la apertura del administrador, como **herramienta aparte**: el token nunca se monta en `vigia-api` ni en `vigia-worker`). El puerto es `vigia_platform.shared.reversal_vault`.
+
+- **Sin puertos**, solo en la red `interna`; almacén integrado en el volumen `boveda`. La auditoría va declarada en `boveda/bao.hcl`, en un archivo **fuera del almacén** (`/openbao/logs/auditoria.log`, volumen `boveda-auditoria`); `inicializar.sh` comprueba que está activa. En productivo, con TLS y alcanzable solo por la herramienta que abre.
+- **Arranca siempre sellada** y está sana sellada: nada del día a día depende de ella (el nodo cierra con las públicas que ya tiene y la plataforma guarda).
+- **El primer `bootstrap.sh` con la bóveda la descarga**: `up -d --wait` levanta también `boveda` (sin perfil), así que la imagen de OpenBao (por digest) tiene que poder bajarse o estar ya en la máquina (`docker pull` antes, si la red no es segura). No necesita estar inicializada ni abierta para que el arranque termine: su chequeo de salud solo falla si no responde.
+- **Primera vez** (con la infraestructura en marcha): `local/integration/boveda/inicializar.sh`. Inicializa con una sola llave maestra, abre, comprueba la auditoría, activa Transit, crea las llaves de este mes y los 23 siguientes, escribe la política `plataforma-reversion` (abrir con `transit/decrypt/reversion-*`, leer `transit/keys/reversion-*` y renovarse) y el rol `plataforma`, crea el token y hace la prueba negativa: todo lo demás (cifrar, recifrar, rotar, respaldar, exportar, borrar o crear llaves, crear tokens, leer `sys/`, sellar) tiene que fallar con **403 `permission denied`**. Repetirla no rehace nada; pide la llave maestra (`--desde-archivo` la lee de `inicio.json`). `--comprobar` repite solo la prueba negativa.
+- **Sin token raíz guardado**: `inicializar.sh` revoca el de `init` al terminar. Cuando hace falta uno (repetir `inicializar.sh`, `destruir_mes.sh`), los guiones lo generan de un solo uso con la llave maestra y lo revocan al acabar (`boveda/comun.sh`, `raiz_temporal`). OpenBao 2.7 ya no permite ese flujo sin autenticarse por la red (`disable_unauthed_generate_root_endpoints`, CVE-2026-5807), así que `bao.hcl` abre un **socket unix de administración dentro del contenedor** (`/tmp/bao-admin.sock`, sin publicar fuera del contenedor) y solo ahí se permite: lo alcanza solo quien ya puede `docker exec` en el contenedor. A mano: `docker compose … exec boveda sh`, `export BAO_ADDR=unix:///tmp/bao-admin.sock` y `bao write -f sys/generate-root/attempt` (da `nonce` y `otp`), `bao write sys/generate-root/update nonce=<n> key=-` con la llave por la entrada estándar (da `encoded_token`), y se decodifica con el OTP (base64 y XOR, como hace `raiz_temporal`). Revócalo al terminar (`bao token revoke -self`).
+- **El token de la plataforma** es periódico de 30 días (rol `plataforma`), que es su propio tope: si nadie lo renueva en 30 días, caduca. No se toca el tope global de los tokens. `abrir.sh` lo renueva cada vez que abre; si caduca, `inicializar.sh` lo detecta, lo explica y lo rehace.
+- **Dónde quedan los secretos** (nunca en git ni en la composición): `~/.local/state/vigia-integration/boveda/` (`VIGIA_BOVEDA_CLAVES` cambia la ruta), carpeta `0700`: `inicio.json` (**solo la llave maestra**, `0600`), `plataforma.token` (`0600`) y `publicas/*.pem` (las públicas, no son secreto). **Lleva `inicio.json` fuera de la máquina**: una copia el administrador y otra el dueño; después puede borrarse del disco.
+- **Tras cada reinicio**: `local/integration/boveda/abrir.sh`. Pide la llave maestra sin eco; solo la lee de `inicio.json` con `--desde-archivo`.
+
+### Copias de la bóveda
+
+- **Sí**: la llave maestra (fuera de la máquina, administrador y dueño) y las públicas (`publicas/`).
+- **No** se respalda el volumen `boveda` (el almacén raft) con retención larga: una copia vieja del almacén conserva las llaves de los meses ya destruidos y anularía su destrucción. Si se copia el volumen (por ejemplo, para mover la bóveda de máquina), esa copia **vive menos de 30 días** y se borra.
+- Perder el almacén sin copia deja ilegibles los trozos guardados: es el precio de que la destrucción mensual sea real. El entrenamiento usa los trozos de los últimos meses, no un archivo histórico.
+- La auditoría (`boveda-auditoria`) sí se puede conservar más: no lleva llaves.
+
+### Procedimiento mensual: destruir la llave del mes que cumple 12 meses
+
+El primer día hábil de cada mes, el administrador, con la bóveda abierta:
+
+```bash
+local/integration/boveda/destruir_mes.sh AAAA-MM      # el mes de hace 12 meses (p. ej. en 2027-12, 2026-12)
+```
+
+Pide teclear `reversion-AAAA-MM` como confirmación (o `--confirmar reversion-AAAA-MM`) y la llave maestra (o `--desde-archivo`). Se niega con un mes de menos de 12 meses (`--antes-de-plazo` lo salta solo en un ensayo, con `VIGIA_BOVEDA_ENSAYO=1`). Cierra un texto de prueba con esa llave, comprueba que abre, la destruye (`deletion_allowed` y borrado), comprueba que lo cerrado ya no abre y que la llave no existe, y borra su pública. Es irreversible. Después, borra cualquier copia del volumen `boveda` de más de 30 días.
 
 ## Evidencias, adjuntos del cierre y documentos de planta por el relevo firmado (TASK-607, A-130)
 

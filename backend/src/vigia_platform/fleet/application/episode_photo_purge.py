@@ -13,7 +13,12 @@ instante del ``Clock`` inyectado:
 2. **vencidas** (``cause = expired``), de puesta en marcha: las de ``expires_at <= now``. Una foto
    que cumple las dos cuenta como retirada (se borra en el paso 1);
 3. **las del hallazgo** (R-3, A-148; ``cause = kept_long_enough``): las que cumplieron el plazo que
-   les da **hoy** su caso (``photo_keeping``, la única cuenta). Aparte de las anteriores.
+   les da **hoy** su caso (``photo_keeping``, la única cuenta). Aparte de las anteriores;
+4. **los trozos originales cifrados** (contrato v1.8.0; ``fleet.episode_photo_reversal``,
+   ``gob_0058``): a los **12 meses de ``frame_at``** (el mes de su llave), en la transacción de la
+   organización y por lotes, como los pasos 1 y 2. Solo la fila de los trozos: la foto visible sigue
+   su propio plazo. Los de una foto borrada antes se van con ella (borrado en cascada). Sin métrica
+   propia: una línea de registro cuando borra alguno.
 
 **El paso 3, sin frenar la consola ni la ingesta (O-96).** No corre en la transacción de la
 organización: recorre, planta por planta y por
@@ -136,6 +141,8 @@ class PurgeReport:
 
     retired: tuple[uuid.UUID, ...] = field(default=())
     expired: tuple[uuid.UUID, ...] = field(default=())
+    reversal_patches: tuple[uuid.UUID, ...] = field(default=())
+    """Fotos a las que se les borraron los trozos originales cifrados (12 meses, v1.8.0)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +169,10 @@ class PurgeRepository(Protocol):
         self, transaction: Transaction, now: datetime, *, limit: int
     ) -> tuple[PurgedPhoto, ...]: ...
 
+    async def purge_reversal_patches(
+        self, transaction: Transaction, now: datetime, *, limit: int
+    ) -> tuple[uuid.UUID, ...]: ...
+
     async def plants(self, transaction: Transaction) -> tuple[uuid.UUID, ...]: ...
 
     async def scan_findings(
@@ -179,10 +190,10 @@ class PurgeRepository(Protocol):
     ) -> tuple[tuple[DeletedPhoto, ...], int]: ...
 
 
-async def _in_batches(
-    delete: Callable[[int], Awaitable[tuple[PurgedPhoto, ...]]], batch_size: int, max_batches: int
-) -> tuple[PurgedPhoto, ...]:
-    deleted: list[PurgedPhoto] = []
+async def _in_batches[T](
+    delete: Callable[[int], Awaitable[tuple[T, ...]]], batch_size: int, max_batches: int
+) -> tuple[T, ...]:
+    deleted: list[T] = []
     for _ in range(max_batches):
         batch = await delete(batch_size)
         deleted.extend(batch)
@@ -246,6 +257,13 @@ class EpisodePhotoPurger:
             self._batch_size,
             self._max_batches,
         )
+        reversal = await _in_batches(
+            lambda limit: queries.purge_reversal_patches(transaction, now, limit=limit),
+            self._batch_size,
+            self._max_batches,
+        )
+        if reversal:
+            _log.info("trozos originales cifrados borrados a los 12 meses de su cuadro")
         counter = self._metrics.episode_photos_purged_total
         for cause, deleted in ((PurgeCause.PRODUCTIVE, retired), (PurgeCause.EXPIRED, expired)):
             by_mode = Counter(photo.zone_mode for photo in deleted)
@@ -254,6 +272,7 @@ class EpisodePhotoPurger:
         return PurgeReport(
             retired=tuple(photo.photo_id for photo in retired),
             expired=tuple(photo.photo_id for photo in expired),
+            reversal_patches=reversal,
         )
 
     async def purge_findings(self, context: ScopeContext) -> FindingsReport:

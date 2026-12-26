@@ -2,8 +2,8 @@
 
 - ``NodeRoute`` son las once rutas de ``OPERATIONS`` del esqueleto de U-01 v1.5.0: las diez
   obligatorias y la foto del episodio de A-112 (método, plantilla, certificado y límite de cuerpo;
-  16 KB la rotación, sin cuerpo la confirmación y el catálogo, nota de NFR-GOB-33, y 307 200 bytes
-  la foto); ``GET conformance-profile`` no está.
+  16 KB la rotación, sin cuerpo la confirmación y el catálogo, nota de NFR-GOB-33, y 524 288 bytes
+  la foto desde v1.8.0); ``GET conformance-profile`` no está.
 - ``check_routes`` impide arrancar con una ruta bajo ``/api/nodes`` sin ``node_route`` (sin
   declaración o con ``requires``), con un ``node_route`` fuera de su plantilla o de su método
   (también fuera de ``/api/nodes``), con ``body_limit`` en una ruta del contrato o con una entrada
@@ -84,8 +84,9 @@ def test_the_body_limits_are_those_of_br_ctr_12_and_the_note_of_nfr_gob_33() -> 
     assert NodeRoute.CREDENTIAL_ROTATION.max_body_bytes == 16_384
     assert NodeRoute.CLIP_CONFIRMATION.max_body_bytes == 0
     assert NodeRoute.ZONE_CATALOG.max_body_bytes == 0
-    # A-112: el límite propio de la foto del episodio, que amplía BR-CTR-12.
-    assert NodeRoute.EPISODE_PHOTO.max_body_bytes == 307_200
+    # A-112: el límite propio de la foto del episodio, que amplía BR-CTR-12; 512 KB desde v1.8.0
+    # (los trozos originales cifrados, peor caso del contrato de 470 940 bytes).
+    assert NodeRoute.EPISODE_PHOTO.max_body_bytes == 524_288
 
 
 def test_every_route_has_its_strict_reader_of_the_generated_models() -> None:

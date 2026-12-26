@@ -168,6 +168,21 @@ _PURGE_EXPIRED: Final = text(
     " AND p.zone_mode = 'commissioning' AND p.expires_at <= CAST(:now AS timestamptz)"
     " RETURNING p.photo_id, p.zone_mode"
 )
+_PURGE_REVERSAL: Final = text(
+    "DELETE FROM fleet.episode_photo_reversal AS r WHERE r.organization_id = :organization_id"
+    " AND r.photo_id IN (SELECT q.photo_id FROM fleet.episode_photo_reversal AS q"
+    " WHERE q.organization_id = :organization_id"
+    " AND q.frame_at <= ((CAST(:now AS timestamptz) AT TIME ZONE 'UTC') - interval '12 months')"
+    " AT TIME ZONE 'UTC'"
+    " ORDER BY q.photo_id LIMIT :limit)"
+    " AND r.frame_at <= ((CAST(:now AS timestamptz) AT TIME ZONE 'UTC') - interval '12 months')"
+    " AT TIME ZONE 'UTC'"
+    " RETURNING r.photo_id"
+)
+"""Los trozos originales cifrados (``gob_0058``) con 12 meses desde ``frame_at``: los meses de
+calendario de PostgreSQL, los mismos que cuenta la llave del mes, restados en UTC (como el mes de
+la llave) y no en la zona de la sesión. Solo la fila de los trozos: la foto visible sigue su
+propio plazo."""
 _PLANTS: Final = text(
     "SELECT g.plant_id FROM identity.plant AS g WHERE g.organization_id = :organization_id"
     " ORDER BY g.plant_id"
@@ -851,6 +866,17 @@ class PostgresEpisodePhotoQueries:
             {"organization_id": transaction.context.organization_id, "now": now, "limit": limit},
         )
         return tuple(PurgedPhoto(_plain(row.photo_id), ZoneMode(row.zone_mode)) for row in result)
+
+    async def purge_reversal_patches(
+        self, transaction: Transaction, now: datetime, *, limit: int
+    ) -> tuple[uuid.UUID, ...]:
+        """Borra a lo sumo ``limit`` filas de trozos originales cifrados con 12 meses desde
+        ``frame_at`` (contrato v1.8.0) y devuelve sus ``photo_id``; la foto no se toca."""
+        result = await transaction.execute(
+            _PURGE_REVERSAL,
+            {"organization_id": transaction.context.organization_id, "now": now, "limit": limit},
+        )
+        return tuple(_plain(row.photo_id) for row in result)
 
     async def plants(self, transaction: Transaction) -> tuple[uuid.UUID, ...]:
         """Las plantas de la organización."""

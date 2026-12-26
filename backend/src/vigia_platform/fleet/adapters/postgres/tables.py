@@ -37,6 +37,7 @@ __all__ = [
     "ENROLLMENT_ATTEMPT",
     "ENROLLMENT_CODE",
     "EPISODE_PHOTO",
+    "EPISODE_PHOTO_REVERSAL",
     "FLEET_ALARM",
     "FLEET_ALARM_EVALUATION",
     "HEARTBEAT_HISTORY",
@@ -455,6 +456,22 @@ y vencimiento; la purga es de TASK-573. Desde ``gob_0045`` (TASK-588, A-128) gua
 del hallazgo (``zone_mode = productive``, con ``record_id``, ``photo_index`` y ``photo_role``; sin
 vencimiento si ``expires_at`` es nulo). Desde ``gob_0046`` (TASK-593, A-129) guarda los valores de
 proceso del tramo (``process_context``, nulo sin bloque)."""
+
+EPISODE_PHOTO_REVERSAL: Final = Table(
+    "episode_photo_reversal",
+    METADATA,
+    _uuid("organization_id", primary_key=True),
+    _uuid("photo_id", primary_key=True),
+    _uuid("plant_id"),
+    _instant("frame_at"),
+    _instant("received_at"),
+    _integer("patch_count"),
+    Column("patches", LargeBinary, nullable=False),
+    _text("patches_sha256"),
+)
+"""Trozos originales cifrados de la foto (``gob_0058``; contrato v1.8.0): dato opaco, hija de
+``episode_photo`` con borrado en cascada; se borran a los 12 meses de ``frame_at``. Ninguna lectura
+de la consola, del expediente ni de la exportación los nombra."""
 
 
 # --- Minuto y resumen por turno (gob_0049, TASK-617; V3.9, V3.10) ------------------------------

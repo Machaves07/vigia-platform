@@ -4182,7 +4182,7 @@
           "schema":
             "type": "string"
       "x-vigia-mutual-tls": true
-      "x-vigia-max-bytes": 307200
+      "x-vigia-max-bytes": 524288
       "x-vigia-content-encodings":
         - "identity"
         - "gzip"

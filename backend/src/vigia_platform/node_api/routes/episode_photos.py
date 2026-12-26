@@ -2,9 +2,9 @@
 
 El manejador de negocio (``NodeOperation``) que la raíz registra en la ``NodeApiGate``: la
 verificación previa común ya admitió la petición (120 por minuto con ráfaga de 30 por nodo,
-versión, certificado, cuerpo ≤ 307 200 bytes y lector estricto ``EpisodePhotoSubmission`` de
-v1.6.0). La foto de la sombra (``commissioning``) y la del hallazgo (``productive``) usan la misma
-ruta; el servicio aplica el régimen de cada modo.
+versión, certificado, cuerpo ≤ 524 288 bytes desde v1.8.0 y lector estricto
+``EpisodePhotoSubmission`` de v1.8.0). La foto de la sombra (``commissioning``) y la del hallazgo
+(``productive``) usan la misma ruta; el servicio aplica el régimen de cada modo.
 
 - ``before_schema`` (entre los pasos 3 y 4 de BR-GOB-84, como ``clip_uploads``): la organización,
   la planta y el nodo del cuerpo, si son UUID canónicos, tienen que ser los del certificado, y la
@@ -239,7 +239,8 @@ def episode_photo_operation(
 def episode_photo_route(services: UnitServices, *, rejections: RejectionRecorder) -> NodeOperation:
     """La operación compuesta por la raíz: la base, el reloj y las métricas del proceso, el
     vencimiento de ``VIGIA_EPISODE_PHOTO_RETENTION_DAYS`` (30 días sin configuración) y el rastro
-    de los rechazos de ``productive`` (``rejections``, el ``IngestService`` de la ingesta)."""
+    de los rechazos de ``productive`` (``rejections``, el ``IngestService`` de la ingesta) y la
+    auditoría de la constancia ``reversal_patches_dropped`` (v1.8.0)."""
     config = services.config
     retention = DEFAULT_RETENTION_DAYS if config is None else config.episode_photo_retention_days
     service = EpisodePhotoService(
@@ -248,6 +249,7 @@ def episode_photo_route(services: UnitServices, *, rejections: RejectionRecorder
             clock=services.clock,
             store=PostgresEpisodePhotoStore(services.database),
             retention_days=retention,
+            audit=services.audit,
         )
     )
     return episode_photo_operation(service, metrics=services.metrics, rejections=rejections)

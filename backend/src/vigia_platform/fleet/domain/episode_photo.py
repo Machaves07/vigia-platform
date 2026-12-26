@@ -6,11 +6,11 @@ con el motivo cerrado de su ausencia. Es material de puesta en marcha: no entra 
 en la cadena (QF10).
 
 **Orden** (BR-GOB-84; el primer fallo decide el código, el de menor índice):
-(1) versión, (2) certificado y zona del nodo **antes** que el esquema, (3) tamaño (307 200 bytes),
-(4) esquema, (5) **idempotencia**, (6) imagen, (7) catálogo y estándar, (8) compuerta de
-**montaje**, (9) escritura. La idempotencia va antes que la imagen, el catálogo y la compuerta: un
-reenvío idéntico es ``accepted_duplicate`` con el recibo original aunque después hayan cambiado la
-compuerta o el catálogo.
+(1) versión, (2) certificado y zona del nodo **antes** que el esquema, (3) tamaño (524 288
+bytes desde v1.8.0), (4) esquema, (5) **idempotencia**, (6) imagen, (7) catálogo y estándar,
+(8) compuerta de **montaje**, (9) escritura. La idempotencia va antes que la imagen, el
+catálogo y la compuerta: un reenvío idéntico es ``accepted_duplicate`` con el recibo original
+aunque después hayan cambiado la compuerta o el catálogo.
 
 **Imagen** (paso 6; el mismo orden y los mismos ``field`` que la plataforma simulada del contrato
 v1.5.0 y ``ingest.yaml``, precisiones del 12-11 de A-112): el ``data_base64`` decodificado mide
