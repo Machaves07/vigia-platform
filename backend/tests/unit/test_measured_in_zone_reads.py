@@ -251,6 +251,7 @@ def test_the_controlled_days_are_the_series_cut_at_the_plant_midnight() -> None:
 class _Port:
     def __init__(self) -> None:
         self.asked: list[tuple[uuid.UUID, str, tuple[date, ...], datetime]] = []
+        self.trial: list[date | None] = []
 
     async def controlled_by_day(
         self,
@@ -260,16 +261,30 @@ class _Port:
         timezone: str,
         days: Sequence[date],
         now: datetime,
+        trial_until: date | None = None,
     ) -> Mapping[date, int | None]:
         self.asked.append((zone_id, timezone, tuple(days), now))
+        self.trial.append(trial_until)
         return {day: day.day * 1000 for day in days}
 
 
 def test_the_history_asks_the_series_only_for_zones_that_are_not_single_occupancy() -> None:
     other = uuid.UUID(int=0xE7)
     rows = [
-        {"zone_id": str(ZONE), "timezone": TZ, "day": "2026-12-11", "single_occupancy": False},
-        {"zone_id": str(ZONE), "timezone": TZ, "day": "2026-12-10", "single_occupancy": False},
+        {
+            "zone_id": str(ZONE),
+            "timezone": TZ,
+            "day": "2026-12-11",
+            "single_occupancy": False,
+            "counts_from": "2027-01-01",
+        },
+        {
+            "zone_id": str(ZONE),
+            "timezone": TZ,
+            "day": "2026-12-10",
+            "single_occupancy": False,
+            "counts_from": "2027-01-01",
+        },
         {"zone_id": str(other), "timezone": TZ, "day": "2026-12-10", "single_occupancy": True},
     ]
     port = _Port()
@@ -281,6 +296,8 @@ def test_the_history_asks_the_series_only_for_zones_that_are_not_single_occupanc
     found = asyncio.run(service._controlled_days(make_context(), rows, NOW))
     assert found == {(ZONE, date(2026, 12, 11)): 11_000, (ZONE, date(2026, 12, 10)): 10_000}
     assert port.asked == [(ZONE, TZ, (date(2026, 12, 10), date(2026, 12, 11)), NOW)]
+    # El día desde el que cuenta la zona, haya llegado o no: aparta el ensayo como Proceso.
+    assert port.trial == [date(2027, 1, 1)]
     # Sin el puerto (pruebas de las listas): «sin dato», nunca 0.
     plain = ClosedFindingsService(database=None, authorizer=None)  # type: ignore[arg-type]
     assert asyncio.run(plain._controlled_days(make_context(), rows, NOW)) == {}

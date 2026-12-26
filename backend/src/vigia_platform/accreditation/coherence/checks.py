@@ -468,14 +468,18 @@ def _shown(figures: InZoneFigures | None) -> int | str | None:
     return "missing" if figures is None else figures.status.value
 
 
-def _day_status(month: MonthEvidence, start: datetime, end: datetime) -> str:
+def _day_status(
+    month: MonthEvidence, start: datetime, end: datetime, cut: datetime | None = None
+) -> str:
     """El estado del día con la regla del indicador mensual: ``partial`` si lo observable desde
-    ``counts_from`` (D8) queda bajo el umbral del día entero (R-EXP-7)."""
+    ``counts_from`` (D8) queda bajo el umbral del día; lo anterior al corte del ensayo de la zona
+    (``cut``, haya llegado o no, como Proceso) no es del periodo que cuenta (R-EXP-7)."""
     inputs = month.inputs
+    since = start if cut is None else min(end, max(start, cut))
     observable = measure_ms(
-        counted_instants(inputs.observable, (), Span(start, end), counts_from=inputs.counts_from)
+        counted_instants(inputs.observable, (), Span(since, end), counts_from=inputs.counts_from)
     )
-    period = to_ms(end) - to_ms(start)
+    period = to_ms(end) - to_ms(since)
     return "partial" if observable * 100 < inputs.threshold_percent * period else "computed"
 
 
@@ -487,24 +491,6 @@ def _within(series: Iterable[MinuteSlice], start: datetime, end: datetime) -> li
 def _counted(figures: StateTotals) -> int:
     """Lo que suma en la exposición: confirmados y por revisar (el riesgo controlado, aparte)."""
     return figures.confirmed_ms + figures.pending_ms
-
-
-def _windows_of_day(
-    series: Sequence[MinuteSlice],
-    zone: ZoneInfo,
-    day: date,
-    window: int,
-    closed_before: datetime,
-) -> StateTotals:
-    """El día de una zona unipersonal con la regla de Métricas: cada ventana de la cuadrícula es
-    del día en que empieza y solo cuenta si terminó antes de ``closed_before``."""
-    result = StateTotals()
-    width = timedelta(minutes=window)
-    for piece in series:
-        start = bucket_start(piece.minute_utc, window)
-        if start.astimezone(zone).date() == day and start + width <= closed_before:
-            result += totals((piece,))
-    return result
 
 
 def _month_of(evidence: ZoneEvidence, start: datetime) -> MonthEvidence | None:
@@ -905,12 +891,11 @@ def _check_day(
             Check.C5, View.REFERENCE, part, reference.of(state), added.of(state), day=day.day
         )
     # C13: el día de Métricas y el del resumen (A-154, E5) y el de Proceso frente a la exposición.
-    shown = (
-        reference
-        if single is None
-        else _windows_of_day(series, zone, day.day, single, evidence.now - evidence.closed_grace)
-    )
-    status = _day_status(month, day.start, day.end)
+    # La referencia de Métricas es la de Proceso del día natural (A-154, E5 y E7, una sola regla):
+    # cada porción por su minuto o, en una zona unipersonal, por el inicio de su ventana cerrada;
+    # lo anterior al corte del ensayo de la zona, aparte.
+    shown, shown_trial = _process_reference(series, [(day.start, day.end)], evidence)
+    status = _day_status(month, day.start, day.end, evidence.trial_before)
     for view, figures in ((View.METRICS_DAY, in_zone), (View.METRICS_SUMMARY, summary)):
         result.compare(
             Check.C13, view, "status", status, _shown(figures), unit=Unit.STATUS, day=day.day
@@ -964,6 +949,17 @@ def _check_day(
         day.process_trial_ms,
         day=day.day,
     )
+    # C11: lo del ensayo en Métricas y en su resumen, por instante y aparte, es lo de la referencia
+    # antes del corte, lo mismo que en Proceso (A-154, E5 y E7).
+    for view, figures in ((View.METRICS_DAY, in_zone), (View.METRICS_SUMMARY, summary)):
+        result.compare(
+            Check.C11,
+            view,
+            "ensayo",
+            _counted(shown_trial),
+            None if figures is None else figures.trial_ms,
+            day=day.day,
+        )
     # C11: los casos del ensayo no aportan nada en Métricas.
     cut = month.inputs.counts_from_day is not None
     if cut and single is None:
@@ -984,7 +980,7 @@ def _check_day(
         Check.C14,
         View.CONTROLLED_DAYS,
         "controlado",
-        reference.controlled_ms,
+        shown.controlled_ms,
         day.controlled_history_ms,
         day=day.day,
     )
@@ -1002,14 +998,16 @@ def _check_day(
             day=day.day,
         )
     by_hour: dict[int, StateTotals] = {}
-    for (_, minute_of_day), value in by_local_slot(of_day, zone, 60).items():
+    trial_cut = evidence.trial_before
+    counting = [p for p in of_day if trial_cut is None or p.minute_utc >= trial_cut]
+    for (_, minute_of_day), value in by_local_slot(counting, zone, 60).items():
         by_hour[minute_of_day // 60] = by_hour.get(minute_of_day // 60, StateTotals()) + value
     for part, state in _STATE_PARTS:
         result.compare(
             Check.C2,
             View.REFERENCE,
             f"suma_de_horas:{part}",
-            reference.of(state),
+            shown.of(state),
             sum(value.of(state) for value in by_hour.values()),
             day=day.day,
         )

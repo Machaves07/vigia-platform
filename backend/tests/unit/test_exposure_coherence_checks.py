@@ -49,9 +49,6 @@ from vigia_platform.accreditation.measured.compute import (
     ObservationInput,
     day_report,
 )
-from vigia_platform.fleet.application.indicators import PeriodRow, Treatments, with_in_zone
-from vigia_platform.fleet.application.indicators import totals as process_totals
-from vigia_platform.fleet.application.zone_indicators import series_month
 from vigia_platform.accreditation.measured.in_zone import (
     InZoneHour,
     InZoneStatus,
@@ -60,6 +57,9 @@ from vigia_platform.accreditation.measured.in_zone import (
 )
 from vigia_platform.accreditation.measured.service import in_zone_month
 from vigia_platform.accreditation.measured.summary import band_cuts, from_reports, period_summary
+from vigia_platform.fleet.application.indicators import PeriodRow, Treatments, with_in_zone
+from vigia_platform.fleet.application.indicators import totals as process_totals
+from vigia_platform.fleet.application.zone_indicators import series_month
 from vigia_platform.loop.calendar import month_bounds
 from vigia_platform.loop.domain.episode_time_in_zone import (
     RULE_VERSION,
@@ -615,8 +615,8 @@ def test_a_single_occupancy_zone_never_gets_fine_grain_and_the_detail_is_measure
     assert result.tallies[Check.C12].compared == 6
     # El aporte de cada episodio se mira, pero solo sale contado.
     assert result.tallies[Check.C6].compared == 1
-    # Métricas (A-154, E5) no da nada fino: solo el detalle no cuadra en C12.
-    assert {f.view for f in result.findings if f.check is Check.C12} == {View.DETAIL}
+    # Métricas (A-154, E5) y el detalle (E7) no dan nada fino: C12 cuadra.
+    assert {f.view for f in result.findings if f.check is Check.C12} == set()
     # Un detalle que diera la cifra sale en C12.
     evidence = _evidence(month, [EVENING], window=60, stored=_stored(month))
     leaked = replace(
@@ -660,7 +660,8 @@ def test_a_trial_case_adds_nothing_in_metrics() -> None:
     month = _month([EVENING], trial=frozenset({trial.episode_id}))
     result = check_zone(_evidence(month, [EVENING, trial], stored=_stored(month)))
     assert [f for f in result.findings if f.check is Check.C11] == []
-    assert result.tallies[Check.C11].compared == 1
+    # Los casos del ensayo en Métricas; el ensayo por instante en Métricas, su resumen y Proceso.
+    assert result.tallies[Check.C11].compared == 4
     (summary,) = result.days
     assert summary.confirmed_ms == 27_000
 
@@ -1006,6 +1007,8 @@ def test_a_stored_row_to_redo_is_not_compared_as_a_served_figure() -> None:
     rows = [f for f in result.findings if f.view is View.EPISODE_ROWS]
     assert rows == []
     assert result.tallies[Check.C8].compared >= 2
+
+
 # --- A-154, E5: Métricas, su resumen y el historial desde la serie ----------------------------
 
 

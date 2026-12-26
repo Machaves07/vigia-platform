@@ -426,9 +426,11 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
     assert summary_day.in_zone == figures
 
 
-def _metrics(stack: ExposureStack, organization: LoopOrganization, day: date) -> tuple[Any, Any]:
-    """El día y el resumen de Métricas con el servicio de producción, la cobertura guionada de la
-    pila y su reloj (A-154, E5)."""
+def _metrics(
+    stack: ExposureStack, organization: LoopOrganization, day: date, last: date | None = None
+) -> tuple[Any, Any]:
+    """El día (o ``[day, last]``) y el resumen de Métricas con el servicio de producción, la
+    cobertura guionada de la pila y su reloj (A-154, E5)."""
     clock = stack.world.stack.authz.sessions.clock
     measured = MeasuredExposure(
         database=stack.database,
@@ -439,11 +441,12 @@ def _metrics(stack: ExposureStack, organization: LoopOrganization, day: date) ->
         pool=CpuPool(clock, max_workers=1),
     )
     context = stack.context(organization)
+    until = day if last is None else last
     report = stack.run(
-        measured.report(context, first_day=day, last_day=day, zone_id=organization.zone_id)
+        measured.report(context, first_day=day, last_day=until, zone_id=organization.zone_id)
     )
     summary = stack.run(
-        measured.summary(context, first_day=day, last_day=day, zone_ids=[organization.zone_id])
+        measured.summary(context, first_day=day, last_day=until, zone_ids=[organization.zone_id])
     )
     return report, summary
 
@@ -590,7 +593,7 @@ def test_without_hard_signal_every_view_must_say_not_computable(
 ) -> None:
     stack = scripted
     organization = stack.world.organization()
-    day, _, time_in_zone = _seed(stack, organization, hard_signal=False)
+    day, _, _ = _seed(stack, organization, hard_signal=False)
 
     code, output, _ = _order(stack, *_range(organization, day))
 
@@ -941,6 +944,8 @@ def test_a_single_occupancy_day_waits_for_its_grace_in_process(scripted: Exposur
 
     ((zone,),) = [output["zones"]]
     assert [summary["day"] for summary in zone["days"]] == [day.isoformat()]
+
+
 # --- A-154, E5: revisión del PR 443 ---------------------------------------------------------
 
 
@@ -997,3 +1002,30 @@ def test_the_controlled_days_of_the_history_come_from_the_series(scripted: Expos
     assert (controlled.day, controlled.zone_id, controlled.count) == (day, organization.zone_id, 1)
     assert controlled.controlled_ms == time_in_zone
     assert controlled.exposure_ms == time_in_zone - 100
+
+
+def test_metrics_and_process_say_the_same_trial_in_any_range(scripted: ExposureStack) -> None:
+    """A-152 con una sola regla (A-154, E5 y E7): el día del ensayo pedido solo y un rango que
+    cruza el corte dan en Métricas (día y resumen) la misma cifra que suma y el mismo ensayo aparte
+    (``trial_ms``) que la ruta de Proceso, y el comprobador lo cubre (C11 cuadra)."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, period, time_in_zone = _seed(stack, organization)
+    cut_day = _counts_from_next_month(stack, organization, period)
+    who = stack.member(organization)
+    for first, last in ((day, day), (day, cut_day)):
+        process = _indicators(stack, who, organization, first, last)
+        counted = sum(g["totals"]["in_zone"]["counted_ms"] for g in process["groups"])
+        trial = sum(g["totals"]["in_zone"]["trial_ms"] for g in process["groups"])
+        report, summary = _metrics(stack, organization, first, last)
+        for figures in (report.zones[0].in_zone, summary.zones[0].in_zone):
+            assert figures is not None
+            assert (figures.counted_ms, figures.trial_ms) == (counted, trial), (first, last)
+    # Pedido solo, el día entero es del ensayo: no suma y sale aparte, en las dos vistas.
+    report, _ = _metrics(stack, organization, day)
+    alone = report.zones[0].in_zone
+    assert alone is not None
+    assert (alone.counted_ms, alone.trial_ms, alone.ratio) == (0, time_in_zone, None)
+    _, output, _ = _order(stack, *_range(organization, day))
+    assert _checks(output)["C11"] == "ok"
+    assert [d for d in _discrepancies(output) if d[0] == "C11"] == []

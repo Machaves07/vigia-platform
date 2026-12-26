@@ -290,7 +290,9 @@ measured AS (
 ),
 days AS (
     SELECT c.day, c.plant_id, c.zone_id, count(*) AS total, e.exposure_ms,
-           min(c.timezone) AS timezone, bool_or(c.single_occupancy_zone) AS single_occupancy
+           min(c.timezone) AS timezone, bool_or(c.single_occupancy_zone) AS single_occupancy,
+           (SELECT d.counts_from FROM identity.zone d
+             WHERE d.organization_id = :organization_id AND d.zone_id = c.zone_id) AS counts_from
     FROM controlled c
     LEFT JOIN measured e ON e.zone_id = c.zone_id AND e.day = c.day
     GROUP BY c.day, c.plant_id, c.zone_id, e.exposure_ms

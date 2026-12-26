@@ -57,7 +57,7 @@ otra, la base y el bucle de eventos atienden a los nodos."""
 
 _PLACES: Final = text(
     "SELECT z.zone_id, z.plant_id, z.created_at, p.timezone, a.node_id,"
-    " @COUNTS_FROM@ AS counts_from"
+    " @COUNTS_FROM@ AS counts_from, z.counts_from AS trial_until"
     " FROM identity.zone AS z"
     " JOIN identity.plant AS p ON p.organization_id = z.organization_id"
     " AND p.plant_id = z.plant_id"
@@ -219,6 +219,9 @@ class ZonePlace:
     created_at: datetime
     counts_from: date | None = None
     """El día desde el que cuenta, si ya llegó (``shared.trial``)."""
+    trial_until: date | None = None
+    """El día desde el que cuenta, **haya llegado o no**: la exposición corta por su instante lo
+    del ensayo, como Proceso (A-154, E7; ``zone_indicators.trial_cuts``)."""
 
     def counted(self, days: Sequence[date]) -> tuple[date, ...]:
         """De ``days``, los que se suman: si el periodo cruza el día desde el que cuenta la zona,
@@ -293,6 +296,7 @@ class MeasuredQueries:
                 str(row.timezone),
                 row.created_at,
                 row.counts_from,
+                row.trial_until,
             )
             for row in found
         )

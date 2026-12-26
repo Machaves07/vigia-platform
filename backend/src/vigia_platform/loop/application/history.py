@@ -95,6 +95,7 @@ class ControlledExposure(Protocol):
         timezone: str,
         days: Sequence[date],
         now: datetime,
+        trial_until: date | None = None,
     ) -> Mapping[date, int | None]: ...
 
 
@@ -397,16 +398,26 @@ class ClosedFindingsService:
         """El riesgo controlado de cada día de cada zona que no es unipersonal (BR-LAZ-06)."""
         if self._controlled is None:
             return {}
-        wanted: dict[tuple[uuid.UUID, str], list[date]] = {}
+        wanted: dict[tuple[uuid.UUID, str, date | None], list[date]] = {}
         for row in days:
             if bool(row.get("single_occupancy")):
                 continue
-            key = (uuid.UUID(str(row["zone_id"])), str(row["timezone"]))
+            since = row.get("counts_from")
+            key = (
+                uuid.UUID(str(row["zone_id"])),
+                str(row["timezone"]),
+                None if since is None else date.fromisoformat(str(since)),
+            )
             wanted.setdefault(key, []).append(date.fromisoformat(str(row["day"])))
         found: dict[tuple[uuid.UUID, date], int | None] = {}
-        for (zone_id, timezone), dated in wanted.items():
+        for (zone_id, timezone, since), dated in wanted.items():
             values = await self._controlled.controlled_by_day(
-                context, zone_id=zone_id, timezone=timezone, days=sorted(dated), now=now
+                context,
+                zone_id=zone_id,
+                timezone=timezone,
+                days=sorted(dated),
+                now=now,
+                trial_until=since,
             )
             found.update(((zone_id, day), values.get(day)) for day in dated)
         return found

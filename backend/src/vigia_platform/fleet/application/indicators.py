@@ -195,12 +195,15 @@ class InZone:
 
     @property
     def ratio(self) -> float | None:
-        """``counted_ms / observable_ms`` (D8) de una sola zona que no es unipersonal; ``None`` sin
-        cifras, sin nada observable, entre varias zonas o en una unipersonal."""
+        """``counted_ms / observable_ms`` (D8). Entre varias zonas (R-EXP-10, la misma regla de
+        Métricas, A-154 E5) se lee «hasta»: sobre lo observable de la zona que más tuvo y nunca más
+        de 1, porque con personas en dos zonas a la vez cuenta en cada una. ``None`` sin cifras, sin
+        nada observable o con alguna zona unipersonal."""
         counted = self.counted_ms
-        if counted is None or not self.observable_ms or self.zones != 1 or self.single_occupancy:
+        if counted is None or not self.observable_ms or self.single_occupancy:
             return None
-        return counted / self.observable_ms
+        share = counted / self.observable_ms
+        return share if self.zones == 1 else min(1.0, share)
 
 
 UNREAD: Final = InZone(status=InZoneStatus.UNAVAILABLE)

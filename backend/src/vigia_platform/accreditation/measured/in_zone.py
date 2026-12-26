@@ -56,14 +56,14 @@ entre zonas solo se da como «hasta» (sobre lo observable de la zona que más t
 
 from __future__ import annotations
 
-import enum
 import uuid
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Final
 
+from vigia_platform.fleet.application.indicators import InZoneStatus
 from vigia_platform.loop.domain.enums import CountedStatus
 from vigia_platform.loop.domain.episode_time_in_zone import (
     EpisodeFacts,
@@ -112,18 +112,6 @@ HOUR_MINUTES: Final = 60
 _MINUTE: Final = timedelta(minutes=1)
 
 
-class InZoneStatus(enum.StrEnum):
-    """El estado de las cifras de un periodo (R-EXP-7)."""
-
-    COMPUTED = "computed"
-    PARTIAL = "partial"
-    """Lo observable queda bajo el umbral de cobertura del periodo entero."""
-    NOT_COMPUTABLE = "not_computable"
-    """Sin señal dura en algún mes que toca (D11): ninguna cifra, nunca 0."""
-    UNAVAILABLE = "unavailable"
-    """No se pudo leer un insumo (cobertura o compuerta): ninguna cifra."""
-
-
 _SEVERITY: Final = {
     InZoneStatus.COMPUTED: 0,
     InZoneStatus.PARTIAL: 1,
@@ -159,6 +147,12 @@ class ZoneInZone:
 
     months: tuple[InZoneMonth, ...]
     missing: str | None = None
+    trial_before: datetime | None = None
+    """El instante desde el que cuenta la zona (A-152), **haya llegado o no**: la medianoche de su
+    ``counts_from`` en la hora de la planta (``fleet.application.zone_indicators.trial_cuts``, la
+    misma regla de Proceso, A-154 E7). Lo anterior, por el minuto de cada porción (o el inicio de
+    su ventana), es del ensayo: no suma, no entra en lo observable ni en el porcentaje y sale
+    aparte en ``trial_ms``, pidas el rango que pidas."""
 
 
 # --- cifras de un periodo --------------------------------------------------------------------
@@ -178,6 +172,10 @@ class InZoneFigures:
     observable_ms: int | None
     single_occupancy: bool = False
     """De una zona unipersonal: sin porcentaje (la ventana cruza el día)."""
+    trial_ms: int | None = None
+    """Lo que habría sumado (confirmado y por revisar) **antes** del instante desde el que cuenta
+    la zona (A-152): del ensayo, no suma y sale aparte, como en Proceso. 0 sin ensayo; ``None`` sin
+    cifras."""
 
     @property
     def has_figures(self) -> bool:
@@ -273,14 +271,32 @@ def _covering(zone: ZoneInZone, low: int, high: int) -> list[InZoneMonth] | None
     return touched if cursor >= high else None
 
 
-def _pieces(months: Sequence[InZoneMonth], start: datetime, end: datetime) -> list[MinuteSlice]:
+def _pieces(
+    months: Sequence[InZoneMonth],
+    start: datetime,
+    end: datetime,
+    cut: datetime | None = None,
+    *,
+    trial: bool = False,
+) -> list[MinuteSlice]:
+    """Las porciones de ``[start, end)``: las que cuentan (desde ``cut``) o, con ``trial``, las del
+    ensayo (antes de ``cut``)."""
     low, high = to_ms(start), to_ms(end)
+    edge = low if cut is None else to_ms(cut)
     return [
         piece
         for month in months
         for piece in month.part.series
         if low <= to_ms(piece.minute_utc) < high
+        and (to_ms(piece.minute_utc) < edge if trial else to_ms(piece.minute_utc) >= edge)
     ]
+
+
+def _since(zone: ZoneInZone, low: int, high: int) -> int:
+    """Desde dónde cuenta ``[low, high)``: su inicio o el corte del ensayo si cae dentro."""
+    if zone.trial_before is None:
+        return low
+    return min(high, max(low, to_ms(zone.trial_before)))
 
 
 def period_figures(
@@ -309,17 +325,22 @@ def period_figures(
             threshold_percent=threshold,
             in_progress=in_progress,
         )
-    found = totals(_pieces(months, start, end), start=start, end=end)
-    observable = sum(measure_ms(_clip(month.observable, low, high)) for month in months)
+    cut = zone.trial_before
+    found = totals(_pieces(months, start, end, cut), start=start, end=end)
+    trial = totals(_pieces(months, start, end, cut, trial=True), start=start, end=end)
+    # Lo observable y el periodo del umbral empiezan en el corte del ensayo (D8; como Proceso).
+    since = _since(zone, low, high)
+    observable = sum(measure_ms(_clip(month.observable, since, high)) for month in months)
     return InZoneFigures(
-        status=_status(observable, threshold, period_ms),
+        status=_status(observable, threshold, high - since),
         in_progress=in_progress,
-        period_ms=period_ms,
+        period_ms=high - since,
         threshold_percent=threshold,
         confirmed_ms=found.confirmed_ms,
         pending_ms=found.pending_ms,
         controlled_ms=found.controlled_ms,
         observable_ms=observable,
+        trial_ms=trial.confirmed_ms + trial.pending_ms,
     )
 
 
@@ -352,6 +373,7 @@ def combine(parts: Sequence[InZoneFigures]) -> InZoneFigures:
         controlled_ms=sum(part.controlled_ms or 0 for part in parts),
         observable_ms=observable,
         single_occupancy=single,
+        trial_ms=sum(part.trial_ms or 0 for part in parts),
     )
 
 
@@ -419,7 +441,7 @@ def day_in_zone(
     if not figures.has_figures:
         return InZoneDay(figures=figures)
     months = _covering(zone, to_ms(start), to_ms(end)) or []
-    pieces = _pieces(months, start, end)
+    pieces = _pieces(months, start, end, zone.trial_before)
     lows = [low for low, _ in band_spans]
     banded = [StateTotals() for _ in band_spans]
     low = to_ms(start)
@@ -455,14 +477,20 @@ def single_day_in_zone(
     if first < start:
         first += step
     windows: list[InZoneWindow] = []
+    trial = 0
     worst = day.status
     open_window = False
     moment = first
+    # Cada ventana es del ensayo o no por su inicio (A-152, como Proceso): sin corte dentro.
+    whole = replace(zone, trial_before=None)
+    cut = zone.trial_before
     while moment < end:
         if moment + step <= closed_before:
-            found = period_figures(zone, moment, moment + step, now)
+            found = period_figures(whole, moment, moment + step, now)
             states = found.states()
-            if states is not None:
+            if states is not None and cut is not None and moment < cut:
+                trial += states.confirmed_ms + states.pending_ms
+            elif states is not None:
                 windows.append(
                     InZoneWindow(
                         ((moment - start) // _MINUTE, (moment + step - start) // _MINUTE), states
@@ -495,6 +523,7 @@ def single_day_in_zone(
             controlled_ms=summed.controlled_ms,
             observable_ms=day.observable_ms,
             single_occupancy=True,
+            trial_ms=trial,
         ),
         windows=tuple(windows),
     )
@@ -524,7 +553,9 @@ def summary_in_zone(
     for start, end in days:
         if not period_figures(zone, start, end, now).has_figures:
             return None
-        pieces.extend(_pieces(_covering(zone, to_ms(start), to_ms(end)) or [], start, end))
+        pieces.extend(
+            _pieces(_covering(zone, to_ms(start), to_ms(end)) or [], start, end, zone.trial_before)
+        )
     banded = [StateTotals() for _ in cuts]
     for piece in pieces:
         local = piece.minute_utc.astimezone(timezone)
@@ -576,6 +607,7 @@ def node_in_zone(zones: Sequence[InZoneFigures], *, same_machine: bool = True) -
         controlled_ms=sum(zone.controlled_ms or 0 for zone in zones),
         observable_ms=observable,
         single_occupancy=single,
+        trial_ms=sum(zone.trial_ms or 0 for zone in zones),
     )
     counted = figures.counted_ms or 0
     joint = same_machine or len(zones) < 2

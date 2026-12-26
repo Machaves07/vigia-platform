@@ -51,6 +51,7 @@ class ControlledDaysFromSeries:
         timezone: str,
         days: Sequence[date],
         now: datetime,
+        trial_until: date | None = None,
     ) -> Mapping[date, int | None]:
         if not days:
             return {}
@@ -66,6 +67,7 @@ class ControlledDaysFromSeries:
             months=sorted({period_of(start, timezone) for _, start, _ in spans}),
             now=now,
             pool=self._pool,
+            trial_until=trial_until,
         )
         if self._pool is None:
             return controlled_by_day(zone, spans, now)

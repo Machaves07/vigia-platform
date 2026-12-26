@@ -155,6 +155,10 @@ class MeasuredInZoneOut(_Strict):
     ratio: float | None
     """``counted_ms / observable_ms`` (D8); en un nodo se lee «hasta» y nunca pasa de 1;
     ``null`` sin cifras, sin nada observable o en una zona unipersonal."""
+    trial_ms: int | None = None
+    """Lo que habría sumado **antes** del instante desde el que cuenta la zona (A-152), haya
+    llegado o no: del ensayo, no suma ni entra en lo observable ni en el porcentaje, igual que
+    ``in_zone.trial_ms`` de Proceso (A-154, E7). 0 sin ensayo; ``null`` sin cifras."""
 
 
 class MeasuredInZoneStatesOut(_Strict):
@@ -415,6 +419,7 @@ def measured_in_zone(
         counted_ms=figures.counted_ms,
         observable_ms=figures.observable_ms,
         ratio=ratio if node else figures.ratio,
+        trial_ms=figures.trial_ms,
     )
 
 

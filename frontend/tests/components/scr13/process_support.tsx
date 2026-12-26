@@ -200,7 +200,8 @@ export function inZone(overrides: Partial<Totals['in_zone']> = {}): Totals['in_z
     controlled_ms: 10 * MINUTE,
     counted_ms: confirmed + pending,
     observable_ms: 400 * MINUTE,
-    ratio: null,
+    // Entre zonas, «hasta» (R-EXP-10): lo que suma sobre lo observable de la que más tuvo.
+    ratio: (confirmed + pending) / (400 * MINUTE),
     zones: 2,
     ...overrides,
   };

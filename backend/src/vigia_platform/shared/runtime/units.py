@@ -49,6 +49,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.sql import Executable
 from vigia_contracts.versioning import Version
 
+from vigia_platform.accreditation.exposure.wiring import exposure_service
 from vigia_platform.accreditation.registration import (
     ACCREDITATION_DETAIL_CODES,
     ACCREDITATION_LABELS,
@@ -58,7 +59,6 @@ from vigia_platform.accreditation.registration import (
     accreditation_record_types,
     accreditation_routers,
     accreditation_tasks,
-    exposure_service,
 )
 from vigia_platform.catalog.adapters.http import CATALOG_STATE_KEY, CatalogHttp, catalog_routers
 from vigia_platform.catalog.adapters.postgres.admission_repository import (

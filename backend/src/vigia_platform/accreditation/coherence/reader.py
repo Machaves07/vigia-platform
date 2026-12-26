@@ -440,7 +440,10 @@ class _Checker:
         # Unipersonal si Métricas o el indicador la agregan (BR-LAZ-06): con la mayor ventana.
         windows = [m.inputs.window_minutes for m in months if m.inputs.single_occupancy]
         # La serie de Métricas y del historial: los mismos meses que la referencia (A-154, E5).
-        metrics_series = ZoneInZone(months=tuple(in_zone_month(month.inputs) for month in months))
+        metrics_series = ZoneInZone(
+            months=tuple(in_zone_month(month.inputs) for month in months),
+            trial_before=zone.trial_before,
+        )
         summaries: list[PeriodSummary] = []
         for month in months:
             wanted = [

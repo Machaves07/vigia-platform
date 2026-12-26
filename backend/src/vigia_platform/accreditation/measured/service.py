@@ -96,7 +96,11 @@ from vigia_platform.catalog.domain.ports import (
     PortQueryInvalid,
     SingleOccupancy,
 )
-from vigia_platform.fleet.application.zone_indicators import CLOSED_GRACE, FALLBACK_WINDOW_MINUTES
+from vigia_platform.fleet.application.zone_indicators import (
+    CLOSED_GRACE,
+    FALLBACK_WINDOW_MINUTES,
+    trial_cuts,
+)
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound, decide
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.writer import LedgerDatabase
@@ -485,12 +489,15 @@ async def read_in_zone(
     months: Sequence[str],
     now: datetime,
     pool: CpuPool | None = None,
+    trial_until: date | None = None,
 ) -> ZoneInZone:
     """Los meses ``months`` de la serie única de una zona, con el reloj ``now`` de la lectura. Si
     falta un insumo, ``missing`` dice cuál y no hay meses (ninguna cifra a medias). La serie de
     cada mes se arma en el pool de CPU (``pool``), como el cálculo del día: un mes de una zona con
     muchos episodios son decenas de milisegundos que no ocupan el bucle de eventos. Sin pool
-    (pruebas sin proceso), en el mismo hilo."""
+    (pruebas sin proceso), en el mismo hilo. ``trial_until``: el día desde el que cuenta la zona,
+    haya llegado o no; su instante (``trial_cuts``, la regla de Proceso) aparta lo del ensayo."""
+    cut = trial_cuts([(zone_id, trial_until)], {zone_id: timezone}).get(zone_id)
     found: dict[str, InZoneMonth] = {}
     empty: list[str] = []
     for name in sorted(set(months)):
@@ -500,16 +507,16 @@ async def read_in_zone(
             empty.append(name)
             continue
         except ExposureInputMissing as missing:
-            return ZoneInZone(months=(), missing=str(missing.detail_code.value))
+            return ZoneInZone(months=(), missing=str(missing.detail_code.value), trial_before=cut)
         except ResourceNotFound:
-            return ZoneInZone(months=(), missing=_ZONE_NOT_FOUND)
+            return ZoneInZone(months=(), missing=_ZONE_NOT_FOUND, trial_before=cut)
         found[name] = (
             in_zone_month(inputs) if pool is None else await pool.run(in_zone_month, inputs)
         )
     threshold = next((month.threshold_percent for month in found.values()), _NO_THRESHOLD)
     for name in empty:
         found[name] = _nothing_observable(timezone, name, threshold)
-    return ZoneInZone(months=tuple(found[name] for name in sorted(found)))
+    return ZoneInZone(months=tuple(found[name] for name in sorted(found)), trial_before=cut)
 
 
 def _day_months(days: Sequence[date], timezone: str, tail_minutes: int) -> set[str]:
@@ -807,6 +814,7 @@ class MeasuredExposure:
                     months=sorted(months[place.zone_id]),
                     now=now,
                     pool=self.pool,
+                    trial_until=place.trial_until,
                 )
 
         found = await asyncio.gather(*(of(place) for place in places))

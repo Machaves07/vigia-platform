@@ -58,6 +58,8 @@ from vigia_platform.accreditation.measured.in_zone import (
     summary_in_zone,
 )
 from vigia_platform.accreditation.measured.summary import band_cuts, period_summary
+from vigia_platform.fleet.application.indicators import InZoneStatus as FleetStatus
+from vigia_platform.fleet.application.indicators import SeriesMonth, row_in_zone
 from vigia_platform.loop.domain.episode_time_in_zone import CountedStatus, EpisodeFacts, MonthPart
 from vigia_platform.loop.domain.time_aggregation import bucket_start
 from vigia_platform.loop.domain.zone_exposure import (
@@ -70,6 +72,7 @@ from vigia_platform.loop.domain.zone_exposure import (
     by_local_hour,
     counted_instants,
     exposure_series,
+    from_ms,
     state_of,
     to_ms,
     totals,
@@ -671,3 +674,46 @@ def test_the_repeated_hour_is_one_row_with_both_passes(
     summary = summary_in_zone(in_zone, days=[(start, end)], timezone=zone, cuts=(0,), now=_NOW_FAR)
     assert summary is not None
     assert [(row.hour, row.totals.confirmed_ms) for row in summary[0]] == [(hour, 20_000)]
+
+
+@given(zones(), st.data())
+def test_p_ensayo_por_instante_igual_que_proceso(zone: Zone, data: st.DataObject) -> None:
+    """A-152 con una sola regla (A-154, E5 y E7): con un corte cualquiera de la zona, lo anterior
+    es del ensayo (``trial_ms``), no suma ni entra en lo observable; lo que suma y lo del ensayo
+    son lo de la serie sin corte, y Proceso (``row_in_zone``) da lo mismo con los mismos meses."""
+    low, high = to_ms(zone.start), to_ms(zone.end)
+    cut = from_ms(data.draw(st.integers(low, high)))
+    plain = zone.in_zone()
+    cut_zone = replace(plain, trial_before=cut)
+    months = tuple(
+        SeriesMonth(
+            start=month.part.span.start,
+            end=month.part.span.end,
+            status=FleetStatus.COMPUTED,
+            series=tuple(month.part.series),
+            observable=month.observable,
+            threshold_percent=month.threshold_percent,
+        )
+        for month in plain.months
+    )
+    for day in zone.days:
+        start, end = zone.day_span(day)
+        whole = period_figures(plain, start, end, _NOW_FAR)
+        found = period_figures(cut_zone, start, end, _NOW_FAR)
+        assert (found.counted_ms or 0) + (found.trial_ms or 0) == whole.counted_ms
+        assert found.controlled_ms is not None and whole.controlled_ms is not None
+        assert found.controlled_ms <= whole.controlled_ms
+        process = row_in_zone(
+            start, end, months, now=_NOW_FAR, closed_before=_NOW_FAR, trial_before=cut
+        )
+        assert (found.counted_ms, found.trial_ms, found.controlled_ms, found.observable_ms) == (
+            process.counted_ms,
+            process.trial_ms,
+            process.controlled_ms,
+            process.observable_ms,
+        )
+        assert found.ratio == process.ratio
+        day_figures = day_in_zone(
+            cut_zone, start=start, end=end, timezone=zone.timezone, band_spans=(), now=_NOW_FAR
+        )
+        assert _sum([hour.totals for hour in day_figures.hours]) == _states(found)
