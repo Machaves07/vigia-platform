@@ -2,6 +2,7 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import type { ReactNode } from 'react';
 import { createElement, Fragment } from 'react';
+import { percentOf } from '@/pages/shared/percent';
 import { hasLabel, labelInline } from '@/texts/labels';
 import { text } from '@/texts';
 
@@ -25,9 +26,7 @@ export function decimal(value: number, digits = 1): string {
 /** «2,8 %», «0,19 %». Con tiempo visto nunca dice 0 %, y sin marcha no hay porcentaje. */
 export function percent(ratio: number | null): string {
   if (ratio === null) return text('scr13_day.no_ratio');
-  const value = ratio * 100;
-  if (value > 0 && value < 0.01) return text('scr13_day.tiny_ratio');
-  return `${decimal(value, value < 1 ? 2 : 1)}\u00a0%`;
+  return percentOf(ratio);
 }
 
 /** La parte con dato, hacia abajo: con un solo minuto sin recibir no se dice 100 %. */

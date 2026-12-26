@@ -17,7 +17,7 @@
  */
 import type { ReactNode } from 'react';
 
-import { percent } from '@/pages/scr13/metrics/format';
+import { percentOf as percent } from '@/pages/shared/percent';
 import { TrialMark } from '@/pages/shared/Trial';
 import { text } from '@/texts';
 import { duration } from '@/texts/duration';

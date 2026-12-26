@@ -17,9 +17,8 @@ import { Link } from 'react-router';
 
 import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPreview';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
-import type { Figure } from '@/pages/shared/inZone';
+import { figureOf, type Figure } from '@/pages/shared/inZone';
 import { observationPath } from '@/pages/shared/observationOrigin';
-import { figureOfRow, seenOfRow } from '@/pages/scr08/observations/rows';
 import { localDay } from '@/pages/shared/observationDoor';
 import { readInbox } from '@/ports/scr08Findings';
 import { readClosedPage } from '@/ports/scr08History';
@@ -482,7 +481,13 @@ export async function readExposure(
       ).items
     : (await readInbox({ zone_id: zone, from, to }, 1, signal, MOST)).items;
   const row = rows.find((each) => each.finding_state_id === timeline.finding_state_id);
-  return row === undefined ? null : { figure: figureOfRow(row), seenMs: seenOfRow(row) };
+  // Como en las filas (`observations/rows.ts`), sin importar la porción de las listas: en una zona
+  // unipersonal (`time_aggregated`) no hay cifra por observación (R-EXP-9).
+  if (row === undefined) return null;
+  return {
+    figure: figureOf(row, row.time_aggregated),
+    seenMs: row.time_aggregated ? null : row.exposure_ms,
+  };
 }
 
 /** El título: la zona, el día y la hora en que pasó (la ventana, en zona unipersonal). */

@@ -515,9 +515,10 @@ describe(
         text('labels.in_zone_status.not_computable'),
       );
       expect(card.querySelector('[data-part="in_zone_breakdown"]')).toBeNull();
-      expect(part(view.container, 'in_zone_missing')?.textContent).toContain(
-        text('labels.in_zone_status.not_computable'),
-      );
+      expect(
+        view.container.querySelector('[data-part="period_bands"] [data-part="in_zone_missing"]')
+          ?.textContent,
+      ).toContain(text('labels.in_zone_status.not_computable'));
     });
   },
 );
