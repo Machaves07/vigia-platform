@@ -505,6 +505,7 @@ export function PhotoSequencePlayer({
       durationMs={metadata.episode_duration_ms}
       conditionMs={metadata.condition_duration_ms}
       inZone={inZone}
+      single={timesAggregated}
       instant={instant}
       media={
         <div className={styles.media} data-part="photo_media">

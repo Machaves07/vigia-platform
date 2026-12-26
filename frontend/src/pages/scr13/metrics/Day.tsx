@@ -7,10 +7,13 @@ import type { MeasuredObservation, MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { DayChart, type Span } from './DayChart';
 import { countsText, DayTables, missing, Notes } from './Details';
-import { clockAt, counted, fill, percent, share } from './format';
-import { duration, durationPerHour } from '@/texts/duration';
+import { figureOf } from '@/pages/shared/inZone';
+import { duration } from '@/texts/duration';
+import { clockAt, counted, fill, share } from './format';
+import { InZoneCard, RatioCard } from './InZoneCards';
+import { InZoneHours } from './InZoneHours';
 import type { Filter, Order, Place } from './location';
-import { Breakdown, Legend, stateName, STATES } from './marks';
+import { Legend, stateName, STATES } from './marks';
 import { Minutes, type MinutesProps } from './Minutes';
 import { ObservationList } from './ObservationList';
 import { zoneSpeech, type Speech, type ZoneDay } from './phrases';
@@ -90,32 +93,27 @@ export function firstPending({ day }: ZoneDay): MeasuredObservation | null {
   return day.observations.find((each) => each.state === 'pending') ?? null;
 }
 
+/** La observación más larga por su tiempo en zona; en una zona unipersonal, ninguna (R-EXP-9). */
+function longestObservation(entry: ZoneDay): MeasuredObservation | undefined {
+  if (entry.zone.single_occupancy) return undefined;
+  return entry.day.observations.reduce<MeasuredObservation | undefined>((best, each) => {
+    const ms = each.time_in_zone_ms ?? null;
+    if (ms === null) return best;
+    return best === undefined || ms > (best.time_in_zone_ms ?? 0) ? each : best;
+  }, undefined);
+}
+
 function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
   const { zone, day } = entry;
   const { totals, counts } = day;
   const received = totals.minutes_received > 0;
   const registers = day.observations.length > 0 || (received && day.active.length > 0);
-  const longest = day.longest_moment === null ? undefined : day.moments[day.longest_moment];
+  const longest = longestObservation(entry);
   const cuts = missing(totals);
   return (
     <div className={styles.five}>
-      <Card
-        id="exposure"
-        title={text('scr13_day.card.exposure')}
-        value={received ? duration(totals.exposure_ms) : '—'}
-      >
-        <Breakdown totals={totals} />
-      </Card>
-      <Card id="ratio" title={text('scr13_day.card.ratio')} value={percent(totals.exposure_ratio)}>
-        <p className={styles.muted}>
-          {totals.exposure_ratio === null
-            ? text(received ? 'scr13_day.card.not_running' : 'scr13_day.no_data')
-            : `${fill('scr13_day.card.of_running', { running: duration(totals.running_ms) })} ${fill(
-                'scr13_day.card.per_hour',
-                { duration: durationPerHour(totals.exposure_ratio) },
-              )}`}
-        </p>
-      </Card>
+      <InZoneCard inZone={day.in_zone} seenMs={totals.seen_running_ms} silent={!received} />
+      <RatioCard inZone={day.in_zone} silent={!received} />
       <Card
         id="observations"
         title={text('scr13_day.card.observations')}
@@ -135,13 +133,15 @@ function Cards({ entry }: { readonly entry: ZoneDay }): ReactNode {
       <Card
         id="longest"
         title={text('scr13_day.card.longest')}
-        value={longest === undefined ? '—' : duration(longest.measured_ms)}
+        value={longest === undefined ? '—' : (figureOf(longest, false).value ?? '—')}
       >
         <p className={styles.muted}>
           {longest === undefined
-            ? text(received ? 'scr13_day.card.no_exposure' : 'scr13_day.no_data')
+            ? zone.single_occupancy
+              ? text('common.in_zone.single')
+              : text(received ? 'scr13_day.card.no_longest' : 'scr13_day.no_data')
             : fill('scr13_day.card.longest_at', {
-                time: clockAt(day.start, longest.from, zone.timezone),
+                time: clockAt(day.start, longest.at, zone.timezone),
                 state: stateName(longest.state).toLocaleLowerCase('es-CO'),
               })}
         </p>
@@ -257,6 +257,7 @@ export function Day({
         }}
       />
       <Cards entry={entry} />
+      <InZoneHours entry={entry} />
       <section
         className={styles.card}
         aria-labelledby="scr13-chart"

@@ -35,6 +35,7 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
+import { countedOf, figureOf, inZoneValue, seenRunningText } from '@/pages/shared/inZone';
 import { clockAt, conjunction, counted, decimal, edgeAt, fill, unitName } from './format';
 import { duration } from '@/texts/duration';
 import { Mark, stateName } from './marks';
@@ -95,6 +96,18 @@ function hasData(day: MeasuredDay, { from, to }: MeasuredSpan): boolean {
     0,
   );
   return end - from > lost;
+}
+
+/**
+ * La exposición de una franja (A-154, E6): lo que suma en ella según la serie (`in_zone.bands`),
+ * las mismas franjas que suman el día. Sin cifras del día, por qué; en una zona unipersonal (sin
+ * franjas, R-EXP-9) o sin ningún minuto recibido en la franja, «—».
+ */
+function bandValue(day: MeasuredDay, band: MeasuredSpan): string {
+  if (!hasData(day, band)) return '—';
+  if (countedOf(day.in_zone) === null) return inZoneValue(day.in_zone);
+  const found = day.in_zone?.bands.find((each) => each.from === band.from && each.to === band.to);
+  return found === undefined ? '—' : duration(found.counted_ms);
 }
 
 /** Un rótulo en dos líneas como mucho, que quepa a la izquierda del gráfico. */
@@ -271,8 +284,14 @@ const Layer = memo(function Layer({ zone, day, scale, bottom }: LayerProps): Rea
               {edgeAt(day.start, band.from, day.minutes, zone.timezone)}–
               {edgeAt(day.start, band.to, day.minutes, zone.timezone)}
             </text>
-            <text className={styles.bandValue} x={at} y={31} textAnchor={anchor}>
-              {hasData(day, band) ? duration(band.exposure_ms) : '—'}
+            <text
+              className={styles.bandValue}
+              x={at}
+              y={31}
+              textAnchor={anchor}
+              data-part="band_value"
+            >
+              {bandValue(day, band)}
             </text>
           </g>
         );
@@ -449,12 +468,17 @@ export function DayChart({
       const observation =
         moment.observation === null ? undefined : day.observations[moment.observation];
       const opens = onOpen !== undefined && observation?.finding_state_id != null;
+      // La cifra de la observación es su tiempo en zona (R-EXP-8); lo visto en marcha en ese
+      // momento, con su nombre, debajo (R-EXP-11). En una zona unipersonal, ninguna cifra suya.
+      const figure =
+        observation === undefined ? null : figureOf(observation, zone.single_occupancy).value;
       return {
-        title: fill('scr13_day.chart.inside', {
-          time: time(moment.from),
-          duration: duration(moment.measured_ms),
-        }),
+        title:
+          figure === null
+            ? time(moment.from)
+            : fill('scr13_day.chart.inside', { time: time(moment.from), duration: figure }),
         lines: [
+          seenRunningText(moment.measured_ms),
           `${stateName(moment.state)} · ${counted('scr13_day.chart.entries', moment.entries)}`,
           speedLine(),
           opens

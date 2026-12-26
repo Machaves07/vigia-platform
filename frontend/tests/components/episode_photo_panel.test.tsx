@@ -1019,7 +1019,7 @@ describe(
           timeZone={TIME_ZONE}
           canViewPhoto={canView}
           canReadAttachments={false}
-          exposureMs={null}
+          listed={null}
           clock={clock}
         />,
       );

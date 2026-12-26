@@ -536,13 +536,13 @@ describe('Los pasos', { timeout: 60_000 }, () => {
       expect(title(view)).toBe(text('scr13_steps.closure.title_todo'));
     }, WAIT);
     expect(document.activeElement).toBe(part(view, 'panel'));
-    // m_cabecera_sin_nombre: «Lo que pasó» dice qué es su duración, para no leerla como el tiempo
-    // en zona (A-154).
+    // m_cabecera_sin_nombre: «Lo que pasó» dice qué es su duración: el tiempo en zona de la
+    // observación (A-154, E6).
     const happened = [...document.querySelectorAll('dt')].find(
       (dt) => dt.textContent === text('scr13_steps.closure.happened'),
     );
     expect(happened?.nextElementSibling?.textContent).toMatch(
-      new RegExp(` · [^·]+ ${fill('scr13_review.happened_seen', { duration: '' }).trim()} · `),
+      new RegExp(` · [^·]+ ${fill('scr13_review.happened_in_zone', { duration: '' }).trim()} · `),
     );
     // La evidencia no cambia el hallazgo: el detalle no se vuelve a pedir.
     expect(view.asked.detail).toEqual([ID, ID]);

@@ -152,6 +152,11 @@ export interface EpisodePhotoPanelProps {
    * una respuesta anterior a A-153) deja las duraciones de antes.
    */
   readonly inZone?: TimeInZone | null;
+  /**
+   * Zona unipersonal (A-154, E6; R-EXP-9, D4): ninguna cifra por observación, ni las duraciones del
+   * tramo. Solo en el hallazgo; SCR-06 no lo usa.
+   */
+  readonly single?: boolean;
   readonly instant: InstantView;
   /** Lo que va a la izquierda: la foto (UI-26) o el aviso que la sustituye. */
   readonly media: ReactNode;
@@ -200,10 +205,25 @@ function segmentRows({
   durationMs,
   conditionMs,
   inZone,
+  single,
   instant,
 }: Pick<EpisodePhotoPanelProps, 'segment' | 'durationMs' | 'conditionMs' | 'instant'> & {
   readonly inZone: TimeInZone | null;
+  readonly single: boolean;
 }): Row[] {
+  if (single) {
+    // Zona unipersonal (R-EXP-9, D4): el tramo sí, pero ninguna duración de la observación.
+    const list: Row[] = [
+      {
+        part: 'single_occupancy',
+        key: 'episode_photo_panel.single_occupancy',
+        value: text('episode_photo_panel.single_occupancy_value'),
+      },
+    ];
+    if (segment !== null)
+      list.push({ part: 'segment', key: 'episode_photo_panel.segment', value: String(segment) });
+    return list;
+  }
   const list: Row[] = inZone === null ? [] : inZoneRows(inZone, instant);
   if (segment !== null) {
     list.push({
@@ -248,6 +268,7 @@ function rows({
   durationMs,
   conditionMs,
   inZone,
+  single,
   instant,
 }: EpisodePhotoPanelProps): Row[] {
   const list: Row[] = [
@@ -275,7 +296,14 @@ function rows({
       key: 'episode_photo_panel.max_confidence',
       value: confidenceOf(photo),
     },
-    ...segmentRows({ segment, durationMs, conditionMs, inZone: inZone ?? null, instant }),
+    ...segmentRows({
+      segment,
+      durationMs,
+      conditionMs,
+      inZone: inZone ?? null,
+      single: single === true,
+      instant,
+    }),
     { part: 'started_at', key: 'episode_photo_panel.started_at', value: instant(photo.started_at) },
     {
       part: 'ended_at',

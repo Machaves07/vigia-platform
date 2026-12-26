@@ -296,6 +296,7 @@ export function FindingPhoto({
         durationMs={current.episode_duration_ms}
         conditionMs={current.condition_duration_ms}
         inZone={inZone}
+        single={aggregated}
         instant={instant}
         media={
           <div className={styles.media} ref={mediaRef} tabIndex={-1} data-part="photo_media">

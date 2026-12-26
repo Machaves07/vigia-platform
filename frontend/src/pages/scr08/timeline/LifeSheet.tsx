@@ -17,7 +17,9 @@ import { Link } from 'react-router';
 
 import { AttachmentPreview } from '@/components/DirectUploadField/AttachmentPreview';
 import { FindingPhoto } from '@/components/EpisodePhotoPanel/FindingPhoto';
+import type { Figure } from '@/pages/shared/inZone';
 import { observationPath } from '@/pages/shared/observationOrigin';
+import { figureOfRow, seenOfRow } from '@/pages/scr08/observations/rows';
 import { localDay } from '@/pages/shared/observationDoor';
 import { readInbox } from '@/ports/scr08Findings';
 import { readClosedPage } from '@/ports/scr08History';
@@ -189,15 +191,18 @@ export function Pair({
   timeZone,
   canViewPhoto,
   canReadAttachments,
-  exposureMs,
+  listed,
   clock,
 }: {
   readonly timeline: FindingTimeline;
   readonly timeZone: string;
   readonly canViewPhoto: boolean;
   readonly canReadAttachments: boolean;
-  /** Lo visto por la cámara con la máquina en marcha (A-139, no la exposición); `null` si no se sabe. */
-  readonly exposureMs: number | null;
+  /**
+   * La fila de la observación en las listas (A-154, E6): su tiempo en zona y lo visto en marcha
+   * (A-139, dato secundario); `null` si no se sabe.
+   */
+  readonly listed: ListedFigure | null;
   readonly clock: Clock;
 }): ReactNode {
   const list = timeline.milestones;
@@ -240,12 +245,26 @@ export function Pair({
             headingLevel={3}
           />
         )}
-        {exposureMs !== null && !timeline.time_aggregated && (
+        {listed !== null && !timeline.time_aggregated && listed.figure.value !== null && (
           <dl className={styles.facts}>
-            <div data-part="exposure">
-              <dt>{text('scr08_life.exposure')}</dt>
-              <dd>{duration(exposureMs)}</dd>
+            <div data-part="in_zone">
+              <dt>{text('common.in_zone.title')}</dt>
+              <dd>
+                {listed.figure.value}
+                {listed.figure.notes.map((note) => (
+                  <small key={note} data-part="in_zone_note">
+                    {' · '}
+                    {note}
+                  </small>
+                ))}
+              </dd>
             </div>
+            {listed.seenMs !== null && (
+              <div data-part="exposure">
+                <dt>{text('scr08_life.exposure')}</dt>
+                <dd>{duration(listed.seenMs)}</dd>
+              </div>
+            )}
           </dl>
         )}
       </section>
@@ -437,10 +456,16 @@ export function Audit({
 const FINISHED: ReadonlySet<string> = new Set(['closed', 'discarded', 'controlled_risk']);
 
 /** Lo visto en marcha de la observación, de su fila en la lista; `null` si no lo tiene. */
+/** La cifra de la observación tal como la dan las listas: su tiempo en zona y lo visto en marcha. */
+export interface ListedFigure {
+  readonly figure: Figure;
+  readonly seenMs: number | null;
+}
+
 export async function readExposure(
   timeline: FindingTimeline,
   signal: AbortSignal,
-): Promise<number | null> {
+): Promise<ListedFigure | null> {
   const from = timeline.occurred_at;
   if (from === null) return null;
   // Su instante exacto: el periodo de la lista compara la marca que se enseña.
@@ -456,9 +481,8 @@ export async function readExposure(
         )
       ).items
     : (await readInbox({ zone_id: zone, from, to }, 1, signal, MOST)).items;
-  return (
-    rows.find((row) => row.finding_state_id === timeline.finding_state_id)?.exposure_ms ?? null
-  );
+  const row = rows.find((each) => each.finding_state_id === timeline.finding_state_id);
+  return row === undefined ? null : { figure: figureOfRow(row), seenMs: seenOfRow(row) };
 }
 
 /** El título: la zona, el día y la hora en que pasó (la ventana, en zona unipersonal). */

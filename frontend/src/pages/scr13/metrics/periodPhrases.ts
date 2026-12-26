@@ -2,16 +2,19 @@
  * Lo que dice AngeLIA en la Semana y el Mes (A-139, entrega 3): frases fijas elegidas por reglas,
  * en primera persona y de tú, con las cifras del servidor.
  *
- * - Ninguna frase dice que una zona está segura (P2): si no vio a nadie con la máquina en marcha, que
- *   no lo vio en los minutos con dato; sin datos, que no sabe qué pasó. La cifra es lo visto en marcha
- *   (A-139), no la exposición, que es el tiempo en zona (A-154).
+ * - Ninguna frase dice que una zona está segura (P2): si no contó tiempo en zona, que no lo contó en
+ *   lo observable; sin datos, que no sabe qué pasó. La cifra es la exposición, el tiempo en zona de
+ *   la serie (A-154, E6); lo visto con la máquina en marcha (A-139) no sale en la frase.
  * - Si faltan días o minutos con dato, aconseja comparar con otro periodo por el porcentaje y no
  *   por el total (`gapsOf`): un total con huecos no se compara con otro completo.
  */
+import { createElement, Fragment, type ReactNode } from 'react';
+
+import { countedOf, missingOf, ratioValue, type InZone } from '@/pages/shared/inZone';
 import type { MeasuredNode, MeasuredSummaryZone } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 
-import { counted, fill, percent, rich } from './format';
+import { counted, fill, rich } from './format';
 import { duration } from '@/texts/duration';
 import { gapsOf } from './gaps';
 import type { Speech } from './phrases';
@@ -39,6 +42,26 @@ function joined(parts: readonly (string | null)[]): string | null {
   return found.length === 0 ? null : found.join(' ');
 }
 
+/**
+ * La exposición del periodo (A-154, E6): el tiempo en zona que suma y su porcentaje sobre lo
+ * observable; con varias zonas, su suma y el porcentaje «hasta». Sin cifras, por qué (D11).
+ */
+function periodSaid(
+  inZone: InZone | null | undefined,
+  values: Readonly<Record<string, string>>,
+  zones = 1,
+): ReactNode {
+  const found = countedOf(inZone);
+  if (found === null) return fill(`scr13_period.say.in_zone_${missingOf(inZone)}`, values);
+  if (found.counted === 0) return fill('scr13_period.say.none', values);
+  const ratio = ratioValue(inZone, zones);
+  const key = `scr13_period.say.measured${zones > 1 ? '_zones' : ''}${ratio === null ? '' : '_ratio'}`;
+  const said = rich(key, { ...values, exposure: duration(found.counted), ratio: ratio ?? '' });
+  return found.inProgress
+    ? createElement(Fragment, null, said, ' ', text('scr13_period.say.in_progress'))
+    : said;
+}
+
 /** Lo que dice de una zona en el periodo. */
 export function zonePeriodSpeech({ zone, name }: ZonePeriod, period: Period): Speech {
   const values = { When: capital(periodWhen(period)), place: name };
@@ -50,14 +73,7 @@ export function zonePeriodSpeech({ zone, name }: ZonePeriod, period: Period): Sp
           said: fill('scr13_period.say.no_data', values),
           advice: text('scr13_period.say.no_data_hint'),
         };
-  const said =
-    totals.exposure_ms === 0
-      ? fill('scr13_period.say.none', values)
-      : rich('scr13_period.say.measured', {
-          ...values,
-          exposure: duration(totals.exposure_ms),
-          ratio: percent(totals.exposure_ratio),
-        });
+  const said = periodSaid(zone.in_zone, values);
   return {
     said,
     advice: joined([
@@ -83,16 +99,13 @@ export function allPeriodSpeech(
           advice: text('scr13_period.say.no_data_hint'),
         }
       : { said: fill('scr13_period.say.too_soon', values), advice: null };
-  const measured = heard.filter(({ zone }) => zone.totals.exposure_ms > 0);
+  const measured = heard.filter(({ zone }) => (countedOf(zone.in_zone)?.counted ?? 0) > 0);
   const [node] = nodes;
-  let said;
-  if (measured.length === 0) said = fill('scr13_period.say.zones_none', values);
-  else if (nodes.length === 1 && node !== undefined && node.totals.exposure_ratio !== null)
-    said = rich('scr13_period.say.measured_up_to', {
-      ...values,
-      exposure: duration(node.totals.exposure_ms),
-      ratio: percent(node.totals.exposure_ratio),
-    });
+  let said: ReactNode;
+  if (nodes.length === 1 && node !== undefined && countedOf(node.in_zone) !== null)
+    // Un solo nodo: la suma de sus zonas y el porcentaje «hasta» (R-EXP-10).
+    said = periodSaid(node.in_zone, values, node.zone_ids.length);
+  else if (measured.length === 0) said = fill('scr13_period.say.zones_none', values);
   else
     said = fill('scr13_period.say.zones', {
       ...values,

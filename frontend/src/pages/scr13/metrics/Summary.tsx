@@ -11,9 +11,17 @@ import { ZoneNow, type ZonesNow } from '@/pages/shared/ZoneNow';
 import { text } from '@/texts';
 import { Card, firstPending, Say, statesOf } from './Day';
 import { countsText, ZonesTable } from './Details';
-import { counted, fill, percent, share } from './format';
-import { duration } from '@/texts/duration';
-import { Breakdown, Legend } from './marks';
+import {
+  countedOf,
+  inZoneMarks,
+  inZoneValue,
+  ratioValue,
+  SeenRunning,
+  TrialPart,
+} from '@/pages/shared/inZone';
+import { counted, fill, share } from './format';
+import { InZoneCard, RatioCard } from './InZoneCards';
+import { InZoneBreakdown, Legend } from './marks';
 import { nodeSpeech, silentSpeech, startingZone, type ZoneDay } from './phrases';
 import { ZonesChart } from './ZonesChart';
 import styles from './metrics.module.css';
@@ -103,14 +111,23 @@ function ZoneCard({
           <dl className={styles.pair}>
             <div>
               <dt>{text('scr13_day.card.zone_ratio')}</dt>
-              <dd>{percent(totals.exposure_ratio)}</dd>
+              <dd data-part="zone_ratio">{ratioValue(day.in_zone) ?? '—'}</dd>
             </div>
             <div>
-              <dt>{text('scr13_day.card.zone_exposure')}</dt>
-              <dd>{duration(totals.exposure_ms)}</dd>
+              <dt>{text('common.in_zone.title')}</dt>
+              <dd data-part="zone_in_zone" data-status={day.in_zone?.status ?? 'unavailable'}>
+                {inZoneValue(day.in_zone)}
+              </dd>
             </div>
           </dl>
-          <Breakdown totals={totals} />
+          <InZoneBreakdown figures={countedOf(day.in_zone)} />
+          {inZoneMarks(day.in_zone).map((mark) => (
+            <p key={mark} className={styles.muted} data-part="in_zone_mark">
+              {mark}
+            </p>
+          ))}
+          <TrialPart ms={day.in_zone?.trial_ms} />
+          <SeenRunning ms={totals.seen_running_ms} className={styles.muted} />
         </>
       )}
       <p className={styles.zoneNote}>{summary()}</p>
@@ -135,7 +152,7 @@ function NodeSummary({
   readonly actions: Actions;
 }): ReactNode {
   const { node, zones } = entry;
-  const { today, zonePath, pathTo, onZone, onOpen, home, now } = actions;
+  const { zonePath, pathTo, onZone, onOpen, home, now } = actions;
   // En su inicio, el coordinador tiene un solo botón principal, el de lo pendiente de todos los días.
   const canClassify = actions.canClassify && home === null;
   const own = leads ? home : null;
@@ -144,7 +161,6 @@ function NodeSummary({
   const heard = zones.filter(({ day }) => day.totals.minutes_received > 0);
   const silent = zones.length - heard.length;
   const several = heard.length > 1;
-  const apart = several && node.node_id === null;
   // Sin título de nodo, los de sus zonas suben un nivel.
   const Heading = titled ? 'h3' : 'h2';
   const only = heard[0]?.name ?? '';
@@ -155,7 +171,7 @@ function NodeSummary({
       : fill(all && silent === 0 ? 'scr13_day.place.zones' : 'scr13_day.place.zones_with_data', {
           count: heard.length,
         });
-  const speech = nodeSpeech(node, heard, place, today, canClassify);
+  const speech = nodeSpeech(node, heard, place, canClassify);
   const start = canClassify ? startingZone(zones) : null;
   const first = start === null ? null : firstPending(start);
   const opens = zones.some(({ day }) => day.observations.some((o) => o.finding_state_id !== null));
@@ -176,34 +192,14 @@ function NodeSummary({
         }}
       />
       <div className={styles.four}>
-        <Card
-          id="exposure"
-          title={
-            several
-              ? fill('scr13_day.card.exposure_sum', { count: heard.length })
-              : text('scr13_day.card.exposure')
-          }
-          value={duration(totals.exposure_ms)}
-        >
-          <Breakdown totals={totals} />
-        </Card>
-        <Card
-          id="ratio"
-          title={text('scr13_day.card.ratio')}
-          value={
-            several && totals.exposure_ratio !== null && totals.exposure_ms > 0
-              ? fill('scr13_day.card.up_to', { percent: percent(totals.exposure_ratio) })
-              : percent(totals.exposure_ratio)
-          }
-        >
-          <p className={styles.muted}>
-            {totals.exposure_ratio === null
-              ? text(apart ? 'scr13_day.card.no_joint' : 'scr13_day.card.not_running')
-              : `${fill('scr13_day.card.of_running', { running: duration(totals.running_ms) })}${
-                  several ? ` ${text('scr13_day.card.overlap')}` : ''
-                }`}
-          </p>
-        </Card>
+        {/* El total del nodo es la suma de sus zonas, rotulada así, y el porcentaje «hasta»
+            (R-EXP-10, D12). Lo visto en marcha, aparte y con su nombre. */}
+        <InZoneCard
+          inZone={node.in_zone}
+          zones={several ? heard.length : 1}
+          seenMs={totals.seen_running_ms}
+        />
+        <RatioCard inZone={node.in_zone} zones={several ? heard.length : 1} />
         <Card
           id="observations"
           title={text('scr13_day.card.observations')}

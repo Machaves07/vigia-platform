@@ -8,11 +8,12 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { dueDayOf } from '@/components/DueDay/lastMoment';
 
 import { fill, longDay } from '@/pages/scr13/metrics/format';
+import { figureOf, type Figure, type ObservedInZone } from '@/pages/shared/inZone';
 import { validTimeZone } from '@/pages/shared/timeZone';
 import type { Plant } from '@/ports/scr08Findings';
 
 /** Lo que tienen en común una fila de la bandeja y una del histórico. */
-interface Observed {
+interface Observed extends ObservedInZone {
   readonly finding_state_id: string;
   readonly subject_kind: string;
   readonly plant_id: string;
@@ -20,6 +21,7 @@ interface Observed {
   readonly occurred_at: string;
   readonly time_aggregated: boolean;
   readonly aggregation_window_minutes: number | null;
+  /** Lo visto con la máquina en marcha (A-139): dato secundario, nunca la exposición. */
   readonly exposure_ms: number | null;
 }
 
@@ -92,7 +94,20 @@ export function lastDay(dueAt: string, timeZone: string): string | null {
   return day === null ? null : longDay(day);
 }
 
-/** La más larga, para la proporción de las barras. */
+/**
+ * La cifra de una fila: su tiempo en zona (A-154, R-EXP-8). Una zona unipersonal da su hora por
+ * ventana (`time_aggregated`) y ninguna cifra por observación (R-EXP-9, D4).
+ */
+export function figureOfRow(item: Observed): Figure {
+  return figureOf(item, item.time_aggregated);
+}
+
+/** Lo visto en marcha de una fila, si se puede decir: en una zona unipersonal, nunca. */
+export function seenOfRow(item: Observed): number | null {
+  return item.time_aggregated ? null : item.exposure_ms;
+}
+
+/** La más larga por su tiempo en zona, para la proporción de las barras. */
 export function longestOf(rows: readonly { readonly item: Observed }[]): number {
-  return Math.max(1, ...rows.map(({ item }) => item.exposure_ms ?? 0));
+  return Math.max(1, ...rows.map(({ item }) => figureOfRow(item).ms ?? 0));
 }

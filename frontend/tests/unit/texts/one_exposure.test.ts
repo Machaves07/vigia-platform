@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
- * Un solo nombre por magnitud (A-154, entregas E1, E1b y E7; R-EXP-11). «Exposición» es el tiempo en
- * zona (A-153): solo la dicen el indicador mensual, su umbral y, desde E7, los indicadores de
- * Proceso, que pliegan la misma serie. Lo que la cámara vio con la máquina
+ * Un solo nombre por magnitud (A-154, entregas E1, E1b, E7 y E6; R-EXP-11). «Exposición» es el tiempo
+ * en zona (A-153): la dicen el indicador mensual, su umbral, los indicadores de Proceso (E7) y, desde
+ * E6, Métricas, Mes y la revisión, que pliegan la misma serie. Lo que la cámara vio con la máquina
  * en marcha (A-139), la presencia en marcha de Proceso con todo lo visto, la duración del episodio
  * con la espera de cierre y las demás cifras conservan su nombre. Ninguna pantalla muestra dos
  * cifras distintas con el mismo nombre, ni la misma cifra con dos nombres.
@@ -56,25 +56,49 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'scr13_process.indicators.chart': 'Proceso: el gráfico es la exposición de la serie (A-154, E7)',
   'scr13_process.indicators.chart_value':
     'Proceso: el eje del gráfico de la exposición (A-154, E7)',
+  ...Object.fromEntries(
+    [
+      'common.in_zone.title',
+      'common.in_zone.note.not_counted',
+      'scr08_lists.seen_running_long',
+      'scr12_month.table.exposure',
+      'scr12_month.exposure_unknown',
+      'scr12_month.bands.caption',
+      'scr13_day.say.in_zone',
+      'scr13_day.say.in_zone_ratio',
+      'scr13_day.say.in_zone_zones',
+      'scr13_day.say.in_zone_zones_ratio',
+      'scr13_day.say.in_zone_all_controlled',
+      'scr13_day.say.in_zone_not_computable',
+      'scr13_day.say.in_zone_unavailable',
+      'scr13_day.in_zone.hours_title',
+      'scr13_day.in_zone.hours_table',
+      'scr13_day.in_zone.windows_title',
+      'scr13_period.say.measured',
+      'scr13_period.say.measured_ratio',
+      'scr13_period.say.measured_zones',
+      'scr13_period.say.measured_zones_ratio',
+      'scr13_period.say.in_zone_not_computable',
+      'scr13_period.say.in_zone_unavailable',
+      'scr13_period.days.hint',
+      'scr13_period.days.hint_zones',
+      'scr13_period.hours.hint',
+      'scr13_period.bands.single',
+      'scr13_review.fact.exposure',
+    ].map((key) => [
+      key,
+      'Métricas, Mes, listas y revisión: el tiempo en zona de la serie (A-154, E6)',
+    ]),
+  ),
 };
 const SAYS = /xposici/i;
 
 /**
- * Las vistas de A-139: lo visto en marcha, en Métricas, Mes, las listas y la ficha. Proceso salió de
- * la lista en E7: sus indicadores pliegan la serie del tiempo en zona; su minuto a minuto sigue
- * siendo lo visto, con su nombre («presencia en marcha con todo lo visto»).
+ * Las vistas que solo dicen lo visto en marcha (A-139). Proceso salió de la lista en E7, y Métricas,
+ * Mes, las listas y la revisión en E6: pliegan la serie del tiempo en zona, y lo visto en marcha sale
+ * con su nombre como dato secundario.
  */
-const A139_FILES = [
-  'scr03_zones',
-  'scr08_life',
-  'scr08_lists',
-  'scr11',
-  'scr12_month',
-  'scr13_day',
-  'scr13_doubt',
-  'scr13_period',
-  'scr13_review',
-];
+const A139_FILES = ['scr03_zones', 'scr08_life', 'scr11', 'scr13_doubt'];
 
 /** Lo visto en marcha de Métricas, Mes, listas y revisión: sin falsas alarmas ni trabajo autorizado. */
 const LONG = 'Visto por la cámara con la máquina en marcha';
@@ -138,23 +162,17 @@ describe('un solo nombre por magnitud (A-154, E1 y E1b)', () => {
   });
 
   it('lo visto en marcha se llama igual en todas las pantallas', () => {
-    for (const key of [
-      'scr13_day.card.exposure',
-      'scr13_period.card.exposure',
-      'scr12_month.table.exposure',
-      'scr08_life.exposure',
-    ])
+    for (const key of ['scr13_day.card.exposure', 'scr08_life.exposure'])
       expect(text(key), key).toBe(LONG);
+    expect(text('common.in_zone.seen_running')).toBe(`${LONG}: {duration}`);
     for (const key of [
       'scr13_day.tables.exposure',
       'scr13_period.table.exposure',
-      'scr13_period.bands.exposure',
-      'scr13_review.fact.exposure',
+      'scr13_review.fact.seen',
     ])
       expect(text(key), key).toBe(SHORT);
     expect(text('scr08_lists.seen_running')).toBe(SHORT.toLowerCase());
     expect(text('scr08_lists.seen_running_value')).toBe(`{duration} ${SHORT.toLowerCase()}`);
-    expect(text('scr13_review.happened_seen')).toBe(`{duration} ${SHORT.toLowerCase()}`);
   });
 
   it('la presencia de Proceso se llama igual en la tabla y en el minuto a minuto', () => {
@@ -180,17 +198,31 @@ describe('un solo nombre por magnitud (A-154, E1 y E1b)', () => {
     expect(text('scr13_process.indicators.not_computable_zones')).not.toMatch(/la zona no/);
   });
 
-  it('m_porcentaje_dos_nombres: el mismo porcentaje se llama igual en el día, el periodo y Mes', () => {
+  it('m_porcentaje_dos_nombres: el mismo porcentaje, sobre lo observable (D8), se llama igual en el día, el periodo y Mes', () => {
     for (const key of [
       'scr13_day.card.ratio',
       'scr13_period.card.ratio',
       'scr13_day.card.zone_ratio',
-      'scr13_period.bands.ratio',
       'scr13_period.table.ratio',
       'scr12_month.table.ratio',
     ])
-      expect(text(key), key).toMatch(/del tiempo en marcha con personas vistas$/i);
-    expect(text('scr13_day.card.ratio')).toBe(text('scr13_period.card.ratio'));
+      expect(text(key), key).toBe('Del tiempo observable');
+    // Nunca sobre el tiempo en marcha, que puede pasar del 100 %.
+    expect(
+      catalog().filter(({ value }) => /del tiempo en marcha con personas/i.test(value)),
+    ).toEqual([]);
+  });
+
+  it('m_metricas_exposicion_no_es_tiempo_en_zona: en Métricas, Mes y la revisión la exposición es el tiempo en zona, con el nombre del indicador mensual (E6)', () => {
+    for (const key of [
+      'common.in_zone.title',
+      'scr13_review.fact.exposure',
+      'scr12_month.table.exposure',
+    ])
+      expect(text(key), key).toBe(text('scr13.exposure'));
+    expect(text('common.in_zone.zones_sum')).toBe('suma de las zonas');
+    expect(text('common.in_zone.in_progress')).toBe('en curso, hasta ahora');
+    expect(text('common.in_zone.trial')).toMatch(/^Ensayo, no cuenta/);
   });
 
   it('los momentos se llaman igual en la lista y en su tabla', () => {

@@ -4,7 +4,8 @@
  */
 import type { ReactNode } from 'react';
 
-import type { MeasuredTotals, MinuteState } from '@/ports/scr13Measured';
+import type { Counted } from '@/pages/shared/inZone';
+import type { MinuteState } from '@/ports/scr13Measured';
 import { text } from '@/texts';
 import { label } from '@/texts/labels';
 import { fill } from './format';
@@ -20,9 +21,6 @@ export const STATES: readonly MinuteState[] = [
   'false_alarm',
   'authorized',
 ];
-
-/** Lo que se midió y no suma en lo visto en marcha. */
-const EXCLUDED: ReadonlySet<MinuteState> = new Set(['false_alarm', 'authorized']);
 
 export function stateName(state: MinuteState): string {
   return label('minute_state', state);
@@ -92,38 +90,36 @@ export function Legend({ states }: { readonly states: readonly MinuteState[] }):
   );
 }
 
-const MEASURED = {
-  confirmed: 'confirmed_ms',
-  pending: 'pending_ms',
-  controlled: 'controlled_ms',
-  unobserved: 'unobserved_ms',
-  false_alarm: 'false_alarm_ms',
-  authorized: 'authorized_ms',
-} as const satisfies Record<MinuteState, keyof MeasuredTotals>;
-
-/** La barra segmentada de lo que suma y, debajo, cada parte con su cifra. */
-export function Breakdown({ totals }: { readonly totals: MeasuredTotals }): ReactNode {
-  const parts = STATES.filter((state) => totals[MEASURED[state]] > 0);
-  const adding = parts.filter((state) => !EXCLUDED.has(state));
+/**
+ * La exposición por estado (A-154, E6; D3): la barra de lo que suma (confirmado y por revisar) y,
+ * debajo, cada parte con su cifra. El riesgo controlado se dice aparte, con su marca, y nunca suma:
+ * no entra en la barra.
+ */
+export function InZoneBreakdown({ figures }: { readonly figures: Counted | null }): ReactNode {
+  if (figures === null) return null;
+  const parts = (['confirmed', 'pending', 'controlled'] as const).filter(
+    (state) => figures[state] > 0,
+  );
+  const adding = parts.filter((state) => state !== 'controlled');
   return (
     <>
       {adding.length > 0 && (
-        <div className={styles.segments} aria-hidden="true" data-part="segments">
+        <div className={styles.segments} aria-hidden="true" data-part="in_zone_segments">
           {adding.map((state) => (
-            <span key={state} data-state={state} style={{ flexGrow: totals[MEASURED[state]] }} />
+            <span key={state} data-state={state} style={{ flexGrow: figures[state] }} />
           ))}
         </div>
       )}
       {parts.length > 0 && (
-        <ul className={styles.legend} data-part="breakdown">
+        <ul className={styles.legend} data-part="in_zone_breakdown">
           {parts.map((state) => (
             <li key={state} data-state={state}>
               <StateIcon state={state} />
               <span>
-                {EXCLUDED.has(state)
+                {state === 'controlled'
                   ? fill('scr13_day.excluded', { state: stateName(state) })
                   : stateName(state)}{' '}
-                <b>{duration(totals[MEASURED[state]])}</b>
+                <b>{duration(figures[state])}</b>
               </span>
             </li>
           ))}

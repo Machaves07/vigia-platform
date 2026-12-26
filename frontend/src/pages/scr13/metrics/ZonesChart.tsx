@@ -25,8 +25,8 @@ import {
   type Pointer,
   type Scale,
 } from './chart';
-import { clockAt, fill, percent } from './format';
-import { duration } from '@/texts/duration';
+import { inZoneValue, ratioValue, seenRunningText } from '@/pages/shared/inZone';
+import { clockAt, fill } from './format';
 import { Mark, stateName } from './marks';
 import type { ZoneDay } from './phrases';
 import styles from './metrics.module.css';
@@ -89,8 +89,8 @@ const Layer = memo(function Layer({
             <text className={styles.zoneName} x={0} y={base - ROW + 34}>
               {short(name)}
             </text>
-            <text x={0} y={base - ROW + 52}>
-              {percent(day.totals.exposure_ratio)}
+            <text x={0} y={base - ROW + 52} data-part="zone_row_in_zone">
+              {inZoneValue(day.in_zone)}
             </text>
             <line
               className={styles.gridline}
@@ -188,9 +188,10 @@ export function ZonesChart({
         title: name,
         lines: [
           fill('scr13_day.chart.zone_summary', {
-            duration: duration(day.totals.exposure_ms),
-            percent: percent(day.totals.exposure_ratio),
+            duration: inZoneValue(day.in_zone),
+            percent: ratioValue(day.in_zone) ?? '—',
           }),
+          seenRunningText(day.totals.seen_running_ms),
           text('scr13_day.chart.open_zone'),
         ],
       };
@@ -198,7 +199,7 @@ export function ZonesChart({
     return {
       title: `${name}, ${clockAt(day.start, moment.from, zone.timezone)}`,
       lines: [
-        `${duration(moment.measured_ms)} · ${stateName(moment.state)}`,
+        `${seenRunningText(moment.measured_ms)} · ${stateName(moment.state)}`,
         text(
           !opens
             ? 'scr13_day.chart.open_zone'

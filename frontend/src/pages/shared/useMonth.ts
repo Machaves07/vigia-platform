@@ -1,7 +1,7 @@
 /**
- * Las lecturas de la reunión del mes (R-16). Lo visto en marcha (A-139; no es la exposición, A-154) y
- * los confirmados salen de la **misma** lectura que «Mes», con los mismos días y la misma clave de
- * caché; lo pendiente, de la de «Pendientes».
+ * Las lecturas de la reunión del mes (R-16). La exposición (el tiempo en zona de la serie, `in_zone`,
+ * la misma del indicador mensual; A-154, E6) y los confirmados salen de la **misma** lectura que
+ * «Mes», con los mismos días y la misma clave de caché; lo pendiente, de la de «Pendientes».
  */
 import { periodOf } from '@/pages/scr13/metrics/periods';
 import { readInbox } from '@/ports/scr08Findings';

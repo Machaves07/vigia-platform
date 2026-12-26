@@ -3,14 +3,18 @@
  * lectura resumida (`GET /accreditation/measured-exposure/summary`). El servidor suma y reparte;
  * aquí solo se muestra.
  *
- * - «Cada día»: el % del tiempo en marcha con personas dentro, con la misma escala para todas las
- *   zonas. Los días sin dato y los que aún no transcurren van aparte, con su trama y su texto.
- *   Tocar un día lo abre.
+ * - La exposición es el tiempo en zona de la serie única (`in_zone`, A-154, E6): lo que suma, por
+ *   estado, con el riesgo controlado aparte; su porcentaje es sobre lo observable. Lo visto con la
+ *   máquina en marcha (A-139) va como dato secundario.
+ * - «Cada día»: la exposición de cada día, con la misma escala para todas las zonas. Los días sin
+ *   dato, sin señal dura («No calculable», nunca 0), del ensayo y los que aún no transcurren van
+ *   aparte, con su trama y su texto. Tocar un día lo abre.
  * - «Por franja horaria»: las horas de los turnos de la planta, nunca su nombre.
  * - De las señales, solo «no cambió» o «se abrió con la máquina en marcha»: nunca un porcentaje.
  * - Cada gráfico tiene su tabla; nada se dice solo con el color.
  * - Si la zona empieza a contar dentro del periodo (A-152), el servidor suma desde ese día y no manda
- *   los anteriores: aquí salen como «Ensayo», nunca como «Sin dato».
+ *   los anteriores: aquí salen como «Ensayo», nunca como «Sin dato». Lo del ensayo nunca suma; si
+ *   el servidor da su cifra (`trial_ms`), se enseña con la marca (`trialText`).
  */
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -26,7 +30,6 @@ import {
   type MeasuredSummary,
   type MeasuredSummaryBand,
   type MeasuredSummaryDay,
-  type MeasuredSummaryHour,
   type MeasuredSummaryZone,
 } from '@/ports/scr13Measured';
 import { metricsFailure } from '@/ports/scr13Metrics';
@@ -36,9 +39,22 @@ import { text } from '@/texts';
 
 import { Card, Say } from './Day';
 import { countsText, Table, Tables } from './Details';
-import { counted, fill, longDay, percent, share } from './format';
+import {
+  countedOf,
+  inZoneMarks,
+  inZoneValue,
+  missingHint,
+  missingOf,
+  ratioValue,
+  SeenRunning,
+  TrialPart,
+  trialText,
+} from '@/pages/shared/inZone';
+import { label as label_ } from '@/texts/labels';
+import { counted, fill, longDay, share } from './format';
 import { duration } from '@/texts/duration';
-import { Breakdown } from './marks';
+import { InZoneCard, RatioCard } from './InZoneCards';
+import { InZoneBreakdown, stateName } from './marks';
 import { allPeriodSpeech, zonePeriodSpeech, type ZonePeriod } from './periodPhrases';
 import { daysOf, periodThis, periodWhen, type Period } from './periods';
 import styles from './metrics.module.css';
@@ -47,30 +63,38 @@ import own from './period.module.css';
 /** Las horas resaltadas en «A qué horas pasa más». */
 const TOP_HOURS = 3;
 
-type Kind = 'measured' | 'idle' | 'none' | 'future' | 'trial';
+type Kind = 'measured' | 'not_computable' | 'none' | 'future' | 'trial';
 
-/** Cómo se dibuja un día: con su barra, con dato y sin marcha, sin dato, del ensayo, o por llegar. */
+/**
+ * Cómo se dibuja un día: con su barra (la exposición de la serie, A-154), sin señal dura («No
+ * calculable», nunca 0), sin dato, del ensayo (A-152), o por llegar.
+ */
 function kindOf(
   day: MeasuredSummaryDay | undefined,
   at: string,
   today: string,
   since: string | null,
 ): Kind {
-  if (day === undefined && since !== null && at < since) return 'trial';
+  if (since !== null && at < since) return 'trial';
   if (at > today || (day?.elapsed_minutes === 0 && at >= today)) return 'future';
   if (day === undefined || day.totals.minutes_received === 0) return 'none';
-  return day.totals.exposure_ratio === null ? 'idle' : 'measured';
+  if (countedOf(day.in_zone) !== null) return 'measured';
+  return missingOf(day.in_zone) === 'not_computable' ? 'not_computable' : 'none';
 }
+
+/** Lo que suma un día con cifras; si no, -1. */
+const countedIn = (day: MeasuredSummaryDay | undefined): number =>
+  countedOf(day?.in_zone)?.counted ?? -1;
 
 const dayNumber = (day: string) => String(Number(day.slice(8)));
 const hourText = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
-const bandText = (band: MeasuredSummaryBand) =>
+const bandText = (band: { readonly from: string; readonly to: string }) =>
   `${band.from}–${band.to === '00:00' && band.from !== '00:00' ? '24:00' : band.to}`;
 
 /** La altura de una barra en %, con un mínimo visible si hay algo. */
-function height(ratio: number | null, top: number): string {
-  if (ratio === null || ratio <= 0 || top <= 0) return '0%';
-  return `${String(Math.max(3, (ratio / top) * 100))}%`;
+function height(value: number | null, top: number): string {
+  if (value === null || value <= 0 || top <= 0) return '0%';
+  return `${String(Math.max(3, (value / top) * 100))}%`;
 }
 
 /** ¿Pidió más zonas por días de los que el servidor lee de una vez? */
@@ -133,6 +157,7 @@ const GAPS = {
   future: 'scr13_day.not_yet',
   trial: 'common.trial',
   none: 'scr13_day.no_data',
+  not_computable: 'labels.in_zone_status.not_computable',
 } as const;
 
 /** Lo que no tiene barra, en tramos seguidos del mismo tipo. */
@@ -143,7 +168,7 @@ function Gap({
   readonly kind: keyof typeof GAPS;
   readonly span: number;
 }): ReactNode {
-  const label = text(GAPS[kind]);
+  const label = kind === 'not_computable' ? label_('in_zone_status', kind) : text(GAPS[kind]);
   return (
     <li className={own.gap} data-kind={kind} style={{ gridColumn: `span ${String(span)}` }}>
       <span className={span >= 3 ? undefined : styles.hidden}>{label}</span>
@@ -166,16 +191,16 @@ function DayRow({
 }): ReactNode {
   const byDay = new Map(row.days.map((day) => [day.day, day]));
   const kinds = dates.map((at) => kindOf(byDay.get(at), at, today, row.since));
-  const ratios = dates.map((at, index) =>
-    kinds[index] === 'measured' ? (byDay.get(at)?.totals.exposure_ratio ?? 0) : -1,
+  const amounts = dates.map((at, index) =>
+    kinds[index] === 'measured' ? countedIn(byDay.get(at)) : -1,
   );
-  const highest = Math.max(...ratios);
-  const peak = highest > 0 ? ratios.indexOf(highest) : -1;
+  const highest = Math.max(...amounts);
+  const peak = highest > 0 ? amounts.indexOf(highest) : -1;
   const cells: ReactNode[] = [];
   for (let index = 0; index < dates.length;) {
     const kind = kinds[index];
     const at = dates[index] ?? '';
-    if (kind === 'none' || kind === 'future' || kind === 'trial') {
+    if (kind !== undefined && kind !== 'measured') {
       let span = 1;
       while (kinds[index + span] === kind) span += 1;
       cells.push(<Gap key={at} kind={kind} span={span} />);
@@ -183,7 +208,7 @@ function DayRow({
       continue;
     }
     const day = byDay.get(at);
-    const ratio = day?.totals.exposure_ratio ?? null;
+    const amount = countedIn(day);
     const name = longDay(at);
     cells.push(
       <li key={at} className={own.cell}>
@@ -194,22 +219,19 @@ function DayRow({
           data-day={at}
           data-kind={kind}
           data-top={index === peak ? 'true' : undefined}
-          aria-label={
-            kind === 'idle'
-              ? fill('scr13_period.days.no_ratio', { day: name })
-              : fill('scr13_period.days.open', {
-                  day: name,
-                  ratio: percent(ratio),
-                  exposure: duration(day?.totals.exposure_ms ?? 0),
-                })
-          }
+          data-counted={amount}
+          aria-label={fill('scr13_period.days.open', {
+            day: name,
+            exposure: inZoneValue(day?.in_zone),
+            ratio: ratioValue(day?.in_zone) ?? '—',
+          })}
         >
           {index === peak && (
             <span className={own.peak} aria-hidden="true">
-              {percent(ratio)}
+              {duration(amount)}
             </span>
           )}
-          <span className={own.bar} aria-hidden="true" style={{ height: height(ratio, top) }} />
+          <span className={own.bar} aria-hidden="true" style={{ height: height(amount, top) }} />
         </Link>
       </li>,
     );
@@ -238,14 +260,18 @@ function dayCells(
   since: string | null,
 ): string[] {
   const kind = kindOf(day, at, today, since);
-  if (kind === 'trial') return [text('common.trial'), '', '', '', ''];
+  // El ensayo, con su cifra si la hay y la marca: nunca suma (A-152, `trialText`).
+  if (kind === 'trial')
+    return [trialText(day?.in_zone?.trial_ms) ?? text('common.trial'), '', '', '', ''];
   if (day === undefined || kind === 'future') return [text('scr13_day.not_yet'), '', '', '', ''];
-  if (kind === 'none') return [text('scr13_day.no_data'), '', '', '', ''];
+  if (kind === 'none' && day.totals.minutes_received === 0)
+    return [text('scr13_day.no_data'), '', '', '', ''];
   const { totals, counts } = day;
+  const marks = inZoneMarks(day.in_zone);
   return [
-    percent(totals.exposure_ratio),
-    duration(totals.exposure_ms),
-    duration(totals.running_ms),
+    [inZoneValue(day.in_zone), ...marks].join(' · '),
+    ratioValue(day.in_zone) ?? '',
+    duration(totals.seen_running_ms),
     share(totals.minutes_received, totals.minutes_expected),
     counts.registered > 0 ? countsText(counts) : text('scr13_period.bands.none'),
   ];
@@ -265,13 +291,15 @@ function DaysCard({
   const dates = daysOf(period);
   const top = Math.max(
     0,
-    ...rows.flatMap((row) => row.days.map((day) => day.totals.exposure_ratio ?? 0)),
+    ...rows.flatMap((row) =>
+      row.days.filter((day) => row.since === null || day.day >= row.since).map(countedIn),
+    ),
   );
   const head = [
     text('scr13_period.table.day'),
+    text('common.in_zone.title'),
     text('scr13_period.table.ratio'),
     text('scr13_period.table.exposure'),
-    text('scr13_period.table.running'),
     text('scr13_period.table.minutes'),
     text('scr13_period.table.observations'),
   ];
@@ -333,18 +361,23 @@ function DaysCard({
   );
 }
 
-function HoursCard({ hours }: { readonly hours: readonly MeasuredSummaryHour[] }): ReactNode {
-  const byHour = new Map(hours.map((hour) => [hour.hour, hour]));
-  const all = Array.from({ length: 24 }, (_, hour) => byHour.get(hour));
-  const ratios = all.map((hour) =>
-    hour === undefined || hour.minutes_received === 0 ? -1 : (hour.exposure_ratio ?? -1),
+/**
+ * A qué horas pasa más (A-154, E6): la exposición de cada hora de pared, sumada en todos los días
+ * (`in_zone_hours`). Una hora sin ningún minuto recibido en el periodo dice «Sin dato».
+ */
+function HoursCard({ zone }: { readonly zone: MeasuredSummaryZone }): ReactNode {
+  const inZone = new Map((zone.in_zone_hours ?? []).map((hour) => [hour.hour, hour]));
+  const seen = new Map((zone.hours ?? []).map((hour) => [hour.hour, hour]));
+  const heard = (hour: number) => (seen.get(hour)?.minutes_received ?? 0) > 0;
+  const amounts = Array.from({ length: 24 }, (_, hour) =>
+    heard(hour) ? (inZone.get(hour)?.counted_ms ?? 0) : -1,
   );
-  const top = Math.max(0, ...ratios);
+  const top = Math.max(0, ...amounts);
   const highest = new Set(
-    ratios
-      .map((ratio, hour) => ({ ratio, hour }))
-      .filter(({ ratio }) => ratio > 0)
-      .sort((a, b) => b.ratio - a.ratio)
+    amounts
+      .map((amount, hour) => ({ amount, hour }))
+      .filter(({ amount }) => amount > 0)
+      .sort((a, b) => b.amount - a.amount)
       .slice(0, TOP_HOURS)
       .map(({ hour }) => hour),
   );
@@ -356,8 +389,8 @@ function HoursCard({ hours }: { readonly hours: readonly MeasuredSummaryHour[] }
       <ScrollBox label={text('scr13_period.hours.box')} className={own.scroll}>
         <div className={own.strip}>
           <ol className={own.days} style={columns} aria-hidden="true">
-            {all.map((hour, index) =>
-              hour === undefined || hour.minutes_received === 0 ? (
+            {amounts.map((amount, index) =>
+              amount < 0 ? (
                 <li key={index} className={own.gap} data-kind="none" />
               ) : (
                 <li
@@ -365,18 +398,17 @@ function HoursCard({ hours }: { readonly hours: readonly MeasuredSummaryHour[] }
                   className={own.cell}
                   data-part="period_hour"
                   data-hour={index}
+                  data-counted={amount}
                   data-top={highest.has(index) ? 'true' : undefined}
                 >
-                  {highest.has(index) && (
-                    <span className={own.peak}>{percent(hour.exposure_ratio)}</span>
-                  )}
-                  <span className={own.bar} style={{ height: height(hour.exposure_ratio, top) }} />
+                  {highest.has(index) && <span className={own.peak}>{duration(amount)}</span>}
+                  <span className={own.bar} style={{ height: height(amount, top) }} />
                 </li>
               ),
             )}
           </ol>
           <div className={own.axis} style={columns} aria-hidden="true">
-            {all.map((_, hour) => (
+            {amounts.map((_, hour) => (
               <span key={hour}>{String(hour).padStart(2, '0')}</span>
             ))}
           </div>
@@ -387,21 +419,22 @@ function HoursCard({ hours }: { readonly hours: readonly MeasuredSummaryHour[] }
           caption={text('scr13_period.hours.table')}
           head={[
             text('scr13_period.table.hour'),
-            text('scr13_period.table.ratio'),
-            text('scr13_period.table.exposure'),
-            text('scr13_period.table.running'),
+            text('common.in_zone.title'),
+            stateName('pending'),
+            fill('scr13_day.excluded', { state: stateName('controlled') }),
           ]}
-          rows={all.map((hour, index) =>
-            hour === undefined || hour.minutes_received === 0
+          rows={amounts.map((amount, index) => {
+            const hour = inZone.get(index);
+            return amount < 0
               ? [hourText(index), text('scr13_day.no_data'), '', '']
               : [
                   hourText(index) +
                     (highest.has(index) ? ` (${text('scr13_period.hours.top')})` : ''),
-                  percent(hour.exposure_ratio),
-                  duration(hour.exposure_ms),
-                  duration(hour.running_ms),
-                ],
-          )}
+                  duration(amount),
+                  hour !== undefined && hour.pending_ms > 0 ? duration(hour.pending_ms) : '',
+                  hour !== undefined && hour.controlled_ms > 0 ? duration(hour.controlled_ms) : '',
+                ];
+          })}
         />
       </Tables>
     </section>
@@ -425,8 +458,13 @@ function BandsCard({
 }): ReactNode {
   const { zone, name } = entry;
   const id = `scr13-bands-${zone.zone_id}`;
-  const bands = zone.bands ?? [];
-  const top = Math.max(0, ...bands.map((band) => band.exposure_ratio ?? 0));
+  // La exposición de cada franja sale de la serie (`in_zone_bands`); las observaciones, de `bands`.
+  const bands = zone.in_zone_bands ?? [];
+  const seen = new Map((zone.bands ?? []).map((band) => [band.from, band]));
+  const top = Math.max(0, ...bands.map((band) => band.counted_ms));
+  const caption = titled
+    ? `${text('scr13_period.bands.caption')} · ${name}`
+    : text('scr13_period.bands.caption');
   return (
     <div className={styles.card} role="group" aria-labelledby={id} data-part="period_bands">
       <h2 id={id}>
@@ -435,42 +473,38 @@ function BandsCard({
           : text('scr13_period.bands.title')}
       </h2>
       <p className={styles.muted}>{text('scr13_period.bands.hint')}</p>
-      {zone.bands === null ? (
-        <p className={own.note} data-part="single">
-          {text('scr13_period.bands.single')}
+      {zone.in_zone_bands == null ? (
+        <p className={own.note} data-part={zone.single_occupancy ? 'single' : 'in_zone_missing'}>
+          {zone.single_occupancy
+            ? text('scr13_period.bands.single')
+            : `${inZoneValue(zone.in_zone)}. ${missingHint(zone.in_zone)}`}
         </p>
       ) : (
         // Si la tarjeta es estrecha, la tabla se desplaza dentro de ella, nunca fuera.
-        <ScrollBox
-          label={
-            titled
-              ? `${text('scr13_period.bands.caption')} · ${name}`
-              : text('scr13_period.bands.caption')
-          }
-          className={own.tableBox}
-        >
+        <ScrollBox label={caption} className={own.tableBox}>
           <table className={own.bands} data-part="bands_table">
-            <caption className={styles.hidden}>
-              {titled
-                ? `${text('scr13_period.bands.caption')} · ${name}`
-                : text('scr13_period.bands.caption')}
-            </caption>
+            <caption className={styles.hidden}>{caption}</caption>
             <thead>
               <tr>
                 <th scope="col">{text('scr13_period.bands.band')}</th>
-                <th scope="col">{text('scr13_period.bands.ratio')}</th>
-                <th scope="col">{text('scr13_period.bands.exposure')}</th>
+                <th scope="col">{text('common.in_zone.title')}</th>
+                <th scope="col">
+                  {fill('scr13_day.excluded', { state: stateName('controlled') })}
+                </th>
                 <th scope="col">{text('scr13_period.bands.observations')}</th>
               </tr>
             </thead>
             <tbody>
               {bands.map((band) => {
-                const peak = top > 0 && band.exposure_ratio === top;
+                const peak = top > 0 && band.counted_ms === top;
+                const same = seen.get(band.from);
+                const heard = same === undefined || same.minutes_received > 0;
                 return (
                   <tr
                     key={band.from}
                     data-part="band"
                     data-from={band.from}
+                    data-counted={band.counted_ms}
                     data-top={peak ? 'true' : undefined}
                   >
                     <th scope="row">{bandText(band)}</th>
@@ -479,18 +513,14 @@ function BandsCard({
                         <span
                           className={own.fill}
                           aria-hidden="true"
-                          style={{ width: height(band.exposure_ratio, top) }}
+                          style={{ width: height(band.counted_ms, top) }}
                         />
-                        <b>
-                          {band.minutes_received === 0
-                            ? text('scr13_day.no_data')
-                            : percent(band.exposure_ratio)}
-                        </b>
+                        <b>{heard ? duration(band.counted_ms) : text('scr13_day.no_data')}</b>
                         {peak && <small>{text('scr13_period.bands.highest')}</small>}
                       </span>
                     </td>
-                    <td>{band.minutes_received === 0 ? '' : duration(band.exposure_ms)}</td>
-                    <td>{bandObservations(band)}</td>
+                    <td>{band.controlled_ms > 0 ? duration(band.controlled_ms) : ''}</td>
+                    <td>{same === undefined ? '' : bandObservations(same)}</td>
                   </tr>
                 );
               })}
@@ -554,27 +584,11 @@ function SignalsCard({
 
 function Cards({ zone }: { readonly zone: MeasuredSummaryZone }): ReactNode {
   const { totals, counts } = zone;
-  const received = totals.minutes_received > 0;
+  const silent = totals.minutes_received === 0;
   return (
     <div className={own.cards} data-part="period_cards">
-      <Card
-        id="exposure"
-        title={text('scr13_period.card.exposure')}
-        value={received ? duration(totals.exposure_ms) : '—'}
-      >
-        <Breakdown totals={totals} />
-      </Card>
-      <Card
-        id="ratio"
-        title={text('scr13_period.card.ratio')}
-        value={percent(totals.exposure_ratio)}
-      >
-        <p className={styles.muted}>
-          {totals.exposure_ratio === null
-            ? text(received ? 'scr13_period.card.not_running' : 'scr13_day.no_data')
-            : fill('scr13_period.card.of_running', { running: duration(totals.running_ms) })}
-        </p>
-      </Card>
+      <InZoneCard inZone={zone.in_zone} seenMs={totals.seen_running_ms} silent={silent} />
+      <RatioCard inZone={zone.in_zone} silent={silent} />
       <Card
         id="observations"
         title={text('scr13_period.card.observations')}
@@ -626,14 +640,23 @@ function ZoneLink({
           <dl className={styles.pair}>
             <div>
               <dt>{text('scr13_period.card.ratio')}</dt>
-              <dd>{percent(zone.totals.exposure_ratio)}</dd>
+              <dd data-part="zone_ratio">{ratioValue(zone.in_zone) ?? '—'}</dd>
             </div>
             <div>
-              <dt>{text('scr13_period.card.exposure')}</dt>
-              <dd>{duration(zone.totals.exposure_ms)}</dd>
+              <dt>{text('common.in_zone.title')}</dt>
+              <dd data-part="zone_in_zone" data-status={zone.in_zone?.status ?? 'unavailable'}>
+                {inZoneValue(zone.in_zone)}
+              </dd>
             </div>
           </dl>
-          <Breakdown totals={zone.totals} />
+          <InZoneBreakdown figures={countedOf(zone.in_zone)} />
+          {inZoneMarks(zone.in_zone).map((mark) => (
+            <p key={mark} className={styles.muted} data-part="in_zone_mark">
+              {mark}
+            </p>
+          ))}
+          <TrialPart ms={zone.in_zone?.trial_ms} />
+          <SeenRunning ms={zone.totals.seen_running_ms} className={styles.muted} />
         </>
       ) : (
         <p className={styles.muted}>{text('scr13_period.zones.no_data')}</p>
@@ -695,8 +718,8 @@ function Body({ data, ...props }: PeriodProps & { readonly data: MeasuredSummary
           today={today}
           dayPath={dayPath}
         />
-        {period.view === 'week' && entry.zone.hours !== null && (
-          <HoursCard hours={entry.zone.hours} />
+        {period.view === 'week' && entry.zone.in_zone_hours != null && (
+          <HoursCard zone={entry.zone} />
         )}
         <BandsCard entry={entry} titled={false} />
         <SignalsCard zone={entry.zone} period={period} />

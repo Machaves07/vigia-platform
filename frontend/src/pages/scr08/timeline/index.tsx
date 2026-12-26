@@ -116,8 +116,8 @@ export default function Page() {
   const zone = plant?.zones.find((candidate) => candidate.zone_id === data?.zone_id) ?? null;
   const timeZone = plant?.timezone ?? 'UTC';
   const granted = new Set(principal?.effective_permissions ?? []);
-  // Lo visto con la máquina en marcha lo dan las listas, sin auditoría de consulta (BR-LAZ-09). No es
-  // la exposición: esa es el tiempo en zona, que da la foto del episodio (A-153, A-154).
+  // La cifra de la observación (su tiempo en zona) y lo visto con la máquina en marcha los dan las
+  // listas, sin auditoría de consulta (BR-LAZ-09; A-154, E6).
   const exposure = useScreenQuery({
     key: screenKey({
       screen: 'scr08',
@@ -191,7 +191,7 @@ export default function Page() {
             timeZone={timeZone}
             canViewPhoto={granted.has('evidence.read')}
             canReadAttachments={granted.has('closure_attachments.read')}
-            exposureMs={exposure.data ?? null}
+            listed={exposure.data ?? null}
             clock={detailClock()}
           />
           <SinceSigned

@@ -175,7 +175,7 @@ describe('los códigos de rol no se muestran crudos', () => {
           timeZone="America/Bogota"
           canViewPhoto={false}
           canReadAttachments={false}
-          exposureMs={null}
+          listed={null}
           clock={systemClock}
         />
       </MemoryRouter>,

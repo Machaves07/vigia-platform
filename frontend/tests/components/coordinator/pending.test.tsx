@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { groupOf, tabsOf, withLanded } from '@/pages/scr08/pending/groups';
+import { fill } from '@/pages/scr13/metrics/format';
 import { text } from '@/texts';
 import { duration } from '@/texts/duration';
 import { label } from '@/texts/labels';
@@ -30,7 +31,11 @@ const OPEN = row(5, '2026-03-10T06:00', { ...CONFIRMED, lifecycle_state: 'open' 
 const ITEMS = [
   row(1, '2026-03-07T22:30', { answer_last_day: '2026-03-10' }),
   row(2, '2026-03-09T08:20', { answer_last_day: '2026-03-12', zone_id: OTHER }),
-  row(3, '2026-03-09T08:20', { answer_last_day: '2026-03-12', exposure_ms: null }),
+  row(3, '2026-03-09T08:20', {
+    answer_last_day: '2026-03-12',
+    exposure_ms: null,
+    time_in_zone_ms: null,
+  }),
   OPEN,
   row(4, '2026-03-11T06:00'),
   row(6, '2026-03-11T06:00', { pending: false }),
@@ -112,20 +117,23 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(view.one('[data-part="all"]')?.getAttribute('href')).toBe('/findings');
   });
 
-  it('m_fila_muda: zona, hora, lo visto en marcha y plazo; sin medir, lo dice', async () => {
+  it('m_fila_muda: zona, hora, su tiempo en zona, lo visto en marcha aparte y plazo; sin cifra, lo dice', async () => {
     const view = await lists({ route: '/pending', items: ITEMS });
     await view.loaded();
     const of = (index: number) => view.one(`[data-row="${findingId(index)}"]`)?.textContent ?? '';
     expect(of(1)).toContain('22:30');
-    expect(of(1)).toContain(duration(10_000));
-    // m_lista_sigue_exposicion: la cifra dice qué es, para no leerla como el tiempo en zona (A-154).
-    expect(view.one(`[data-row="${findingId(1)}"] [data-part="exposure"] small`)?.textContent).toBe(
-      text('scr08_lists.seen_running'),
+    // La cifra de la fila es su tiempo en zona (A-154, E6; R-EXP-8); lo visto en marcha, aparte.
+    expect(view.one(`[data-row="${findingId(1)}"] [data-part="in_zone"]`)?.textContent).toBe(
+      duration(14_000),
     );
+    expect(view.one(`[data-row="${findingId(1)}"] [data-part="exposure"] small`)?.textContent).toBe(
+      text('common.in_zone.short'),
+    );
+    expect(of(1)).toContain(fill('scr08_lists.seen_running_value', { duration: duration(10_000) }));
     // m_aclaracion_solo_title: la aclaración llega al lector de pantalla y al teclado desde el enlace.
     const described = view.one(`[data-row="${findingId(1)}"] a`)?.getAttribute('aria-describedby');
     expect(described).toBeTruthy();
-    expect(document.getElementById(described ?? '')?.textContent).toBe(
+    expect(document.getElementById(described ?? '')?.textContent).toContain(
       text('scr08_lists.seen_running_long'),
     );
     // Sin cifra no hay nada que aclarar.
@@ -137,7 +145,7 @@ describe('la lista', { timeout: 40_000 }, () => {
     expect(of(1)).toContain('El plazo era el martes 10 de marzo');
     expect(of(2)).toContain('Plazo: jueves 12 de marzo');
     expect(of(2)).toContain('Zona sintética 2');
-    expect(of(3)).toContain(text('scr08_lists.no_exposure'));
+    expect(of(3)).toContain(text('common.in_zone.no_figure'));
     // Sin plazo conocido, cuánto hace que ocurrió.
     expect(of(4)).toContain('De hoy');
     const link = view.one(`[data-row="${findingId(2)}"] a`);
