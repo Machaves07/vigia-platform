@@ -1,7 +1,17 @@
-"""Ruta de la exposición medida por zona y día (A-139; BR-APP-28, BR-LAZ-06 y 116 a 123).
+"""Ruta de Métricas por zona y día (A-139; A-154, E5; BR-APP-28, BR-LAZ-06 y 116 a 123).
 
 ``GET /accreditation/measured-exposure?from=AAAA-MM-DD&to=AAAA-MM-DD[&zone_id=…]``
 (``metrics.read``, zona): de una zona, o de todas las que la sesión puede leer, agrupadas por nodo.
+
+**La exposición** es ``in_zone`` (A-154, E5): el tiempo en zona plegado de la serie única, la misma
+del indicador mensual, por estado (``confirmed_ms``, ``pending_ms`` y, aparte, ``controlled_ms``;
+lo que suma es ``counted_ms``), con su estado (``computed``, ``partial``, ``not_computable`` o
+``unavailable``), ``in_progress`` y el porcentaje sobre lo observable (``ratio``). Cada día trae
+sus horas de pared, sus franjas y, en una zona unipersonal, solo sus ventanas cerradas; cada
+observación, su tiempo en zona y lo que aporta (los campos de las listas del lazo). ``totals``,
+``hours``, ``bands``, ``presence`` y ``moments`` son lo **visto por la cámara con la máquina en
+marcha** (A-139, ``seen_running_ms``): otra magnitud, nunca la exposición. ``exposure_ms``
+(A-139) sigue hasta que la consola deje de usarlo (E8).
 
 - ``200``: por zona y día local, la exposición total con su desglose, los minutos con dato, la
   máquina (tramos en marcha, bajadas y velocidad), las señales de resguardo, los minutos con
@@ -41,6 +51,12 @@ from vigia_platform.accreditation.measured.compute import (
     ObservationReport,
     Totals,
 )
+from vigia_platform.accreditation.measured.in_zone import (
+    InZoneDay,
+    InZoneFigures,
+    InZoneHour,
+    InZoneStatus,
+)
 from vigia_platform.accreditation.measured.service import (
     Machine,
     MeasuredPeriodInvalid,
@@ -51,6 +67,8 @@ from vigia_platform.accreditation.measured.service import (
 )
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.adapters.http.services import exact_query, no_store
+from vigia_platform.loop.domain.enums import CountedStatus
+from vigia_platform.loop.domain.zone_exposure import StateTotals
 from vigia_platform.shared.api.declarations import requires
 from vigia_platform.shared.api.errors import ApiError, ApiErrorCode
 from vigia_platform.shared.api.middleware import request_context
@@ -60,10 +78,16 @@ __all__ = [
     "MEASURED_PATH",
     "MeasuredCountsOut",
     "MeasuredExposureOut",
+    "MeasuredInZoneHourOut",
+    "MeasuredInZoneOut",
+    "MeasuredInZoneSpanOut",
     "MeasuredNodeOut",
     "MeasuredTotalsOut",
     "measured_counts",
     "measured_date",
+    "measured_in_zone",
+    "measured_in_zone_hour",
+    "measured_in_zone_states",
     "measured_node",
     "measured_router",
     "measured_totals",
@@ -84,14 +108,19 @@ class _Strict(BaseModel):
 
 
 class MeasuredTotalsOut(_Strict):
-    """Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +
-    sin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman."""
+    """Lo **visto por la cámara con la máquina en marcha** (A-139; R-EXP-11), en milisegundos:
+    otra magnitud, nunca la exposición (que es ``in_zone``, A-154). ``exposure_ms`` = confirmada +
+    por revisar + riesgo controlado + sin observación; las falsas alarmas y los trabajos autorizados
+    van aparte. ``exposure_ms`` y su desglose se retiran cuando la consola deje de usarlos (E8)."""
 
     minutes_expected: int
     minutes_received: int
     running_ms: int
     measured_ms: int
     """Todo lo medido con la máquina en marcha, con lo que no suma."""
+    seen_running_ms: int = 0
+    """«Visto por la cámara con la máquina en marcha»: lo mismo que ``measured_ms``, con el nombre
+    que nunca se confunde con la exposición (A-154, R4)."""
     exposure_ms: int
     exposure_ratio: float | None
     """``exposure_ms / running_ms``; ``null`` sin marcha (nunca 0 ni 100 %)."""
@@ -103,6 +132,64 @@ class MeasuredTotalsOut(_Strict):
     authorized_ms: int
     stopped_presence_ms: int
     """Presencia con la máquina parada: no es exposición."""
+
+
+class MeasuredInZoneOut(_Strict):
+    """La exposición de un periodo desde la serie única del tiempo en zona (A-154, E5), en
+    milisegundos enteros. Sin cifras (``null``) si ``status`` es ``not_computable`` (sin señal
+    dura, D11: nunca 0) o ``unavailable`` (faltó un insumo)."""
+
+    status: InZoneStatus
+    in_progress: bool
+    """El periodo aún no termina: «en curso, hasta ahora» (D9)."""
+    confirmed_ms: int | None
+    pending_ms: int | None
+    """Por revisar: sin ninguna clasificación todavía."""
+    controlled_ms: int | None
+    """Riesgo controlado: aparte, nunca suma a los otros dos (D3)."""
+    counted_ms: int | None
+    """Lo que suma en la exposición: ``confirmed_ms + pending_ms``."""
+    observable_ms: int | None
+    """Lo observable del periodo desde el día desde el que cuenta la zona (D8); en un nodo, el de
+    la zona que más tuvo."""
+    ratio: float | None
+    """``counted_ms / observable_ms`` (D8); en un nodo se lee «hasta» y nunca pasa de 1;
+    ``null`` sin cifras, sin nada observable o en una zona unipersonal."""
+    trial_ms: int | None = None
+    """Lo que habría sumado **antes** del instante desde el que cuenta la zona (A-152), haya
+    llegado o no: del ensayo, no suma ni entra en lo observable ni en el porcentaje, igual que
+    ``in_zone.trial_ms`` de Proceso (A-154, E7). 0 sin ensayo; ``null`` sin cifras."""
+
+
+class MeasuredInZoneStatesOut(_Strict):
+    confirmed_ms: int
+    pending_ms: int
+    controlled_ms: int
+    counted_ms: int
+
+
+class MeasuredInZoneHourOut(MeasuredInZoneStatesOut):
+    """Una hora de pared de la planta (0 a 23). El día del atraso de hora, la que se repite sale
+    una vez con lo de sus dos pasadas (R-EXP-9)."""
+
+    hour: int
+
+
+class MeasuredInZoneSpanOut(MeasuredInZoneStatesOut):
+    """``[from, to)`` en minutos desde el inicio del día local (una ventana unipersonal puede
+    terminar después del fin del día)."""
+
+    from_: int = Field(serialization_alias="from")
+    to: int
+
+
+class MeasuredInZoneDayOut(MeasuredInZoneOut):
+    hours: tuple[MeasuredInZoneHourOut, ...]
+    """Las horas con algo; vacía en una zona unipersonal o sin cifras."""
+    bands: tuple[MeasuredInZoneSpanOut, ...]
+    """Las franjas del día; vacía en una zona unipersonal o sin cifras."""
+    windows: tuple[MeasuredInZoneSpanOut, ...]
+    """Solo en una zona unipersonal: sus ventanas cerradas que empiezan ese día (R-EXP-9)."""
 
 
 class MeasuredCountsOut(_Strict):
@@ -185,13 +272,28 @@ class MeasuredObservationOut(_Strict):
     ended_at: str
     condition_ms: int
     exposure_ms: int | None
-    """Lo medido en los minutos que le pertenecen; ``null`` en una zona unipersonal."""
+    """Lo visto en marcha en los minutos que le pertenecen (A-139); ``null`` en una zona
+    unipersonal. No es su exposición: esa es ``time_in_zone_ms``."""
     state: MinuteState
     lifecycle_state: str
     closed: bool
     """¿La acción está cerrada con firma?"""
     standard_id: uuid.UUID
     standard_version: int
+    time_in_zone_ms: int | None = None
+    """Su tiempo en zona (A-153, A-154 R-EXP-8), el mismo de las listas y del detalle; ``null`` en
+    una zona unipersonal (R-EXP-9) o si aún no se puede calcular."""
+    time_in_zone_approximate: bool | None = None
+    counted_ms: int | None = None
+    """Lo que aporta a lo que suma (confirmado o por revisar); 0 si no suma; ``null`` si no es
+    calculable o está por calcular."""
+    controlled_ms: int | None = None
+    """Lo que aporta como riesgo controlado, aparte (D3)."""
+    counted_status: CountedStatus | None = None
+    uncovered_ms: int | None = None
+    """Lo de su tiempo en zona sin cobertura: «sin cobertura»."""
+    shared_ms: int | None = None
+    """Lo contado que se queda otra observación del mismo rato: «compartido»."""
 
 
 class MeasuredDayOut(_Strict):
@@ -216,6 +318,8 @@ class MeasuredDayOut(_Strict):
     signals: tuple[MeasuredSignalOut, ...] | None
     """``null`` en un periodo de más de 7 días: no se leen."""
     observations: tuple[MeasuredObservationOut, ...]
+    in_zone: MeasuredInZoneDayOut | None = None
+    """La exposición del día (A-154, E5)."""
 
 
 class MeasuredSpeedVariableOut(_Strict):
@@ -249,6 +353,8 @@ class MeasuredZoneOut(_Strict):
     totals: MeasuredTotalsOut
     counts: MeasuredCountsOut
     days: tuple[MeasuredDayOut, ...]
+    in_zone: MeasuredInZoneOut | None = None
+    """La exposición del periodo: sus días juntos (A-154, E5)."""
     counts_from: date | None = None
     """El día desde el que cuenta, si ya llegó (A-152): los anteriores son del ensayo."""
 
@@ -265,6 +371,9 @@ class MeasuredNodeOut(_Strict):
     counts: MeasuredCountsOut
     top_zone_id: uuid.UUID | None
     top_zone_share: float | None
+    in_zone: MeasuredInZoneOut | None = None
+    """La exposición de sus zonas, rotulada «suma de las zonas» (R-EXP-10); ``ratio`` se lee
+    «hasta»."""
 
 
 class MeasuredExposureOut(_Strict):
@@ -291,6 +400,61 @@ def measured_totals(totals: Totals, ratio: float | None) -> MeasuredTotalsOut:
         false_alarm_ms=totals.false_alarm_ms,
         authorized_ms=totals.authorized_ms,
         stopped_presence_ms=totals.stopped_presence_ms,
+        seen_running_ms=totals.seen_running_ms,
+    )
+
+
+def measured_in_zone(
+    figures: InZoneFigures | None, *, ratio: float | None = None, node: bool = False
+) -> MeasuredInZoneOut | None:
+    """La exposición de un periodo; en un nodo (``node``), con su porcentaje «hasta»."""
+    if figures is None:
+        return None
+    return MeasuredInZoneOut(
+        status=figures.status,
+        in_progress=figures.in_progress,
+        confirmed_ms=figures.confirmed_ms,
+        pending_ms=figures.pending_ms,
+        controlled_ms=figures.controlled_ms,
+        counted_ms=figures.counted_ms,
+        observable_ms=figures.observable_ms,
+        ratio=ratio if node else figures.ratio,
+        trial_ms=figures.trial_ms,
+    )
+
+
+def measured_in_zone_states(totals: StateTotals) -> dict[str, int]:
+    return {
+        "confirmed_ms": totals.confirmed_ms,
+        "pending_ms": totals.pending_ms,
+        "controlled_ms": totals.controlled_ms,
+        "counted_ms": totals.confirmed_ms + totals.pending_ms,
+    }
+
+
+def measured_in_zone_hour(found: InZoneHour) -> MeasuredInZoneHourOut:
+    return MeasuredInZoneHourOut(hour=found.hour, **measured_in_zone_states(found.totals))
+
+
+def _in_zone_day(found: InZoneDay | None) -> MeasuredInZoneDayOut | None:
+    head = measured_in_zone(None if found is None else found.figures)
+    if found is None or head is None:
+        return None
+    return MeasuredInZoneDayOut(
+        **head.model_dump(),
+        hours=tuple(measured_in_zone_hour(hour) for hour in found.hours),
+        bands=tuple(
+            MeasuredInZoneSpanOut(
+                from_=band.span[0], to=band.span[1], **measured_in_zone_states(band.totals)
+            )
+            for band in found.bands
+        ),
+        windows=tuple(
+            MeasuredInZoneSpanOut(
+                from_=window.span[0], to=window.span[1], **measured_in_zone_states(window.totals)
+            )
+            for window in found.windows
+        ),
     )
 
 
@@ -311,6 +475,7 @@ def _spans(spans: tuple[tuple[int, int], ...]) -> tuple[MeasuredSpanOut, ...]:
 
 
 def _observation(found: ObservationReport) -> MeasuredObservationOut:
+    in_zone = found.in_zone
     return MeasuredObservationOut(
         finding_state_id=found.finding_state_id,
         at=found.at,
@@ -323,6 +488,13 @@ def _observation(found: ObservationReport) -> MeasuredObservationOut:
         closed=found.closed,
         standard_id=found.standard_id,
         standard_version=found.standard_version,
+        time_in_zone_ms=None if in_zone is None else in_zone.time_in_zone_ms,
+        time_in_zone_approximate=None if in_zone is None else in_zone.approximate,
+        counted_ms=None if in_zone is None else in_zone.counted_ms,
+        controlled_ms=None if in_zone is None else in_zone.controlled_ms,
+        counted_status=None if in_zone is None else in_zone.status,
+        uncovered_ms=None if in_zone is None else in_zone.uncovered_ms,
+        shared_ms=None if in_zone is None else in_zone.shared_ms,
     )
 
 
@@ -404,6 +576,7 @@ def _day(report: DayReport) -> MeasuredDayOut:
             for signal in report.signals
         ),
         observations=tuple(_observation(found) for found in report.observations),
+        in_zone=_in_zone_day(report.in_zone),
     )
 
 
@@ -440,6 +613,7 @@ def _zone(zone: ZoneReport) -> MeasuredZoneOut:
         totals=measured_totals(zone.totals, zone.totals.exposure_ratio),
         counts=measured_counts(zone.counts),
         days=tuple(_day(report) for report in zone.days),
+        in_zone=measured_in_zone(zone.in_zone),
         counts_from=zone.place.counts_from,
     )
 
@@ -453,6 +627,9 @@ def measured_node(node: NodeReport) -> MeasuredNodeOut:
         counts=measured_counts(node.totals.counts),
         top_zone_id=None if node.totals.top_zone is None else node.zone_ids[node.totals.top_zone],
         top_zone_share=node.totals.top_share,
+        in_zone=None
+        if node.in_zone is None
+        else measured_in_zone(node.in_zone.figures, ratio=node.in_zone.ratio, node=True),
     )
 
 
@@ -488,7 +665,7 @@ def measured_router() -> APIRouter:
         MEASURED_PATH,
         dependencies=[requires(_READ), Depends(exact_query("from", "to", "zone_id"))],
         response_model=MeasuredExposureOut,
-        summary="Exposición medida por zona y día, con su desglose y las observaciones del día",
+        summary="Métricas por zona y día: la exposición (tiempo en zona) y lo visto en marcha",
     )
     async def get_measured_exposure(
         request: Request,

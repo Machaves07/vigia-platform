@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Final
 
 from fastapi import Request
 
+from vigia_platform.accreditation.exposure.wiring import exposure_service
+from vigia_platform.accreditation.measured.controlled_days import ControlledDaysFromSeries
 from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.fleet.application.finding_photos import FindingPhotos
 from vigia_platform.fleet.application.inventory_read import FleetInventory
@@ -346,7 +348,13 @@ def build_loop_http(services: UnitServices) -> LoopHttp:
         ),
         timeline=build_timeline(services, detail),
         history=ClosedFindingsService(
-            database=services.database, authorizer=services.authorizer, clock=services.clock
+            database=services.database,
+            authorizer=services.authorizer,
+            clock=services.clock,
+            # A-154, E5: el riesgo controlado de cada día, desde la serie del indicador mensual.
+            controlled=ControlledDaysFromSeries(
+                exposure_service(services), services.require_cpu_pool()
+            ),
         ),
         pending=PendingService(
             database=services.database, authorizer=services.authorizer, clock=services.clock

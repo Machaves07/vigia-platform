@@ -18,7 +18,14 @@ sistema: ``Clock`` inyectado.
 4. una zona **unipersonal**, o cuya marca no se puede leer, sale agregada a su ventana (BR-LAZ-06).
    También la que hoy no lo es y lo era al ocurrir alguna observación del periodo: se agrega toda
    la zona, no solo esa observación, y con la mayor de las ventanas;
-5. el cálculo, en ``measured.compute``, y los totales de las zonas de cada nodo. Corre en el pool
+5. **la exposición** (A-154, E5): los insumos de cada mes que tocan los días, con el mismo cálculo
+   que el indicador mensual (``ExposureService.month_inputs``: cobertura de U-02, compuerta de uso
+   de U-03, episodios con su tiempo en zona, corte del ensayo), con el reloj de la petición. Su
+   serie se pliega en ``measured.in_zone``. La cobertura se lee con ``CoverageService``, que deja
+   su entrada ``coverage_read`` por cada mes y zona (BR-NUC-59): la consola solo pide Métricas a
+   demanda. Si falta un insumo, la exposición de la zona es ``unavailable`` y lo demás sale igual;
+   un mes anterior al alta de la zona, o que aún no empieza, no tiene nada observable;
+6. el cálculo, en ``measured.compute``, y los totales de las zonas de cada nodo. Corre en el pool
    de CPU del proceso (``pool``), como la respuesta: la misma API atiende a los nodos, y un mes de
    dos zonas son cientos de milisegundos.
 
@@ -38,6 +45,12 @@ from zoneinfo import ZoneInfo
 
 from vigia_contracts.models.enumerations import SignalRole
 
+from vigia_platform.accreditation.exposure.service import (
+    ExposureInputMissing,
+    ExposurePeriodInvalid,
+    MonthInputs,
+)
+from vigia_platform.accreditation.exposure.time_in_zone_worker import months_of
 from vigia_platform.accreditation.measured.compute import (
     DEFAULT_BAND_STARTS,
     MINUTE,
@@ -51,6 +64,14 @@ from vigia_platform.accreditation.measured.compute import (
     Totals,
     day_report,
     node_totals,
+)
+from vigia_platform.accreditation.measured.in_zone import (
+    InZoneFigures,
+    InZoneMonth,
+    NodeInZone,
+    ZoneInZone,
+    combine,
+    node_in_zone,
 )
 from vigia_platform.accreditation.measured.repository import (
     MeasuredQueries,
@@ -75,11 +96,18 @@ from vigia_platform.catalog.domain.ports import (
     PortQueryInvalid,
     SingleOccupancy,
 )
-from vigia_platform.fleet.application.zone_indicators import CLOSED_GRACE, FALLBACK_WINDOW_MINUTES
+from vigia_platform.fleet.application.zone_indicators import (
+    CLOSED_GRACE,
+    FALLBACK_WINDOW_MINUTES,
+    trial_cuts,
+)
 from vigia_platform.identity.authz.authorize import Authorizer, Resource, ResourceNotFound, decide
 from vigia_platform.identity.authz.matrix import PermissionKey
 from vigia_platform.ledger.application.writer import LedgerDatabase
+from vigia_platform.loop.calendar import month_bounds, period_of
+from vigia_platform.loop.domain.episode_time_in_zone import MonthPart
 from vigia_platform.loop.domain.time_aggregation import widest_window
+from vigia_platform.loop.domain.zone_exposure import Span, counted_instants
 from vigia_platform.shared.clock import Clock
 from vigia_platform.shared.context import ScopeContext, repository
 from vigia_platform.shared.cpu_pool import CpuPool
@@ -104,6 +132,8 @@ __all__ = [
     "ZoneReport",
     "ZoneSummary",
     "band_starts_at",
+    "in_zone_month",
+    "read_in_zone",
     "windows_with_findings",
 ]
 
@@ -125,6 +155,13 @@ _READ: Final = PermissionKey.METRICS_READ
 _PORT_DOWN: Final = (ResourceNotFound, PortQueryInvalid, PortLimitExceeded, LookupError)
 _SHOWN_ROLES: Final = (SignalRole.GUARD.value, SignalRole.AUXILIARY.value)
 """Las señales que salen con sus sumas; de las de resguardo, también sus tramos activos."""
+MAX_OBSERVATION_MONTHS: Final = 4
+"""Meses de más que se leen como mucho para la cifra de las observaciones de los días pedidos (un
+episodio que cruza de mes arrastra el otro); las que tocan más quedan «por calcular»."""
+_NO_THRESHOLD: Final = 100
+"""El umbral de un mes sin insumos (anterior al alta o que aún no empieza) si no se leyó ningún
+otro de la zona: nada es observable, así que el periodo es ``partial``, nunca un cero completo."""
+_ZONE_NOT_FOUND: Final = "zone_not_found"
 
 type _Bands = Sequence[tuple[datetime, tuple[time, ...]]]
 
@@ -135,6 +172,19 @@ class MeasuredPeriodInvalid(ValueError):
 
 class MeasuredPeriodTooLong(ValueError):
     """Más de ``MAX_DAYS`` días, o de ``MAX_ZONE_DAYS`` entre todas las zonas."""
+
+
+class MeasuredMonths(Protocol):
+    """Lo que la lectura usa de ``ExposureService``: los insumos del indicador de un mes."""
+
+    async def month_inputs(
+        self,
+        context: ScopeContext,
+        zone_id: uuid.UUID,
+        period: str,
+        *,
+        now: datetime | None = None,
+    ) -> MonthInputs: ...
 
 
 class MeasuredCatalog(Protocol):
@@ -188,12 +238,20 @@ class ZoneReport:
     counts: Counts
     days: tuple[DayReport, ...]
 
+    @property
+    def in_zone(self) -> InZoneFigures | None:
+        """La exposición del periodo: sus días juntos (A-154, E5)."""
+        found = [day.in_zone.figures for day in self.days if day.in_zone is not None]
+        return combine(found) if found and len(found) == len(self.days) else None
+
 
 @dataclass(frozen=True, slots=True)
 class NodeReport:
     node_id: uuid.UUID | None
     zone_ids: tuple[uuid.UUID, ...]
     totals: NodeTotals
+    in_zone: NodeInZone | None = None
+    """La suma de la exposición de sus zonas (R-EXP-10); ``None`` si a alguna le falta."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +293,10 @@ class ZoneSummary:
     def counts(self) -> Counts:
         return self.period.counts
 
+    @property
+    def in_zone(self) -> InZoneFigures | None:
+        return self.period.in_zone
+
 
 @dataclass(frozen=True, slots=True)
 class MeasuredSummary:
@@ -255,6 +317,9 @@ class _Placed(Protocol):
 
     @property
     def counts(self) -> Counts: ...
+
+    @property
+    def in_zone(self) -> InZoneFigures | None: ...
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -385,6 +450,85 @@ def _signal_reports(
     )
 
 
+def in_zone_month(inputs: MonthInputs) -> InZoneMonth:
+    """Un mes de la serie única tal como lo pliega el indicador mensual (A-154, E5)."""
+    computable = inputs.not_computable_reason_es is None
+    return InZoneMonth(
+        part=MonthPart(
+            span=inputs.span,
+            computable=computable,
+            counted=inputs.counted() if computable else (),
+            series=inputs.series(),
+            losses=inputs.losses,
+        ),
+        observable=counted_instants(
+            inputs.observable, (), inputs.span, counts_from=inputs.counts_from
+        )
+        if computable
+        else (),
+        threshold_percent=inputs.threshold_percent,
+    )
+
+
+def _nothing_observable(timezone: str, name: str, threshold_percent: int) -> InZoneMonth:
+    """Un mes sin insumos: anterior al alta de la zona o que aún no empieza."""
+    start, end = month_bounds(timezone, name)
+    return InZoneMonth(
+        part=MonthPart(span=Span(start, end), computable=True, counted=(), series=(), losses=()),
+        observable=(),
+        threshold_percent=threshold_percent,
+    )
+
+
+async def read_in_zone(
+    exposure: MeasuredMonths,
+    context: ScopeContext,
+    *,
+    zone_id: uuid.UUID,
+    timezone: str,
+    months: Sequence[str],
+    now: datetime,
+    pool: CpuPool | None = None,
+    trial_until: date | None = None,
+) -> ZoneInZone:
+    """Los meses ``months`` de la serie única de una zona, con el reloj ``now`` de la lectura. Si
+    falta un insumo, ``missing`` dice cuál y no hay meses (ninguna cifra a medias). La serie de
+    cada mes se arma en el pool de CPU (``pool``), como el cálculo del día: un mes de una zona con
+    muchos episodios son decenas de milisegundos que no ocupan el bucle de eventos. Sin pool
+    (pruebas sin proceso), en el mismo hilo. ``trial_until``: el día desde el que cuenta la zona,
+    haya llegado o no; su instante (``trial_cuts``, la regla de Proceso) aparta lo del ensayo."""
+    cut = trial_cuts([(zone_id, trial_until)], {zone_id: timezone}).get(zone_id)
+    found: dict[str, InZoneMonth] = {}
+    empty: list[str] = []
+    for name in sorted(set(months)):
+        try:
+            inputs = await exposure.month_inputs(context, zone_id, name, now=now)
+        except ExposurePeriodInvalid:
+            empty.append(name)
+            continue
+        except ExposureInputMissing as missing:
+            return ZoneInZone(months=(), missing=str(missing.detail_code.value), trial_before=cut)
+        except ResourceNotFound:
+            return ZoneInZone(months=(), missing=_ZONE_NOT_FOUND, trial_before=cut)
+        found[name] = (
+            in_zone_month(inputs) if pool is None else await pool.run(in_zone_month, inputs)
+        )
+    threshold = next((month.threshold_percent for month in found.values()), _NO_THRESHOLD)
+    for name in empty:
+        found[name] = _nothing_observable(timezone, name, threshold)
+    return ZoneInZone(months=tuple(found[name] for name in sorted(found)), trial_before=cut)
+
+
+def _day_months(days: Sequence[date], timezone: str, tail_minutes: int) -> set[str]:
+    """Los meses de los días locales ``days`` y, si una ventana unipersonal puede pasar del último,
+    el del final de esa ventana."""
+    names = {period_of(_day_start(day, timezone), timezone) for day in days}
+    if tail_minutes:
+        last = _day_start(days[-1] + timedelta(days=1), timezone)
+        names.add(period_of(last + (tail_minutes - 1) * MINUTE, timezone))
+    return names
+
+
 def windows_with_findings(
     marks: Mapping[uuid.UUID, int],
     observations: Mapping[uuid.UUID, Sequence[ObservationInput]],
@@ -415,12 +559,14 @@ class MeasuredExposure:
         database: LedgerDatabase,
         authorizer: Authorizer,
         catalog: MeasuredCatalog,
+        exposure: MeasuredMonths,
         clock: Clock,
         pool: CpuPool,
     ) -> None:
         self._database = database
         self._authorizer = authorizer
         self._catalog = catalog
+        self._exposure = exposure
         self._clock = clock
         self.pool = pool
 
@@ -463,10 +609,16 @@ class MeasuredExposure:
 
         async def read(rows: ReadRows) -> _Read:
             return await self._read(
-                rows, queries, places, declared, windows, spans, count <= MAX_SIGNAL_DAYS
+                rows, queries, places, declared, windows, spans, count <= MAX_SIGNAL_DAYS, now
             )
 
         found = await self._database.read_many(context, read)
+        in_zone = await self._in_zone(
+            context,
+            places,
+            {place.zone_id: _report_months(place, place.counted(days), found) for place in places},
+            now,
+        )
         zones = []
         for place in places:
             with_ids = self._can(context, PermissionKey.FINDINGS_READ, place)
@@ -478,6 +630,7 @@ class MeasuredExposure:
                     found,
                     place.counted(days),
                     now,
+                    in_zone[place.zone_id],
                     with_ids=with_ids,
                 )
             )
@@ -539,9 +692,26 @@ class MeasuredExposure:
             )
 
         found = await self._database.read_many(context, read)
+        in_zone = await self._in_zone(
+            context,
+            places,
+            {
+                place.zone_id: _day_months(
+                    place.counted(days), place.timezone, found.windows.get(place.zone_id, 0)
+                )
+                for place in places
+            },
+            now,
+        )
         zones = [
             await self.pool.run(
-                _zone_summary, place, declared[place.zone_id], found, place.counted(days), now
+                _zone_summary,
+                place,
+                declared[place.zone_id],
+                found,
+                place.counted(days),
+                now,
+                in_zone[place.zone_id],
             )
             for place in places
         ]
@@ -623,6 +793,33 @@ class MeasuredExposure:
             )
         return windows
 
+    async def _in_zone(
+        self,
+        context: ScopeContext,
+        places: Sequence[ZonePlace],
+        months: Mapping[uuid.UUID, set[str]],
+        now: datetime,
+    ) -> dict[uuid.UUID, ZoneInZone]:
+        """Los meses de la serie única de cada zona, como mucho ``CATALOG_READS_AT_ONCE`` zonas a
+        la vez: cada mes toma conexiones del pool de personas, como el catálogo."""
+        gate = asyncio.Semaphore(CATALOG_READS_AT_ONCE)
+
+        async def of(place: ZonePlace) -> ZoneInZone:
+            async with gate:
+                return await read_in_zone(
+                    self._exposure,
+                    context,
+                    zone_id=place.zone_id,
+                    timezone=place.timezone,
+                    months=sorted(months[place.zone_id]),
+                    now=now,
+                    pool=self.pool,
+                    trial_until=place.trial_until,
+                )
+
+        found = await asyncio.gather(*(of(place) for place in places))
+        return {place.zone_id: zone for place, zone in zip(places, found, strict=True)}
+
     async def _declared(self, context: ScopeContext, zone_id: uuid.UUID, at: datetime) -> _Declared:
         try:
             catalog = await self._catalog.catalog_at(context, zone_id, at)
@@ -644,7 +841,7 @@ class MeasuredExposure:
         start = min(since for since, _ in spans.values())
         last = max(until for _, until in spans.values())
         margin = AGGREGATION_WINDOW_MAX * MINUTE
-        observations = await queries.observations(rows, places, start - margin, last + margin)
+        observations = await queries.observations(rows, places, start - margin, last + margin, now)
         windows = windows_with_findings(marks, observations, spans)
         single = [place for place in places if place.zone_id in windows]
         exact = [place for place in places if place.zone_id not in windows]
@@ -699,13 +896,14 @@ class MeasuredExposure:
         marks: Mapping[uuid.UUID, int],
         spans: Mapping[uuid.UUID, tuple[datetime, datetime]],
         with_signals: bool,
+        now: datetime,
     ) -> _Read:
         start = min(since for since, _ in spans.values())
         last = max(until for _, until in spans.values())
         # Primero las observaciones: sus marcas dicen qué zonas no pueden salir al minuto.
         # Se leen también las de una ventana antes y otra después: la suya puede tocar el periodo.
         margin = AGGREGATION_WINDOW_MAX * MINUTE
-        observations = await queries.observations(rows, places, start - margin, last + margin)
+        observations = await queries.observations(rows, places, start - margin, last + margin, now)
         windows = windows_with_findings(marks, observations, spans)
         # Una ventana unipersonal es del día en que empieza: se lee hasta que termina la última.
         end = max(until + windows.get(zone, 0) * MINUTE for zone, (_, until) in spans.items())
@@ -738,6 +936,7 @@ def _zone(
     found: _Read,
     days: Sequence[date],
     now: datetime,
+    in_zone: ZoneInZone,
     *,
     with_ids: bool,
 ) -> ZoneReport:
@@ -775,6 +974,7 @@ def _zone(
                 ),
                 window_minutes=window,
                 closed_before=now - CLOSED_GRACE,
+                in_zone=in_zone,
             )
         )
     return ZoneReport(
@@ -808,8 +1008,30 @@ def _signal_summaries(
     )
 
 
+def _report_months(place: ZonePlace, days: Sequence[date], found: _Read) -> set[str]:
+    """Los meses de la serie que pide el día: los de los días, el del final de la última ventana
+    unipersonal y los de las observaciones que se listan en ellos, para su cifra (como mucho
+    ``MAX_OBSERVATION_MONTHS`` de más)."""
+    window = found.windows.get(place.zone_id)
+    names = _day_months(days, place.timezone, window or 0)
+    if window is not None:
+        return names  # sin cifra por observación (R-EXP-9)
+    low = _day_start(days[0], place.timezone)
+    high = _day_start(days[-1] + timedelta(days=1), place.timezone)
+    extra: set[str] = set()
+    for each in found.observations.get(place.zone_id, ()):
+        if low <= each.started_at < high:
+            extra.update(set(months_of(each.started_at, each.ended_at, place.timezone)) - names)
+    return names | set(sorted(extra)[:MAX_OBSERVATION_MONTHS])
+
+
 def _zone_summary(
-    place: ZonePlace, declared: _Declared, found: _SummaryRead, days: Sequence[date], now: datetime
+    place: ZonePlace,
+    declared: _Declared,
+    found: _SummaryRead,
+    days: Sequence[date],
+    now: datetime,
+    in_zone: ZoneInZone,
 ) -> ZoneSummary:
     """El resumen de una zona, sin E/S: corre en un hilo del pool."""
     zone = ZoneInfo(place.timezone)
@@ -827,6 +1049,7 @@ def _zone_summary(
             presence=slots.presence,
             observations=observations,
             cuts=found.cuts.get(place.zone_id, (0,)),
+            in_zone=in_zone,
         )
         signals = _signal_summaries(declared.signals, found.signals.get(place.zone_id, ()))
     else:
@@ -844,6 +1067,7 @@ def _zone_summary(
                 signals=None,
                 window_minutes=window,
                 closed_before=now - CLOSED_GRACE,
+                in_zone=in_zone,
             )
             for day in days
         )
@@ -870,6 +1094,14 @@ def _nodes(zones: Sequence[_Placed]) -> tuple[NodeReport, ...]:
                 [(member.totals, member.counts) for member in members],
                 same_machine=node_id is not None,
             ),
+            _node_in_zone(members, same_machine=node_id is not None),
         )
         for (_, node_id), members in grouped.items()
     )
+
+
+def _node_in_zone(members: Sequence[_Placed], *, same_machine: bool) -> NodeInZone | None:
+    figures = [member.in_zone for member in members]
+    if any(each is None for each in figures):
+        return None
+    return node_in_zone([each for each in figures if each is not None], same_machine=same_machine)

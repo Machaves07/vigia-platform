@@ -1,12 +1,20 @@
-"""Cálculo puro de la exposición medida de una zona, día a día (A-139).
+"""Cálculo puro del día de Métricas de una zona (A-139; A-154, E5).
 
 Módulo **puro**: sin FastAPI, sin SQLAlchemy, sin E/S y sin hora del sistema. ``service`` le pasa
-lo que leyó (los minutos recibidos, los episodios con su última clasificación, las señales) y la
-consola muestra lo que devuelve: no suma ni recalcula nada.
+lo que leyó (los minutos recibidos, los episodios con su última clasificación, las señales y los
+meses de la serie única) y la consola muestra lo que devuelve: no suma ni recalcula nada.
 
-**Definiciones** (valen para todas las cifras):
+**La exposición del día** (A-154, E5; R-EXP-6) es la del tiempo en zona: ``DayReport.in_zone``
+pliega la serie única de la zona (``measured.in_zone``) con el día, sus horas, sus franjas (o las
+ventanas de una zona unipersonal) y la cifra de cada observación (``ObservationReport.in_zone``).
+Todo lo de abajo es **otra magnitud** (R-EXP-11): «visto por la cámara con la máquina en marcha»
+(A-139, ``Totals.seen_running_ms``), que se sigue dando con su nombre y nunca se rotula
+«Exposición».
 
-- **Exposición medida**: suma de ``presence_running_ms`` de los minutos recibidos: alguien dentro
+**Definiciones de lo visto en marcha** (A-139; valen para ``Totals``, ``hours``, ``bands``,
+``presence`` y ``moments``):
+
+- **Visto en marcha**: suma de ``presence_running_ms`` de los minutos recibidos: alguien dentro
   con la máquina en marcha. Lo medido con la máquina parada no cuenta (sale aparte, en
   ``stopped_presence_ms``).
 - **A qué observación pertenece un minuto** (``owner``): a la que tiene su episodio, de inicio a fin
@@ -15,8 +23,9 @@ consola muestra lo que devuelve: no suma ni recalcula nada.
   observación es ``unobserved`` (por ejemplo, antes de activar la zona). El minuto entero es de
   una sola observación: no se reparte.
 - **No suman** los minutos de una falsa alarma ni de un trabajo autorizado: salen aparte.
-- **Exposición total** = medida sin falsas alarmas ni autorizadas = confirmada + por revisar +
-  riesgo controlado + sin observación, exactamente.
+- **Lo visto en marcha que no se descarta** (``Totals.exposure_ms``, nombre de A-139 que se retira
+  en E8) = medido sin falsas alarmas ni autorizadas = confirmada + por revisar + riesgo controlado +
+  sin observación, exactamente.
 - **Porcentaje** = exposición total / tiempo en marcha con dato. Sin marcha, ``None``: nunca 0 ni
   100 %.
 - **Varias zonas de un nodo** (``node_totals``): la suma de las zonas. El denominador es el
@@ -38,14 +47,23 @@ from __future__ import annotations
 import enum
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Final
 from zoneinfo import ZoneInfo
 
+from vigia_platform.accreditation.measured.in_zone import (
+    InZoneDay,
+    ZoneInZone,
+    day_in_zone,
+    observation_figures,
+    single_day_in_zone,
+)
 from vigia_platform.loop.domain.enums import ClassificationOutcome, FindingLifecycleState
+from vigia_platform.loop.domain.episode_time_in_zone import EpisodeFacts, ListedTimeInZone
 from vigia_platform.loop.domain.time_aggregation import bucket_start
+from vigia_platform.loop.domain.zone_exposure import state_of
 
 __all__ = [
     "DEFAULT_BAND_STARTS",
@@ -88,10 +106,11 @@ DEFAULT_BAND_STARTS: Final = (time(0), time(6), time(12), time(18))
 """Las franjas del día de una planta sin turnos configurados."""
 
 MEASURED_NOTICE_ES: Final = (
-    "Exposición: alguien dentro de la zona con la máquina en marcha. Es un hecho medido y un insumo"
-    " interno para priorizar mejoras; no es una meta ni mide el desempeño de nadie."
+    "Exposición: el tiempo en zona de las observaciones, de la primera a la última detección. Lo"
+    " visto por la cámara con la máquina en marcha es otro dato y sale aparte. Es un hecho medido y"
+    " un insumo interno para priorizar mejoras; no es una meta ni mide el desempeño de nadie."
 )
-"""Texto fijo de BR-LAZ-123 para la exposición medida: acompaña a toda presentación (A-139)."""
+"""Texto fijo de BR-LAZ-123 que acompaña a toda presentación de Métricas (A-139; A-154, E5)."""
 
 type Span = tuple[int, int]
 """``[desde, hasta)`` en minutos transcurridos desde el inicio del día."""
@@ -160,10 +179,35 @@ class ObservationInput:
     outcome: str | None
     window_minutes: int | None = None
     """Si la zona era unipersonal cuando ocurrió, la ventana con que se marcó su hallazgo."""
+    episode_id: uuid.UUID | None = None
+    """Para su tiempo en zona (A-154, E5): sin él, la observación no lleva cifra."""
+    family: str = ""
+    tier: str = ""
+    continues_open: bool = False
+    closing_wait_ms: int | None = None
+    """La espera de cierre del catálogo vigente en ``ended_at`` (``closing_wait``)."""
+    trial: bool = False
+    """Del ensayo (A-152, ``shared.trial``): no aporta nada."""
 
     @property
     def state(self) -> MinuteState:
         return observation_state(self.outcome)
+
+    def facts(self) -> EpisodeFacts | None:
+        """El episodio como lo leen la serie y la fila de ``loop.episode_time_in_zone``."""
+        if self.episode_id is None:
+            return None
+        return EpisodeFacts(
+            episode_id=self.episode_id,
+            family=self.family,
+            tier=self.tier,
+            state=state_of(self.outcome),
+            trial=self.trial,
+            started_at=self.started_at,
+            ended_at=self.ended_at,
+            continues_open=self.continues_open,
+            closing_wait_ms=self.closing_wait_ms,
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -216,6 +260,12 @@ class Totals:
     def measured_ms(self) -> int:
         """Todo lo medido con la máquina en marcha: Σ ``presence_running_ms``."""
         return self.exposure_ms + self.false_alarm_ms + self.authorized_ms
+
+    @property
+    def seen_running_ms(self) -> int:
+        """«Visto por la cámara con la máquina en marcha» (R-EXP-11): ``measured_ms`` con el nombre
+        que nunca se confunde con la exposición (A-154, R4)."""
+        return self.measured_ms
 
     @property
     def exposure_ratio(self) -> float | None:
@@ -309,12 +359,16 @@ class ObservationReport:
     """Minutos desde el inicio del día hasta su inicio."""
     condition_ms: int
     exposure_ms: int | None
-    """Lo medido en los minutos que le pertenecen; ``None`` en una zona unipersonal."""
+    """Lo visto en marcha en los minutos que le pertenecen (A-139); ``None`` en una zona
+    unipersonal."""
     state: MinuteState
     lifecycle_state: str
     closed: bool
     standard_id: uuid.UUID
     standard_version: int
+    in_zone: ListedTimeInZone | None = None
+    """Su tiempo en zona y lo que aporta a la serie (A-154, R-EXP-8), con los campos de las listas
+    del lazo; ``None`` en una zona unipersonal (R-EXP-9), sin los meses leídos o sin episodio."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -343,6 +397,8 @@ class DayReport:
     signals: tuple[SignalReport, ...] | None
     """``None`` si no se leyeron (periodos largos)."""
     observations: tuple[ObservationReport, ...]
+    in_zone: InZoneDay | None = None
+    """La exposición del día desde la serie única (A-154, E5); ``None`` sin los meses leídos."""
 
 
 # --- A qué observación pertenece un minuto -------------------------------------------------------
@@ -531,13 +587,16 @@ def day_report(
     signals: Iterable[SignalReport] | None = (),
     window_minutes: int | None = None,
     closed_before: datetime | None = None,
+    in_zone: ZoneInZone | None = None,
 ) -> DayReport:
-    """La exposición medida de una zona en un día local.
+    """El día de Métricas de una zona en un día local.
 
     ``minutes`` y ``observations`` pueden traer de más (el día siguiente o el anterior): solo
     cuenta lo del día, pero un minuto puede ser de una observación que empezó antes.
     ``window_minutes`` es la ventana de una zona unipersonal (``None`` si no lo es) y
-    ``closed_before``, cuándo tiene que haber terminado una ventana para salir.
+    ``closed_before``, cuándo tiene que haber terminado una ventana para salir. ``in_zone``: los
+    meses de la serie única de la zona (A-154, E5), de los que salen la exposición del día y la
+    cifra de cada observación.
     """
     start = datetime.combine(day, time(), tzinfo=zone).astimezone(UTC)
     end = datetime.combine(day + timedelta(days=1), time(), tzinfo=zone).astimezone(UTC)
@@ -638,6 +697,30 @@ def day_report(
         )
         for index in listed
     )
+    zone_day: InZoneDay | None = None
+    if in_zone is not None:
+        if single:
+            zone_day = single_day_in_zone(
+                in_zone,
+                start=start,
+                end=end,
+                window_minutes=width,
+                closed_before=closed_before if closed_before is not None else now,
+                now=now,
+            )
+        else:
+            zone_day = day_in_zone(
+                in_zone, start=start, end=end, timezone=zone, band_spans=spans, now=now
+            )
+            # La cifra de cada observación: su tiempo en zona y lo que aporta (R-EXP-8).
+            facts = [fact for index in listed if (fact := mine[index].facts()) is not None]
+            figures = observation_figures(in_zone, facts)
+            reports = tuple(
+                replace(report, in_zone=figures.get(episode_id))
+                if (episode_id := mine[index].episode_id) is not None
+                else report
+                for index, report in zip(listed, reports, strict=True)
+            )
     tally: dict[str, int] = {}
     for report in reports:
         tally[report.state.value] = tally.get(report.state.value, 0) + 1
@@ -666,6 +749,7 @@ def day_report(
         speed=_speed(received, step, min(slots, default=0) % width if single else 0),
         signals=None if signals is None else () if single else tuple(signals),
         observations=reports,
+        in_zone=zone_day,
     )
 
 

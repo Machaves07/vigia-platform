@@ -2812,7 +2812,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Exposición medida por zona y día, con su desglose y las observaciones del día */
+    /** Métricas por zona y día: la exposición (tiempo en zona) y lo visto en marcha */
     get: operations['get_measured_exposure_accreditation_measured_exposure_get'];
     put?: never;
     post?: never;
@@ -4765,6 +4765,8 @@ export interface components {
       count: number;
       /** Exposure Ms */
       exposure_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms?: number | null;
     };
     /** CorrectionBody */
     CorrectionBody: {
@@ -7353,6 +7355,7 @@ export interface components {
       signals: components['schemas']['MeasuredSignalOut'][] | null;
       /** Observations */
       observations: components['schemas']['MeasuredObservationOut'][];
+      in_zone?: components['schemas']['MeasuredInZoneDayOut'] | null;
     };
     /** MeasuredExposureOut */
     MeasuredExposureOut: {
@@ -7391,6 +7394,93 @@ export interface components {
       false_alarm_ms: number;
       /** Authorized Ms */
       authorized_ms: number;
+    };
+    /** MeasuredInZoneDayOut */
+    MeasuredInZoneDayOut: {
+      status: components['schemas']['InZoneStatus'];
+      /** In Progress */
+      in_progress: boolean;
+      /** Confirmed Ms */
+      confirmed_ms: number | null;
+      /** Pending Ms */
+      pending_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms: number | null;
+      /** Counted Ms */
+      counted_ms: number | null;
+      /** Observable Ms */
+      observable_ms: number | null;
+      /** Ratio */
+      ratio: number | null;
+      /** Trial Ms */
+      trial_ms?: number | null;
+      /** Hours */
+      hours: components['schemas']['MeasuredInZoneHourOut'][];
+      /** Bands */
+      bands: components['schemas']['MeasuredInZoneSpanOut'][];
+      /** Windows */
+      windows: components['schemas']['MeasuredInZoneSpanOut'][];
+    };
+    /**
+     * MeasuredInZoneHourOut
+     * @description Una hora de pared de la planta (0 a 23). El día del atraso de hora, la que se repite sale
+     *     una vez con lo de sus dos pasadas (R-EXP-9).
+     */
+    MeasuredInZoneHourOut: {
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Counted Ms */
+      counted_ms: number;
+      /** Hour */
+      hour: number;
+    };
+    /**
+     * MeasuredInZoneOut
+     * @description La exposición de un periodo desde la serie única del tiempo en zona (A-154, E5), en
+     *     milisegundos enteros. Sin cifras (``null``) si ``status`` es ``not_computable`` (sin señal
+     *     dura, D11: nunca 0) o ``unavailable`` (faltó un insumo).
+     */
+    MeasuredInZoneOut: {
+      status: components['schemas']['InZoneStatus'];
+      /** In Progress */
+      in_progress: boolean;
+      /** Confirmed Ms */
+      confirmed_ms: number | null;
+      /** Pending Ms */
+      pending_ms: number | null;
+      /** Controlled Ms */
+      controlled_ms: number | null;
+      /** Counted Ms */
+      counted_ms: number | null;
+      /** Observable Ms */
+      observable_ms: number | null;
+      /** Ratio */
+      ratio: number | null;
+      /** Trial Ms */
+      trial_ms?: number | null;
+    };
+    /**
+     * MeasuredInZoneSpanOut
+     * @description ``[from, to)`` en minutos desde el inicio del día local (una ventana unipersonal puede
+     *     terminar después del fin del día).
+     */
+    MeasuredInZoneSpanOut: {
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Counted Ms */
+      counted_ms: number;
+      /** From */
+      from: number;
+      /** To */
+      to: number;
     };
     /** MeasuredMachineOut */
     MeasuredMachineOut: {
@@ -7432,6 +7522,7 @@ export interface components {
       top_zone_id: string | null;
       /** Top Zone Share */
       top_zone_share: number | null;
+      in_zone?: components['schemas']['MeasuredInZoneOut'] | null;
     };
     /** MeasuredObservationOut */
     MeasuredObservationOut: {
@@ -7459,6 +7550,19 @@ export interface components {
       standard_id: string;
       /** Standard Version */
       standard_version: number;
+      /** Time In Zone Ms */
+      time_in_zone_ms?: number | null;
+      /** Time In Zone Approximate */
+      time_in_zone_approximate?: boolean | null;
+      /** Counted Ms */
+      counted_ms?: number | null;
+      /** Controlled Ms */
+      controlled_ms?: number | null;
+      counted_status?: components['schemas']['CountedStatus'] | null;
+      /** Uncovered Ms */
+      uncovered_ms?: number | null;
+      /** Shared Ms */
+      shared_ms?: number | null;
     };
     /** MeasuredPresenceOut */
     MeasuredPresenceOut: {
@@ -7573,6 +7677,7 @@ export interface components {
       elapsed_minutes: number;
       totals: components['schemas']['MeasuredTotalsOut'];
       counts: components['schemas']['MeasuredCountsOut'];
+      in_zone?: components['schemas']['MeasuredInZoneOut'] | null;
     };
     /**
      * MeasuredSummaryHourOut
@@ -7589,6 +7694,25 @@ export interface components {
       exposure_ms: number;
       /** Exposure Ratio */
       exposure_ratio: number | null;
+    };
+    /**
+     * MeasuredSummaryInZoneBandOut
+     * @description La exposición de una franja (``HH:MM`` a ``HH:MM``; si ``to`` no es mayor, cruza la
+     *     medianoche) en todos los días del periodo, por instante (A-154, E5).
+     */
+    MeasuredSummaryInZoneBandOut: {
+      /** Confirmed Ms */
+      confirmed_ms: number;
+      /** Pending Ms */
+      pending_ms: number;
+      /** Controlled Ms */
+      controlled_ms: number;
+      /** Counted Ms */
+      counted_ms: number;
+      /** From */
+      from: string;
+      /** To */
+      to: string;
     };
     /** MeasuredSummaryOut */
     MeasuredSummaryOut: {
@@ -7652,13 +7776,20 @@ export interface components {
       bands: components['schemas']['MeasuredSummaryBandOut'][] | null;
       /** Signals */
       signals: components['schemas']['MeasuredSummarySignalOut'][] | null;
+      in_zone?: components['schemas']['MeasuredInZoneOut'] | null;
+      /** In Zone Hours */
+      in_zone_hours?: components['schemas']['MeasuredInZoneHourOut'][] | null;
+      /** In Zone Bands */
+      in_zone_bands?: components['schemas']['MeasuredSummaryInZoneBandOut'][] | null;
       /** Counts From */
       counts_from?: string | null;
     };
     /**
      * MeasuredTotalsOut
-     * @description Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +
-     *     sin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman.
+     * @description Lo **visto por la cámara con la máquina en marcha** (A-139; R-EXP-11), en milisegundos:
+     *     otra magnitud, nunca la exposición (que es ``in_zone``, A-154). ``exposure_ms`` = confirmada +
+     *     por revisar + riesgo controlado + sin observación; las falsas alarmas y los trabajos autorizados
+     *     van aparte. ``exposure_ms`` y su desglose se retiran cuando la consola deje de usarlos (E8).
      */
     MeasuredTotalsOut: {
       /** Minutes Expected */
@@ -7669,6 +7800,11 @@ export interface components {
       running_ms: number;
       /** Measured Ms */
       measured_ms: number;
+      /**
+       * Seen Running Ms
+       * @default 0
+       */
+      seen_running_ms: number;
       /** Exposure Ms */
       exposure_ms: number;
       /** Exposure Ratio */
@@ -7717,6 +7853,7 @@ export interface components {
       counts: components['schemas']['MeasuredCountsOut'];
       /** Days */
       days: components['schemas']['MeasuredDayOut'][];
+      in_zone?: components['schemas']['MeasuredInZoneOut'] | null;
       /** Counts From */
       counts_from?: string | null;
     };

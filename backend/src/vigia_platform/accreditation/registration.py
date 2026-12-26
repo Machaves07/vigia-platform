@@ -77,7 +77,6 @@ from vigia_platform.accreditation.export.worker import (
     LoggingExportAlarm,
     register_export_worker,
 )
-from vigia_platform.accreditation.exposure.service import ExposureService
 from vigia_platform.accreditation.exposure.time_in_zone_worker import (
     SCHEDULE as EPISODE_TIME_IN_ZONE_SCHEDULE,
 )
@@ -88,6 +87,7 @@ from vigia_platform.accreditation.exposure.time_in_zone_worker import (
     EpisodeTimeInZoneWorker,
     register_episode_time_in_zone,
 )
+from vigia_platform.accreditation.exposure.wiring import exposure_service
 from vigia_platform.accreditation.measured.service import MeasuredExposure
 from vigia_platform.accreditation.metrics.service import ProgramMetricsService
 from vigia_platform.accreditation.metrics.task import (
@@ -292,27 +292,6 @@ def _register_adoption_check(registry: PeriodicTaskRegistry, services: UnitServi
     )
 
 
-def exposure_service(services: UnitServices) -> ExposureService:
-    """``ExposurePort`` (TASK-322) con los puertos de U-02 y U-03 en proceso; el paquete mensual
-    (VIG-239) lo construye igual."""
-    database = services.database
-    ports = catalog_query_ports(database)
-    return ExposureService(
-        database=database,
-        authorizer=services.authorizer,
-        catalog=ports.catalog,
-        gates=ports.gates,
-        coverage=CoverageService(
-            database=database,
-            audit=services.audit,
-            clock=services.clock,
-            metrics=services.metrics,
-        ),
-        settings=PostgresLoopConfigurationRepository(database),
-        clock=services.clock,
-    )
-
-
 def metrics_service(services: UnitServices) -> ProgramMetricsService:
     """ProgramMetricsPort y SUP-U05-30 con el mismo reloj y exposición en proceso."""
     return ProgramMetricsService(
@@ -387,11 +366,13 @@ def _accreditation_state(services: UnitServices) -> Mapping[str, object]:
                 configuration=PostgresLoopConfigurationRepository(services.database),
                 clock=services.clock,
             ),
-            # A-139: la exposición medida por zona y día, desde el minuto a minuto.
+            # A-139: Métricas por zona y día; la exposición, desde la serie única (A-154, E5).
             measured=MeasuredExposure(
                 database=services.database,
                 authorizer=services.authorizer,
                 catalog=catalog_query_ports(services.database).catalog,
+                # A-154, E5: la exposición de Métricas pliega la serie del indicador mensual.
+                exposure=exposure_service(services),
                 clock=services.clock,
                 pool=services.require_cpu_pool(),
             ),

@@ -188,11 +188,12 @@ def test_a_row_under_the_coverage_threshold_is_partial_and_one_not_ended_is_in_p
     assert running.in_progress is True
 
 
-def test_between_zones_the_ratio_is_not_given() -> None:
-    """R-EXP-10: entre varias zonas, la suma de las zonas y sin porcentaje; de una sola, sí."""
+def test_between_zones_the_ratio_is_up_to_and_never_passes_one() -> None:
+    """R-EXP-10 (una sola regla con Métricas, A-154 E5): entre varias zonas, la suma de las
+    zonas y su porcentaje «hasta», sobre lo observable de la que más tuvo y nunca más de 1."""
     from dataclasses import replace
 
-    from vigia_platform.fleet.application.indicators import PeriodRow, combine_in_zone
+    from vigia_platform.fleet.application.indicators import InZone, PeriodRow, combine_in_zone
 
     start = datetime(2026, 11, 10, 11, tzinfo=UTC)
     end = start + timedelta(hours=8)
@@ -223,7 +224,18 @@ def test_between_zones_the_ratio_is_not_given() -> None:
     one = combine_in_zone([row(1)])
     two = combine_in_zone([row(1), row(2)])
     assert (one.zones, one.ratio) == (1, 0.0)
-    assert (two.zones, two.ratio, two.counted_ms) == (2, None, 0)
+    assert (two.zones, two.ratio, two.counted_ms) == (2, 0.0, 0)
+    # Dos zonas con 600 ms cada una sobre 1 000 ms observables: «hasta» 100 %, nunca 120 %.
+    crowded = InZone(
+        status=InZoneStatus.COMPUTED,
+        confirmed_ms=1_200,
+        pending_ms=0,
+        observable_ms=1_000,
+        zones=2,
+    )
+    assert crowded.ratio == 1.0
+    assert replace(crowded, zones=1).ratio == 1.2
+    assert replace(crowded, single_occupancy=True).ratio is None
 
 
 # --- Ronda de la revisión del #444 ------------------------------------------------------------

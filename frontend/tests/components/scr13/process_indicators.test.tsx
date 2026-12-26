@@ -104,7 +104,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     ]);
     // La exposición (A-154, E7): el tiempo en zona que suma, del servidor y sin recalcular, con el
     // único formateador de duraciones (R-EXP-12). Lo por revisar se dice; el total es la suma de
-    // las zonas; el porcentaje, solo de una zona.
+    // las zonas, con su porcentaje «hasta» (R-EXP-10, como Métricas); el de una zona, tal cual.
     const cell = (row: HTMLElement | undefined, part: string) =>
       must(row, 'la fila').querySelector<HTMLElement>(`[data-part="${part}"]`);
     const value = (row: HTMLElement | undefined) => cell(row, 'in_zone_value')?.textContent ?? '';
@@ -115,6 +115,7 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
     expect(value(groups[0])).toBe(duration(40 * 60_000));
     expect(notes(groups[0])).toEqual([
       fill('scr13_process.indicators.in_zone_pending', { duration: duration(5 * 60_000) }),
+      fill('scr13_process.indicators.in_zone_ratio_up_to', { percent: percent(40 / 400) }),
       text('scr13_process.indicators.zones_sum'),
     ]);
     expect(parts.map(value)).toEqual([duration(25 * 60_000), duration(15 * 60_000)]);
@@ -200,6 +201,8 @@ describe('SCR-13 · indicadores por turno, día y mes (TASK-625)', { timeout: 60
         const data = echo(areaIndicators('day'), new URL(request.url).searchParams);
         const quiet = totals({
           running_ms: 0,
+          // Sin el porcentaje de la exposición: aquí se mira solo la disponibilidad.
+          in_zone: inZone({ ratio: null }),
           signals: [
             {
               signal_code: 'DOOR-P1',

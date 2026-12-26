@@ -7,9 +7,9 @@ igual que su tiempo en zona, el mes cerrado y su indicador materializado por el 
 - **todo cuadra** (sale 0), la orden no escribe ni audita nada, y la salida legible es la misma
   que la de ``--json``; el día se corta en la hora de la planta (el caso es de las 21 h de Bogotá,
   ya otro día en UTC);
-- **lo visto en marcha (A-139) difiere** del tiempo en zona: sale 1, lo nombra ``C13`` en Métricas
-  y lo informa aparte (``seen_running_ms``), sin mover la referencia; Proceso ya pliega la serie
-  (A-154, E7) y no lo sigue;
+- **lo visto en marcha (A-139) difiere** del tiempo en zona: cuadra igual. Métricas (A-154, E5)
+  y Proceso (A-154, E7) pliegan la serie, y lo visto en marcha sale aparte
+  (``seen_running_ms``), sin mover la referencia;
 - **una planta con turnos** (A-154, E7): cada turno de Proceso, con su exposición de la serie,
   cuadra con la referencia de su rato (``C4``), y un día cuyo turno de noche sigue abierto no se
   da por cerrado hasta que el turno termina;
@@ -45,6 +45,9 @@ from vigia_platform.accreditation.coherence.reader import ReadOnlyDatabase
 from vigia_platform.accreditation.detail_codes import AccreditationDetailCode
 from vigia_platform.accreditation.exposure.indicator import USAGE_NOTICE_ES
 from vigia_platform.accreditation.exposure.time_in_zone_worker import EpisodeTimeInZoneWorker
+from vigia_platform.accreditation.measured.controlled_days import ControlledDaysFromSeries
+from vigia_platform.accreditation.measured.service import MeasuredExposure
+from vigia_platform.catalog.adapters.postgres.query_ports import catalog_query_ports
 from vigia_platform.identity.application.admin_cli import (
     AdminConfig,
     ExitCode,
@@ -54,7 +57,9 @@ from vigia_platform.identity.application.admin_cli import (
 )
 from vigia_platform.identity.auth.sessions import SESSION_COOKIE_NAME
 from vigia_platform.ledger.application.coverage import CoverageZoneNotFound
+from vigia_platform.loop.application.history import ClosedFindingsService
 from vigia_platform.loop.domain.zone_exposure import RULE_VERSION
+from vigia_platform.shared.cpu_pool import CpuPool
 
 pytestmark = pytest.mark.integration
 
@@ -387,21 +392,63 @@ def test_where_seen_running_differs_it_is_measured_apart_from_the_exposure(
 
     code, output, errors = _order(stack, *_range(organization, day))
 
-    assert code == ExitCode.FAILURE
-    assert [error["error"] for error in errors] == ["exposure_incoherent"]
-    assert output["result"] == "incoherent"
-    found = _discrepancies(output)
-    assert ("C13", "metricas_dia", "confirmed", time_in_zone, time_in_zone - 100, -100) in found
-    # Proceso pliega la serie (A-154, E7): lo visto en marcha no lo mueve.
-    assert not [d for d in found if d[1] == "proceso_dia"]
-    assert _checks(output)["C13"] == "mismatch"
+    # A-154, E5 y E7: Métricas y Proceso pliegan la serie; lo visto en marcha no los mueve.
+    assert (code, errors) == (ExitCode.OK, []), output["discrepancies"]
+    assert output["result"] == "coherent"
+    assert _discrepancies(output) == []
+    assert _checks(output)["C13"] == "ok"
     # Lo visto en marcha sale aparte, con su nombre; la exposición sigue siendo el tiempo en zona.
     ((zone,),) = [output["zones"]]
     ((summary,),) = [zone["days"]]
     assert summary["reference"]["confirmed_ms"] == time_in_zone
     assert summary["seen_running_ms"] == time_in_zone - 100
-    c13 = next(row for row in output["checks"] if row["check"] == "C13")
-    assert c13["closes_in"] == ["E5"]
+    # La misma Métricas que sirve la consola: la exposición del día, de su resumen y de la
+    # observación es el tiempo en zona; lo visto en marcha, aparte y con su nombre.
+    report, summary_report = _metrics(stack, organization, day)
+    ((zone_day,),) = [report.zones[0].days]
+    assert zone_day.in_zone is not None
+    figures = zone_day.in_zone.figures
+    assert (figures.status.value, figures.confirmed_ms, figures.pending_ms) == (
+        "computed",
+        time_in_zone,
+        0,
+    )
+    assert sum(hour.totals.confirmed_ms for hour in zone_day.in_zone.hours) == time_in_zone
+    assert zone_day.totals.seen_running_ms == time_in_zone - 100
+    ((observation,),) = [zone_day.observations]
+    assert observation.in_zone is not None
+    assert (observation.in_zone.time_in_zone_ms, observation.in_zone.counted_ms) == (
+        time_in_zone,
+        time_in_zone,
+    )
+    assert observation.exposure_ms == time_in_zone - 100
+    ((summary_day,),) = [summary_report.zones[0].period.days]
+    assert summary_day.in_zone == figures
+
+
+def _metrics(
+    stack: ExposureStack, organization: LoopOrganization, day: date, last: date | None = None
+) -> tuple[Any, Any]:
+    """El día (o ``[day, last]``) y el resumen de Métricas con el servicio de producción, la
+    cobertura guionada de la pila y su reloj (A-154, E5)."""
+    clock = stack.world.stack.authz.sessions.clock
+    measured = MeasuredExposure(
+        database=stack.database,
+        authorizer=stack.world.stack.authz.authorizer,
+        catalog=catalog_query_ports(stack.database).catalog,
+        exposure=stack.service(),
+        clock=clock,
+        pool=CpuPool(clock, max_workers=1),
+    )
+    context = stack.context(organization)
+    until = day if last is None else last
+    report = stack.run(
+        measured.report(context, first_day=day, last_day=until, zone_id=organization.zone_id)
+    )
+    summary = stack.run(
+        measured.summary(context, first_day=day, last_day=until, zone_ids=[organization.zone_id])
+    )
+    return report, summary
 
 
 def test_the_lists_and_the_stored_row_square_c7_and_c8_to_the_millisecond(
@@ -546,16 +593,19 @@ def test_without_hard_signal_every_view_must_say_not_computable(
 ) -> None:
     stack = scripted
     organization = stack.world.organization()
-    day, _, time_in_zone = _seed(stack, organization, hard_signal=False)
+    day, _, _ = _seed(stack, organization, hard_signal=False)
 
     code, output, _ = _order(stack, *_range(organization, day))
 
-    # Sin señal dura el indicador no guarda nada (D11), pero Métricas da una cifra. Proceso ya
-    # dice «no calculable», como el mensual (A-154, E7).
-    assert code == ExitCode.FAILURE
-    assert sorted(_discrepancies(output)) == [
-        ("C10", "metricas_dia", "status", "not_computable", time_in_zone, None),
-    ]
+    # Sin señal dura el indicador no guarda nada (D11), y Métricas (A-154, E5) y Proceso
+    # (A-154, E7) dicen «no calculable», como el mensual.
+    assert _discrepancies(output) == []
+    assert code == ExitCode.OK
+    report, _ = _metrics(stack, organization, day)
+    ((zone_day,),) = [report.zones[0].days]
+    assert zone_day.in_zone is not None
+    assert zone_day.in_zone.figures.status.value == "not_computable"
+    assert zone_day.in_zone.figures.confirmed_ms is None
     ((zone,),) = [output["zones"]]
     ((summary,),) = [zone["days"]]
     assert (summary["computable"], summary["reference"]) == (False, None)
@@ -894,3 +944,88 @@ def test_a_single_occupancy_day_waits_for_its_grace_in_process(scripted: Exposur
 
     ((zone,),) = [output["zones"]]
     assert [summary["day"] for summary in zone["days"]] == [day.isoformat()]
+
+
+# --- A-154, E5: revisión del PR 443 ---------------------------------------------------------
+
+
+def test_a_trial_case_in_metrics_keeps_its_time_in_zone_and_adds_nothing(
+    scripted: ExposureStack,
+) -> None:
+    """B1: la marca del ensayo sale del SQL de la lectura (``shared.trial`` en
+    ``MeasuredQueries.observations``) y llega a la cifra de la observación. El caso pasó y llegó
+    antes del día desde el que cuenta la zona: conserva su tiempo en zona y no aporta nada."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, _, time_in_zone = _seed(stack, organization)
+    # Ya terminó el mes del caso: la zona cuenta desde el día 1 del mes en curso.
+    first_day = stack.now().astimezone(_PLANT).date().replace(day=1)
+    assert first_day > day
+    stack.execute(
+        "UPDATE identity.zone SET counts_from = $2 WHERE zone_id = $1",
+        organization.zone_id,
+        first_day,
+    )
+    report, _ = _metrics(stack, organization, day)
+    ((zone_day,),) = [report.zones[0].days]
+    ((observation,),) = [zone_day.observations]
+    assert observation.in_zone is not None
+    assert observation.in_zone.status is not None
+    assert observation.in_zone.status.value == "trial"
+    assert (observation.in_zone.counted_ms, observation.in_zone.controlled_ms) == (0, 0)
+    assert observation.in_zone.time_in_zone_ms == time_in_zone
+
+
+def test_the_controlled_days_of_the_history_come_from_the_series(scripted: ExposureStack) -> None:
+    """Revisión del PR 443: el resumen del historial, con el puerto de producción
+    (``ControlledDaysFromSeries`` sobre la misma serie del indicador), da el riesgo controlado del
+    día de la planta por instante; lo visto en marcha, aparte."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, _, time_in_zone = _seed(stack, organization, change_ms=-100)
+    stack.execute(
+        "UPDATE loop.finding_state SET lifecycle_state = 'controlled_risk',"
+        " current_classification_outcome = 'controlled_risk'"
+        " WHERE zone_id = $1 AND subject_kind = 'finding'",
+        organization.zone_id,
+    )
+    authz = stack.world.stack.authz
+    clock = authz.sessions.clock
+    history = ClosedFindingsService(
+        database=stack.database,
+        authorizer=authz.authorizer,
+        clock=clock,
+        controlled=ControlledDaysFromSeries(stack.service(), CpuPool(clock, max_workers=1)),
+    )
+    summary = stack.run(history.summary(stack.context(organization)))
+    (controlled,) = summary.controlled_days
+    assert (controlled.day, controlled.zone_id, controlled.count) == (day, organization.zone_id, 1)
+    assert controlled.controlled_ms == time_in_zone
+    assert controlled.exposure_ms == time_in_zone - 100
+
+
+def test_metrics_and_process_say_the_same_trial_in_any_range(scripted: ExposureStack) -> None:
+    """A-152 con una sola regla (A-154, E5 y E7): el día del ensayo pedido solo y un rango que
+    cruza el corte dan en Métricas (día y resumen) la misma cifra que suma y el mismo ensayo aparte
+    (``trial_ms``) que la ruta de Proceso, y el comprobador lo cubre (C11 cuadra)."""
+    stack = scripted
+    organization = stack.world.organization()
+    day, period, time_in_zone = _seed(stack, organization)
+    cut_day = _counts_from_next_month(stack, organization, period)
+    who = stack.member(organization)
+    for first, last in ((day, day), (day, cut_day)):
+        process = _indicators(stack, who, organization, first, last)
+        counted = sum(g["totals"]["in_zone"]["counted_ms"] for g in process["groups"])
+        trial = sum(g["totals"]["in_zone"]["trial_ms"] for g in process["groups"])
+        report, summary = _metrics(stack, organization, first, last)
+        for figures in (report.zones[0].in_zone, summary.zones[0].in_zone):
+            assert figures is not None
+            assert (figures.counted_ms, figures.trial_ms) == (counted, trial), (first, last)
+    # Pedido solo, el día entero es del ensayo: no suma y sale aparte, en las dos vistas.
+    report, _ = _metrics(stack, organization, day)
+    alone = report.zones[0].in_zone
+    assert alone is not None
+    assert (alone.counted_ms, alone.trial_ms, alone.ratio) == (0, time_in_zone, None)
+    _, output, _ = _order(stack, *_range(organization, day))
+    assert _checks(output)["C11"] == "ok"
+    assert [d for d in _discrepancies(output) if d[0] == "C11"] == []

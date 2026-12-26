@@ -207,7 +207,12 @@ class ControlledDayOut(_Strict):
     zone_id: uuid.UUID
     count: int
     exposure_ms: int | None
-    """La exposición medida de todas; ``null`` si no se midió o la zona es unipersonal."""
+    """Lo visto por la cámara con la máquina en marcha (A-139), no la exposición; ``null`` si no
+    se midió o la zona es unipersonal."""
+    controlled_ms: int | None = None
+    """Su riesgo controlado desde la serie del tiempo en zona (A-154, E5; D3: aparte, nunca suma),
+    cortado por instante en la hora de la planta; ``null`` en una zona unipersonal (BR-LAZ-06) o si
+    no se pudo calcular."""
 
 
 class ClosedSummaryOut(_Strict):
@@ -245,6 +250,7 @@ def closed_summary_view(summary: ClosedSummary) -> ClosedSummaryOut:
                 zone_id=day.zone_id,
                 count=day.count,
                 exposure_ms=day.exposure_ms,
+                controlled_ms=day.controlled_ms,
             )
             for day in summary.controlled_days
         ),

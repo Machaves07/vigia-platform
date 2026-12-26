@@ -78,6 +78,7 @@
   "scr13_process.indicators.in_zone": "Exposición (tiempo en zona)",
   "scr13_process.indicators.in_zone_pending": "de ello, por revisar: {duration}",
   "scr13_process.indicators.in_zone_ratio": "{percent} del tiempo observable",
+  "scr13_process.indicators.in_zone_ratio_up_to": "hasta {percent} del tiempo observable de la zona que más tuvo",
   "scr13_process.indicators.in_zone_partial": "parcial: la cobertura quedó bajo el umbral",
   "scr13_process.indicators.zones_sum": "suma de las zonas",
   "scr13_process.indicators.in_progress": "en curso, hasta ahora",

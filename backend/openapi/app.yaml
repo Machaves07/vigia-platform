@@ -6487,7 +6487,7 @@
     "get":
       "tags":
         - "acreditación"
-      "summary": "Exposición medida por zona y día, con su desglose y las observaciones del día"
+      "summary": "Métricas por zona y día: la exposición (tiempo en zona) y lo visto en marcha"
       "operationId": "get_measured_exposure_accreditation_measured_exposure_get"
       "parameters":
         - "name": "from"
@@ -10024,6 +10024,11 @@
             - "type": "integer"
             - "type": "null"
           "title": "Exposure Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -14676,6 +14681,10 @@
             "$ref": "#/components/schemas/MeasuredObservationOut"
           "type": "array"
           "title": "Observations"
+        "in_zone":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredInZoneDayOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -14779,6 +14788,191 @@
         - "false_alarm_ms"
         - "authorized_ms"
       "title": "MeasuredHourOut"
+    "MeasuredInZoneDayOut":
+      "properties":
+        "status":
+          "$ref": "#/components/schemas/InZoneStatus"
+        "in_progress":
+          "type": "boolean"
+          "title": "In Progress"
+        "confirmed_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "observable_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Observable Ms"
+        "ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Ratio"
+        "trial_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Trial Ms"
+        "hours":
+          "items":
+            "$ref": "#/components/schemas/MeasuredInZoneHourOut"
+          "type": "array"
+          "title": "Hours"
+        "bands":
+          "items":
+            "$ref": "#/components/schemas/MeasuredInZoneSpanOut"
+          "type": "array"
+          "title": "Bands"
+        "windows":
+          "items":
+            "$ref": "#/components/schemas/MeasuredInZoneSpanOut"
+          "type": "array"
+          "title": "Windows"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "status"
+        - "in_progress"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "observable_ms"
+        - "ratio"
+        - "hours"
+        - "bands"
+        - "windows"
+      "title": "MeasuredInZoneDayOut"
+    "MeasuredInZoneHourOut":
+      "properties":
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "type": "integer"
+          "title": "Counted Ms"
+        "hour":
+          "type": "integer"
+          "title": "Hour"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "hour"
+      "title": "MeasuredInZoneHourOut"
+      "description": "Una hora de pared de la planta (0 a 23). El día del atraso de hora, la que se repite sale\nuna vez con lo de sus dos pasadas (R-EXP-9)."
+    "MeasuredInZoneOut":
+      "properties":
+        "status":
+          "$ref": "#/components/schemas/InZoneStatus"
+        "in_progress":
+          "type": "boolean"
+          "title": "In Progress"
+        "confirmed_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "observable_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Observable Ms"
+        "ratio":
+          "anyOf":
+            - "type": "number"
+            - "type": "null"
+          "title": "Ratio"
+        "trial_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Trial Ms"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "status"
+        - "in_progress"
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "observable_ms"
+        - "ratio"
+      "title": "MeasuredInZoneOut"
+      "description": "La exposición de un periodo desde la serie única del tiempo en zona (A-154, E5), en\nmilisegundos enteros. Sin cifras (``null``) si ``status`` es ``not_computable`` (sin señal\ndura, D11: nunca 0) o ``unavailable`` (faltó un insumo)."
+    "MeasuredInZoneSpanOut":
+      "properties":
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "type": "integer"
+          "title": "Counted Ms"
+        "from":
+          "type": "integer"
+          "title": "From"
+        "to":
+          "type": "integer"
+          "title": "To"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "from"
+        - "to"
+      "title": "MeasuredInZoneSpanOut"
+      "description": "``[from, to)`` en minutos desde el inicio del día local (una ventana unipersonal puede\nterminar después del fin del día)."
     "MeasuredMachineOut":
       "properties":
         "threshold":
@@ -14862,6 +15056,10 @@
             - "type": "number"
             - "type": "null"
           "title": "Top Zone Share"
+        "in_zone":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredInZoneOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -14913,6 +15111,40 @@
         "standard_version":
           "type": "integer"
           "title": "Standard Version"
+        "time_in_zone_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Time In Zone Ms"
+        "time_in_zone_approximate":
+          "anyOf":
+            - "type": "boolean"
+            - "type": "null"
+          "title": "Time In Zone Approximate"
+        "counted_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Counted Ms"
+        "controlled_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Controlled Ms"
+        "counted_status":
+          "anyOf":
+            - "$ref": "#/components/schemas/CountedStatus"
+            - "type": "null"
+        "uncovered_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Uncovered Ms"
+        "shared_ms":
+          "anyOf":
+            - "type": "integer"
+            - "type": "null"
+          "title": "Shared Ms"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -15157,6 +15389,10 @@
           "$ref": "#/components/schemas/MeasuredTotalsOut"
         "counts":
           "$ref": "#/components/schemas/MeasuredCountsOut"
+        "in_zone":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredInZoneOut"
+            - "type": "null"
       "additionalProperties": false
       "type": "object"
       "required":
@@ -15195,6 +15431,37 @@
         - "exposure_ratio"
       "title": "MeasuredSummaryHourOut"
       "description": "Una hora local, sumada en todos los días del periodo."
+    "MeasuredSummaryInZoneBandOut":
+      "properties":
+        "confirmed_ms":
+          "type": "integer"
+          "title": "Confirmed Ms"
+        "pending_ms":
+          "type": "integer"
+          "title": "Pending Ms"
+        "controlled_ms":
+          "type": "integer"
+          "title": "Controlled Ms"
+        "counted_ms":
+          "type": "integer"
+          "title": "Counted Ms"
+        "from":
+          "type": "string"
+          "title": "From"
+        "to":
+          "type": "string"
+          "title": "To"
+      "additionalProperties": false
+      "type": "object"
+      "required":
+        - "confirmed_ms"
+        - "pending_ms"
+        - "controlled_ms"
+        - "counted_ms"
+        - "from"
+        - "to"
+      "title": "MeasuredSummaryInZoneBandOut"
+      "description": "La exposición de una franja (``HH:MM`` a ``HH:MM``; si ``to`` no es mayor, cruza la\nmedianoche) en todos los días del periodo, por instante (A-154, E5)."
     "MeasuredSummaryOut":
       "properties":
         "from":
@@ -15319,6 +15586,24 @@
               "type": "array"
             - "type": "null"
           "title": "Signals"
+        "in_zone":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredInZoneOut"
+            - "type": "null"
+        "in_zone_hours":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredInZoneHourOut"
+              "type": "array"
+            - "type": "null"
+          "title": "In Zone Hours"
+        "in_zone_bands":
+          "anyOf":
+            - "items":
+                "$ref": "#/components/schemas/MeasuredSummaryInZoneBandOut"
+              "type": "array"
+            - "type": "null"
+          "title": "In Zone Bands"
         "counts_from":
           "anyOf":
             - "type": "string"
@@ -15358,6 +15643,10 @@
         "measured_ms":
           "type": "integer"
           "title": "Measured Ms"
+        "seen_running_ms":
+          "type": "integer"
+          "title": "Seen Running Ms"
+          "default": 0
         "exposure_ms":
           "type": "integer"
           "title": "Exposure Ms"
@@ -15404,7 +15693,7 @@
         - "authorized_ms"
         - "stopped_presence_ms"
       "title": "MeasuredTotalsOut"
-      "description": "Las sumas, en milisegundos. ``exposure_ms`` = confirmada + por revisar + riesgo controlado +\nsin observación; las falsas alarmas y los trabajos autorizados van aparte y no suman."
+      "description": "Lo **visto por la cámara con la máquina en marcha** (A-139; R-EXP-11), en milisegundos:\notra magnitud, nunca la exposición (que es ``in_zone``, A-154). ``exposure_ms`` = confirmada +\npor revisar + riesgo controlado + sin observación; las falsas alarmas y los trabajos autorizados\nvan aparte. ``exposure_ms`` y su desglose se retiran cuando la consola deje de usarlos (E8)."
     "MeasuredZoneOut":
       "properties":
         "zone_id":
@@ -15453,6 +15742,10 @@
             "$ref": "#/components/schemas/MeasuredDayOut"
           "type": "array"
           "title": "Days"
+        "in_zone":
+          "anyOf":
+            - "$ref": "#/components/schemas/MeasuredInZoneOut"
+            - "type": "null"
         "counts_from":
           "anyOf":
             - "type": "string"

@@ -197,7 +197,9 @@ def compute_exposure(
         )
     observable = tuple(observable)
     counted = counted_instants(observable, revoked, period, counts_from=counts_from)
-    observable_ms = measure_ms(counted_instants(observable, (), period))
+    # Lo observable desde ``counts_from`` (D8): el porcentaje es sobre lo que cuenta. Como el corte
+    # es siempre una medianoche de día 1, en un mes no aparta nada; en un periodo que lo cruza, sí.
+    observable_ms = measure_ms(counted_instants(observable, (), period, counts_from=counts_from))
     series = exposure_series((episode.zone_episode() for episode in episodes), counted, period)
     figures = totals(series)
     width = bucket_width(single_occupancy=single_occupancy, window_minutes=window_minutes)

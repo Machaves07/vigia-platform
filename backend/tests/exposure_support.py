@@ -359,10 +359,34 @@ def _away_from_month_borders(world: LoopWorld) -> None:
         world.stack.tick(3600)
 
 
+def _own_roles(world: LoopWorld) -> None:
+    """Las contraseñas de ``vigia_app`` y ``vigia_migrate`` vuelven a ser las de esta base, como
+    ``PlatformWorld.resync``: los roles son del clúster, y una prueba anterior del mismo proceso
+    que rota el secreto (``test_db_secret_rotation_reconnect``) o migra otra base se las cambia.
+    Sin esto, la primera conexión nueva del pool de esta pila falla con «password authentication
+    failed» según el reparto de pruebas del CI (revisión del PR 443)."""
+    migrated = world.stack.authz.sessions.migrated
+    for role, password in (
+        ("vigia_app", migrated.app_password),
+        ("vigia_migrate", migrated.migrate_password),
+    ):
+        # ``ALTER ROLE`` no admite parámetros; la contraseña es un token URL-safe generado.
+        assert password.replace("-", "").replace("_", "").isalnum()
+        world.stack.execute(f"ALTER ROLE {role} PASSWORD '{password}'")
+
+
+_LIVE: list[LoopWorld] = []
+"""Las pilas abiertas, de la más vieja a la más nueva. Una pila de prueba (``border``) puede nacer
+y morir dentro de la vida de una de módulo (``stack``): al nacer migra su base y cambia las
+contraseñas de los roles del clúster, y al morir se las devuelve a la que sigue viva."""
+
+
 @contextlib.contextmanager
 def exposure_stack(endpoint: PostgresEndpoint, prefix: str) -> Iterator[ExposureStack]:
     with loop_world(endpoint, prefix) as world:
         _away_from_month_borders(world)
+        _own_roles(world)
+        _LIVE.append(world)
         stack = world.stack
         authz = stack.authz
         clock = authz.sessions.clock
@@ -401,6 +425,9 @@ def exposure_stack(endpoint: PostgresEndpoint, prefix: str) -> Iterator[Exposure
         finally:
             stack.run(client.aclose())
             stack.run(database.dispose())
+            _LIVE.remove(world)
+            if _LIVE:
+                _own_roles(_LIVE[-1])
 
 
 def ms(value: timedelta) -> int:
